@@ -155,7 +155,7 @@ test("ofrece alternativas verificadas cuando no hay stock de la potencia exacta"
   assert.match(reply.text, /tiendavirtualsuper\.com/);
 });
 
-test("el catálogo general saluda y entrega el video junto con el portal de catálogos", async () => {
+test("el catálogo general inicial entrega la bienvenida aprobada", async () => {
   let composeCalls = 0;
   const answer = createSuperBotService({
     answerShopAssistant: async () => {
@@ -170,22 +170,35 @@ test("el catálogo general saluda y entrega el video junto con el portal de cat�
   for (const message of ["catálogo", "catálogo general", "Quiero el catálogo completo, por favor", "catalgo virtual"]) {
     const reply = await answer({ message, isFirstContact: true });
     assert.equal(reply.meta?.intent, "catalog-link", message);
-    assert.match(reply.text, /^👋 ¡Hola!/, message);
-    assert.match(reply.text, /🎬 Te comparto un video corto/, message);
-    assert.doesNotMatch(reply.text, /recorrido-tienda-virtual-importaciones-super/);
+    assert.match(reply.text, /^👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER\./, message);
+    assert.match(reply.text, /Descarga nuestros 14 catálogos PDF/, message);
+    assert.match(reply.text, /Kimberlin — Mayor y cajón: 952 778 675/, message);
+    assert.match(reply.text, /Leydy — Solo unidad: 902 567 545/, message);
+    assert.match(reply.text, /tiktok\.com\/@super_importaciones/, message);
     assert.match(reply.text, /https:\/\/catalogos\.tiendasuperperu\.com\//, message);
     assert.match(reply.text, /chat\.whatsapp\.com\/DzC3uepgwGE5vrdMtDpPpF/, message);
     assert.deepEqual(reply.quickActions?.map((action) => action.label), ["📚 Ver catálogos", "💬 Unirme al grupo WhatsApp"], message);
-    assert.equal(reply.videos?.[0]?.url, "https://tiendavirtualsuper.com/uploads/communications/recorrido-tienda-virtual-importaciones-super-messenger-v2.mp4", message);
-    assert.equal(reply.videos?.[0]?.mimeType, "video/mp4", message);
+    assert.equal(reply.videos, undefined, message);
   }
   assert.equal(composeCalls, 0);
 
   const repeatReply = await answer({ message: "catálogo", isFirstContact: false });
-  assert.doesNotMatch(repeatReply.text, /¡Hola!/, "no debe volver a saludar en una conversación existente");
-  assert.doesNotMatch(repeatReply.text, /recorrido-tienda-virtual-importaciones-super\.mp4/);
+  assert.doesNotMatch(repeatReply.text, /IMPORTACIONES SUPER/, "no debe volver a saludar en una conversación existente");
   assert.equal(repeatReply.videos, undefined);
   assert.deepEqual(repeatReply.quickActions?.map((action) => action.label), ["📚 Ver catálogos", "💬 Unirme al grupo WhatsApp"]);
+});
+
+test("una primera consulta de producto recibe bienvenida antes de la atención personalizada", async () => {
+  const answer = createSuperBotService({
+    answerShopAssistant: async () => ({ text: "Tenemos parlantes disponibles.", products: [] }),
+    composeLiveReply: async (input) => input.verifiedReply,
+  });
+
+  const reply = await answer({ message: "tiene parlantes", isFirstContact: true });
+
+  assert.match(reply.prelude ?? "", /Bienvenido a IMPORTACIONES SUPER/);
+  assert.match(reply.prelude ?? "", /Kimberlin — Mayor y cajón: 952 778 675/);
+  assert.equal(reply.text, "Tenemos parlantes disponibles.");
 });
 
 test("un saludo del día siguiente retoma el último producto consultado", async () => {

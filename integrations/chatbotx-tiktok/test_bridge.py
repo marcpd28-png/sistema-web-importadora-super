@@ -144,6 +144,20 @@ class BridgeTests(unittest.TestCase):
             "https://tiendavirtualsuper.com/api/telegram/product-image/A2",
         ])
 
+    def test_first_contact_prelude_is_sent_before_product_media(self):
+        self.superbot.reply_value = {
+            "prelude": "👋 Bienvenido a IMPORTACIONES SUPER.",
+            "text": "Estas son las opciones disponibles.",
+            "products": [{"code": "A1", "telegramImageUrl": "/api/telegram/product-image/A1"}],
+        }
+        self.bridge.poll_once()
+        self.clock[0] += 4
+        self.bridge.process_due()
+
+        self.assertEqual([row[0] for row in self.chatbot.sent], ["text", "media", "text"])
+        self.assertEqual(self.chatbot.sent[0][3], "👋 Bienvenido a IMPORTACIONES SUPER.")
+        self.assertEqual(self.chatbot.sent[-1][3], "Estas son las opciones disponibles.")
+
     def test_catalog_welcome_sends_verified_video_before_clear_store_text(self):
         video_url = "https://tiendavirtualsuper.com/uploads/communications/recorrido-tienda-virtual-importaciones-super-messenger-v2.mp4"
         self.superbot.reply_value = {

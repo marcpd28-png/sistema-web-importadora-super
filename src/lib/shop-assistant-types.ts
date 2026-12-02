@@ -64,6 +64,8 @@ export type ShopAssistantProductCard = {
 
 export type ShopAssistantReply = {
   text: string;
+  /** A first-contact notice delivered before media/cards. */
+  prelude?: string;
   /**
    * Ordered PDF delivery contract. When present it is authoritative over the
    * legacy singular `document`, so an adapter must deliver every entry rather

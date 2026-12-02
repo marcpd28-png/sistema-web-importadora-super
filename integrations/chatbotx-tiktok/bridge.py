@@ -1109,6 +1109,16 @@ class Bridge:
         if not row:
             raise BridgeError("No se encontró la conversación para entrega.")
         inbox_id = row[0]
+        # The first-contact message must be visible before any product cards,
+        # then the customer receives the product-specific response.
+        prelude = _clean_text(reply.get("prelude"), 1200)
+        if prelude:
+            if self.typing_active(conversation_id):
+                raise BridgeError("Un asesor está escribiendo.", 409)
+            key = f"{batch_id}:prelude"
+            if not self._delivered(batch_id, key):
+                self.chatbot.send_text(conversation_id, inbox_id, prelude, key)
+                self._remember_delivery(batch_id, key)
         products = reply.get("products") if isinstance(reply.get("products"), list) else []
         images: list[tuple[str, str, str]] = []
         seen: set[str] = set()

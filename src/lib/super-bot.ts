@@ -49,9 +49,31 @@ function contactAction(href: string) {
 const VIRTUAL_STORE_URL = "https://tiendavirtualsuper.com/";
 const CATALOG_PORTAL_URL = "https://catalogos.tiendasuperperu.com/";
 const WHATSAPP_GROUP_URL = "https://chat.whatsapp.com/DzC3uepgwGE5vrdMtDpPpF";
-const CATALOG_VIDEO_URL = "https://tiendavirtualsuper.com/uploads/communications/recorrido-tienda-virtual-importaciones-super-messenger-v2.mp4";
-const CATALOG_VIDEO_SIZE_BYTES = 2_604_399;
 const MAX_CATALOG_REFERENCE_PRODUCTS = 3;
+
+const INITIAL_WELCOME_TEXT = `👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER.
+
+📚 CATÁLOGOS POR MAYOR Y UNIDAD
+Descarga nuestros 14 catálogos PDF:
+👉 Dale clic: ${CATALOG_PORTAL_URL}
+
+👩‍💼 ATENCIÓN PERSONALIZADA
+📦 Kimberlin — Mayor y cajón: 952 778 675
+🛍️ Leydy — Solo unidad: 902 567 545
+
+🛒 TIENDA VIRTUAL
+👉 ${VIRTUAL_STORE_URL}
+
+📢 GRUPO DE WHATSAPP · NOVEDADES
+👉 ${WHATSAPP_GROUP_URL}
+
+🎬 SÍGUENOS EN TIKTOK
+👉 https://www.tiktok.com/@super_importaciones
+
+📍 Av. Abancay 752, Cercado de Lima.
+🕗 Lunes a domingo: 8 a. m. a 8 p. m.
+
+😊 ¿Qué producto buscas y cuántas unidades necesitas?`;
 
 export function isCatalogLinkRequest(message: string) {
   return isCatalogRequest(message);
@@ -68,30 +90,19 @@ type SuperBotDependencies = {
   matchProductImage?: (imageDataUrl: string) => Promise<SimulatorImageMatch>;
 };
 
-function catalogLinkReply(isFirstContact: boolean): ShopAssistantReply {
-  const firstContact = isFirstContact === true;
+function catalogLinkReply(): ShopAssistantReply {
   return {
-    // The general catalogue is the live store, not a stale all-products PDF.
-    // The short welcome/video bundle belongs only to a new conversation;
-    // repeat visitors get the direct catalogue link without a second greeting.
-    text: firstContact
-      ? `👋 ¡Hola! Bienvenido a Importaciones Super.\n\n🎬 Te comparto un video corto para recorrer nuestro catálogo.\n\n📚 Todos nuestros catálogos actualizados están aquí:\n👉 ${CATALOG_PORTAL_URL}\n\n💬 También tenemos un grupo de WhatsApp con novedades y consultas:\n👉 ${WHATSAPP_GROUP_URL}`
-      : `📚 Todos nuestros catálogos actualizados están aquí:\n👉 ${CATALOG_PORTAL_URL}\n\n💬 También tenemos un grupo de WhatsApp con novedades y consultas:\n👉 ${WHATSAPP_GROUP_URL}`,
-    videos: firstContact
-      ? [{
-        deliveryKey: "catalog-walkthrough",
-        filename: "recorrido-tienda-virtual-importaciones-super-messenger-v2.mp4",
-        mimeType: "video/mp4",
-        sizeBytes: CATALOG_VIDEO_SIZE_BYTES,
-        url: CATALOG_VIDEO_URL,
-      }]
-      : undefined,
+    text: `📚 Todos nuestros catálogos actualizados están aquí:\n👉 ${CATALOG_PORTAL_URL}\n\n💬 También tenemos un grupo de WhatsApp con novedades y consultas:\n👉 ${WHATSAPP_GROUP_URL}`,
     quickActions: [
       { label: "📚 Ver catálogos", href: CATALOG_PORTAL_URL, accent: true },
       { label: "💬 Unirme al grupo WhatsApp", href: WHATSAPP_GROUP_URL },
     ],
     meta: { intent: "catalog-link", usedOllama: false },
   };
+}
+
+function initialWelcomeReply(): ShopAssistantReply {
+  return { text: INITIAL_WELCOME_TEXT, meta: { intent: "initial-welcome", usedOllama: false } };
 }
 
 function catalogStoreSearchUrl(terms: string[]) {
@@ -432,18 +443,25 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     ?? ((imageDataUrl: string) => matchSimulatorProductImage(imageDataUrl, { enabled: isSuperBotLiveAiEnabled() }));
 
   const finalizeReply = async (input: SuperBotInput, verifiedReply: ShopAssistantReply) => {
+    const addFirstContactWelcome = (reply: ShopAssistantReply): ShopAssistantReply => {
+      if (!input.isFirstContact || reply.meta?.intent === "initial-welcome") return reply;
+      // A generic catalogue opening is already completely covered by the
+      // approved first-contact message, so do not repeat its links.
+      if (reply.meta?.intent === "catalog-link") return { ...reply, text: INITIAL_WELCOME_TEXT };
+      return { ...reply, prelude: INITIAL_WELCOME_TEXT };
+    };
     const visualReply = makeProductReplyVisualFirst(verifiedReply);
     // A request for the general catalogue has an explicitly approved greeting
     // and two navigation links. Letting a language model rewrite it could
     // remove either link or the required short greeting, so deliver it as-is.
-    if (["catalog-link", "catalog-discovery", "catalog-pdf", "catalog-alternatives", "warranty", "continuation"].includes(visualReply.meta?.intent ?? "")) return visualReply;
+    if (["catalog-link", "catalog-discovery", "catalog-pdf", "catalog-alternatives", "warranty", "continuation", "initial-welcome"].includes(visualReply.meta?.intent ?? "")) return addFirstContactWelcome(visualReply);
     // Delivery pricing is deliberately assigned to a human adviser. A wording
     // model must not weaken or contradict that policy after the verified
     // catalog has found the requested product.
     if (
       visualReply.products?.length &&
       /\b(envio|envios|delivery|entrega|despacho|shalom|provincia|agencia)\b/.test(normalizeAssistantText(input.message))
-    ) return visualReply;
+    ) return addFirstContactWelcome(visualReply);
     try {
       const composed = await composeLiveReply({
         message: input.message,
@@ -453,11 +471,11 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
       });
       const visualComposed = makeProductReplyVisualFirst(composed);
       return /^(?:Tenemos \d+ productos(?: [^.]+)? en stock\. ¿Quieres ver el catálogo completo\?|Aquí van \d+ más\. ¿Quieres ver el siguiente lote\?)$/.test(visualReply.text)
-        ? { ...visualComposed, text: visualReply.text }
-        : visualComposed;
+        ? addFirstContactWelcome({ ...visualComposed, text: visualReply.text })
+        : addFirstContactWelcome(visualComposed);
     } catch {
       // A model or integration failure must never replace verified catalog data.
-      return visualReply;
+      return addFirstContactWelcome(visualReply);
     }
   };
 
@@ -470,6 +488,10 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
 
     if (input.hasAttachments && isAttachmentOnlyMessage(input.message)) {
       return pendingAdvisorReply("attachment-human-assistance");
+    }
+
+    if (input.isFirstContact && isSimpleGreeting(input.message)) {
+      return initialWelcomeReply();
     }
 
     // Warranty always refers to the item the customer is discussing. It is a
@@ -533,7 +555,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     }
 
     if (isCatalogLinkRequest(input.message)) {
-      return finalizeReply(input, catalogLinkReply(input.isFirstContact === true));
+      return finalizeReply(input, catalogLinkReply());
     }
 
     const catalogReply = await getShopAssistantReply(input);
