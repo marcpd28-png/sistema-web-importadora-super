@@ -373,6 +373,18 @@ def _clean_text(value: Any, maximum: int = MAX_TEXT) -> str:
     return " ".join(value.strip().split())[:maximum] if isinstance(value, str) else ""
 
 
+def _message_text(value: Any, maximum: int = MAX_TEXT) -> str:
+    """Keep intentional paragraph formatting in trusted customer replies.
+
+    Catalogue greetings use blank lines to separate links, contacts and store
+    hours. Normalizing with ``split()`` would silently turn that into one hard
+    to read paragraph. Strip only outer whitespace and normalize line endings.
+    """
+    if not isinstance(value, str):
+        return ""
+    return value.replace("\r\n", "\n").replace("\r", "\n").strip()[:maximum]
+
+
 def _store_action_links(reply: dict[str, Any]) -> list[str]:
     """Render verified storefront actions in channels without button support.
 
@@ -1125,7 +1137,7 @@ class Bridge:
         inbox_id = row[0]
         # The first-contact message must be visible before any product cards,
         # then the customer receives the product-specific response.
-        prelude = _clean_text(reply.get("prelude"), 1200)
+        prelude = _message_text(reply.get("prelude"), 1200)
         if prelude:
             if self.typing_active(conversation_id):
                 raise BridgeError("Un asesor está escribiendo.", 409)
@@ -1208,7 +1220,7 @@ class Bridge:
                 self.chatbot.send_media(conversation_id, inbox_id, media_id, key)
                 self._remember_delivery(batch_id, key)
 
-        text = _text_with_store_actions(_clean_text(reply.get("text"), 1000), reply)
+        text = _text_with_store_actions(_message_text(reply.get("text"), 1000), reply)
         batch_text = _clean_text(payload.get("message"))
         if document_delivery_unavailable:
             if CHANNEL == "tiktok":

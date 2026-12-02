@@ -146,7 +146,7 @@ class BridgeTests(unittest.TestCase):
 
     def test_first_contact_prelude_is_sent_before_product_media(self):
         self.superbot.reply_value = {
-            "prelude": "👋 Bienvenido a IMPORTACIONES SUPER.",
+            "prelude": "👋 Bienvenido a IMPORTACIONES SUPER.\n\n📚 Catálogos actualizados.",
             "text": "Estas son las opciones disponibles.",
             "products": [{"code": "A1", "telegramImageUrl": "/api/telegram/product-image/A1"}],
         }
@@ -155,7 +155,7 @@ class BridgeTests(unittest.TestCase):
         self.bridge.process_due()
 
         self.assertEqual([row[0] for row in self.chatbot.sent], ["text", "media", "text"])
-        self.assertEqual(self.chatbot.sent[0][3], "👋 Bienvenido a IMPORTACIONES SUPER.")
+        self.assertEqual(self.chatbot.sent[0][3], "👋 Bienvenido a IMPORTACIONES SUPER.\n\n📚 Catálogos actualizados.")
         self.assertEqual(self.chatbot.sent[-1][3], "Estas son las opciones disponibles.")
 
     def test_context_reset_omits_the_previous_transcript(self):

@@ -55,14 +55,14 @@ const INITIAL_WELCOME_TEXT = `👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER.
 
 📚 CATÁLOGOS POR MAYOR Y UNIDAD
 Descarga nuestros 14 catálogos PDF:
-👉 Dale clic: ${CATALOG_PORTAL_URL}
+👉 dale clik  ${CATALOG_PORTAL_URL}
 
 👩‍💼 ATENCIÓN PERSONALIZADA
 📦 Kimberlin — Mayor y cajón: 952 778 675
 🛍️ Leydy — Solo unidad: 902 567 545
 
 🛒 TIENDA VIRTUAL
-👉 ${VIRTUAL_STORE_URL}
+👉 https://tiendavirtualsuper.com
 
 📢 GRUPO DE WHATSAPP · NOVEDADES
 👉 ${WHATSAPP_GROUP_URL}
