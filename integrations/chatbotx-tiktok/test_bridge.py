@@ -158,6 +158,16 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.chatbot.sent[0][3], "👋 Bienvenido a IMPORTACIONES SUPER.")
         self.assertEqual(self.chatbot.sent[-1][3], "Estas son las opciones disponibles.")
 
+    def test_context_reset_omits_the_previous_transcript(self):
+        cutoff = bridge_module._message_time(self.chatbot.messages[-1]["createdAt"], 0) + 1
+        self.bridge.db.execute(
+            "INSERT INTO bridge_state(key,value) VALUES (?,?)",
+            ("context_reset_after:123", str(cutoff)),
+        )
+        self.bridge.db.commit()
+
+        self.assertEqual(self.bridge._history("123", "contact-1", set()), [])
+
     def test_catalog_welcome_sends_verified_video_before_clear_store_text(self):
         video_url = "https://tiendavirtualsuper.com/uploads/communications/recorrido-tienda-virtual-importaciones-super-messenger-v2.mp4"
         self.superbot.reply_value = {

@@ -830,9 +830,23 @@ class Bridge:
                 yield conversation_id, inbox_id, events
 
     def _history(self, conversation_id: str, contact_inbox_id: str, excluded: set[str]) -> list[dict[str, str]]:
+        # A support operator may reset Super Bot's context for one existing
+        # Messenger thread without deleting the customer's visible history.
+        # Keep only turns that arrived after that reset marker.
+        with self.lock:
+            row = self.db.execute(
+                "SELECT value FROM bridge_state WHERE key=?",
+                (f"context_reset_after:{conversation_id}",),
+            ).fetchone()
+        try:
+            context_reset_after = float(row[0]) if row else 0.0
+        except (TypeError, ValueError):
+            context_reset_after = 0.0
         result: list[dict[str, str]] = []
         for message in self.chatbot.list_messages(conversation_id):
             if message.get("contactInboxId") != contact_inbox_id or message.get("deletedAt"):
+                continue
+            if _message_time(message.get("createdAt"), 0) < context_reset_after:
                 continue
             identifier = str(message.get("sourceId") or message.get("id") or "")
             text = _clean_text(message.get("text"), 4000)
