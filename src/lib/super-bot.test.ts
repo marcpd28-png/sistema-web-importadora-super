@@ -363,19 +363,19 @@ test("al interesarse por un producto informa pagos y entrega a un asesor", async
   assert.equal(reply.meta?.intent, "payment");
 });
 
-test("deriva una consulta sin coincidencia sin enviar una respuesta automática", async () => {
+test("una consulta sin coincidencia recibe acuse antes de derivarse a un asesor", async () => {
   const answer = createSuperBotService({
     answerShopAssistant: async () => ({ text: "" }),
   });
 
   const reply = await answer({ message: "busco algo rarisimo" });
 
-  assert.equal(reply.text, "");
+  assert.match(reply.text, /recibí tu consulta.*asesor continuará/i);
   assert.equal(reply.meta?.intent, "human-assistance");
-  assert.equal(reply.meta?.requiresAdvisor, true);
+  assert.equal(reply.meta?.handoffAfterReply, true);
 });
 
-test("deriva una imagen sin texto a Pendientes sin inventar ni responder", async () => {
+test("una imagen sin texto recibe acuse antes de pasar a Pendientes", async () => {
   const answer = createSuperBotService({
     answerShopAssistant: async () => {
       throw new Error("Una imagen sin texto no debe buscar ni cotizar productos.");
@@ -385,9 +385,9 @@ test("deriva una imagen sin texto a Pendientes sin inventar ni responder", async
 
   const reply = await answer({ message: "", hasAttachments: true });
 
-  assert.equal(reply.text, "");
+  assert.match(reply.text, /recibí tu archivo o imagen/i);
   assert.equal(reply.meta?.intent, "attachment-human-assistance");
-  assert.equal(reply.meta?.requiresAdvisor, true);
+  assert.equal(reply.meta?.handoffAfterReply, true);
   assert.equal(reply.quickActions, undefined);
 });
 
@@ -417,16 +417,16 @@ test("una imagen validada identifica solo una tarjeta verificada del catálogo",
   assert.match(reply.text, /identifiqué parlante jbl go 4/i);
 });
 
-test("una petición explícita de asesor se deriva sin acuse automático", async () => {
+test("una petición explícita de asesor recibe acuse antes de derivarse", async () => {
   const answer = createSuperBotService({
     answerShopAssistant: async () => ({ text: "" }),
   });
 
   const reply = await answer({ message: "quiero hablar con un asesor" });
 
-  assert.equal(reply.text, "");
+  assert.match(reply.text, /recibí tu consulta.*asesor continuará/i);
   assert.equal(reply.meta?.intent, "human-assistance");
-  assert.equal(reply.meta?.requiresAdvisor, true);
+  assert.equal(reply.meta?.handoffAfterReply, true);
 });
 
 test("entrega el estado confiable de primer contacto y la respuesta verificada al compositor en vivo", async () => {

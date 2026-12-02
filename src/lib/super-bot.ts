@@ -376,12 +376,15 @@ function serviceReply(message: string, messengerUrl: string): ShopAssistantReply
 }
 
 function pendingAdvisorReply(intent: "attachment-human-assistance" | "human-assistance"): ShopAssistantReply {
+  const attachment = intent === "attachment-human-assistance";
   return {
-    // A missing verified answer must not be turned into a plausible-sounding
-    // response by a channel or an optional model. The transport owns the
-    // durable handoff and intentionally sends nothing to the customer.
-    text: "",
-    meta: { intent, usedOllama: false, requiresAdvisor: true },
+    // Never leave a customer in silence just because the automated catalogue
+    // cannot safely answer. The channel delivers this clear acknowledgement,
+    // then durably transfers ownership to an adviser.
+    text: attachment
+      ? "📩 Recibí tu archivo o imagen. Un asesor lo revisará para ayudarte con precisión en breve."
+      : "👤 Recibí tu consulta. Un asesor continuará la atención contigo en breve. Si deseas, indícame el producto, modelo o envíame una foto.",
+    meta: { intent, usedOllama: false, handoffAfterReply: true },
   };
 }
 

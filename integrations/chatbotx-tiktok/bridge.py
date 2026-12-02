@@ -58,6 +58,10 @@ REACTIVATE_AFTER_IDLE_SECONDS = 24 * 60 * 60
 # A claimed HTTP request has a bounded 120-second timeout. Keep the lease a
 # little longer than that so a crashed/aborted worker cannot strand a turn.
 BATCH_PROCESSING_LEASE_SECONDS = 150.0
+# The customer should never wait through an unbounded sequence of upstream
+# retries. After two short retries, the bridge sends a visible acknowledgement
+# and puts the turn in the adviser queue.
+MAX_AUTOMATION_ATTEMPTS = 3
 MAX_TEXT = 1200
 # Keep enough durable ChatbotX transcript to recover a product topic when a
 # customer resumes the conversation the next day, while still bounding the
@@ -522,6 +526,14 @@ def _requires_advisor(response: Any) -> bool:
     return isinstance(reply, dict) and isinstance(reply.get("meta"), dict) and reply["meta"].get("requiresAdvisor") is True
 
 
+def _handoff_after_reply(response: Any) -> bool:
+    """True when the store supplied a customer-facing acknowledgement first."""
+    if not isinstance(response, dict):
+        return False
+    reply = response.get("reply")
+    return isinstance(reply, dict) and isinstance(reply.get("meta"), dict) and reply["meta"].get("handoffAfterReply") is True
+
+
 class Bridge:
     def __init__(self, config: Config, chatbot: ChatbotXApi, super_bot: SuperBotApi, now: Callable[[], float] = time.time):
         self.config, self.chatbot, self.super_bot, self.now = config, chatbot, super_bot, now
@@ -984,14 +996,47 @@ class Bridge:
             self.db.commit()
 
     def _handoff_to_advisor(self, batch_id: str, conversation_id: str) -> None:
-        # The provider owns the visible queue state. Do not send even a generic
-        # acknowledgement before its durable bot pause has succeeded.
+        # The provider owns the durable queue state. Customer-facing text is
+        # delivered by the caller before this method when an acknowledgement
+        # is required, so a customer never sees a silent handoff.
         self.chatbot.disable_bot(conversation_id, f"{batch_id}:handoff")
         with self.lock:
             self.db.execute("UPDATE chats SET bot_enabled=0,typing_until=0 WHERE conversation_id=?", (conversation_id,))
             self.db.execute("UPDATE inbound_events SET state='paused' WHERE conversation_id=? AND state IN ('queued','sending')", (conversation_id,))
             self.db.execute("UPDATE batches SET state='paused' WHERE conversation_id=? AND state IN ('queued','sending')", (conversation_id,))
             self.db.commit()
+
+    def _attempts(self, batch_id: str) -> int:
+        with self.lock:
+            row = self.db.execute("SELECT attempts FROM batches WHERE id=?", (batch_id,)).fetchone()
+        return int(row[0]) if row and isinstance(row[0], int) else 0
+
+    def _acknowledge_and_handoff(self, batch_id: str, payload: dict[str, Any]) -> None:
+        """Give a bounded, honest fallback when an upstream step is unhealthy.
+
+        `_deliver` has per-batch idempotency, so a retry after a provider error
+        cannot duplicate this acknowledgement. It also preserves any already
+        delivered product images rather than silently abandoning the turn.
+        """
+        self._deliver(batch_id, payload, {
+            "text": "🙏 Recibimos tu mensaje y estamos revisándolo. Un asesor continuará la atención contigo en breve.",
+            "products": [],
+        })
+        self._handoff_to_advisor(batch_id, payload["conversationId"])
+
+    def _retry_or_acknowledge(self, batch_id: str, payload: dict[str, Any], *, retry_after: float) -> None:
+        # Two short automatic retries protect against transient outages; the
+        # third unsuccessful attempt becomes a visible adviser handoff.
+        if self._attempts(batch_id) < MAX_AUTOMATION_ATTEMPTS - 1:
+            self._mark_batch(batch_id, "queued", retry_after=retry_after)
+            return
+        try:
+            self._acknowledge_and_handoff(batch_id, payload)
+        except BridgeError:
+            # Keep retrying the durable acknowledgement with the same message
+            # key. A transport outage must not turn into a permanently lost
+            # chat just because the model was unavailable first.
+            self._mark_batch(batch_id, "queued", retry_after=15)
 
     def _process_batch(self, batch_id: str, payload: dict[str, Any]) -> None:
         if self.typing_active(payload["conversationId"]):
@@ -1003,32 +1048,33 @@ class Bridge:
             request_payload["imageDataUrl"] = image_data_url
         status, headers, response = self.super_bot.reply(request_payload)
         if status == 202:
-            self._mark_batch(batch_id, "queued", retry_after=_retry_after(headers, 1))
+            self._retry_or_acknowledge(batch_id, payload, retry_after=_retry_after(headers, 1))
             return
         if status == 409:
             self._mark_batch(batch_id, "paused")
             return
         if status in (429, 503):
-            self._mark_batch(batch_id, "queued", retry_after=_retry_after(headers, 5))
+            self._retry_or_acknowledge(batch_id, payload, retry_after=_retry_after(headers, 5))
             return
         if status != 200 or not isinstance(response, dict) or not isinstance(response.get("reply"), dict):
-            self._mark_batch(batch_id, "failed")
+            self._retry_or_acknowledge(batch_id, payload, retry_after=5)
             return
         if _requires_advisor(response):
             try:
-                self._handoff_to_advisor(batch_id, payload["conversationId"])
+                self._acknowledge_and_handoff(batch_id, payload)
             except BridgeError:
                 self._mark_batch(batch_id, "queued", retry_after=5)
             return
         try:
             self._deliver(batch_id, payload, response["reply"])
         except BridgeError:
-            # If no output was accepted, the incoming events remain queued for
-            # a bounded retry. After a partial output we fail closed to avoid a
-            # duplicate image/PDF sequence.
-            with self.lock:
-                partial = self.db.execute("SELECT 1 FROM deliveries WHERE batch_id=? AND state='sent' LIMIT 1", (batch_id,)).fetchone()
-            self._mark_batch(batch_id, "partial" if partial else "queued", retry_after=5 if not partial else None)
+            self._retry_or_acknowledge(batch_id, payload, retry_after=5)
+            return
+        if _handoff_after_reply(response):
+            try:
+                self._handoff_to_advisor(batch_id, payload["conversationId"])
+            except BridgeError:
+                self._mark_batch(batch_id, "queued", retry_after=5)
             return
         self._mark_batch(batch_id, "delivered")
 

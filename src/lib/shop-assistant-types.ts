@@ -93,6 +93,13 @@ export type ShopAssistantReply = {
      * conversation in its human-review queue instead of sending a fallback.
      */
     requiresAdvisor?: boolean;
+    /**
+     * Deliver this acknowledgement first, then pause automation and put the
+     * conversation in the adviser queue. This is intentionally different
+     * from `requiresAdvisor`, which is retained only for legacy no-reply
+     * handoffs returned by trusted integrations.
+     */
+    handoffAfterReply?: boolean;
     /** Rebuilt from customer turns so adapters can inspect independent
      * purchase lines without treating one global query as conversation state. */
     conversationState?: import("./conversation-product-state").ConversationProductState;

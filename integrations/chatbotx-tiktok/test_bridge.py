@@ -208,7 +208,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.superbot.calls[-1]["message"], "Hola")
         self.assertIn("Busco cargadores", [item["text"] for item in self.superbot.calls[-1]["recentMessages"]])
 
-    def test_unresolved_reply_pauses_the_provider_without_sending_a_fallback(self):
+    def test_unresolved_reply_acknowledges_then_pauses_the_provider(self):
         self.superbot.reply_value = {
             "text": "",
             "products": [],
@@ -218,9 +218,45 @@ class BridgeTests(unittest.TestCase):
         self.clock[0] += 4
         self.bridge.process_due()
 
-        self.assertEqual(self.chatbot.sent, [])
+        self.assertEqual([row[0] for row in self.chatbot.sent], ["text"])
+        self.assertIn("Un asesor continuará", self.chatbot.sent[0][3])
         self.assertEqual(len(self.chatbot.handoffs), 1)
         self.assertFalse(self.chatbot.bot_enabled)
+        self.assertEqual(self.bridge.db.execute("SELECT state FROM batches").fetchone()[0], "paused")
+
+    def test_acknowledged_handoff_sends_the_store_message_before_pausing(self):
+        self.superbot.reply_value = {
+            "text": "👤 Recibí tu consulta. Un asesor continuará la atención contigo en breve.",
+            "products": [],
+            "meta": {"handoffAfterReply": True},
+        }
+        self.bridge.poll_once()
+        self.clock[0] += 4
+        self.bridge.process_due()
+
+        self.assertEqual([row[0] for row in self.chatbot.sent], ["text"])
+        self.assertIn("Recibí tu consulta", self.chatbot.sent[0][3])
+        self.assertEqual(len(self.chatbot.handoffs), 1)
+        self.assertEqual(self.bridge.db.execute("SELECT state FROM batches").fetchone()[0], "paused")
+
+    def test_upstream_failures_get_a_visible_adviser_acknowledgement_after_bounded_retries(self):
+        self.superbot.responses = [
+            (503, {"Retry-After": "1"}, {"error": "temporal"}),
+            (503, {"Retry-After": "1"}, {"error": "temporal"}),
+            (503, {"Retry-After": "1"}, {"error": "temporal"}),
+        ]
+        self.bridge.poll_once()
+        self.clock[0] += 4
+        self.bridge.process_due()
+        self.clock[0] += 1
+        self.bridge.process_due()
+        self.clock[0] += 1
+        self.bridge.process_due()
+
+        self.assertEqual(len(self.superbot.calls), 3)
+        self.assertEqual([row[0] for row in self.chatbot.sent], ["text"])
+        self.assertIn("Recibimos tu mensaje", self.chatbot.sent[0][3])
+        self.assertEqual(len(self.chatbot.handoffs), 1)
         self.assertEqual(self.bridge.db.execute("SELECT state FROM batches").fetchone()[0], "paused")
 
     def test_invalid_catalog_bundle_never_delivers_only_the_small_parts(self):
