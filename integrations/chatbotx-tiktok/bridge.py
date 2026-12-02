@@ -54,8 +54,15 @@ DEFAULT_POLL_SECONDS = 2.0
 DEFAULT_SILENCE_SECONDS = 3.0
 DEFAULT_TYPING_LEASE_SECONDS = 8.0
 MAX_TYPING_LEASE_SECONDS = 30.0
+REACTIVATE_AFTER_IDLE_SECONDS = 24 * 60 * 60
+# A claimed HTTP request has a bounded 120-second timeout. Keep the lease a
+# little longer than that so a crashed/aborted worker cannot strand a turn.
+BATCH_PROCESSING_LEASE_SECONDS = 150.0
 MAX_TEXT = 1200
-MAX_HISTORY = 6
+# Keep enough durable ChatbotX transcript to recover a product topic when a
+# customer resumes the conversation the next day, while still bounding the
+# payload sent to the store/OpenAI service.
+MAX_HISTORY = 12
 MAX_PRODUCT_IMAGES = 3
 MAX_MEDIA_BYTES = 5 * 1024 * 1024
 MAX_VISION_IMAGE_BYTES = 4 * 1024 * 1024
@@ -296,6 +303,11 @@ class ChatbotXApi:
         status, _, payload = self._request("POST", f"/conversations/{conversation_id}/disable-bot", {}, idempotency_key=key)
         if not 200 <= status < 300 or (isinstance(payload, dict) and payload.get("success") is False):
             raise BridgeError("ChatbotX no confirmó la derivación a un asesor.", status, status >= 500)
+
+    def enable_bot(self, conversation_id: str, key: str) -> None:
+        status, _, payload = self._request("POST", f"/conversations/{conversation_id}/enable-bot", {}, idempotency_key=key)
+        if not 200 <= status < 300 or (isinstance(payload, dict) and payload.get("success") is False):
+            raise BridgeError("ChatbotX no confirmó la reactivación del bot.", status, status >= 500)
 
     def upload_public_file(self, url: str, name: str, mime_type: str, maximum: int = MAX_MEDIA_BYTES) -> str:
         """Download a verified public store asset, then register it in Media Library."""
@@ -678,6 +690,47 @@ class Bridge:
                 # Do not advance the marker before the message page has been
                 # persisted. A transient ChatbotX failure must be retried, not
                 # mistaken for a fully observed customer turn.
+                if not needs_history:
+                    self.db.execute(
+                        "INSERT INTO chats(conversation_id,inbox_id,contact_inbox_id,bot_enabled) VALUES (?,?,?,?) "
+                        "ON CONFLICT(conversation_id) DO UPDATE SET inbox_id=excluded.inbox_id,contact_inbox_id=excluded.contact_inbox_id,bot_enabled=excluded.bot_enabled",
+                        (conversation_id, inbox_id, contact_inbox_id, int(bot_enabled)),
+                    )
+                    if not bot_enabled:
+                        self.db.execute("UPDATE inbound_events SET state='paused' WHERE conversation_id=? AND state='queued'", (conversation_id,))
+                        self.db.execute("UPDATE batches SET state='paused' WHERE conversation_id=? AND state='queued'", (conversation_id,))
+                    self.db.commit()
+                    return 0
+
+                messages = []
+                for message in sorted(self.chatbot.list_messages(conversation_id), key=lambda item: str(item.get("createdAt") or "")):
+                    if message.get("contactInboxId") != contact_inbox_id or message.get("senderType") != "contact" or message.get("messageType") != "incoming" or message.get("deletedAt"):
+                        continue
+                    message_id = str(message.get("sourceId") or message.get("id") or "")
+                    if not message_id:
+                        continue
+                    attachments = message.get("attachments") if isinstance(message.get("attachments"), list) else []
+                    text = _clean_text(message.get("text"))
+                    if not text and not attachments:
+                        continue
+                    messages.append((message_id, _message_time(message.get("createdAt"), self.now()), text, attachments))
+
+                # Human handoff remains authoritative during an active chat.
+                # When the customer returns after a full day of inactivity,
+                # however, resume the 24/7 automated service before queuing
+                # that new turn. This keeps the prior ChatbotX transcript for
+                # context instead of treating next-day customers as strangers.
+                if queue and not bot_enabled and messages:
+                    prior = self.db.execute(
+                        "SELECT MAX(created) FROM inbound_events WHERE conversation_id=?",
+                        (conversation_id,),
+                    ).fetchone()
+                    latest_created = messages[-1][1]
+                    prior_created = float(prior[0]) if prior and prior[0] is not None else None
+                    if prior_created is not None and latest_created - prior_created >= REACTIVATE_AFTER_IDLE_SECONDS:
+                        self.chatbot.enable_bot(conversation_id, f"resume-after-idle:{conversation_id}:{int(latest_created)}")
+                        bot_enabled = True
+
                 self.db.execute(
                     "INSERT INTO chats(conversation_id,inbox_id,contact_inbox_id,bot_enabled) VALUES (?,?,?,?) "
                     "ON CONFLICT(conversation_id) DO UPDATE SET inbox_id=excluded.inbox_id,contact_inbox_id=excluded.contact_inbox_id,bot_enabled=excluded.bot_enabled",
@@ -689,25 +742,10 @@ class Bridge:
                     # this path, so it simply expires instead of changing owner.
                     self.db.execute("UPDATE inbound_events SET state='paused' WHERE conversation_id=? AND state='queued'", (conversation_id,))
                     self.db.execute("UPDATE batches SET state='paused' WHERE conversation_id=? AND state='queued'", (conversation_id,))
-                if not needs_history:
-                    self.db.commit()
-                    return 0
 
                 seen_before = self.db.execute("SELECT 1 FROM inbound_events WHERE conversation_id=? LIMIT 1", (conversation_id,)).fetchone() is not None
                 added = 0
-                for message in sorted(self.chatbot.list_messages(conversation_id), key=lambda item: str(item.get("createdAt") or "")):
-                    if message.get("contactInboxId") != contact_inbox_id or message.get("senderType") != "contact" or message.get("messageType") != "incoming" or message.get("deletedAt"):
-                        continue
-                    message_id = str(message.get("sourceId") or message.get("id") or "")
-                    if not message_id:
-                        continue
-                    created = _message_time(message.get("createdAt"), self.now())
-                    attachments = message.get("attachments") if isinstance(message.get("attachments"), list) else []
-                    text = _clean_text(message.get("text"))
-                    # Reactions and provider placeholders have neither customer
-                    # text nor an attachment for Super Bot to evaluate.
-                    if not text and not attachments:
-                        continue
+                for message_id, created, text, attachments in messages:
                     after_activation = self._activation_cutoff is None or created >= self._activation_cutoff
                     state = "queued" if queue and bot_enabled and after_activation else "observed"
                     inserted = self.db.execute(
@@ -822,7 +860,7 @@ class Bridge:
             self.db.execute("BEGIN IMMEDIATE")
             inserted = self.db.execute(
                 "INSERT OR IGNORE INTO batches(id,conversation_id,inbox_id,payload,state,next_retry) VALUES (?,?,?,?,?,?)",
-                (batch_id, conversation_id, inbox_id, json.dumps(payload, ensure_ascii=False), "sending", self.now()),
+                (batch_id, conversation_id, inbox_id, json.dumps(payload, ensure_ascii=False), "sending", self.now() + BATCH_PROCESSING_LEASE_SECONDS),
             ).rowcount
             if inserted != 1:
                 self.db.rollback()
@@ -852,7 +890,7 @@ class Bridge:
             """
               SELECT batches.id,batches.payload
               FROM batches JOIN chats ON chats.conversation_id=batches.conversation_id
-              WHERE batches.state='queued' AND batches.next_retry<=? AND chats.bot_enabled=1
+              WHERE batches.state IN ('queued','sending') AND batches.next_retry<=? AND chats.bot_enabled=1
               ORDER BY batches.next_retry,batches.id
             """,
             (self.now(),),
@@ -869,11 +907,11 @@ class Bridge:
                 self.db.execute("UPDATE inbound_events SET state='failed' WHERE batch_id=?", (batch_id,))
                 continue
             changed = self.db.execute(
-                "UPDATE batches SET state='sending' WHERE id=? AND state='queued' AND next_retry<=?",
-                (batch_id, self.now()),
+                "UPDATE batches SET state='sending',next_retry=? WHERE id=? AND state IN ('queued','sending') AND next_retry<=?",
+                (self.now() + BATCH_PROCESSING_LEASE_SECONDS, batch_id, self.now()),
             ).rowcount
             if changed:
-                self.db.execute("UPDATE inbound_events SET state='sending' WHERE batch_id=? AND state='queued'", (batch_id,))
+                self.db.execute("UPDATE inbound_events SET state='sending' WHERE batch_id=? AND state IN ('queued','sending')", (batch_id,))
                 claimed.append((str(batch_id), payload))
         self.db.commit()
         return claimed
@@ -1095,8 +1133,9 @@ class Bridge:
                 text = "No puedo adjuntar ese catálogo completo por el límite de archivo de TikTok. Puedes verlo actualizado aquí: https://tiendavirtualsuper.com/"
             else:
                 text = "No puedo adjuntar ese catálogo completo por el límite de archivo del canal. Puedes verlo actualizado aquí: https://tiendavirtualsuper.com/"
-        elif len(images) >= 2 and not valid_documents and not _technical_question(batch_text):
-            text = "¿Cuál de estas opciones te interesa?"
+        # The verified server may intentionally pair reference images with a
+        # filtered-store URL and a catalogue question. Do not replace that
+        # information with a generic closing sentence after the photos.
         if not text:
             text = "¿Cuál de estas opciones te interesa?" if images else "¿Qué detalle necesitas confirmar?"
         if self.typing_active(conversation_id):

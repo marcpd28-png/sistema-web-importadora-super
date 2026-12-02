@@ -53,7 +53,7 @@ El cuerpo debe conservar el identificador original del proveedor. Para el adapta
 
 - `eventId` debe ser estable por evento entrante y reutilizarse sin cambios en cada reintento. Sólo admite letras, números, `.`, `_`, `:` y `-`, con un máximo de 160 caracteres.
 - `channel` identifica el transporte (`messenger` o `tiktok` para este adaptador) y `conversationId` identifica la conversación de ChatbotX. Junto con `eventId` impiden que dos conversaciones compartan una deduplicación accidental.
-- `message` acepta hasta 1,200 caracteres. `recentMessages` contiene como máximo seis mensajes de cliente/asistente de hasta 4,000 caracteres cada uno. Envía sólo el contexto necesario, sin tokens, IDs de acceso ni instrucciones de sistema.
+- `message` acepta hasta 1,200 caracteres. `recentMessages` contiene como máximo doce mensajes de cliente/asistente de hasta 4,000 caracteres cada uno. Envía sólo el contexto necesario, sin tokens, IDs de acceso ni instrucciones de sistema.
 - `productContextCode` y `contextCategorySlug` son contexto opcional de seguimiento; no sustituyen el historial.
 
 ### Adjuntos entrantes

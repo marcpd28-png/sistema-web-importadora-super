@@ -10,6 +10,7 @@ import {
   type GeneratedCatalogPdf,
   type GeneratedCatalogPdfBundle,
 } from "./catalog-pdf";
+import { productQueryTerms } from "./catalog-query";
 import { isCatalogRequest } from "./catalog-intent";
 import type { ShopAssistantReply } from "./shop-assistant-types";
 import { getConfiguredMessengerUrl } from "./messenger-url";
@@ -46,8 +47,11 @@ function contactAction(href: string) {
 }
 
 const VIRTUAL_STORE_URL = "https://tiendavirtualsuper.com/";
+const CATALOG_PORTAL_URL = "https://catalogos.tiendasuperperu.com/";
+const WHATSAPP_GROUP_URL = "https://chat.whatsapp.com/DzC3uepgwGE5vrdMtDpPpF";
 const CATALOG_VIDEO_URL = "https://tiendavirtualsuper.com/uploads/communications/recorrido-tienda-virtual-importaciones-super-messenger-v2.mp4";
 const CATALOG_VIDEO_SIZE_BYTES = 2_604_399;
+const MAX_CATALOG_REFERENCE_PRODUCTS = 3;
 
 export function isCatalogLinkRequest(message: string) {
   return isCatalogRequest(message);
@@ -71,8 +75,8 @@ function catalogLinkReply(isFirstContact: boolean): ShopAssistantReply {
     // The short welcome/video bundle belongs only to a new conversation;
     // repeat visitors get the direct catalogue link without a second greeting.
     text: firstContact
-      ? `👋 ¡Hola! Bienvenido a Importaciones Super.\n\n🎬 Te comparto un video corto para recorrer nuestro catálogo.\n\n🛍️ Para ver productos, precios y stock actualizados, entra a nuestra tienda virtual:\n👉 ${VIRTUAL_STORE_URL}`
-      : `🛍️ Catálogo, precios y stock actualizados:\n👉 ${VIRTUAL_STORE_URL}`,
+      ? `👋 ¡Hola! Bienvenido a Importaciones Super.\n\n🎬 Te comparto un video corto para recorrer nuestro catálogo.\n\n📚 Todos nuestros catálogos actualizados están aquí:\n👉 ${CATALOG_PORTAL_URL}\n\n💬 También tenemos un grupo de WhatsApp con novedades y consultas:\n👉 ${WHATSAPP_GROUP_URL}`
+      : `📚 Todos nuestros catálogos actualizados están aquí:\n👉 ${CATALOG_PORTAL_URL}\n\n💬 También tenemos un grupo de WhatsApp con novedades y consultas:\n👉 ${WHATSAPP_GROUP_URL}`,
     videos: firstContact
       ? [{
         deliveryKey: "catalog-walkthrough",
@@ -82,8 +86,61 @@ function catalogLinkReply(isFirstContact: boolean): ShopAssistantReply {
         url: CATALOG_VIDEO_URL,
       }]
       : undefined,
-    quickActions: [{ label: "🛍️ Ver tienda virtual", href: VIRTUAL_STORE_URL, accent: true }],
+    quickActions: [
+      { label: "📚 Ver catálogos", href: CATALOG_PORTAL_URL, accent: true },
+      { label: "💬 Unirme al grupo WhatsApp", href: WHATSAPP_GROUP_URL },
+    ],
     meta: { intent: "catalog-link", usedOllama: false },
+  };
+}
+
+function catalogStoreSearchUrl(terms: string[]) {
+  const url = new URL(VIRTUAL_STORE_URL);
+  url.searchParams.set("q", terms.join(" "));
+  url.searchParams.set("inStock", "1");
+  return url.toString();
+}
+
+function productCatalogLabel(terms: string[]) {
+  return terms.join(" ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function catalogProductCount(reply: ShopAssistantReply) {
+  const match = reply.text.match(/\bTenemos\s+(\d+)\s+productos\b/i);
+  return match ? Number(match[1]) : null;
+}
+
+/** A catalogue by product/category is a guided store search first: customers
+ * see three real examples, get every matching live item, and may then request
+ * a PDF only when there is a collection larger than those examples. */
+function catalogDiscoveryReply(request: CatalogRequest, reply: ShopAssistantReply, exactMatchUnavailable = false): ShopAssistantReply {
+  const products = (reply.products ?? []).slice(0, MAX_CATALOG_REFERENCE_PRODUCTS);
+  const total = catalogProductCount(reply);
+  const hasManyRelatedProducts = total !== null
+    ? total > MAX_CATALOG_REFERENCE_PRODUCTS
+    : products.length > MAX_CATALOG_REFERENCE_PRODUCTS;
+  const label = productCatalogLabel(request.terms);
+  const storeUrl = catalogStoreSearchUrl(request.terms);
+  const referenceLine = products.length
+    ? `📸 Te compartí ${products.length} opciones referenciales.`
+    : "🔎 Revisa las opciones disponibles directamente en la tienda virtual.";
+  const completeCatalogQuestion = hasManyRelatedProducts
+    ? `\n\nTenemos ${total} productos relacionados. ¿Deseas que te envíe el catálogo completo en PDF?`
+    : "";
+
+  const availabilityNote = exactMatchUnavailable
+    ? `No tenemos una opción disponible que cumpla exactamente con ${productCatalogLabel(request.terms)}. `
+    : "";
+  return {
+    ...reply,
+    products: products.length ? products : undefined,
+    text: `${availabilityNote}🛍️ Encuentra todos los productos de ${label} disponibles en nuestra tienda virtual:\n👉 ${storeUrl}\n\n${referenceLine}${completeCatalogQuestion}\n\n💬 También tenemos un grupo de WhatsApp con novedades y consultas:\n👉 ${WHATSAPP_GROUP_URL}`,
+    quickActions: [
+      { label: `🛍️ Ver ${label}`, href: storeUrl, accent: true },
+      { label: "💬 Unirme al grupo WhatsApp", href: WHATSAPP_GROUP_URL },
+    ],
+    channelActions: undefined,
+    meta: { intent: "catalog-discovery", usedOllama: false },
   };
 }
 
@@ -118,6 +175,10 @@ function warrantyReply(): ShopAssistantReply {
  */
 function makeProductReplyVisualFirst(reply: ShopAssistantReply): ShopAssistantReply {
   if (!reply.products?.length) return reply;
+  // A catalogue discovery reply carries the filtered-store URL, the exact
+  // reference count and (only when useful) the PDF question. It is already
+  // purpose-written for delivery after the images.
+  if (reply.meta?.intent === "catalog-discovery") return reply;
   // A numeric catalogue miss has a deliberately written explanation and a
   // price list of verified alternatives; the generic visual prompt would
   // hide both facts after the product images.
@@ -181,7 +242,7 @@ function catalogPdfReply(
     : `Preparé ${request.title.toLowerCase()} completo (${catalog.productCount} productos) en ${documents.length} PDFs. Te los envío en orden.`;
 
   return {
-    text,
+    text: `${text}\n\n💬 También tenemos un grupo de WhatsApp con novedades y consultas:\n👉 ${WHATSAPP_GROUP_URL}`,
     // Keep the first document for legacy channels, but `documents` is the
     // complete contract used by Telegram and every modern adapter.
     document: firstDocument,
@@ -189,9 +250,50 @@ function catalogPdfReply(
     quickActions: [
       { label: documents.length === 1 ? "Abrir PDF" : "Abrir primera parte", href: firstDocument.url, accent: true },
       { label: "Ver tienda virtual", href: VIRTUAL_STORE_URL },
+      { label: "Unirme al grupo WhatsApp", href: WHATSAPP_GROUP_URL },
     ],
     meta: { intent: "catalog-pdf", usedOllama: false },
   };
+}
+
+function isSimpleGreeting(message: string) {
+  return /^(hola|ola|hey|buenos dias|buenas tardes|buenas noches|buen dia)$/.test(normalizeAssistantText(message));
+}
+
+function continuationTopic(input: SuperBotInput) {
+  const irrelevant = new Set(["garantia", "delivery", "envio", "envios", "horario", "pago", "pagos", "asesor", "asesora", "gracias"]);
+  for (const message of [...(input.recentMessages ?? [])].reverse()) {
+    if (message.role !== "user") continue;
+    const catalogRequest = parseCatalogRequest(message.text);
+    const terms = catalogRequest?.terms ?? productQueryTerms(message.text);
+    const meaningful = terms.filter((term) => !irrelevant.has(term));
+    if (meaningful.length) return meaningful.slice(0, 5);
+  }
+  return null;
+}
+
+function continuationGreetingReply(input: SuperBotInput): ShopAssistantReply | null {
+  if (!isSimpleGreeting(input.message)) return null;
+  const topic = continuationTopic(input);
+  if (!topic) return null;
+  return {
+    text: `👋 ¡Hola! ¿Quieres continuar con la consulta de ${productCatalogLabel(topic)}?`,
+    meta: { intent: "continuation", usedOllama: false },
+  };
+}
+
+function confirmedCatalogRequest(input: SuperBotInput) {
+  if (!/^(si|claro|dale|ok|okay|de acuerdo)([!. ]|$)/.test(normalizeAssistantText(input.message))) return null;
+  const wasOffered = (input.recentMessages ?? []).some((message) =>
+    message.role === "assistant" && /deseas que te envie el catalogo completo en pdf/i.test(normalizeAssistantText(message.text)),
+  );
+  if (!wasOffered) return null;
+  for (const message of [...(input.recentMessages ?? [])].reverse()) {
+    if (message.role !== "user") continue;
+    const request = parseCatalogRequest(message.text) ?? parseSecurityCameraPurchaseCatalogRequest(message.text);
+    if (request) return request;
+  }
+  return null;
 }
 
 function catalogPdfFallback(error: unknown): ShopAssistantReply {
@@ -213,26 +315,6 @@ function catalogPdfFallback(error: unknown): ShopAssistantReply {
 function relaxedNumericCatalogTerms(request: CatalogRequest) {
   const relaxedTerms = request.terms.filter((term) => !/^\d+(?:[.,]\d+)?w(?:h)?$/i.test(term));
   return relaxedTerms.length && relaxedTerms.length < request.terms.length ? relaxedTerms : null;
-}
-
-function displayCatalogTerm(term: string) {
-  const power = term.match(/^(\d+(?:[.,]\d+)?)(w|wh)$/i);
-  return power ? `${power[1]} ${power[2].toUpperCase()}` : term;
-}
-
-function catalogAlternativesReply(request: CatalogRequest, alternatives: ShopAssistantReply): ShopAssistantReply | null {
-  const products = (alternatives.products ?? []).slice(0, 5);
-  if (!products.length) return null;
-  const requested = request.terms.map(displayCatalogTerm).join(" ");
-  const priceLines = products
-    .map((product) => `• ${product.name.slice(0, 120)}: ${product.unitPrice}`)
-    .join("\n");
-  return {
-    ...alternatives,
-    products,
-    text: `No tenemos disponible una opción que cumpla exactamente con ${requested}. Te muestro alternativas verificadas de la misma línea:\n${priceLines}\n¿Deseas que un asesor confirme cuál se ajusta mejor a lo que necesitas?`,
-    meta: { intent: "catalog-alternatives", usedOllama: false },
-  };
 }
 
 function hasAnyIntent(text: string, terms: string[]) {
@@ -351,7 +433,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     // A request for the general catalogue has an explicitly approved greeting
     // and two navigation links. Letting a language model rewrite it could
     // remove either link or the required short greeting, so deliver it as-is.
-    if (visualReply.meta?.intent === "catalog-link" || visualReply.meta?.intent === "catalog-alternatives" || visualReply.meta?.intent === "warranty") return visualReply;
+    if (["catalog-link", "catalog-discovery", "catalog-pdf", "catalog-alternatives", "warranty", "continuation"].includes(visualReply.meta?.intent ?? "")) return visualReply;
     // Delivery pricing is deliberately assigned to a human adviser. A wording
     // model must not weaken or contradict that policy after the verified
     // catalog has found the requested product.
@@ -392,6 +474,9 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     // product cards or offers from this turn.
     if (isWarrantyQuestion(input.message)) return finalizeReply(input, warrantyReply());
 
+    const continuation = continuationGreetingReply(input);
+    if (continuation) return finalizeReply(input, continuation);
+
     // An affirmative reply to the bounded visual catalogue means “next page”,
     // not payment. The original search lives in trusted customer history and
     // shownProductCodes advances the page without relying on visible captions.
@@ -415,30 +500,33 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     // part idempotently and never selects just the first document.
     const catalogRequest = parseCatalogRequest(input.message)
       ?? parseSecurityCameraPurchaseCatalogRequest(input.message);
-    if (catalogRequest) {
+    const requestedPdf = confirmedCatalogRequest(input);
+    if (requestedPdf) {
       try {
-        return finalizeReply(input, catalogPdfReply(catalogRequest, await createCatalogPdfBundle(catalogRequest, {
+        return finalizeReply(input, catalogPdfReply(requestedPdf, await createCatalogPdfBundle(requestedPdf, {
           maxBytes: input.catalogPdfMaxBytes,
         })));
       } catch (error) {
-        // A measured request can be unavailable even when the family has
-        // other live products.  Show those grounded options instead of
-        // hiding the reason behind a generic PDF failure.
-        if (!(error instanceof CatalogPdfImageCoverageError) && !(error instanceof CatalogPdfProductCoverageError) && !(error instanceof CatalogPdfSizeLimitError)) {
-          const relaxedTerms = relaxedNumericCatalogTerms(catalogRequest);
-          if (relaxedTerms) {
-            try {
-              const alternatives = await getShopAssistantReply({ ...input, message: relaxedTerms.join(" ") });
-              const alternativeReply = catalogAlternativesReply(catalogRequest, alternatives);
-              if (alternativeReply) return finalizeReply(input, alternativeReply);
-            } catch {
-              // Preserve the original PDF fallback if an alternative lookup
-              // cannot be grounded in the live catalog.
-            }
-          }
-        }
         return finalizeReply(input, catalogPdfFallback(error));
       }
+    }
+    if (catalogRequest) {
+      let discovery = await getShopAssistantReply({ ...input, message: catalogRequest.terms.join(" ") });
+      let exactMatchUnavailable = false;
+      // Keep the prior useful behaviour for measured catalogues: when the
+      // exact wattage/capacity is not saleable, show grounded same-family
+      // options instead of a dead-end link.
+      if (!discovery.products?.length) {
+        const relaxedTerms = relaxedNumericCatalogTerms(catalogRequest);
+        if (relaxedTerms) {
+          const alternatives = await getShopAssistantReply({ ...input, message: relaxedTerms.join(" ") });
+          if (alternatives.products?.length) {
+            discovery = alternatives;
+            exactMatchUnavailable = true;
+          }
+        }
+      }
+      return finalizeReply(input, catalogDiscoveryReply(catalogRequest, discovery, exactMatchUnavailable));
     }
 
     if (isCatalogLinkRequest(input.message)) {

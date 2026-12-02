@@ -235,8 +235,9 @@ test("envía el enlace de la tienda ante solicitudes de catálogo y sus variante
     assert.equal(isCatalogLinkRequest(message), true, message);
 
     const reply = await answerSuperBot({ message });
-    assert.match(reply.text, /https:\/\/tiendavirtualsuper\.com\//);
-    assert.equal(reply.quickActions?.[0]?.href, "https://tiendavirtualsuper.com/");
+    assert.match(reply.text, /https:\/\/catalogos\.tiendasuperperu\.com\//);
+    assert.match(reply.text, /https:\/\/chat\.whatsapp\.com\/DzC3uepgwGE5vrdMtDpPpF/);
+    assert.equal(reply.quickActions?.[0]?.href, "https://catalogos.tiendasuperperu.com/");
     assert.equal(reply.meta?.intent, "catalog-link");
   }
 });
@@ -370,7 +371,7 @@ test("continúa una búsqueda de JBL con nuevas tarjetas y no mezcla captions an
   assert.ok(reply.text.trim());
 });
 
-test("envía cinco recomendaciones verificadas y acciones para continuar o pedir el catálogo", async () => {
+test("envía tres recomendaciones verificadas y acciones para continuar o pedir el catálogo", async () => {
   const speakers = Array.from({ length: 7 }, (_, index) => ({
     ...products[0],
     id: `recommendation-speaker-${index + 1}`,
@@ -390,9 +391,9 @@ test("envía cinco recomendaciones verificadas y acciones para continuar o pedir
 
   const reply = await assistant({ message: "Busco parlantes JBL" });
 
-  assert.equal(reply.products?.length, 5);
-  assert.deepEqual(reply.products?.map((product) => product.code), ["JBL-R1", "JBL-R2", "JBL-R3", "JBL-R4", "JBL-R5"]);
-  assert.equal(reply.text, "Tenemos 7 productos JBL en stock. ¿Quieres ver el catálogo completo?");
+  assert.equal(reply.products?.length, 3);
+  assert.deepEqual(reply.products?.map((product) => product.code), ["JBL-R1", "JBL-R2", "JBL-R3"]);
+  assert.equal(reply.text, "Tenemos 7 productos JBL en stock. Te comparto 3 opciones referenciales. ¿Deseas ver el catálogo completo?");
   assert.deepEqual(reply.channelActions, [
     { kind: "show-more", label: "Ver más opciones", message: "Muéstrame más opciones" },
     { kind: "request-catalog", label: "Solicitar catálogo", message: "Quiero catálogo de parlantes jbl" },
@@ -412,9 +413,9 @@ test("mantiene la intersección de categoría y marca sin contaminar audífonos 
   }));
 
   const reply = await assistant({ message: "Hola, ¿tienen parlantes JBL?" });
-  assert.equal(reply.products?.length, 5);
+  assert.equal(reply.products?.length, 3);
   assert.ok(reply.products?.every((product) => /parlante/i.test(product.name)));
-  assert.equal(reply.text, "Tenemos 6 productos JBL en stock. ¿Quieres ver el catálogo completo?");
+  assert.equal(reply.text, "Tenemos 6 productos JBL en stock. Te comparto 3 opciones referenciales. ¿Deseas ver el catálogo completo?");
 });
 
 test("mantiene líneas de compra independientes tras un PDF y abre una nueva búsqueda con también", async () => {
@@ -442,9 +443,9 @@ test("mantiene líneas de compra independientes tras un PDF y abre una nueva bú
   ];
 
   const fanReply = await assistant({ message: "busco también ventiladores", recentMessages: afterPdf });
-  assert.equal(fanReply.products?.length, 5);
+  assert.equal(fanReply.products?.length, 3);
   assert.ok(fanReply.products?.every((product) => /ventilador|fan/i.test(product.name)));
-  assert.equal(fanReply.text, "Tenemos 6 productos en stock. ¿Quieres ver el catálogo completo?");
+  assert.equal(fanReply.text, "Tenemos 6 productos en stock. Te comparto 3 opciones referenciales. ¿Deseas ver el catálogo completo?");
 
   const rawState = deriveConversationProductState(
     [...afterPdf, { role: "user", text: "busco también ventiladores" }, { role: "assistant", text: fanReply.text }],
@@ -476,7 +477,7 @@ test("recupera masajeadores por plural y por frase natural sin resultados no sus
 
   for (const message of ["¿tiene masajeadores?", "¿tiene máquinas para hacer masajes?"]) {
     const reply = await assistant({ message });
-    assert.equal(reply.products?.length, 5, message);
+    assert.equal(reply.products?.length, 3, message);
     assert.ok(reply.products?.every((product) => /masaje|cuidado/i.test(`${product.name} ${product.description}`)), message);
   }
 });

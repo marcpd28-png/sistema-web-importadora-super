@@ -21,6 +21,7 @@ class FakeChatbot:
         self.sent = []
         self.uploaded = []
         self.handoffs = []
+        self.resumptions = []
         self.bot_enabled = True
         self.channel = bridge_module.CHANNEL
         self.list_message_calls = 0
@@ -48,6 +49,10 @@ class FakeChatbot:
     def disable_bot(self, conversation_id, key):
         self.handoffs.append((conversation_id, key))
         self.bot_enabled = False
+
+    def enable_bot(self, conversation_id, key):
+        self.resumptions.append((conversation_id, key))
+        self.bot_enabled = True
 
     def download_image_attachment(self, attachment):
         return self.image_data_url if attachment.get("id") == "image-1" else None
@@ -104,7 +109,7 @@ class BridgeTests(unittest.TestCase):
         self.bridge.process_due()
         self.assertEqual(len(self.superbot.calls), 1)
 
-    def test_visual_reply_sends_photos_then_a_single_short_closing_question(self):
+    def test_visual_reply_preserves_verified_catalog_text_after_photos(self):
         self.superbot.reply_value = {
             "text": "Texto de catálogo que no debe repetirse debajo de fotos.",
             "products": [
@@ -116,7 +121,7 @@ class BridgeTests(unittest.TestCase):
         self.clock[0] += 4
         self.bridge.process_due()
         self.assertEqual([row[0] for row in self.chatbot.sent], ["media", "media", "text"])
-        self.assertEqual(self.chatbot.sent[-1][3], "¿Cuál de estas opciones te interesa?")
+        self.assertEqual(self.chatbot.sent[-1][3], "Texto de catálogo que no debe repetirse debajo de fotos.")
         self.assertEqual(self.chatbot.uploaded, [
             "https://tiendavirtualsuper.com/api/telegram/product-image/A1",
             "https://tiendavirtualsuper.com/api/telegram/product-image/A2",
@@ -185,6 +190,23 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.superbot.calls, [])
         states = self.bridge.db.execute("SELECT DISTINCT state FROM inbound_events").fetchall()
         self.assertEqual(states, [("paused",)])
+
+    def test_customer_returning_after_a_day_reactivates_the_bot_and_keeps_history(self):
+        self.bridge.poll_once()
+        self.clock[0] += 4
+        self.bridge.process_due()
+        self.chatbot.bot_enabled = False
+        self.chatbot.messages.append({
+            "id": "tomorrow", "sourceId": "tomorrow", "contactInboxId": "contact-1", "senderType": "contact",
+            "messageType": "incoming", "text": "Hola", "createdAt": "2026-11-06T12:00:02Z", "attachments": [],
+        })
+        self.clock[0] += bridge_module.REACTIVATE_AFTER_IDLE_SECONDS + 1
+        self.bridge.poll_once()
+        self.clock[0] += 4
+        self.bridge.process_due()
+        self.assertEqual(len(self.chatbot.resumptions), 1)
+        self.assertEqual(self.superbot.calls[-1]["message"], "Hola")
+        self.assertIn("Busco cargadores", [item["text"] for item in self.superbot.calls[-1]["recentMessages"]])
 
     def test_unresolved_reply_pauses_the_provider_without_sending_a_fallback(self):
         self.superbot.reply_value = {

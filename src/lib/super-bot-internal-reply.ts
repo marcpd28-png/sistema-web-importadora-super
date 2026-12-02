@@ -40,7 +40,7 @@ const inputSchema = z.object({
   recentMessages: z.array(z.object({
     role: z.enum(["assistant", "user"]),
     text: z.string().trim().max(4_000),
-  })).max(6).optional(),
+  })).max(12).optional(),
   // The channel adapter supplies this only after a visual product card was
   // delivered successfully. It lets a follow-up ask for the next page rather
   // than repeating the same images.

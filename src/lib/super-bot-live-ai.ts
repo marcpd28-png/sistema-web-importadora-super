@@ -10,7 +10,7 @@ import type { ShopAssistantProductCard, ShopAssistantReply } from "./shop-assist
 export const DEFAULT_SUPER_BOT_LIVE_MODEL = "gpt-6.1-sol";
 
 const DEFAULT_TIMEOUT_MS = 8_000;
-const MAX_RECENT_MESSAGES = 6;
+const MAX_RECENT_MESSAGES = 12;
 const MAX_RECENT_MESSAGE_LENGTH = 600;
 const MAX_REPLY_LENGTH = 280;
 const MAX_SELECTED_PRODUCTS = 5;

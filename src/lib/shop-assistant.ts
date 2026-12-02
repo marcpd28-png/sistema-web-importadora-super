@@ -33,7 +33,9 @@ import {
 } from "@/lib/conversation-product-state";
 
 /** The highest card count supported by the configured conversational package. */
-const MAX_PRODUCTS = 5;
+/** Three images are the concise, mobile-friendly product preview. Customers
+ * receive a direct filtered-store link for every matching item. */
+const MAX_PRODUCTS = 3;
 const MAX_SEARCH_CANDIDATES = 80;
 const STOPWORDS = new Set([
   "a",
@@ -1856,10 +1858,13 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
         );
 
         const requestedBrand = requestedBrandLabel(resultQuery, sortedProducts);
+        const shouldOfferFullCatalog = !budget && !quantity && sortedProducts.length > visibleProducts.length;
         const visualCountText = !budget && !quantity
           ? wantsNextOptions
             ? `Aquí van ${visibleProducts.length} más. ¿Quieres ver el siguiente lote?`
-            : `Tenemos ${sortedProducts.length} productos${requestedBrand ? ` ${requestedBrand}` : ""} en stock. ¿Quieres ver el catálogo completo?`
+            : shouldOfferFullCatalog
+              ? `Tenemos ${sortedProducts.length} productos${requestedBrand ? ` ${requestedBrand}` : ""} en stock. Te comparto ${visibleProducts.length} opciones referenciales. ¿Deseas ver el catálogo completo?`
+              : `Estas son las ${visibleProducts.length} opciones disponibles.`
           : null;
         return {
           text: `${visualCountText ?? (broadenedFocus
