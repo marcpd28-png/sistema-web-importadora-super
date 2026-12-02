@@ -389,13 +389,13 @@ function serviceReply(message: string, messengerUrl: string): ShopAssistantReply
 function pendingAdvisorReply(intent: "attachment-human-assistance" | "human-assistance"): ShopAssistantReply {
   const attachment = intent === "attachment-human-assistance";
   return {
-    // Never leave a customer in silence just because the automated catalogue
-    // cannot safely answer. The channel delivers this clear acknowledgement,
-    // then durably transfers ownership to an adviser.
+    // Keep Super Bot active after a safe fallback. A customer who sends a
+    // second detail must never be stranded merely because one prior turn was
+    // unclear or asked for an adviser; a human can still answer in parallel.
     text: attachment
-      ? "📩 Recibí tu archivo o imagen. Un asesor lo revisará para ayudarte con precisión en breve."
-      : "👤 Recibí tu consulta. Un asesor continuará la atención contigo en breve. Si deseas, indícame el producto, modelo o envíame una foto.",
-    meta: { intent, usedOllama: false, handoffAfterReply: true },
+      ? "📩 Recibí tu archivo o imagen. Puedo ayudarte a ubicarlo; si deseas, indícame el nombre, modelo o qué detalle necesitas confirmar."
+      : "👤 Claro, también puedo ayudarte por aquí mientras un asesor revisa tu consulta. Indícame el producto, modelo o envíame una foto.",
+    meta: { intent, usedOllama: false },
   };
 }
 

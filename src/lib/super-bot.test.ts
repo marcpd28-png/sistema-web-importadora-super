@@ -376,19 +376,19 @@ test("al interesarse por un producto informa pagos y entrega a un asesor", async
   assert.equal(reply.meta?.intent, "payment");
 });
 
-test("una consulta sin coincidencia recibe acuse antes de derivarse a un asesor", async () => {
+test("una consulta sin coincidencia recibe acuse sin detener la automatización", async () => {
   const answer = createSuperBotService({
     answerShopAssistant: async () => ({ text: "" }),
   });
 
   const reply = await answer({ message: "busco algo rarisimo" });
 
-  assert.match(reply.text, /recibí tu consulta.*asesor continuará/i);
+  assert.match(reply.text, /también puedo ayudarte por aquí/i);
   assert.equal(reply.meta?.intent, "human-assistance");
-  assert.equal(reply.meta?.handoffAfterReply, true);
+  assert.equal(reply.meta?.handoffAfterReply, undefined);
 });
 
-test("una imagen sin texto recibe acuse antes de pasar a Pendientes", async () => {
+test("una imagen sin texto recibe acuse sin pausar Super Bot", async () => {
   const answer = createSuperBotService({
     answerShopAssistant: async () => {
       throw new Error("Una imagen sin texto no debe buscar ni cotizar productos.");
@@ -400,7 +400,7 @@ test("una imagen sin texto recibe acuse antes de pasar a Pendientes", async () =
 
   assert.match(reply.text, /recibí tu archivo o imagen/i);
   assert.equal(reply.meta?.intent, "attachment-human-assistance");
-  assert.equal(reply.meta?.handoffAfterReply, true);
+  assert.equal(reply.meta?.handoffAfterReply, undefined);
   assert.equal(reply.quickActions, undefined);
 });
 
@@ -430,16 +430,16 @@ test("una imagen validada identifica solo una tarjeta verificada del catálogo",
   assert.match(reply.text, /identifiqué parlante jbl go 4/i);
 });
 
-test("una petición explícita de asesor recibe acuse antes de derivarse", async () => {
+test("una petición explícita de asesor mantiene activa la automatización", async () => {
   const answer = createSuperBotService({
     answerShopAssistant: async () => ({ text: "" }),
   });
 
   const reply = await answer({ message: "quiero hablar con un asesor" });
 
-  assert.match(reply.text, /recibí tu consulta.*asesor continuará/i);
+  assert.match(reply.text, /también puedo ayudarte por aquí/i);
   assert.equal(reply.meta?.intent, "human-assistance");
-  assert.equal(reply.meta?.handoffAfterReply, true);
+  assert.equal(reply.meta?.handoffAfterReply, undefined);
 });
 
 test("entrega el estado confiable de primer contacto y la respuesta verificada al compositor en vivo", async () => {
