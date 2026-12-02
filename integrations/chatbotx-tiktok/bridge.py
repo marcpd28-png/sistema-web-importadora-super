@@ -210,7 +210,19 @@ class ChatbotXApi:
         conversations: list[dict[str, Any]] = []
         cursor: str | None = None
         for _ in range(self.max_conversation_pages):
-            query = {"channel": CHANNEL, "botCategory": "all", "perPage": "50"}
+            # ChatbotX may retain thousands of old conversations. The bridge
+            # only owns conversations where automation is currently enabled;
+            # querying paused human-handoff threads ahead of those active
+            # conversations can push a brand-new customer message off the
+            # first page and leave it unseen. The API orders this filtered
+            # feed by latest activity, so every active incoming turn reaches
+            # the 3-second response queue regardless of the chat's age.
+            query = {
+                "channel": CHANNEL,
+                "botCategory": "all",
+                "botEnabled": "true",
+                "perPage": "50",
+            }
             if cursor:
                 query["cursor"] = cursor
             status, _, payload = self._request("GET", "/conversations?" + urllib.parse.urlencode(query))

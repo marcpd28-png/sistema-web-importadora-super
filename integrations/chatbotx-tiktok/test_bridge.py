@@ -71,6 +71,15 @@ class FakeSuperBot:
         return 200, {}, {"reply": self.reply_value}
 
 
+class RecordingTransport:
+    def __init__(self):
+        self.urls = []
+
+    def request(self, _method, url, _headers=None, _body=None, _timeout=30):
+        self.urls.append(url)
+        return bridge_module.HttpResponse(200, {}, b'{"data": [], "nextCursor": null}')
+
+
 class BridgeTests(unittest.TestCase):
     def setUp(self):
         # 2026-11-05T12:00:01Z, immediately after the fixture's last turn.
@@ -84,6 +93,14 @@ class BridgeTests(unittest.TestCase):
     def tearDown(self):
         self.bridge.close()
         self.temp.cleanup()
+
+    def test_active_conversation_feed_excludes_paused_human_handoffs(self):
+        transport = RecordingTransport()
+        api = bridge_module.ChatbotXApi("https://chatbot.test/api", "token", transport=transport)
+
+        self.assertEqual(api.list_conversations(), [])
+        self.assertIn("channel=tiktok", transport.urls[0])
+        self.assertIn("botEnabled=true", transport.urls[0])
 
     def test_batches_customer_messages_once_and_preserves_first_contact(self):
         self.bridge.poll_once()
