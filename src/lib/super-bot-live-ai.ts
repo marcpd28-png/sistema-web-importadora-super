@@ -104,9 +104,13 @@ function productFacts(product: ShopAssistantProductCard) {
     name: product.name,
     description: product.description ?? null,
     technicalSpecs: product.technicalSpecs ?? null,
+    specifications: product.specifications ?? [],
     unitPrice: product.unitPrice,
     wholesalePrice: product.wholesalePrice,
     wholesaleMinQty: product.wholesaleMinQty,
+    boxPrice: product.boxPrice ?? null,
+    unitsPerBox: product.unitsPerBox,
+    stockUnits: product.stockUnits,
     availability: product.availabilityLabel,
   };
 }

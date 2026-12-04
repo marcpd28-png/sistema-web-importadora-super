@@ -39,11 +39,12 @@ test("solo acepta el ID que el modelo escogió dentro de candidatos del catálog
       return [candidate];
     },
     getCurrencySymbol: async () => "S/",
+    refreshCandidate: async () => candidate,
     fetchImpl: (async (_url, init) => {
       requests.push(init!);
       return requests.length === 1
         ? response({ codes: ["JBL-GO4"], searchTerms: ["parlante jbl"] })
-        : response({ productId: "p-jbl-speaker", confidence: 0.93 });
+        : response({ productId: "p-jbl-speaker", confidence: 0.93, ambiguous: false, evidence: "visible_code" });
     }) as typeof fetch,
   });
 
@@ -68,7 +69,7 @@ test("una coincidencia de baja confianza no entrega una tarjeta", async () => {
     findCandidates: async () => [candidate],
     fetchImpl: (async () => response(++calls === 1
       ? { codes: ["JBL-GO4"], searchTerms: ["parlante"] }
-      : { productId: "producto-inventado", confidence: 0.98 })) as typeof fetch,
+      : { productId: "producto-inventado", confidence: 0.98, ambiguous: false, evidence: "none" })) as typeof fetch,
   });
 
   assert.equal(result.status, "unmatched");
@@ -79,7 +80,7 @@ test("una coincidencia de baja confianza no entrega una tarjeta", async () => {
   assert.doesNotMatch(fallback, /código|codigo/i);
 });
 
-test("una coincidencia visual clara evita depender de OCR o del proveedor", async () => {
+test("un hash cercano no confirma la identidad sin evidencia del modelo", async () => {
   const bytes = await sharp({
     create: { width: 18, height: 12, channels: 3, background: "white" },
   })
@@ -105,9 +106,8 @@ test("una coincidencia visual clara evita depender de OCR o del proveedor", asyn
     getCurrencySymbol: async () => "S/",
   });
 
-  assert.equal(result.status, "matched");
-  assert.equal(result.product?.code, "JBL-GO4");
-  assert.equal(result.productIsSellable, true);
-  assert.equal(result.confidence, 0.89);
+  assert.equal(result.status, "unavailable");
+  assert.equal(result.product, undefined);
+  assert.equal(result.reason, "not_configured");
   assert.equal(providerCalls, 0);
 });

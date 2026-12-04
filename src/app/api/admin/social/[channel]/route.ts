@@ -1,3 +1,5 @@
+import { socialAttachmentIndex, socialAttachmentScope } from "@/lib/social-attachment-index";
+import { queueOwners, markQueueHumanReply } from "@/lib/social-advisor-queue";
 import { NextRequest, NextResponse } from "next/server";
 import { getMessagingOwnerSession } from "@/lib/auth";
 import { dedupeSocialMessages, enableSocialBot, parseSocialChannel, refreshSocialConversationProfiles, socialConversationDisplayName, socialRequest, socialConversation, socialConnectionStatus, safeSocialMessage, sendSocialReply, SocialInboxError, type SocialPage, type SocialConversation, type SocialMessage } from "@/lib/social-inbox";
@@ -35,7 +37,9 @@ export async function GET(request: NextRequest, context: Context) {
     if (cursor) { if (cursor.length > 2000) throw new SocialInboxError("Cursor no válido.", 400); query.set("cursor", cursor); }
     if (id) {
       const { conversation, inbox } = await socialConversation(id, channel);
+      const mediaObservedAt = Date.now();
       const page = await socialRequest<SocialPage<SocialMessage>>(`/conversations/${id}/messages?${query}`);
+      socialAttachmentIndex.remember(socialAttachmentScope(channel), id, inbox.id, page.data, mediaObservedAt);
       const channelMessages = page.data.filter(m => m.contactInboxId === inbox.id);
       return NextResponse.json({ ...page, data: dedupeSocialMessages(channelMessages).map(message => safeSocialMessage(message, { channel, conversationId: id })), botEnabled: conversation.botEnabled }, { headers: { "Cache-Control": "no-store" } });
     }
@@ -52,14 +56,15 @@ export async function GET(request: NextRequest, context: Context) {
     // "Cliente" by the provider. Refresh only those Messenger profiles; the
     // adapter applies its own cooldown and the helper caps concurrent calls.
     const conversations = await refreshSocialConversationProfiles(page.data, channel);
+    const owners = channel === "messenger" ? await queueOwners(conversations.map(c=>c.id)) : new Map<string,string>();
     // Only expose display fields, never provider auth or contact attributes.
     return NextResponse.json({ data: conversations
       .filter(c => c.contactInboxes.some(i => i.channel === channel))
       // A disabled ChatbotX conversation is a durable human handoff. Keep it
       // out of the active inbox until an adviser intentionally reactivates it.
-      .filter(c => view === "pending" ? !c.botEnabled : c.botEnabled)
+      .filter(c => view === "pending" ? !c.botEnabled : true)
       .map(c => ({
-      id: c.id, name: socialConversationDisplayName(c, channel), botEnabled: c.botEnabled,
+      id: c.id, assignedAdvisorName: owners.get(c.id) || null, name: socialConversationDisplayName(c, channel), botEnabled: c.botEnabled,
       preview: c.messages?.find(m => c.contactInboxes.some(i => i.channel === channel && i.id === m.contactInboxId))?.text || "Conversación",
     })), nextCursor: page.nextCursor }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return failure(error); }
@@ -79,6 +84,7 @@ export async function POST(request: NextRequest, context: Context) {
     if (!parsed.success) return NextResponse.json({ error: "Escribe hasta 1000 caracteres o adjunta un archivo." }, { status: 400 });
     const { conversationId, text, requestId, mediaFileId } = parsed.data;
     const message = await sendSocialReply(channel, conversationId, text, requestId, mediaFileId);
+    if (channel === "messenger") await markQueueHumanReply(conversationId, text);
     return NextResponse.json({ message });
   } catch (error) { return failure(error); }
 }

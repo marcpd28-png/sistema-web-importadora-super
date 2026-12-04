@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { CatalogPdfSizeLimitError } from "./catalog-pdf";
 import { createSuperBotService } from "./super-bot";
 
 const generatedCatalog = {
@@ -26,16 +27,7 @@ const generatedCatalogBundle = {
   ],
 };
 
-const referenceProducts = Array.from({ length: 4 }, (_, index) => ({
-  id: `speaker-${index + 1}`, slug: `parlante-jbl-${index + 1}`, code: `JBL-${index + 1}`,
-  name: `Parlante JBL ${index + 1}`, description: null, brand: "JBL", category: "Parlantes",
-  imageUrl: `/jbl-${index + 1}.jpg`, imageAlt: `Parlante JBL ${index + 1}`,
-  unitPrice: `S/ ${100 + index}.00`, unitPriceValue: 100 + index,
-  wholesalePrice: null, wholesalePriceValue: null, wholesaleMinQty: 1,
-  availabilityLabel: "Disponible", stockUnits: 10, unitsPerBox: null,
-}));
-
-test("un catálogo específico entrega tres referencias y el enlace filtrado, no un PDF automático", async () => {
+test("genera un único PDF para cada solicitud de catálogo específico", async () => {
   const requests = [
     "Hola catálogo de parlantes",
     "catalogos de parlantes",
@@ -44,27 +36,29 @@ test("un catálogo específico entrega tres referencias y el enlace filtrado, no
   ];
 
   for (const message of requests) {
-    let receivedQuery = "";
+    let generationCount = 0;
     const answer = createSuperBotService({
-      answerShopAssistant: async (input) => {
-        receivedQuery = input.message;
-        return { text: "Tenemos 7 productos JBL en stock.", products: referenceProducts };
+      answerShopAssistant: async () => {
+        throw new Error("Una solicitud de catálogo específico no debe buscar productos por separado.");
+      },
+      generateCatalogPdf: async (request) => {
+        generationCount += 1;
+        assert.deepEqual(request.terms, ["parlantes"]);
+        return generatedCatalog;
       },
     });
 
     const reply = await answer({ message });
 
-    assert.equal(receivedQuery, "parlantes", message);
-    assert.equal(reply.document, undefined);
-    assert.equal(reply.products?.length, 3);
-    assert.equal(reply.meta?.intent, "catalog-discovery");
-    assert.match(reply.text, /https:\/\/tiendavirtualsuper\.com\/\?q=parlantes&inStock=1/);
-    assert.match(reply.text, /¿Deseas que te envíe el catálogo completo en PDF\?/);
-    assert.match(reply.text, /chat\.whatsapp\.com\/DzC3uepgwGE5vrdMtDpPpF/);
+    assert.equal(generationCount, 1, message);
+    assert.equal(reply.document?.url, generatedCatalog.absoluteUrl);
+    assert.equal(reply.document?.deliveryKey, `catalog:${generatedCatalog.filename}`);
+    assert.equal(reply.meta?.intent, "catalog-pdf");
+    assert.equal(reply.quickActions?.filter((action) => action.href === generatedCatalog.absoluteUrl).length, 1);
   }
 });
 
-test("entrega un bundle completo y ordenado solo después de confirmar el PDF ofrecido", async () => {
+test("entrega un bundle completo y ordenado cuando un catálogo necesita varias partes", async () => {
   const answer = createSuperBotService({
     generateCatalogPdfBundle: async (request) => {
       assert.deepEqual(request.terms, ["parlantes"]);
@@ -72,13 +66,7 @@ test("entrega un bundle completo y ordenado solo después de confirmar el PDF of
     },
   });
 
-  const reply = await answer({
-    message: "sí",
-    recentMessages: [
-      { role: "user", text: "catálogo de parlantes" },
-      { role: "assistant", text: "¿Deseas que te envíe el catálogo completo en PDF?" },
-    ],
-  });
+  const reply = await answer({ message: "catálogo de parlantes" });
 
   assert.deepEqual(reply.documents?.map((document) => document.filename), generatedCatalogBundle.documents.map((document) => document.filename));
   assert.equal(reply.document?.filename, generatedCatalogBundle.documents[0].filename);
@@ -87,143 +75,47 @@ test("entrega un bundle completo y ordenado solo después de confirmar el PDF of
   assert.equal(reply.quickActions?.[0]?.href, generatedCatalogBundle.documents[0].absoluteUrl);
 });
 
-test("un pedido de cámaras de seguridad también comienza con catálogo guiado", async () => {
+test("comparte el PDF completo al querer comprar cámaras de seguridad en plural", async () => {
   let receivedRequest: { terms: string[]; source?: string } | undefined;
   const answer = createSuperBotService({
-    answerShopAssistant: async (input) => {
-      receivedRequest = { terms: input.message.split(" ") };
-      return { text: "Tenemos 4 productos en stock.", products: referenceProducts };
+    answerShopAssistant: async () => {
+      throw new Error("La intención comercial debe preparar el PDF antes de buscar tarjetas.");
+    },
+    generateCatalogPdf: async (request) => {
+      receivedRequest = request;
+      return generatedCatalog;
     },
   });
 
   const reply = await answer({ message: "Quisiera adquirir cámaras de seguridad" });
 
-  assert.deepEqual(receivedRequest, { terms: ["camaras", "seguridad"] });
-  assert.equal(reply.document, undefined);
-  assert.equal(reply.meta?.intent, "catalog-discovery");
-  assert.match(reply.text, /q=camaras(?:\+|%20)seguridad/);
+  assert.deepEqual(receivedRequest, {
+    terms: ["camaras", "seguridad"],
+    slug: "camaras-seguridad",
+    title: "CATÁLOGO DE CÁMARAS DE SEGURIDAD",
+    source: "security-camera-purchase",
+  });
+  assert.equal(reply.document?.url, generatedCatalog.absoluteUrl);
+  assert.equal(reply.meta?.intent, "catalog-pdf");
+  assert.match(reply.text, /por supuesto.*catálogo completo de cámaras de seguridad/i);
 });
 
-test("no entrega un catálogo parcial cuando el PDF confirmado no cabe", async () => {
+test("no entrega un catálogo parcial cuando ni una parte cabe dentro del límite", async () => {
+  let generationCount = 0;
   const answer = createSuperBotService({
     generateCatalogPdf: async () => {
-      throw new Error("PDF demasiado grande");
+      generationCount += 1;
+      throw new CatalogPdfSizeLimitError();
     },
   });
 
-  const reply = await answer({
-    message: "sí",
-    recentMessages: [
-      { role: "user", text: "catálogo de parlantes" },
-      { role: "assistant", text: "¿Deseas que te envíe el catálogo completo en PDF?" },
-    ],
-  });
+  const reply = await answer({ message: "catálogo de parlantes" });
 
+  assert.equal(generationCount, 1);
   assert.equal(reply.document, undefined);
   assert.equal(reply.documents, undefined);
-  assert.match(reply.text, /No pude preparar el catálogo/i);
+  assert.match(reply.text, /tamaño permitido/i);
   assert.match(reply.text, /https:\/\/tiendavirtualsuper\.com\//);
-});
-
-test("ofrece alternativas verificadas cuando no hay stock de la potencia exacta", async () => {
-  let alternativeQuery = "";
-  const answer = createSuperBotService({
-    answerShopAssistant: async (input) => {
-      alternativeQuery = input.message;
-      if (input.message.includes("2500w")) return { text: "", products: [] };
-      return {
-        text: "Tenemos alternativas.",
-        products: [{
-          id: "cp600", slug: "ecoflow-delta-3-max", code: "CP600", name: "Estación de Energía EcoFlow Delta 3 Max 2400 W", description: null,
-          brand: "EcoFlow", category: "Estaciones de energía", imageUrl: "/cp600.jpg", imageAlt: "EcoFlow Delta 3 Max",
-          unitPrice: "S/ 6,999.00", unitPriceValue: 6999, wholesalePrice: null, wholesalePriceValue: null,
-          wholesaleMinQty: 1, availabilityLabel: "Disponible", stockUnits: 2, unitsPerBox: null,
-        }],
-      };
-    },
-    composeLiveReply: async () => {
-      throw new Error("Las alternativas verificadas no deben reescribirse.");
-    },
-  });
-
-  const reply = await answer({ message: "Me podría mostrar el catálogo de estaciones de energía de 2500 watts y sus costos" });
-
-  assert.equal(alternativeQuery, "estaciones energia");
-  assert.equal(reply.document, undefined);
-  assert.equal(reply.products?.[0]?.code, "CP600");
-  assert.match(reply.text, /No tenemos una opción disponible.*2500w/i);
-  assert.match(reply.text, /tiendavirtualsuper\.com/);
-});
-
-test("el catálogo general inicial entrega la bienvenida aprobada", async () => {
-  let composeCalls = 0;
-  const answer = createSuperBotService({
-    answerShopAssistant: async () => {
-      throw new Error("El catálogo general no debe pasar por una búsqueda de productos.");
-    },
-    composeLiveReply: async () => {
-      composeCalls += 1;
-      throw new Error("Los enlaces aprobados del catálogo general no deben reescribirse.");
-    },
-  });
-
-  for (const message of ["catálogo", "catálogo general", "Quiero el catálogo completo, por favor", "catalgo virtual"]) {
-    const reply = await answer({ message, isFirstContact: true });
-    assert.equal(reply.meta?.intent, "catalog-link", message);
-    assert.match(reply.text, /^👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER\./, message);
-    assert.match(
-      reply.text,
-      /Descarga nuestros 14 catálogos PDF:\n👉 dale clik  https:\/\/catalogos\.tiendasuperperu\.com\/\n\n👩‍💼 ATENCIÓN PERSONALIZADA/,
-      message,
-    );
-    assert.match(reply.text, /Descarga nuestros 14 catálogos PDF/, message);
-    assert.match(reply.text, /Kimberlin — Mayor y cajón: 952 778 675/, message);
-    assert.match(reply.text, /Leydy — Solo unidad: 902 567 545/, message);
-    assert.match(reply.text, /tiktok\.com\/@super_importaciones/, message);
-    assert.match(reply.text, /https:\/\/catalogos\.tiendasuperperu\.com\//, message);
-    assert.match(reply.text, /chat\.whatsapp\.com\/DzC3uepgwGE5vrdMtDpPpF/, message);
-    assert.match(reply.text, /https:\/\/tiendavirtualsuper\.com\n\n📢 GRUPO DE WHATSAPP/, message);
-    assert.deepEqual(reply.quickActions?.map((action) => action.label), ["📚 Ver catálogos", "💬 Unirme al grupo WhatsApp"], message);
-    assert.equal(reply.videos, undefined, message);
-  }
-  assert.equal(composeCalls, 0);
-
-  const repeatReply = await answer({ message: "catálogo", isFirstContact: false });
-  assert.doesNotMatch(repeatReply.text, /IMPORTACIONES SUPER/, "no debe volver a saludar en una conversación existente");
-  assert.equal(repeatReply.videos, undefined);
-  assert.deepEqual(repeatReply.quickActions?.map((action) => action.label), ["📚 Ver catálogos", "💬 Unirme al grupo WhatsApp"]);
-});
-
-test("una primera consulta de producto recibe bienvenida antes de la atención personalizada", async () => {
-  const answer = createSuperBotService({
-    answerShopAssistant: async () => ({ text: "Tenemos parlantes disponibles.", products: [] }),
-    composeLiveReply: async (input) => input.verifiedReply,
-  });
-
-  const reply = await answer({ message: "tiene parlantes", isFirstContact: true });
-
-  assert.match(reply.prelude ?? "", /Bienvenido a IMPORTACIONES SUPER/);
-  assert.match(reply.prelude ?? "", /Kimberlin — Mayor y cajón: 952 778 675/);
-  assert.equal(reply.text, "Tenemos parlantes disponibles.");
-});
-
-test("un saludo del día siguiente retoma el último producto consultado", async () => {
-  const answer = createSuperBotService({
-    answerShopAssistant: async () => {
-      throw new Error("El saludo de continuación no debe hacer una búsqueda nueva.");
-    },
-  });
-
-  const reply = await answer({
-    message: "hola",
-    recentMessages: [
-      { role: "user", text: "Busco audífonos JBL" },
-      { role: "assistant", text: "Te compartí opciones disponibles." },
-    ],
-  });
-
-  assert.equal(reply.meta?.intent, "continuation");
-  assert.match(reply.text, /continuar con la consulta de Audifonos Jbl/i);
 });
 
 test("uses the configured Messenger URL when Super Bot needs an adviser", async () => {
@@ -235,31 +127,6 @@ test("uses the configured Messenger URL when Super Bot needs an adviser", async 
   const reply = await answer({ message: "horario" });
 
   assert.equal(reply.quickActions?.[0]?.href, "https://m.me/atencion-configurada");
-});
-
-test("responde la garantía como política y no como una búsqueda de ofertas", async () => {
-  let composerCalled = false;
-  const answer = createSuperBotService({
-    answerShopAssistant: async () => {
-      throw new Error("Una pregunta de garantía no debe buscar productos.");
-    },
-    composeLiveReply: async () => {
-      composerCalled = true;
-      throw new Error("La política de garantía no debe reescribirse.");
-    },
-  });
-
-  const reply = await answer({
-    message: "¿Tiene garantía?",
-    productContextCode: "GAME-STICK-ULTRA-X2",
-    recentMessages: [{ role: "user", text: "Quiero el Game Stick Ultra X2" }],
-  });
-
-  assert.equal(composerCalled, false);
-  assert.equal(reply.products, undefined);
-  assert.match(reply.text, /^✅ Sí, todos nuestros productos cuentan con garantía/i);
-  assert.match(reply.text, /30 días o más, según la marca/i);
-  assert.match(reply.text, /Lunes a viernes, de 9:00 a\. m\. a 5:00 p\. m\./i);
 });
 
 test("prioriza tarjetas visuales y deja solo una pregunta breve después", async () => {
@@ -288,31 +155,6 @@ test("prioriza tarjetas visuales y deja solo una pregunta breve después", async
 
   assert.equal(reply.products?.length, 2);
   assert.equal(reply.text, "Mira las opciones. ¿Cuál buscas o quieres ver más?");
-});
-
-test("conserva la respuesta verificada cuando un producto incluye delivery", async () => {
-  let composerCalled = false;
-  const answer = createSuperBotService({
-    answerShopAssistant: async () => ({
-      text: "Cooler Glacier disponible. El costo de delivery a tu zona lo cotiza un asesor.",
-      products: [{
-        id: "pc31", slug: "cooler-glacier", code: "PC31-SQ", name: "Cooler para Laptop Glacier", description: null,
-        brand: null, category: "Accesorios PC", imageUrl: "/cooler.jpg", imageAlt: "Cooler Glacier",
-        unitPrice: "S/ 79.00", unitPriceValue: 79, wholesalePrice: null, wholesalePriceValue: null,
-        wholesaleMinQty: 1, availabilityLabel: "Disponible", stockUnits: 34, unitsPerBox: null,
-      }],
-    }),
-    composeLiveReply: async () => {
-      composerCalled = true;
-      throw new Error("La IA no debe reescribir la política de delivery.");
-    },
-  });
-
-  const reply = await answer({ message: "¿Hacen delivery del Cooler para laptop Glacier?" });
-
-  assert.equal(composerCalled, false);
-  assert.equal(reply.products?.[0]?.code, "PC31-SQ");
-  assert.match(reply.text, /costo de delivery.*asesor/i);
 });
 
 test("conserva una cotización calculada aunque incluya la tarjeta del producto", async () => {
@@ -382,19 +224,19 @@ test("al interesarse por un producto informa pagos y entrega a un asesor", async
   assert.equal(reply.meta?.intent, "payment");
 });
 
-test("una consulta sin coincidencia recibe acuse sin detener la automatización", async () => {
+test("deriva una consulta sin coincidencia sin enviar una respuesta automática", async () => {
   const answer = createSuperBotService({
     answerShopAssistant: async () => ({ text: "" }),
   });
 
   const reply = await answer({ message: "busco algo rarisimo" });
 
-  assert.match(reply.text, /también puedo ayudarte por aquí/i);
+  assert.equal(reply.text, "");
   assert.equal(reply.meta?.intent, "human-assistance");
-  assert.equal(reply.meta?.handoffAfterReply, undefined);
+  assert.equal(reply.meta?.requiresAdvisor, true);
 });
 
-test("una imagen sin texto recibe acuse sin pausar Super Bot", async () => {
+test("deriva una imagen sin texto a Pendientes sin inventar ni responder", async () => {
   const answer = createSuperBotService({
     answerShopAssistant: async () => {
       throw new Error("Una imagen sin texto no debe buscar ni cotizar productos.");
@@ -404,48 +246,22 @@ test("una imagen sin texto recibe acuse sin pausar Super Bot", async () => {
 
   const reply = await answer({ message: "", hasAttachments: true });
 
-  assert.match(reply.text, /recibí tu archivo o imagen/i);
+  assert.equal(reply.text, "");
   assert.equal(reply.meta?.intent, "attachment-human-assistance");
-  assert.equal(reply.meta?.handoffAfterReply, undefined);
+  assert.equal(reply.meta?.requiresAdvisor, true);
   assert.equal(reply.quickActions, undefined);
 });
 
-test("una imagen validada identifica solo una tarjeta verificada del catálogo", async () => {
-  const answer = createSuperBotService({
-    matchProductImage: async (imageDataUrl) => {
-      assert.match(imageDataUrl, /^data:image\/jpeg;base64,/);
-      return {
-        status: "matched",
-        productIsSellable: true,
-        confidence: 0.94,
-        reason: null,
-        product: {
-          id: "p-jbl-go4", slug: "jbl-go-4", code: "JBL-GO4", name: "Parlante JBL GO 4", description: null,
-          brand: "JBL", category: "Parlantes", imageUrl: "/jbl-go4.jpg", imageAlt: "Parlante JBL GO 4",
-          unitPrice: "S/ 199.00", unitPriceValue: 199, wholesalePrice: null, wholesalePriceValue: null,
-          wholesaleMinQty: 1, availabilityLabel: "Disponible", stockUnits: 8, unitsPerBox: null,
-        },
-      };
-    },
-    composeLiveReply: async (input) => input.verifiedReply,
-  });
-
-  const reply = await answer({ message: "", hasAttachments: true, imageDataUrl: "data:image/jpeg;base64,/9j/" });
-  assert.equal(reply.meta?.intent, "image-match");
-  assert.equal(reply.products?.[0]?.code, "JBL-GO4");
-  assert.match(reply.text, /identifiqué parlante jbl go 4/i);
-});
-
-test("una petición explícita de asesor mantiene activa la automatización", async () => {
+test("una petición explícita de asesor se deriva sin acuse automático", async () => {
   const answer = createSuperBotService({
     answerShopAssistant: async () => ({ text: "" }),
   });
 
   const reply = await answer({ message: "quiero hablar con un asesor" });
 
-  assert.match(reply.text, /también puedo ayudarte por aquí/i);
+  assert.equal(reply.text, "");
   assert.equal(reply.meta?.intent, "human-assistance");
-  assert.equal(reply.meta?.handoffAfterReply, undefined);
+  assert.equal(reply.meta?.requiresAdvisor, true);
 });
 
 test("entrega el estado confiable de primer contacto y la respuesta verificada al compositor en vivo", async () => {

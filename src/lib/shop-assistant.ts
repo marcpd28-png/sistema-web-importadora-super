@@ -1,3 +1,4 @@
+import { inferShownProductReference, resolveShownProductReference, type ReferenceInput, type ReferenceProduct, type ReferenceDecision } from "./product-reference";
 import {
   inferCatalogSearchIntentFromDatabase,
   matchesProductQuery,
@@ -182,6 +183,7 @@ export type AssistantProductRecord = {
   name: string;
   description: string | null;
   technicalSpecs?: string | null;
+  specifications?: Array<{ name: string; value: string }>;
   brand: string | null;
   category: string | null;
   categoryId?: string | null;
@@ -228,6 +230,7 @@ export type ShopAssistantRepository = {
   }>;
   findProductByCode: (code: string) => Promise<AssistantProductRecord | null>;
   searchVisibleProducts: (query: string) => Promise<AssistantProductRecord[]>;
+  inferProductReference?: (input: ReferenceInput, candidates: ReferenceProduct[]) => Promise<ReferenceDecision | null>;
   inferProductSearch?: (query: string) => Promise<CatalogSearchInference>;
   getFeaturedProducts: () => Promise<AssistantProductRecord[]>;
   getCategoryProducts: (categoryId: string) => Promise<AssistantProductRecord[]>;
@@ -308,6 +311,8 @@ export function mapAssistantProduct(
     code: product.code,
     name: product.name,
     description: product.description,
+    technicalSpecs: product.technicalSpecs?.trim() || product.specifications?.map((item) => `${item.name}: ${item.value}`).join("\n") || null,
+    specifications: product.specifications ?? [],
     brand: product.brand,
     category: product.category,
     imageUrl: image.imageUrl,
@@ -319,6 +324,8 @@ export function mapAssistantProduct(
     wholesalePrice: wholesalePrice ? formatCurrency(wholesalePrice, currencySymbol) : null,
     wholesalePriceValue: wholesalePrice,
     wholesaleMinQty: product.wholesaleMinQty,
+    boxPrice: product.boxPrice !== null ? formatCurrency(Number(product.boxPrice), currencySymbol) : null,
+    boxPriceValue: product.boxPrice !== null ? Number(product.boxPrice) : null,
     recommendedQuantity: product.recommendedQuantity,
     recommendationReason: product.recommendationReason,
     unitsPerBox: product.unitsPerBox,
@@ -336,6 +343,7 @@ const ASSISTANT_PRODUCT_SELECT = {
   name: true,
   description: true,
   technicalSpecs: true,
+  specifications: { orderBy: { sortOrder: "asc" }, select: { name: true, value: true } },
   brand: true,
   category: true,
   categoryId: true,
@@ -1090,6 +1098,7 @@ function formatProductAnswer(product: AssistantProductRecord, currencySymbol: st
 
 function createRealRepository(): ShopAssistantRepository {
   return {
+    inferProductReference: inferShownProductReference,
     async getBaseData() {
       const [settings, categories] = await prisma.$transaction([
         prisma.storeSettings.findUnique({ where: { id: 1 } }),
@@ -1219,6 +1228,24 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
     /** Product cards the trusted channel already delivered visually. */
     shownProductCodes?: string[];
   }): Promise<ShopAssistantReply> {
+    // Messenger retains the exact codes of delivered product images even
+    // when the visible caption contains no name. Resolve against those codes.
+    if (!input.productContextCode && !extractProductCode(input.message) && input.shownProductCodes?.length) {
+      const shown = await Promise.all([...new Set(input.shownProductCodes)].slice(0, 5)
+        .map(code => repository.findProductByCode(code)));
+      const candidates = shown.filter((product): product is AssistantProductRecord => Boolean(product));
+      const reference = await resolveShownProductReference(input, candidates, repository.inferProductReference);
+      if (reference?.status === "matched" && reference.code) {
+        input = { ...input, productContextCode: reference.code };
+      } else if (reference?.status === "ambiguous") {
+        const searchClarification = candidates.map(({ code, name }) => ({ code, name }));
+        return {
+          text: `¿De cuál de estos productos deseas el precio o detalle: ${searchClarification.map(p => `${p.name} (${p.code})`).join(" o ")}?`,
+          searchClarification,
+          meta: { intent: "product_clarification", usedOllama: false },
+        };
+      }
+    }
     const trimmedMessage = input.message.trim();
     const normalized = normalizeAssistantText(trimmedMessage);
     const baseData = await repository.getBaseData();
@@ -1736,6 +1763,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
           : "";
       return {
         text: `${formatProductAnswer(contextProduct, baseData.settings.currencySymbol)}${stockWarning}${deliveryAdvisorNote}`,
+        meta: { intent: "product-detail", usedOllama: false },
         contextProductCode: contextProduct.code,
         contextCategorySlug: contextProduct.categoryId
           ? baseData.categories.find((category) => category.id === contextProduct.categoryId)?.slug ?? null
