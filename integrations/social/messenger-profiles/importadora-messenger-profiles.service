@@ -1,0 +1,17 @@
+[Unit]
+Description=Recover missing Messenger participant names
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/flock -n /var/lib/importadora-messenger-profiles/sync.lock /usr/bin/python3 /opt/importadora-messenger-profiles/sync.py
+Restart=on-failure
+RestartSec=30
+StateDirectory=importadora-messenger-profiles
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
