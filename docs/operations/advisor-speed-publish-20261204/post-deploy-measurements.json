@@ -1,0 +1,118 @@
+[
+  {
+    "label": "public_home_0",
+    "status": 200,
+    "ttfbSeconds": 2.891,
+    "totalSeconds": 3.096,
+    "bytes": 406357,
+    "cacheControl": "private, no-cache, no-store, max-age=0, must-revalidate, no-transform",
+    "contentEncoding": "gzip",
+    "initialScriptCount": 16,
+    "initialScriptRawBytes": 781519
+  },
+  {
+    "label": "public_home_1",
+    "status": 200,
+    "ttfbSeconds": 0.878,
+    "totalSeconds": 0.91,
+    "bytes": 406357,
+    "cacheControl": "private, no-cache, no-store, max-age=0, must-revalidate, no-transform",
+    "contentEncoding": "gzip"
+  },
+  {
+    "label": "public_home_2",
+    "status": 200,
+    "ttfbSeconds": 0.594,
+    "totalSeconds": 0.675,
+    "bytes": 406357,
+    "cacheControl": "private, no-cache, no-store, max-age=0, must-revalidate, no-transform",
+    "contentEncoding": "gzip"
+  },
+  {
+    "label": "public_search",
+    "status": 200,
+    "ttfbSeconds": 0.988,
+    "totalSeconds": 0.994,
+    "bytes": 156679,
+    "cacheControl": "private, no-cache, no-store, max-age=0, must-revalidate, no-transform",
+    "contentEncoding": "gzip"
+  },
+  {
+    "label": "advisor_list_0",
+    "status": 200,
+    "ttfbSeconds": 0.201,
+    "totalSeconds": 0.204,
+    "bytes": 6454,
+    "cacheControl": "no-store, no-transform",
+    "contentEncoding": "br",
+    "rows": 18
+  },
+  {
+    "label": "advisor_history_0",
+    "status": 200,
+    "ttfbSeconds": 0.496,
+    "totalSeconds": 0.496,
+    "bytes": 5108,
+    "cacheControl": "no-store, no-transform",
+    "contentEncoding": "br",
+    "rows": 11
+  },
+  {
+    "label": "advisor_list_1",
+    "status": 200,
+    "ttfbSeconds": 0.111,
+    "totalSeconds": 0.112,
+    "bytes": 6454,
+    "cacheControl": "no-store, no-transform",
+    "contentEncoding": "br",
+    "rows": 18
+  },
+  {
+    "label": "advisor_history_1",
+    "status": 200,
+    "ttfbSeconds": 0.498,
+    "totalSeconds": 0.5,
+    "bytes": 5108,
+    "cacheControl": "no-store, no-transform",
+    "contentEncoding": "br",
+    "rows": 11
+  },
+  {
+    "label": "advisor_list_2",
+    "status": 200,
+    "ttfbSeconds": 0.109,
+    "totalSeconds": 0.111,
+    "bytes": 6454,
+    "cacheControl": "no-store, no-transform",
+    "contentEncoding": "br",
+    "rows": 18
+  },
+  {
+    "label": "advisor_history_2",
+    "status": 200,
+    "ttfbSeconds": 0.609,
+    "totalSeconds": 0.61,
+    "bytes": 5108,
+    "cacheControl": "no-store, no-transform",
+    "contentEncoding": "br",
+    "rows": 11
+  },
+  {
+    "label": "advisor_status",
+    "status": 200,
+    "ttfbSeconds": 0.166,
+    "totalSeconds": 0.167,
+    "bytes": 46,
+    "cacheControl": "no-store, no-transform",
+    "contentEncoding": "br"
+  },
+  {
+    "label": "advisor_page",
+    "status": 200,
+    "ttfbSeconds": 0.198,
+    "totalSeconds": 0.212,
+    "bytes": 29742,
+    "cacheControl": "private, no-cache, no-store, max-age=0, must-revalidate, no-transform",
+    "contentEncoding": "gzip"
+  }
+]

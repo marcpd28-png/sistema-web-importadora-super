@@ -1,0 +1,67 @@
+{
+  "published": true,
+  "deployment": {
+    "backup": "/home/IMPORTADORA-backups/messenger-speed-20261204-225029",
+    "buildId": "onJrtCmJmgI7mLNWrhGh5",
+    "time": "2026-12-04T22:50:56Z"
+  },
+  "gitPackageCommit": "90608e360",
+  "sourceFilesVerified": 8,
+  "buildAndTypeScript": "passed",
+  "unitAndAccessTests": {
+    "passed": 45,
+    "knownPreexistingFailure": 1,
+    "failure": "Obsolete direct WhatsApp navigation assertion; reproduced on unmodified production baseline"
+  },
+  "browserChecks": {
+    "environment": "Local browser fixture, no production API",
+    "advisor": {
+      "passed": 7,
+      "checks": [
+        "cached history visible during 12-second read",
+        "composer usable during refresh",
+        "single pending history read",
+        "fresh post-send history bypasses old read",
+        "late read preserves human handoff",
+        "one fixture reply submission",
+        "late response cannot replace newly selected chat"
+      ]
+    },
+    "administrator": {
+      "passed": 9,
+      "checks": [
+        "cached history visible during 12-second read",
+        "composer usable during refresh",
+        "single pending history read",
+        "fresh post-send history bypasses old read",
+        "late read preserves human handoff",
+        "one fixture reply submission",
+        "reactivation bypasses old paused read",
+        "late read cannot undo explicit reactivation",
+        "late response cannot replace newly selected chat"
+      ]
+    }
+  },
+  "httpChecks": {
+    "canary": 13,
+    "production": 9
+  },
+  "productionReadback": "passed",
+  "postDeployStealPercent": [
+    51,
+    59,
+    58,
+    51,
+    55
+  ],
+  "measurementScope": "Low frequency requests from VPS, not browser rendering or customer delivery; small samples with changing host load and conversation size",
+  "customerMessagesSent": false,
+  "botActivationChanged": false,
+  "futureWork": [
+    "Provider CPU contention and builds outside production VPS",
+    "Realtime inbox events and recovery polling",
+    "Independent per-conversation drafts",
+    "PDF thumbnails and open-on-demand downloads",
+    "Smaller public catalog payload and isolated public-data caching"
+  ]
+}

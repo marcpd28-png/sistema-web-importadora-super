@@ -1,0 +1,63 @@
+{
+  "buildId": "onJrtCmJmgI7mLNWrhGh5",
+  "sourceHashes": {
+    "src/lib/inbox-single-flight.ts": "5e20c868104483fb0427985ce4439476fc9e637e1be9f39d501eee7ccb8ea00d",
+    "src/lib/inbox-single-flight.test.ts": "ecaecccf7adc4715a334671bad5a0c1707e3687321cc6cecc7bd92914530d9ef",
+    "src/lib/social-inbox-history.ts": "ba67a83ea28d21d9de88d2bfbbe07a104a7b97cec6fa5249f346eb6f6f65f301",
+    "src/lib/social-inbox-history.test.ts": "96dbade9f2fe6281fda69d883095bdecd41ede6ffe1d044cd7c74517c119cdc5",
+    "src/components/admin/messages/SocialInbox.tsx": "6dd103ef02e802f0d659d7fca20e549ca51f2cd12fe5ee453339076198c9f0d4",
+    "src/app/api/admin/social/[channel]/route.ts": "82274f1acba8846d5b3a523cbd41cd951f4ffc2c76ff5caeefd1039a4ebe43c9",
+    "src/app/api/asesor/social/[channel]/route.ts": "6da9341bcedf8b6858ad52ff2e808341c79f4fdb592b16b70a023dd86b77472e",
+    "src/lib/social-inbox.ts": "4529fcedff161c8ef212ee7c2566a4b77fb4d430da2ab12cbd95bdcd4efeacee"
+  },
+  "pm2": [
+    {
+      "name": "importadora-rocky-outbox",
+      "status": "stopped"
+    },
+    {
+      "name": "importadora-rocky-inbox",
+      "status": "stopped"
+    },
+    {
+      "name": "pm2-logrotate",
+      "status": "online"
+    },
+    {
+      "name": "importadora",
+      "status": "online"
+    },
+    {
+      "name": "importadora-messenger-queue",
+      "status": "online"
+    }
+  ],
+  "containers": [
+    "chatbotx-messenger-bridge|chatbotx-messenger-bridge:image-recognition-20261204-v2|Up 51 minutes (healthy)",
+    "chatbotx-worker|chatbotx-worker:pause-review-20261204|Up About an hour",
+    "chatbotx-tiktok-bridge|chatbotx-chatbotx-tiktok-bridge|Up 4 weeks (healthy)",
+    "chatbotx-builder|rocky-chatbotx-builder:tiktok-dm-scopes-oauth-state-20261105-hotfix|Up 4 weeks (healthy)",
+    "rocky-telegram-bridge|bf44cdfcb76c|Up 3 weeks (healthy)",
+    "super_nginx_gateway|nginx:alpine|Up 6 weeks",
+    "gestion-compras|gestion-compras:latest|Up 7 weeks (healthy)",
+    "rocky-telegram-retention|bf44cdfcb76c|Up 7 weeks",
+    "rocky-telegram-gateway|bf44cdfcb76c|Up 7 weeks (healthy)",
+    "rocky-telegram-api|rocky-telegram-api:staged|Up 7 weeks (healthy)",
+    "chatbotx-realtime|3c908dd87222|Up 2 days (healthy)",
+    "chatbotx-redis|9d317178ecea|Up 7 weeks (healthy)",
+    "chatbotx-filesystem|fa19210ac469|Up 7 weeks (healthy)",
+    "chatbotx-postgres|aa6894727099|Up 7 weeks (healthy)",
+    "chatbotx-javascript-executor|dd227aaed092|Up 7 weeks (healthy)",
+    "chatbotx-mailhog|8d76a3d4ffa3|Up 7 weeks",
+    "n8n|docker.n8n.io/n8nio/n8n:2.38.6|Up 7 weeks",
+    "n8n_postgres|postgres:16-alpine|Up 7 weeks (healthy)",
+    "super_analitico_cobranzas_app|despliegue_nube-super_analitico_cobranzas_app|Up 2 weeks",
+    "super_portal|super-gateway-portal_app|Up 3 weeks",
+    "ventas_app|super-analitico-ventas-ventas_app|Up 4 hours",
+    "procesos_app|super-modulos-procesos-procesos_app|Up 7 weeks",
+    "rrhh_app|rrhh_app_image:v1|Up 7 weeks",
+    "portainer|portainer/portainer-ce:latest|Up 7 weeks"
+  ],
+  "diskFreeBytes": 9338142720,
+  "canaryListener": ""
+}

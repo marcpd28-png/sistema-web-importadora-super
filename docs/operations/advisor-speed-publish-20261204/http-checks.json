@@ -1,0 +1,154 @@
+{
+  "canary": [
+    {
+      "label": "unauthenticated",
+      "port": 4320,
+      "status": 403,
+      "seconds": 0.194
+    },
+    {
+      "label": "advisor_cannot_use_admin_api",
+      "port": 4320,
+      "status": 403,
+      "seconds": 0.092
+    },
+    {
+      "label": "other_advisor_cannot_read",
+      "port": 4320,
+      "status": 404,
+      "seconds": 0.095
+    },
+    {
+      "label": "admin_list",
+      "port": 4320,
+      "status": 200,
+      "seconds": 1.503,
+      "count": 50
+    },
+    {
+      "label": "advisor_list",
+      "port": 4320,
+      "status": 200,
+      "seconds": 0.193,
+      "count": 18
+    },
+    {
+      "label": "admin_baseline_0",
+      "port": 4000,
+      "status": 200,
+      "seconds": 1.311,
+      "count": 14
+    },
+    {
+      "label": "admin_optimized_0",
+      "port": 4320,
+      "status": 200,
+      "seconds": 0.291,
+      "count": 14
+    },
+    {
+      "label": "admin_baseline_1",
+      "port": 4000,
+      "status": 200,
+      "seconds": 0.795,
+      "count": 14
+    },
+    {
+      "label": "admin_optimized_1",
+      "port": 4320,
+      "status": 200,
+      "seconds": 1.808,
+      "count": 14
+    },
+    {
+      "label": "asesor_baseline_0",
+      "port": 4000,
+      "status": 200,
+      "seconds": 1.299,
+      "count": 14
+    },
+    {
+      "label": "asesor_optimized_0",
+      "port": 4320,
+      "status": 200,
+      "seconds": 0.282,
+      "count": 14
+    },
+    {
+      "label": "asesor_baseline_1",
+      "port": 4000,
+      "status": 200,
+      "seconds": 0.319,
+      "count": 14
+    },
+    {
+      "label": "asesor_optimized_1",
+      "port": 4320,
+      "status": 200,
+      "seconds": 0.291,
+      "count": 14
+    }
+  ],
+  "production": [
+    {
+      "label": "unauthenticated",
+      "port": 4000,
+      "status": 403,
+      "seconds": 0.11
+    },
+    {
+      "label": "advisor_cannot_use_admin_api",
+      "port": 4000,
+      "status": 403,
+      "seconds": 0.084
+    },
+    {
+      "label": "other_advisor_cannot_read",
+      "port": 4000,
+      "status": 404,
+      "seconds": 0.009
+    },
+    {
+      "label": "admin_list",
+      "port": 4000,
+      "status": 200,
+      "seconds": 1.208,
+      "count": 50
+    },
+    {
+      "label": "advisor_list",
+      "port": 4000,
+      "status": 200,
+      "seconds": 0.084,
+      "count": 18
+    },
+    {
+      "label": "admin_optimized_0",
+      "port": 4000,
+      "status": 200,
+      "seconds": 0.695,
+      "count": 10
+    },
+    {
+      "label": "admin_optimized_1",
+      "port": 4000,
+      "status": 200,
+      "seconds": 0.207,
+      "count": 10
+    },
+    {
+      "label": "asesor_optimized_0",
+      "port": 4000,
+      "status": 200,
+      "seconds": 0.205,
+      "count": 10
+    },
+    {
+      "label": "asesor_optimized_1",
+      "port": 4000,
+      "status": 200,
+      "seconds": 0.406,
+      "count": 10
+    }
+  ]
+}

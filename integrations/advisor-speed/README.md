@@ -1,5 +1,7 @@
 # Panel de asesores: publicación de rendimiento
 
+Publicado el 4 de diciembre de 2026, 17:50 (Lima). Versión efectiva `onJrtCmJmgI7mLNWrhGh5`, con ocho hashes de fuente comprobados. [Informe de publicación y siguientes optimizaciones](../../docs/operations/advisor-speed-publish-20261204/informe-publicacion.html).
+
 El paquete contiene el parche de ocho archivos integrado sobre el código efectivo del VPS. La copia de trabajo principal contiene otros cambios y no es la base de este despliegue; los hashes de `source-hashes.json` identifican exactamente la base y el resultado.
 
 ## Comportamiento
@@ -17,7 +19,7 @@ El paquete contiene el parche de ocho archivos integrado sobre el código efecti
 
 Playwright verificó conversaciones ficticias de asesora y administrador: API lenta de 12 segundos, escritura durante refrescos, ausencia de lecturas duplicadas, conservación de pausa, reactivación y cambio de chat ante respuestas tardías. No se enviaron mensajes a clientes.
 
-La compilación, las comprobaciones HTTP autenticadas de la aplicación compilada y la lectura de la versión efectiva se registran en el informe de publicación.
+La compilación y TypeScript aprobaron. Se verificaron 13 comprobaciones HTTP en el puerto interno y 9 en producción, además de la lectura de la versión efectiva. En el informe se registra el alcance de cada prueba y la limitación de las mediciones desde el VPS.
 
 ## Publicación y reversión
 
