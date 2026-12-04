@@ -1,0 +1,30 @@
+[
+  {
+    "transport": "public",
+    "mode": "sequential",
+    "seconds": 4.835,
+    "detailMatched": true,
+    "messageCount": 9
+  },
+  {
+    "transport": "internal",
+    "mode": "sequential",
+    "seconds": 2.11,
+    "detailMatched": true,
+    "messageCount": 9
+  },
+  {
+    "transport": "public",
+    "mode": "parallel",
+    "seconds": 0.494,
+    "detailMatched": true,
+    "messageCount": 9
+  },
+  {
+    "transport": "internal",
+    "mode": "parallel",
+    "seconds": 0.497,
+    "detailMatched": true,
+    "messageCount": 9
+  }
+]

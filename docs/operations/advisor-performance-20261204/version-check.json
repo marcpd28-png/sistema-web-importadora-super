@@ -1,0 +1,10 @@
+{
+  "build_id_unchanged": true,
+  "build_mtime": 1796422439,
+  "src/components/admin/messages/SocialInbox.tsx": {
+    "modified_before_build": true
+  },
+  "src/app/api/asesor/social/[channel]/route.ts": {
+    "modified_before_build": true
+  }
+}
