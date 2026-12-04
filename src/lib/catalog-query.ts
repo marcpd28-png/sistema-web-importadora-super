@@ -1,7 +1,13 @@
 import { prisma } from "./prisma";
+import { matchesCatalogProductFamily } from "./catalog-product-family";
 
 const FILLER = new Set(`a al algo alguna alguno algun busco busca buscando como con cual cuanto cuesta cuestan de del el en es esta estan este esto hay habra habran la las los me mi para por precio precios producto productos opcion opciones otro otra otros otras mas adicional adicionales q que quiero quisiera deseo necesito saber consultar consulta informacion sobre un una unos unas ver vi tiene tienen tienes tendra tendran favor porfavor xfavor hola ola buenos buenas buen dia dias tardes noches muy gracias saludo saludos puede puedes pueden podria podrias podria dar darme brindar brindarme enviar enviarme mandame mandar pasame pasar mostrar mostrarme muestrame su sus tu ustedes catalogo catalogos catalog catalogo completo general virtual tienda web online pagina link enlace donde acceder entrar stock disponible disponibles disponibilidad costo vale vale cuanto estan ustedes estimado estimada amigo amiga porfa porfis electrico electrica electricos electricas`.split(/\s+/));
 const GROUPS = [
+  ["robot", "robots"], ["dron", "drone", "drones"],
+  ["cargador", "cargadores", "charger", "chargers"],
+  ["adaptador", "adaptadores"], ["hervidor", "hervidores"],
+  ["reloj", "relojes"],
+  ["microfono", "microfonos", "microphone", "microphones", "mic"],
   ["televisor", "televisores", "television", "televisiones", "tv", "tvs"],
   ["celular", "celulares", "telefono", "telefonos", "smartphone", "smartphones"],
   ["tablet", "tablets"],
@@ -164,6 +170,7 @@ export function catalogPresentationGroup(
 }
 
 export function matchesProductQuery(product: { name: string; code?: string; externalCode?: string | null; brand?: string | null; category?: string | null; description?: string | null; technicalSpecs?: string | null }, query: string) {
+  if (!matchesCatalogProductFamily(product, normalizeProductQuery(query))) return false;
   const rawTerms = productQueryTerms(query);
   // Preserve generic heads in a query for explanations and catalog labels,
   // but do not require them of a row when a more specific identity exists.
