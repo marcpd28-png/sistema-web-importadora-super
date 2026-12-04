@@ -1,0 +1,948 @@
+--- a/next.config.ts
++++ b/next.config.ts
+@@ -10,7 +10,7 @@
+   // Both packages are only used by Node.js server routes. Keeping them out of
+   // the web bundle avoids Webpack trying to emit PDFKit's ICC profile as a
+   // browser asset during the production build.
+-  serverExternalPackages: ["ffmpeg-static", "pdfkit"],
++  serverExternalPackages: ["ffmpeg-static", "pdfkit", "ws"],
+   outputFileTracingIncludes: {
+     "/api/admin/uploads": ["./node_modules/ffmpeg-static/ffmpeg", "./node_modules/ffmpeg-static/ffmpeg.exe"],
+   },
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -30,6 +30,7 @@
+         "recharts": "^3.10.1",
+         "sharp": "^0.35.4",
+         "tsx": "^4.21.0",
++        "ws": "8.23.1",
+         "xlsx": "^0.18.5",
+         "zod": "^4.3.6",
+         "zustand": "^5.0.12"
+@@ -41,6 +42,7 @@
+         "@types/qrcode": "^1.5.6",
+         "@types/react": "^19",
+         "@types/react-dom": "^19",
++        "@types/ws": "8.18.2",
+         "eslint": "^9",
+         "eslint-config-next": "16.2.4",
+         "typescript": "^5"
+@@ -9133,6 +9135,37 @@
+           "optional": true
+         }
+       }
++    },
++    "node_modules/ws": {
++      "version": "8.23.1",
++      "resolved": "https://registry.npmjs.org/ws/-/ws-8.23.1.tgz",
++      "integrity": "sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=10.0.0"
++      },
++      "peerDependencies": {
++        "bufferutil": "^4.0.1",
++        "utf-8-validate": ">=5.0.2"
++      },
++      "peerDependenciesMeta": {
++        "bufferutil": {
++          "optional": true
++        },
++        "utf-8-validate": {
++          "optional": true
++        }
++      }
++    },
++    "node_modules/@types/ws": {
++      "version": "8.18.2",
++      "resolved": "https://registry.npmjs.org/@types/ws/-/ws-8.18.2.tgz",
++      "integrity": "sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==",
++      "dev": true,
++      "license": "MIT",
++      "dependencies": {
++        "@types/node": "*"
++      }
+     }
+   }
+ }
+--- a/package.json
++++ b/package.json
+@@ -47,6 +47,7 @@
+     "recharts": "^3.10.1",
+     "sharp": "^0.35.4",
+     "tsx": "^4.21.0",
++    "ws": "8.23.1",
+     "xlsx": "^0.18.5",
+     "zod": "^4.3.6",
+     "zustand": "^5.0.12"
+@@ -58,6 +59,7 @@
+     "@types/qrcode": "^1.5.6",
+     "@types/react": "^19",
+     "@types/react-dom": "^19",
++    "@types/ws": "8.18.2",
+     "eslint": "^9",
+     "eslint-config-next": "16.2.4",
+     "typescript": "^5"
+--- a/src/app/admin/mensajes/messenger/page.tsx
++++ b/src/app/admin/mensajes/messenger/page.tsx
+@@ -1,5 +1,7 @@
++import { inboxDraftScope } from "@/lib/inbox-draft-scope";
+ import { SocialInbox } from "@/components/admin/messages/SocialInbox";
+ export const dynamic = "force-dynamic";
+-export default function MessengerPage() {
+-  return <SocialInbox channel="messenger" configured={Boolean(process.env.SOCIAL_INBOX_API_TOKEN)} authorizationUrl={`https://chatbot.tiendavirtualsuper.com/space/${process.env.SOCIAL_INBOX_WORKSPACE_ID || "11727941065966601"}/settings/channels/messenger`} />;
++export default async function MessengerPage() {
++  const draftScope = await inboxDraftScope();
++  return <SocialInbox key={draftScope} draftScope={draftScope} channel="messenger" configured={Boolean(process.env.SOCIAL_INBOX_API_TOKEN)} authorizationUrl={`https://chatbot.tiendavirtualsuper.com/space/${process.env.SOCIAL_INBOX_WORKSPACE_ID || "11727941065966601"}/settings/channels/messenger`} />;
+ }
+--- a/src/app/admin/mensajes/tiktok/page.tsx
++++ b/src/app/admin/mensajes/tiktok/page.tsx
+@@ -1,5 +1,7 @@
++import { inboxDraftScope } from "@/lib/inbox-draft-scope";
+ import { SocialInbox } from "@/components/admin/messages/SocialInbox";
+ export const dynamic = "force-dynamic";
+-export default function TiktokPage() {
+-  return <SocialInbox channel="tiktok" configured={Boolean(process.env.SOCIAL_INBOX_API_TOKEN)} authorizationUrl={`https://chatbot.tiendavirtualsuper.com/space/${process.env.SOCIAL_INBOX_WORKSPACE_ID || "11727941065966601"}/settings/channels/tiktok`} />;
++export default async function TiktokPage() {
++  const draftScope = await inboxDraftScope();
++  return <SocialInbox key={draftScope} draftScope={draftScope} channel="tiktok" configured={Boolean(process.env.SOCIAL_INBOX_API_TOKEN)} authorizationUrl={`https://chatbot.tiendavirtualsuper.com/space/${process.env.SOCIAL_INBOX_WORKSPACE_ID || "11727941065966601"}/settings/channels/tiktok`} />;
+ }
+--- /dev/null
++++ b/src/app/api/admin/social/[channel]/events/route.ts
+@@ -0,0 +1,7 @@
++import type { NextRequest } from "next/server";
++import { socialInboxEventStream } from "@/lib/social-inbox-event-stream";
++export const dynamic = "force-dynamic";
++export const runtime = "nodejs";
++export async function GET(request: NextRequest, context: { params: Promise<{ channel: string }> }) {
++  return socialInboxEventStream(request, (await context.params).channel, true);
++}
+--- /dev/null
++++ b/src/app/api/asesor/social/[channel]/events/route.ts
+@@ -0,0 +1,7 @@
++import type { NextRequest } from "next/server";
++import { socialInboxEventStream } from "@/lib/social-inbox-event-stream";
++export const dynamic = "force-dynamic";
++export const runtime = "nodejs";
++export async function GET(request: NextRequest, context: { params: Promise<{ channel: string }> }) {
++  return socialInboxEventStream(request, (await context.params).channel, false);
++}
+--- a/src/app/asesor/mensajes/messenger/page.tsx
++++ b/src/app/asesor/mensajes/messenger/page.tsx
+@@ -1,10 +1,12 @@
++import { inboxDraftScope } from "@/lib/inbox-draft-scope";
+ import { SocialInbox } from "@/components/admin/messages/SocialInbox";
+ 
+ export const dynamic = "force-dynamic";
+ 
+-export default function AdvisorMessengerPage() {
++export default async function AdvisorMessengerPage() {
++  const draftScope = await inboxDraftScope();
+   return (
+-    <SocialInbox
++    <SocialInbox key={draftScope} draftScope={draftScope}
+       apiBase="/api/asesor/social"
+       canManageBot={false}
+       canManageConnection={false}
+--- a/src/app/asesor/mensajes/tiktok/page.tsx
++++ b/src/app/asesor/mensajes/tiktok/page.tsx
+@@ -1,10 +1,12 @@
++import { inboxDraftScope } from "@/lib/inbox-draft-scope";
+ import { SocialInbox } from "@/components/admin/messages/SocialInbox";
+ 
+ export const dynamic = "force-dynamic";
+ 
+-export default function AdvisorTikTokPage() {
++export default async function AdvisorTikTokPage() {
++  const draftScope = await inboxDraftScope();
+   return (
+-    <SocialInbox
++    <SocialInbox key={draftScope} draftScope={draftScope}
+       apiBase="/api/asesor/social"
+       canManageBot={false}
+       canManageConnection={false}
+--- a/src/components/admin/logout-button.tsx
++++ b/src/components/admin/logout-button.tsx
+@@ -1,11 +1,12 @@
+ "use client";
+ 
++import { clearInboxDrafts } from "@/lib/inbox-drafts";
+ import { LogOut } from "lucide-react";
+ import { logoutAction } from "@/app/admin/actions";
+ 
+ export function LogoutButton() {
+   return (
+-    <form action={logoutAction} style={{ margin: 0 }}>
++    <form onSubmit={() => { clearInboxDrafts(); window.dispatchEvent(new Event("super:inbox-logout")); }} action={logoutAction} style={{ margin: 0 }}>
+       <button 
+         aria-label="Cerrar sesión"
+         type="submit"
+--- a/src/components/admin/messages/MessageInput.tsx
++++ b/src/components/admin/messages/MessageInput.tsx
+@@ -7,6 +7,8 @@
+ interface Props {
+   initialDraft?: string;
+   onDraftChange?: (text: string) => void;
++  initialAttachment?: File | null;
++  onAttachmentChange?: (file: File | null) => void;
+   disabled?: boolean;
+   maxFileSizeMB?: number;
+   maxLength?: number;
+@@ -25,7 +27,7 @@
+   releaseDraftOnSend?: boolean;
+ }
+ 
+-export function MessageInput({ initialDraft = "", onDraftChange, onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
++export function MessageInput({ initialDraft = "", onDraftChange, initialAttachment = null, onAttachmentChange, onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
+   const textareaRef = useRef<HTMLTextAreaElement>(null);
+   const draftActivityRef = useRef(onDraftActivity);
+   useEffect(() => { if (replyTo) textareaRef.current?.focus(); }, [replyTo]);
+@@ -46,14 +48,16 @@
+   const [isUploading, setIsUploading] = useState(false);
+   const [isRecording, setIsRecording] = useState(false);
+   const [uploadError, setUploadError] = useState<string | null>(null);
+-  const [attachment, setAttachment] = useState<File | null>(null);
++  const [attachment, setAttachment] = useState<File | null>(initialAttachment);
+   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+   const fileInputRef = useRef<HTMLInputElement>(null);
+   const sendingRef = useRef(false);
+ 
+   useEffect(() => {
+-    return () => { if (previewUrl) URL.revokeObjectURL(previewUrl); };
+-  }, [previewUrl]);
++    const url = attachment && (attachment.type.startsWith("image/") || attachment.type.startsWith("audio/")) ? URL.createObjectURL(attachment) : null;
++    setPreviewUrl(url);
++    return () => { if (url) URL.revokeObjectURL(url); };
++  }, [attachment]);
+ 
+   const selectAttachment = (file: File) => {
+     if (disabled || !attachmentsEnabled) return;
+@@ -63,7 +67,7 @@
+     }
+     setUploadError(null);
+     setAttachment(file);
+-    setPreviewUrl(file.type.startsWith("image/") || file.type.startsWith("audio/") ? URL.createObjectURL(file) : null);
++    onAttachmentChange?.(file);
+   };
+ 
+   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+@@ -138,7 +142,7 @@
+       if (onUploadFile) {
+         const mediaId = await onUploadFile(file);
+         await onSendMessage(message.trim(), mediaId);
+-        setMessage(""); onDraftChange?.(""); setAttachment(null); setPreviewUrl(null);
++        setMessage(""); onDraftChange?.(""); setAttachment(null); onAttachmentChange?.(null); setPreviewUrl(null);
+         return;
+       }
+       const formData = new FormData();
+@@ -166,7 +170,7 @@
+       const textContent = message.trim() || `Archivo adjunto: ${file.name}`;
+       await onSendMessage(textContent, data.url, type);
+       setMessage(""); onDraftChange?.("");
+-      setAttachment(null);
++      setAttachment(null); onAttachmentChange?.(null);
+       setPreviewUrl(null);
+     } catch (err) {
+       console.error(err);
+@@ -193,7 +197,7 @@
+             <img src={previewUrl} alt="Vista previa de la imagen adjunta" />
+           ) : <Paperclip size={24} aria-hidden="true" />}
+           <span>{attachment.name || "Imagen pegada"}<small>Listo para enviar</small></span>
+-          <button type="button" className="icon-btn" aria-label="Quitar archivo adjunto" disabled={isUploading} onClick={() => { setAttachment(null); setPreviewUrl(null); setUploadError(null); }}><X size={18} /></button>
++          <button type="button" className="icon-btn" aria-label="Quitar archivo adjunto" disabled={isUploading} onClick={() => { setAttachment(null); onAttachmentChange?.(null); setPreviewUrl(null); setUploadError(null); }}><X size={18} /></button>
+         </div>
+       ) : null}
+       <div className={`chat-input-wrapper${isRecording ? " is-recording" : ""}`}>
+--- a/src/components/admin/messages/SocialInbox.tsx
++++ b/src/components/admin/messages/SocialInbox.tsx
+@@ -11,6 +11,9 @@
+ import { readInboxResponse } from "@/lib/inbox-response";
+ import { createInboxPoller } from "@/lib/inbox-poller";
+ import { createInboxSingleFlight } from "@/lib/inbox-single-flight";
++import { createInboxDraftStore, clearInboxDrafts } from "@/lib/inbox-drafts";
++import { connectInboxEvents, createInboxEventPump } from "@/lib/inbox-realtime-client";
++import type { InboxInvalidation } from "@/lib/inbox-realtime-events";
+ 
+ type Conversation = { id: string; name: string; preview: string; assignedAdvisorName?: string | null; botEnabled: boolean };
+ type Page<T> = { data: T[]; nextCursor: string | null };
+@@ -20,7 +23,7 @@
+   return inboxReads.run(url.replace(/&fresh=1$/, ""), async () => {
+     const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(25000) });
+     const body = await readInboxResponse(response);
+-    if (!response.ok) throw new Error(body.error || "No se pudo actualizar la bandeja.");
++    if (!response.ok) throw Object.assign(new Error(body.error || "No se pudo actualizar la bandeja."), { status: response.status });
+     return body as T;
+   }, fresh);
+ }
+@@ -32,6 +35,7 @@
+   canManageConnection = true,
+   channel,
+   configured,
++  draftScope = "ephemeral",
+ }: {
+   apiBase?: string;
+   authorizationUrl?: string;
+@@ -39,8 +43,16 @@
+   canManageConnection?: boolean;
+   channel: SocialChannel;
+   configured: boolean;
++  draftScope?: string;
+ }) {
+   const [inboxReads] = useState(createInboxSingleFlight);
++  const [drafts] = useState(() => {
++    let storage: Storage | undefined;
++    try { if (typeof window !== "undefined" && draftScope !== "ephemeral") storage = window.sessionStorage; } catch { /* Memory fallback. */ }
++    return createInboxDraftStore(draftScope, storage);
++  });
++  const [realtimeReady, setRealtimeReady] = useState(false);
++  const realtimeAction = useRef<(event: InboxInvalidation) => Promise<void>>(async () => {});
+   const get = useCallback(<T,>(url: string, fresh = false) => readInbox<T>(inboxReads, url, fresh), [inboxReads]);
+   const title = channel === "messenger" ? "Messenger" : "TikTok";
+   const base = `${apiBase}/${channel}`;
+@@ -53,6 +65,8 @@
+   const [keyword, setKeyword] = useState("");
+   const [view, setView] = useState<InboxView>("inbox");
+   const listQuery = useRef<string | null>(null);
++  const listVersion = useRef(0);
++  const sessionEnded = useRef(false);
+   const loadedMore = useRef(false);
+   const bottom = useRef<HTMLDivElement>(null);
+   const messageCache = useRef(new Map<string, SocialMessage[]>());
+@@ -68,7 +82,6 @@
+   const [connectedAccounts, setConnectedAccounts] = useState(0);
+   const selectedId = useRef<string | null>(null);
+   const messageVersion = useRef(0);
+-  const drafts = useRef(new Map<string, string>());
+   const sendLock = useRef(false);
+   const sendQueue = useRef<Promise<void>>(Promise.resolve());
+   const pendingSendCount = useRef(0);
+@@ -76,35 +89,42 @@
+   useEffect(() => { const timer = setTimeout(() => setKeyword(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
+   useEffect(() => { if (followBottom.current) bottom.current?.scrollIntoView({ block: "end" }); }, [messages]);
+   useEffect(() => {
++    const logout = () => { sessionEnded.current = true; listVersion.current++; listQuery.current = null; clearInboxDrafts(); drafts.clear(); messageCache.current.clear(); messageVersion.current++; selectedId.current = null; setSelected(null); setMessages([]); setConversations([]); };
++    window.addEventListener("super:inbox-logout", logout);
++    return () => window.removeEventListener("super:inbox-logout", logout);
++  }, [drafts]);
++  useEffect(() => {
+     let active = true;
+     const check = async () => {
+       try { const status = await get<{authorizedAccounts:number;connectedAccounts:number}>(`${base}?status=1`);
+         if(active) { setAuthorizedAccounts(status.authorizedAccounts); setConnectedAccounts(status.connectedAccounts); }
+       } catch { return false; /* Connection status must not block the list. */ }
+     };
+-    const poller = createInboxPoller({ run: check, intervalMs: 60000, enabled: () => !document.hidden });
++    const poller = createInboxPoller({ run: check, intervalMs: 60000, enabled: () => !document.hidden && !sessionEnded.current });
+     return () => { active = false; poller.stop(); };
+   },[base, get]);
+-  const refresh = useCallback(async () => {
++  const refresh = useCallback(async (fresh = false) => {
++    if (sessionEnded.current) return false;
++    const version = ++listVersion.current;
+     const queryKey = `${view}\u0000${keyword}`;
+     if (listQuery.current !== queryKey) loadedMore.current = false;
+     listQuery.current = queryKey;
+     try {
+-      const page = await get<Page<Conversation>>(`${base}?keyword=${encodeURIComponent(keyword)}&view=${view}`);
+-      if (listQuery.current !== queryKey) return true;
++      const page = await get<Page<Conversation>>(`${base}?keyword=${encodeURIComponent(keyword)}&view=${view}`, fresh);
++      if (sessionEnded.current || listQuery.current !== queryKey || listVersion.current !== version) return true;
+       setError("");
+       setConversations(previous => loadedMore.current ? [...new Map([...page.data, ...previous.filter(c => !page.data.some(fresh => fresh.id === c.id))].map(c => [c.id, c])).values()] : page.data);
+       if (!loadedMore.current) setCursor(page.nextCursor);
+       return true;
+-    } catch (e) { if (listQuery.current === queryKey) setError((e as Error).message); return false; }
++    } catch (e) { if ((e as { status?: number }).status === 403) window.dispatchEvent(new Event("super:inbox-logout")); if (listQuery.current === queryKey && listVersion.current === version) setError((e as Error).message); return false; }
+     finally { setLoading(false); }
+   }, [base, keyword, view, get]);
+   useEffect(() => {
+-    const poller = createInboxPoller({ run: refresh, intervalMs: 15000, enabled: () => !document.hidden });
++    const poller = createInboxPoller({ run: refresh, intervalMs: realtimeReady ? 60000 : 15000, initialDelayMs: realtimeReady ? 60000 : 0, enabled: () => !document.hidden && !sessionEnded.current });
+     window.addEventListener("focus", poller.wake);
+     document.addEventListener("visibilitychange", poller.wake);
+     return () => { poller.stop(); window.removeEventListener("focus", poller.wake); document.removeEventListener("visibilitychange", poller.wake); };
+-  }, [refresh]);
++  }, [refresh, realtimeReady]);
+   const postTypingLease = useCallback((conversationId: string, typing: boolean, keepalive = false) => {
+     void fetch(`${base}/typing?conversationId=${encodeURIComponent(conversationId)}`, {
+       method: "POST", cache: "no-store", keepalive,
+@@ -151,6 +171,10 @@
+       page = await get<typeof page>(`${base}?conversationId=${id}${older ? `&cursor=${encodeURIComponent(older)}` : ""}${fresh ? "&fresh=1" : ""}`, fresh);
+     } catch (error) {
+       if (selectedId.current !== id || messageVersion.current !== version) return;
++      if ([403, 404].includes((error as { status?: number }).status || 0)) {
++        messageCache.current.delete(id); drafts.set(`${channel}:${id}`, { text: "", attachment: null });
++        selectedId.current = null; setSelected(null); setMessages([]); messageVersion.current++;
++      }
+       setMessageLoading(false);
+       throw error;
+     }
+@@ -168,19 +192,35 @@
+       return merged;
+     });
+     if (older || initial) setMessageCursor(page.nextCursor);
+-  }, [base, get]);
++  }, [base, get, channel, drafts]);
++  useEffect(() => {
++    realtimeAction.current = async event => {
++      const id = selectedId.current;
++      const work: Promise<unknown>[] = [refresh(true)];
++      if (id && (event.all || event.ids.includes(id)) && !sendLock.current) {
++        messageVersion.current++;
++        work.push(loadMessages(id, undefined, false, true));
++      }
++      await Promise.all(work);
++    };
++  }, [refresh, loadMessages]);
++  useEffect(() => {
++    const pump = createInboxEventPump(event => realtimeAction.current(event));
++    const close = connectInboxEvents(`${base}/events`, event => pump.push(event), setRealtimeReady);
++    return () => { close(); pump.stop(); };
++  }, [base]);
+   const activeConversationId = selected?.id;
+   useEffect(() => {
+     if (!activeConversationId) return;
+     const poller = createInboxPoller({
+-      run: () => loadMessages(activeConversationId), intervalMs: 10000, initialDelayMs: 10000,
+-      enabled: () => !document.hidden && !sendLock.current,
++      run: () => loadMessages(activeConversationId), intervalMs: realtimeReady ? 60000 : 10000, initialDelayMs: realtimeReady ? 60000 : 10000,
++      enabled: () => !document.hidden && !sessionEnded.current && !sendLock.current,
+       onError: error => setError(error instanceof Error ? error.message : "No se pudo actualizar el historial."),
+     });
+     window.addEventListener("focus", poller.wake);
+     document.addEventListener("visibilitychange", poller.wake);
+     return () => { poller.stop(); window.removeEventListener("focus", poller.wake); document.removeEventListener("visibilitychange", poller.wake); };
+-  }, [activeConversationId, loadMessages]);
++  }, [activeConversationId, loadMessages, realtimeReady]);
+   async function select(conversation: Conversation) {
+     releaseTypingLease();
+     const version = ++messageVersion.current;
+@@ -222,7 +262,7 @@
+ 
+     followBottom.current = true;
+     setError("");
+-    setMessages(current => [...current, optimisticMessage]);
++    if (selectedId.current === id) setMessages(current => [...current, optimisticMessage]);
+     pendingSendCount.current += 1;
+     sendLock.current = true;
+     setSending(true);
+@@ -247,8 +287,7 @@
+       } catch (error) {
+         const message = error instanceof Error ? error.message : "No se pudo confirmar el envío.";
+         replacePendingMessage({ ...optimisticMessage, sendError: message });
+-        setError(message);
+-        if (!definitiveFailure) setUncertain(true);
++        if (selectedId.current === id) { setError(message); if (!definitiveFailure) setUncertain(true); }
+         // Let the composer keep its text and attachment until delivery succeeds.
+         throw new Error(message);
+       }
+@@ -305,7 +344,7 @@
+   }
+   return <div className={`messages-inbox-page ${styles.mobileInbox} ${selected ? styles.chatOpen : ""}`}>
+     <header className="messages-page-header"><div><p className="eyebrow">Centro de Mensajes</p><h1>{title}</h1></div>
+-      <div className={styles.connection}><span className="messages-live-indicator"><i aria-hidden="true" />{authorizedAccounts === null ? "Comprobando conexión…" : connectedAccounts > 0 ? `${connectedAccounts} cuenta conectada` : "Sin conexión"}</span></div>
++      <div className={styles.connection}><span className="messages-live-indicator"><i aria-hidden="true" />{authorizedAccounts === null ? "Comprobando conexión…" : connectedAccounts > 0 ? `${connectedAccounts} cuenta conectada · ${realtimeReady ? "En tiempo real" : "Actualización periódica"}` : "Sin conexión"}</span></div>
+     </header>
+     {authorizedAccounts !== null && !connectedAccounts && <p className={styles.notice}>{configured ? canManageConnection ? "Vincula tu cuenta o revisa su autorización para recibir y responder mensajes." : "Este canal aún no tiene una cuenta conectada." : "La conexión del servidor está pendiente de configuración."}</p>}
+     <div className="messages-inbox-workspace"><div className={`messages-workspace ${selected ? "chat-open" : ""}`}>
+@@ -329,7 +368,7 @@
+           <div className="chat-count">{messages.length} mensajes cargados · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
+           {!selected.botEnabled && canManageBot && <div className={styles.notice} role="status"><strong>Atención humana activa.</strong> {canManageBot ? <><span>La atención humana no lo reactiva automáticamente. </span><button className="btn btn-outline" type="button" disabled={!configured || sending || uploading || messageLoading || uncertain || reactivatingBot} onClick={() => void reactivateSuperBot()}>{reactivatingBot ? "Reactivando…" : "Reactivar Super Bot"}</button></> : null}</div>}
+           {uncertain && <p className={styles.notice}>Comprueba el envío antes de repetirlo. <button className="btn btn-outline" onClick={async () => { try { await loadMessages(selected.id); setUncertain(false); setError(""); } catch (e) { setError((e as Error).message); } }}>Revisar conversación</button></p>}
+-          <MessageInput key={`composer:${selected.id}`} initialDraft={drafts.current.get(selected.id) || ""} onDraftChange={text => { if (text) drafts.current.set(selected.id, text); else drafts.current.delete(selected.id); }} disabled={sending || uploading || uncertain || reactivatingBot} onSendMessage={send} onUploadFile={upload} onDraftActivity={canManageBot ? handleDraftActivity : undefined} releaseDraftOnSend={channel !== "tiktok"} maxFileSizeMB={5} maxLength={1000} attachmentsEnabled={channel === "messenger"} accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" />
++          <MessageInput key={`composer:${selected.id}`} initialDraft={drafts.get(`${channel}:${selected.id}`).text} initialAttachment={drafts.get(`${channel}:${selected.id}`).attachment} onDraftChange={text => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), text })} onAttachmentChange={attachment => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), attachment })} disabled={sending || uploading || uncertain || reactivatingBot} onSendMessage={send} onUploadFile={upload} onDraftActivity={canManageBot ? handleDraftActivity : undefined} releaseDraftOnSend={channel !== "tiktok"} maxFileSizeMB={5} maxLength={1000} attachmentsEnabled={channel === "messenger"} accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" />
+           <div className={styles.help}>{channel === "messenger" ? "Adjunta imágenes, PDF, documentos, videos o audio (hasta 5 MB). Al responder se pausa la automatización de esta conversación." : "Mientras un asesor escribe, el bot espera unos segundos antes de responder."}</div>
+         </>}
+       </section>
+--- /dev/null
++++ b/src/lib/inbox-draft-scope.ts
+@@ -0,0 +1,8 @@
++import { createHash } from "node:crypto";
++import { cookies } from "next/headers";
++
++/** A one-way, domain-separated identifier; never send the session cookie to JS. */
++export async function inboxDraftScope() {
++  const token = (await cookies()).get("importadora_session")?.value;
++  return token ? createHash("sha256").update("inbox-drafts:v1:" + token).digest("hex") : "anonymous";
++}
+--- /dev/null
++++ b/src/lib/inbox-drafts.test.ts
+@@ -0,0 +1,42 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { clearInboxDrafts, createInboxDraftStore } from "./inbox-drafts";
++function storage() {
++  const values = new Map<string, string>();
++  return { get length() { return values.size; }, key: (i: number) => [...values.keys()][i] ?? null, getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => { values.set(k, v); }, removeItem: (k: string) => { values.delete(k); } };
++}
++test("los textos se conservan por cliente y canal tras recargar la misma sesión", () => {
++  const disk = storage(); const a = createInboxDraftStore("session-a", disk);
++  a.set("messenger:1", { text: "Cotización A", attachment: null });
++  a.set("messenger:2", { text: "Cotización B", attachment: null });
++  a.set("tiktok:1", { text: "Consulta TikTok", attachment: null });
++  const reload = createInboxDraftStore("session-a", disk);
++  assert.equal(reload.get("messenger:1").text, "Cotización A");
++  assert.equal(reload.get("messenger:2").text, "Cotización B");
++  assert.equal(reload.get("tiktok:1").text, "Consulta TikTok");
++  assert.equal(createInboxDraftStore("session-b", disk).get("messenger:1").text, "");
++});
++test("adjuntos quedan en memoria y no se escriben al almacenamiento", () => {
++  const disk = storage(), file = new File(["private-file"], "quote.pdf");
++  const store = createInboxDraftStore("a", disk); store.set("1", { text: "Detalle", attachment: file });
++  assert.equal(store.get("1").attachment, file);
++  assert.equal(createInboxDraftStore("a", disk).get("1").attachment, null);
++  assert.ok(!disk.getItem(disk.key(0)!)!.includes("quote.pdf"));
++});
++test("borrar un borrador confirmado no afecta otros clientes y logout limpia todo", () => {
++  const disk = storage(); disk.setItem("unrelated", "keep");
++  const store = createInboxDraftStore("a", disk);
++  store.set("1", { text: "A", attachment: null }); store.set("2", { text: "B", attachment: null });
++  store.set("1", { text: "", attachment: null });
++  assert.equal(store.get("2").text, "B");
++  clearInboxDrafts(disk); assert.equal(disk.length, 1); assert.equal(disk.getItem("unrelated"), "keep");
++});
++test("caducidad, cuota y almacenamiento corrupto no impiden redactar", () => {
++  const disk = storage(); let now = 10000; const store = createInboxDraftStore("a", disk, () => now);
++  store.set("1", { text: "Old", attachment: null }); now += 8 * 60 * 60 * 1000;
++  assert.equal(store.get("1").text, "");
++  disk.setItem("super:inbox-drafts:v1:a", "{broken");
++  const corrupt = createInboxDraftStore("a", disk); assert.equal(corrupt.get("1").text, "");
++  const limited = createInboxDraftStore("b", { ...disk, setItem() { throw Error("quota"); } });
++  limited.set("2", { text: "Available", attachment: null }); assert.equal(limited.get("2").text, "Available");
++});
+--- /dev/null
++++ b/src/lib/inbox-drafts.ts
+@@ -0,0 +1,53 @@
++const PREFIX = "super:inbox-drafts:v1:";
++const TTL_MS = 8 * 60 * 60 * 1000;
++const MAX_DRAFTS = 40;
++export type InboxDraft = { text: string; attachment: File | null };
++type Entry = InboxDraft & { updatedAt: number };
++type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "length">;
++
++export function clearInboxDrafts(storage?: DraftStorage) {
++  try {
++    const target = storage ?? window.sessionStorage;
++    for (let i = target.length - 1; i >= 0; i--) {
++      const key = target.key(i);
++      if (key?.startsWith(PREFIX)) target.removeItem(key);
++    }
++  } catch { /* Private browsing/storage restrictions must not block logout. */ }
++}
++
++/** Text survives reload in this tab; selected files stay only in memory. */
++export function createInboxDraftStore(scope: string, storage?: DraftStorage, now = Date.now) {
++  const entries = new Map<string, Entry>();
++  const key = PREFIX + scope;
++  try {
++    const saved: unknown = JSON.parse(storage?.getItem(key) || "[]");
++    if (Array.isArray(saved)) for (const row of saved.slice(-MAX_DRAFTS)) {
++      if (Array.isArray(row) && row.length === 2 && typeof row[0] === "string" && row[0].length <= 150) {
++        const item = row[1];
++        if (item && typeof item.text === "string" && item.text.length <= 1000 && typeof item.updatedAt === "number" && item.updatedAt <= now() && now() - item.updatedAt < TTL_MS) {
++          entries.set(row[0], { text: item.text, attachment: null, updatedAt: item.updatedAt });
++        }
++      }
++    }
++  } catch { /* Corrupt/quota-limited storage falls back to memory. */ }
++  const save = () => {
++    try {
++      if (!entries.size) storage?.removeItem(key);
++      else storage?.setItem(key, JSON.stringify([...entries].map(([id, value]) => [id, { text: value.text, updatedAt: value.updatedAt }])));
++    } catch { /* Drafts remain available in memory. */ }
++  };
++  return {
++    get(id: string): InboxDraft {
++      const entry = entries.get(id);
++      if (entry && now() - entry.updatedAt >= TTL_MS) { entries.delete(id); save(); return { text: "", attachment: null }; }
++      return entry ?? { text: "", attachment: null };
++    },
++    set(id: string, value: InboxDraft) {
++      entries.delete(id);
++      if (value.text || value.attachment) entries.set(id, { ...value, text: value.text.slice(0, 1000), updatedAt: now() });
++      while (entries.size > MAX_DRAFTS) entries.delete(entries.keys().next().value!);
++      save();
++    },
++    clear() { entries.clear(); save(); },
++  };
++}
+--- /dev/null
++++ b/src/lib/inbox-realtime-client.ts
+@@ -0,0 +1,60 @@
++import { mergeInboxInvalidations, type InboxInvalidation } from "./inbox-realtime-events";
++
++/** Coalesce bursts, but retain an event received during an unfinished refresh. */
++export function createInboxEventPump(run: (event: InboxInvalidation) => Promise<void>, delayMs = 200) {
++  let pending: InboxInvalidation | null = null;
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  let busy = false, stopped = false;
++  const flush = async () => {
++    timer = undefined;
++    if (busy || stopped || !pending) return;
++    const event = pending; pending = null; busy = true;
++    try { await run(event); } catch { /* Normal polling remains the recovery path. */ }
++    finally {
++      busy = false;
++      if (pending && !stopped) timer = setTimeout(() => void flush(), delayMs);
++    }
++  };
++  return {
++    push(event: InboxInvalidation) {
++      if (stopped) return;
++      pending = pending ? mergeInboxInvalidations(pending, event) : event;
++      if (!timer && !busy) timer = setTimeout(() => void flush(), delayMs);
++    },
++    stop() { stopped = true; pending = null; clearTimeout(timer); },
++  };
++}
++
++export function connectInboxEvents(url: string, onEvent: (event: InboxInvalidation) => void, onStatus: (ready: boolean) => void) {
++  let stream: EventSource | undefined, retry: ReturnType<typeof setTimeout> | undefined;
++  let watchdog: ReturnType<typeof setInterval> | undefined;
++  let stopped = false, failures = 0, lastSignal = Date.now();
++  const disconnect = () => { stream?.close(); stream = undefined; clearTimeout(retry); clearInterval(watchdog); onStatus(false); };
++  const schedule = () => {
++    disconnect();
++    if (!stopped && !document.hidden) retry = setTimeout(open, Math.min(30000, 1000 * 2 ** Math.min(failures++, 5)) + Math.random() * 500);
++  };
++  const open = () => {
++    if (stopped || document.hidden || stream) return;
++    const current = new EventSource(url); stream = current; lastSignal = Date.now();
++    current.onmessage = message => {
++      if (stream !== current) return;
++      try {
++        const value = JSON.parse(message.data);
++        lastSignal = Date.now();
++        if (value.type === "status") { onStatus(value.ready === true); if (value.ready === true) { failures = 0; onEvent({ ids: [], all: true }); } }
++        else if (value.type === "invalidate" && Array.isArray(value.ids) && value.ids.length <= 200 && value.ids.every((id: unknown) => typeof id === "string" && /^\d{1,30}$/.test(id))) onEvent({ ids: value.ids, all: value.all === true });
++        else if (value.type === "expired") { window.dispatchEvent(new Event("super:inbox-logout")); disconnect(); }
++      } catch { /* Malformed frames are not UI state. */ }
++    };
++    current.onerror = () => { if (stream === current) schedule(); };
++    watchdog = setInterval(() => { if (Date.now() - lastSignal > 45000) schedule(); }, 15000);
++  };
++  const wake = () => { if (document.hidden) disconnect(); else if (!stream) { clearTimeout(retry); open(); } };
++  const logout = () => { stopped = true; disconnect(); };
++  document.addEventListener("visibilitychange", wake);
++  window.addEventListener("online", wake);
++  window.addEventListener("super:inbox-logout", logout);
++  open();
++  return () => { stopped = true; disconnect(); document.removeEventListener("visibilitychange", wake); window.removeEventListener("online", wake); window.removeEventListener("super:inbox-logout", logout); };
++}
+--- /dev/null
++++ b/src/lib/inbox-realtime-events.ts
+@@ -0,0 +1,37 @@
++export type InboxInvalidation = { ids: string[]; all: boolean };
++const eventTypes = new Set(["messageCreated", "messageDeleted", "messageUpdated", "messageContentUpdated", "messageIdAssigned", "messageFailed", "conversationUpdated", "conversationAssigned", "conversationCreated"]);
++const id = (value: unknown): value is string => typeof value === "string" && /^\d{1,30}$/.test(value);
++
++/** Discard message bodies, names, attachments and unknown/ephemeral events. */
++export function parseInboxInvalidation(raw: string): InboxInvalidation | null {
++  if (raw.length > 1024 * 1024) return null;
++  let value: unknown;
++  try { value = JSON.parse(raw); } catch { return null; }
++  if (!value || typeof value !== "object") return null;
++  const batch = "batch" in value && Array.isArray(value.batch) ? value.batch.slice(0, 64) : [value];
++  const ids = new Set<string>();
++  let all = false, relevant = false;
++  for (const event of batch) {
++    if (!event || typeof event !== "object" || typeof event.eventType !== "string" || !eventTypes.has(event.eventType)) continue;
++    relevant = true;
++    const data = event.data;
++    if (!data || typeof data !== "object") { all = true; continue; }
++    const candidates: unknown[] = [data.conversationId, ...(Array.isArray(data.conversationIds) ? data.conversationIds : [])];
++    const valid = candidates.filter(id).slice(0, 200);
++    if (!valid.length) all = true;
++    for (const candidate of valid) ids.add(candidate);
++  }
++  return relevant ? { ids: [...ids].slice(0, 200), all } : null;
++}
++
++export function mergeInboxInvalidations(a: InboxInvalidation, b: InboxInvalidation): InboxInvalidation {
++  const ids = [...new Set([...a.ids, ...b.ids])];
++  return { ids: ids.slice(0, 200), all: a.all || b.all || ids.length > 200 };
++}
++
++/** Ownership is resolved by the caller immediately before delivery, never cached. */
++export function filterInboxInvalidation(event: InboxInvalidation, ownedIds: readonly string[]): InboxInvalidation | null {
++  const allowed = new Set(ownedIds);
++  const ids = event.ids.filter(value => allowed.has(value));
++  return event.all || ids.length ? { ids, all: event.all } : null;
++}
+--- /dev/null
++++ b/src/lib/inbox-realtime.test.ts
+@@ -0,0 +1,38 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { parseInboxInvalidation, filterInboxInvalidation, mergeInboxInvalidations } from "./inbox-realtime-events";
++import { createInboxEventPump } from "./inbox-realtime-client";
++const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
++test("notificaciones eliminan contenido privado y descartan escritura/formatos desconocidos", () => {
++  const frame = JSON.stringify({ batch: [{ eventType: "messageCreated", data: { conversationId: "123", text: "private", attachments: ["secret"] } }, { eventType: "typing", data: { conversationId: "456" } }] });
++  assert.deepEqual(parseInboxInvalidation(frame), { ids: ["123"], all: false });
++  assert.equal(parseInboxInvalidation('{"eventType":"typing","data":{}}'), null);
++  assert.equal(parseInboxInvalidation("invalid"), null);
++});
++test("cada asesora solo recibe identificadores permitidos y no se cachea la asignación", () => {
++  const event = { ids: ["1", "2"], all: false };
++  assert.deepEqual(filterInboxInvalidation(event, ["1"]), { ids: ["1"], all: false });
++  assert.equal(filterInboxInvalidation(event, ["3"]), null);
++  assert.deepEqual(filterInboxInvalidation(event, ["2"]), { ids: ["2"], all: false });
++  assert.deepEqual(filterInboxInvalidation({ ids: ["2"], all: true }, ["1"]), { ids: [], all: true });
++});
++test("las ráfagas se limitan sin perder la señal de recuperar datos", () => {
++  const merged = mergeInboxInvalidations({ ids: Array.from({ length: 200 }, (_, i) => String(i)), all: false }, { ids: ["201"], all: false });
++  assert.equal(merged.ids.length, 200); assert.equal(merged.all, true);
++});
++test("un evento durante una actualización lenta genera una segunda lectura, sin solapamiento", async () => {
++  let release!: () => void, active = 0, maximum = 0; const calls: string[][] = [];
++  const pump = createInboxEventPump(async value => {
++    active++; maximum = Math.max(maximum, active); calls.push(value.ids);
++    if (calls.length === 1) await new Promise<void>(resolve => { release = resolve; });
++    active--;
++  }, 1);
++  pump.push({ ids: ["1"], all: false }); await sleep(20);
++  pump.push({ ids: ["2"], all: false }); pump.push({ ids: ["2", "3"], all: false });
++  release(); await sleep(20); pump.stop();
++  assert.equal(maximum, 1); assert.deepEqual(calls, [["1"], ["2", "3"]]);
++});
++test("al desmontar la bandeja se cancelan eventos pendientes", async () => {
++  let count = 0; const pump = createInboxEventPump(async () => { count++; }, 10);
++  pump.push({ ids: [], all: true }); pump.stop(); await sleep(25); assert.equal(count, 0);
++});
+--- /dev/null
++++ b/src/lib/social-inbox-event-stream.ts
+@@ -0,0 +1,77 @@
++import { decodeJwt } from "jose";
++import type { NextRequest } from "next/server";
++import { canUseMessageCenter, getMessageCenterSession, getMessagingOwnerSession } from "./auth";
++import { prisma } from "./prisma";
++import { parseSocialChannel } from "./social-inbox";
++import { filterInboxInvalidation } from "./inbox-realtime-events";
++import { createInboxEventPump } from "./inbox-realtime-client";
++import { reconcileRealtimeQueue, resolveRealtimeMember, subscribeInboxRealtime } from "./social-inbox-realtime";
++
++export async function socialInboxEventStream(request: NextRequest, rawChannel: string, adminOnly: boolean) {
++  const session = await (adminOnly ? getMessagingOwnerSession() : getMessageCenterSession());
++  if (!session) return Response.json({ error: "No autorizado." }, { status: 403 });
++  const origin = request.headers.get("origin");
++  try {
++    if ((origin && new URL(origin).host !== request.headers.get("host")) || request.headers.get("sec-fetch-site") === "cross-site") return new Response(null, { status: 403 });
++  } catch { return new Response(null, { status: 403 }); }
++  let channel: ReturnType<typeof parseSocialChannel>, member: Awaited<ReturnType<typeof resolveRealtimeMember>>;
++  try { channel = parseSocialChannel(rawChannel); member = await resolveRealtimeMember(session.email); }
++  catch { return Response.json({ error: "Actualización automática temporalmente no disponible." }, { status: 503 }); }
++  const expiresAt = (decodeJwt(request.cookies.get("importadora_session")!.value).exp || 0) * 1000;
++  const encoder = new TextEncoder();
++  let cleanup = () => {};
++  const stream = new ReadableStream<Uint8Array>({
++    start(controller) {
++      let closed = false, heartbeatBusy = false;
++      let unsubscribe = () => {};
++      let heartbeat: ReturnType<typeof setInterval> | undefined, lifetime: ReturnType<typeof setTimeout> | undefined;
++      const emit = (value: unknown) => {
++        if (closed) return;
++        // A suspended/slow consumer cannot retain an unbounded private stream.
++        if ((controller.desiredSize ?? 0) < -16) { cleanup(); return; }
++        try { controller.enqueue(encoder.encode("data: " + JSON.stringify(value) + "\n\n")); } catch { cleanup(); }
++      };
++      const authorized = async () => {
++        if (closed) return false;
++        const user = await prisma.user.findUnique({ where: { id: session.userId }, select: { role: true, email: true, requirePasswordChange: true } });
++        const valid = Date.now() < expiresAt && user?.email === session.email && user?.role === session.role && canUseMessageCenter(user) && (!adminOnly || user?.role === "ADMIN");
++        if (!valid) { emit({ type: "expired" }); cleanup(); }
++        return Boolean(valid) && !closed;
++      };
++      const pump = createInboxEventPump(async event => {
++        if (!await authorized()) return;
++        if (channel === "messenger" && event.ids.length) await reconcileRealtimeQueue(event.ids);
++        if (!await authorized()) return;
++        let filtered = event;
++        // TikTok currently has a shared inbox policy. Never reveal Messenger
++        // conversation identifiers through that channel's stream.
++        if (channel === "tiktok") filtered = { ids: [], all: true };
++        if (session.role !== "ADMIN" && channel === "messenger") {
++          const owned = event.ids.length ? await prisma.$queryRaw<{ conversationId: string }[]>`SELECT "conversationId" FROM "SocialAdvisorQueue" WHERE "channel"='messenger' AND "advisorId"=${session.userId} AND "conversationId"=ANY(${event.ids}::text[])` : [];
++          const allowed = filterInboxInvalidation(event, owned.map(row => row.conversationId));
++          if (!allowed) return;
++          filtered = allowed;
++        }
++        emit({ type: "invalidate", ...filtered });
++      });
++      cleanup = () => {
++        if (closed) return;
++        closed = true; clearInterval(heartbeat); clearTimeout(lifetime); pump.stop(); unsubscribe(); request.signal.removeEventListener("abort", cleanup);
++        try { controller.close(); } catch { /* Already cancelled. */ }
++      };
++      request.signal.addEventListener("abort", cleanup, { once: true });
++      if (request.signal.aborted) { cleanup(); return; }
++      try { unsubscribe = subscribeInboxRealtime(session.email, member, { event: event => pump.push(event), status: ready => emit({ type: "status", ready }) }); }
++      catch { cleanup(); return; }
++      heartbeat = setInterval(() => {
++        if (heartbeatBusy) return;
++        heartbeatBusy = true;
++        void authorized().then(valid => { if (valid) emit({ type: "heartbeat" }); }).catch(cleanup).finally(() => { heartbeatBusy = false; });
++      }, 15000);
++      // Re-open with a fresh cookie and native membership check periodically.
++      lifetime = setTimeout(cleanup, Math.max(1, Math.min(120000, expiresAt - Date.now())));
++    },
++    cancel() { cleanup(); },
++  });
++  return new Response(stream, { headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no" } });
++}
+--- /dev/null
++++ b/src/lib/social-inbox-realtime.test.ts
+@@ -0,0 +1,53 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { createServer } from "node:http";
++import { once } from "node:events";
++import { WebSocketServer } from "ws";
++import { jwtVerify } from "jose";
++import { resolveRealtimeMember, subscribeInboxRealtime } from "./social-inbox-realtime";
++const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
++async function until(check: () => boolean, timeout = 6000) { const end = Date.now() + timeout; while (!check()) { if (Date.now() > end) throw Error("Timed out"); await sleep(20); } }
++test("socket autenticado se comparte, reconecta, filtra datos y cierra al salir la última pestaña", async () => {
++  const previous = { ...process.env }; let memberAllowed = true, connections = 0;
++  const secret = "fixture-secret-not-used-in-production";
++  const member = { id: "9", userId: "8", workspaceId: "7", role: "agent", permissions: { contacts: true } };
++  const server = createServer((_request, response) => { response.writeHead(memberAllowed ? 200 : 404, { "Content-Type": "application/json" }); response.end(JSON.stringify(memberAllowed ? member : {})); });
++  server.listen(0, "127.0.0.1"); await once(server, "listening");
++  const port = (server.address() as { port: number }).port;
++  const wss = new WebSocketServer({ server });
++  const tokens: Promise<void>[] = [];
++  wss.on("connection", (socket, req) => {
++    connections++;
++    tokens.push((async () => {
++      const token = new URL(req.url!, "http://localhost").searchParams.get("token")!;
++      const { payload } = await jwtVerify(token, new TextEncoder().encode(secret), { audience: "workspace:7" });
++      assert.equal(payload.userId, "8"); assert.equal(payload.purpose, "member-connect");
++    })());
++    socket.on("message", raw => {
++      assert.deepEqual(JSON.parse(raw.toString()), { type: "subscribe", topics: ["chat"] });
++      socket.send(JSON.stringify({ eventType: "messageCreated", data: { conversationId: "123", text: "private content" } }));
++    });
++  });
++  let closeA = () => {}, closeB = () => {};
++  try {
++    Object.assign(process.env, { SOCIAL_INBOX_API_TOKEN: "fixture", SOCIAL_INBOX_INTERNAL_API_URL: `http://127.0.0.1:${port}`, SOCIAL_INBOX_REALTIME_URL: `ws://127.0.0.1:${port}`, SOCIAL_INBOX_REALTIME_SECRET: secret, SOCIAL_INBOX_WORKSPACE_ID: "7", SOCIAL_INBOX_REALTIME_MEMBERS: JSON.stringify({ "test@example.test": { memberId: "9", userId: "8" } }) });
++    const verified = await resolveRealtimeMember("test@example.test");
++    const events: unknown[] = [], states: boolean[] = [];
++    closeA = subscribeInboxRealtime("test@example.test", verified, { event: value => events.push(value), status: value => states.push(value) });
++    closeB = subscribeInboxRealtime("test@example.test", verified, { event: () => {}, status: () => {} });
++    await until(() => events.length === 1);
++    assert.equal(connections, 1); assert.deepEqual(events[0], { ids: ["123"], all: false });
++    for (const socket of wss.clients) socket.terminate();
++    await until(() => connections === 2 && events.length === 2);
++    assert.ok(states.includes(false) && states.includes(true));
++    closeA(); assert.equal(wss.clients.size, 1); closeB(); await until(() => wss.clients.size === 0);
++    memberAllowed = false; await assert.rejects(resolveRealtimeMember("test@example.test"));
++    await assert.rejects(resolveRealtimeMember("unmapped@example.test"));
++    await Promise.all(tokens);
++  } finally {
++    closeA(); closeB(); for (const socket of wss.clients) socket.terminate();
++    await new Promise<void>(resolve => wss.close(() => resolve()));
++    server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
++    for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key]; Object.assign(process.env, previous);
++  }
++});
+--- /dev/null
++++ b/src/lib/social-inbox-realtime.ts
+@@ -0,0 +1,97 @@
++import { SignJWT } from "jose";
++import WebSocket from "ws";
++import { socialRequest, type SocialConversation } from "./social-inbox";
++import { syncQueueConversations, type QueueSource } from "./social-advisor-queue";
++import { createInboxSingleFlight } from "./inbox-single-flight";
++import { parseInboxInvalidation, type InboxInvalidation } from "./inbox-realtime-events";
++
++type Member = { id: string; userId: string; workspaceId: string; role: string; permissions?: { contacts?: boolean; superAdmin?: boolean } };
++type Listener = { event: (value: InboxInvalidation) => void; status: (ready: boolean) => void };
++type Hub = { listeners: Set<Listener>; ready: boolean; stop: () => void };
++type State = { hubs: Map<string, Hub>; reads: ReturnType<typeof createInboxSingleFlight> };
++const shared = globalThis as typeof globalThis & { superInboxRealtime?: State };
++const state = shared.superInboxRealtime ??= { hubs: new Map(), reads: createInboxSingleFlight() };
++
++export async function resolveRealtimeMember(email: string): Promise<Member> {
++  const mapping = JSON.parse(process.env.SOCIAL_INBOX_REALTIME_MEMBERS || "{}") as Record<string, { memberId: string; userId: string }>;
++  const mapped = Object.hasOwn(mapping, email.toLowerCase()) ? mapping[email.toLowerCase()] : undefined;
++  if (!mapped || !/^\d+$/.test(mapped.memberId) || !/^\d+$/.test(mapped.userId) || !process.env.SOCIAL_INBOX_REALTIME_SECRET || !process.env.SOCIAL_INBOX_WORKSPACE_ID || typeof WebSocket === "undefined") throw new Error("Realtime unavailable");
++  // Check live membership on every new stream and upstream reconnect.
++  const member = await socialRequest<Member>(`/members/${mapped.memberId}`);
++  if (member.userId !== mapped.userId || member.workspaceId !== process.env.SOCIAL_INBOX_WORKSPACE_ID || !(member.role === "owner" || member.permissions?.contacts || member.permissions?.superAdmin)) throw new Error("Realtime unavailable");
++  return member;
++}
++
++/** Reuse the existing serialized rotation; its regular worker remains a fallback. */
++export async function reconcileRealtimeQueue(ids: readonly string[]) {
++  // Coalesce copies received by different advisers. Bound bulk events to avoid
++  // turning a single notification into an unbounded provider scan.
++  for (let offset = 0; offset < Math.min(ids.length, 24); offset += 3) {
++    await Promise.all(ids.slice(offset, offset + 3).map(id => state.reads.run(id, async () => {
++      const { data } = await socialRequest<{ data: SocialConversation & { createdAt?: string; lastActivityAt?: string | null } }>(`/conversations/${id}`);
++      if (data.id === id && typeof data.createdAt === "string" && data.contactInboxes.some(inbox => inbox.channel === "messenger")) {
++        await syncQueueConversations([{ ...data, createdAt: data.createdAt, lastActivityAt: data.lastActivityAt ?? null } as QueueSource]);
++      }
++    }).catch(() => undefined)));
++  }
++}
++
++/** One upstream connection per actual connected member, shared between their tabs. */
++export function subscribeInboxRealtime(email: string, member: Member, listener: Listener) {
++  const key = member.workspaceId + ":" + member.userId;
++  let hub = state.hubs.get(key);
++  if (!hub) {
++    const listeners = new Set<Listener>();
++    let socket: WebSocket | undefined, stopped = false, attempts = 0;
++    let retry: ReturnType<typeof setTimeout> | undefined, heartbeat: ReturnType<typeof setInterval> | undefined;
++    const created: Hub = { listeners, ready: false, stop: () => {} };
++    const status = (ready: boolean) => { created.ready = ready; for (const target of listeners) target.status(ready); };
++    const connect = async () => {
++      if (stopped) return;
++      try {
++        const current = await resolveRealtimeMember(email);
++        if (stopped || current.userId !== member.userId || current.workspaceId !== member.workspaceId) return;
++        const token = await new SignJWT({ purpose: "member-connect", userId: member.userId }).setProtectedHeader({ alg: "HS256" }).setAudience("workspace:" + member.workspaceId).setIssuedAt().setExpirationTime("60s").sign(new TextEncoder().encode(process.env.SOCIAL_INBOX_REALTIME_SECRET!));
++        if (stopped) return;
++        const url = new URL(`/parties/workspaces/${member.workspaceId}`, process.env.SOCIAL_INBOX_REALTIME_URL || "ws://127.0.0.1:11999");
++        if (!["ws:", "wss:"].includes(url.protocol)) throw new Error("Invalid realtime transport");
++        url.searchParams.set("token", token); url.searchParams.set("protocol", "v2");
++        const currentSocket = new WebSocket(url, { handshakeTimeout: 12000, perMessageDeflate: false, maxPayload: 1024 * 1024 }); socket = currentSocket;
++        let alive = true;
++        currentSocket.on("pong", () => { alive = true; });
++        currentSocket.onopen = () => {
++          if (stopped || socket !== currentSocket) { currentSocket.terminate(); return; }
++          attempts = 0; currentSocket.send(JSON.stringify({ type: "subscribe", topics: ["chat"] })); status(true);
++          heartbeat = setInterval(() => {
++            if (!alive) { currentSocket.terminate(); return; }
++            alive = false; if (currentSocket.readyState === WebSocket.OPEN) currentSocket.ping();
++          }, 15000);
++        };
++        currentSocket.onmessage = event => {
++          if (stopped || socket !== currentSocket || typeof event.data !== "string") return;
++          const value = parseInboxInvalidation(event.data);
++          if (value) for (const target of listeners) target.event(value);
++        };
++        currentSocket.onerror = () => { if (socket === currentSocket) status(false); };
++        currentSocket.onclose = () => {
++          clearInterval(heartbeat);
++          if (socket !== currentSocket) return;
++          socket = undefined; status(false);
++          if (!stopped) retry = setTimeout(() => void connect(), Math.min(30000, 1000 * 2 ** Math.min(attempts++, 5)) + Math.random() * 500);
++        };
++      } catch {
++        status(false);
++        if (!stopped) retry = setTimeout(() => void connect(), Math.min(30000, 2000 * 2 ** Math.min(attempts++, 4)));
++      }
++    };
++    created.stop = () => { stopped = true; clearTimeout(retry); clearInterval(heartbeat); socket?.terminate(); socket = undefined; };
++    hub = created; state.hubs.set(key, created);
++    void connect();
++  }
++  if (hub.listeners.size >= 6) throw new Error("Too many streams");
++  hub.listeners.add(listener); listener.status(hub.ready);
++  return () => {
++    hub!.listeners.delete(listener);
++    if (!hub!.listeners.size) { hub!.stop(); if (state.hubs.get(key) === hub) state.hubs.delete(key); }
++  };
++}

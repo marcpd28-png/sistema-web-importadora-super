@@ -1,0 +1,86 @@
+{
+  "src/lib/inbox-draft-scope.ts": {
+    "before": null,
+    "after": "dce21a142e8f6dedbac9110131d89aa90bcde29826bab0df8430d70da3cf607f"
+  },
+  "src/lib/inbox-drafts.test.ts": {
+    "before": null,
+    "after": "34e5201dfa5db9dd3aa5af8c5389e2279ecc057bb6e5c01bbd263a53cf3ebcf4"
+  },
+  "src/lib/inbox-drafts.ts": {
+    "before": null,
+    "after": "1e6f80f29314ae9930d944010fa7dc1b62f38aa177092e3fbc4a1822aa5f58e5"
+  },
+  "src/lib/inbox-realtime-client.ts": {
+    "before": null,
+    "after": "8f0084b9b3dfa6d3a9c56e1255fc946382e122b40cf1b4b94bdb1341c1e70b2e"
+  },
+  "src/lib/inbox-realtime-events.ts": {
+    "before": null,
+    "after": "21bea18209f7b166aee5bec846c5794565c18a20f28a34a2e60c0e884a7f2e91"
+  },
+  "src/lib/inbox-realtime.test.ts": {
+    "before": null,
+    "after": "09c92b46b89f283eb4091108f691261cf3a5f5a12a476ddb267865075bad87f5"
+  },
+  "src/lib/social-inbox-event-stream.ts": {
+    "before": null,
+    "after": "8593a9bc70e13d7f8f6346340d208fdda667996fb5a08853dc935a72dec2e80f"
+  },
+  "src/lib/social-inbox-realtime.test.ts": {
+    "before": null,
+    "after": "3f68f794b74b6c980c084c998938d582d7c3170d7f6c460a5d5c12fa31a985ed"
+  },
+  "src/lib/social-inbox-realtime.ts": {
+    "before": null,
+    "after": "c640d15c9d28c47dae491a0d4528968bb689e8699f53cc133691c224fbefc96e"
+  },
+  "src/app/admin/mensajes/messenger/page.tsx": {
+    "before": "f918e88dada962c08e52e04fcebd4632654dfe32890c1650ec9cbd71122aa5a5",
+    "after": "ee9a9eb1c8a95f6541ec81f55d51f422ddffdbf449637650e230ca2f33ba0dfd"
+  },
+  "src/app/admin/mensajes/tiktok/page.tsx": {
+    "before": "76f69f1fdf51e2f5bdd29be70ef1a57d48a4d89458dd6274f39effdf6e87a2bb",
+    "after": "ce5e58381fea479c6bfaa0846fee3e212770348eb06827a6b9f95b9b6793b893"
+  },
+  "src/app/api/admin/social/[channel]/events/route.ts": {
+    "before": null,
+    "after": "c2902d910cf6bffbfe58c5aefbe77622f401cbacf133e75f37f6395f875b6eb3"
+  },
+  "src/app/api/asesor/social/[channel]/events/route.ts": {
+    "before": null,
+    "after": "edfe29d01a441808a3fbd675ed1d14f597393a876ee2cf573036e13bc6d2758b"
+  },
+  "src/app/asesor/mensajes/messenger/page.tsx": {
+    "before": "35a3b2bf8dd7f9f5dbda84b4188f1824d2267f6d2bac79787f8073aa0529d955",
+    "after": "c201ed3d5772370da2abd7616bfb99f50c17150d62e9af14c9dfd06bb77c010a"
+  },
+  "src/app/asesor/mensajes/tiktok/page.tsx": {
+    "before": "58d28cbedda68f9c648eacf89093e55be1b1cfd828504050b16a37603cead2c0",
+    "after": "6cf9d27a0bda64ba94a3ef4aef7d1749c3e0d52e8e4bbd5dfbd00c6467d4a5de"
+  },
+  "src/components/admin/logout-button.tsx": {
+    "before": "c455c3bb8d9d0f60f5e056fce6a0dd7e4e3a7576f799a909ac5f56c1059c6b36",
+    "after": "638259249059169d712c95527b22791c7510d367750e705793e8452da37b0c90"
+  },
+  "src/components/admin/messages/MessageInput.tsx": {
+    "before": "893f51378aeecefc6c5441c520711534ddde0820e22d2e67aa6d356e915b1231",
+    "after": "d1f370d2555656398f044769dc4a058a5299edea84cf219ff7fedc28ba428735"
+  },
+  "src/components/admin/messages/SocialInbox.tsx": {
+    "before": "d11040655c21432c0aba7d128acd75721b4ca6f12c1bcd42447fd8689bb1dba8",
+    "after": "dea1313b1cabe6111cdd6f89bb77596fc7b211b8651789b917e608056e004654"
+  },
+  "package.json": {
+    "before": "eb7fa8eb08a437a6fb0aa74237e12b7eea2064ee3cdbf4edc922b6d299501581",
+    "after": "e21f8768e8f1c1cd0269e8bf632c0d4bae26d5f239ad0c683a6eb41b2da65097"
+  },
+  "package-lock.json": {
+    "before": "2075d4d2d82227e4147385842e717cdd9608c0a46cf15b0a4554007b0576597c",
+    "after": "6d14b58867b519da97e84171a7efa38bc16e3bbb3c6ef8e6165f1b8c472c304b"
+  },
+  "next.config.ts": {
+    "before": "5b13ce99c389127d4b0a7fb3e34e4a3244514e1460f8265fb1dd93b5e9a51563",
+    "after": "1c9dc29da8f4748cd4601b5f91d742b071b114c353525c21669ecef5daf070ff"
+  }
+}
