@@ -22,7 +22,7 @@ const defaultDestinations: SidebarDestination[] = [
 const advisorDestinations: SidebarDestination[] = [
   { href: "/asesor/catalogo", label: "Catálogo", icon: BookOpenText },
   { href: "/asesor/cotizaciones", label: "Cotizaciones", icon: FileText },
-  { href: "/asesor/mensajes/whatsapp", label: "WhatsApp", icon: MessagesSquare },
+  { href: "/asesor/mensajes", label: "Mensajes", icon: MessagesSquare },
 ];
 
 export function AdminSidebar({

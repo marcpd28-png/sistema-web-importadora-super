@@ -30,6 +30,17 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
   useEffect(() => { draftActivityRef.current = onDraftActivity; }, [onDraftActivity]);
   useEffect(() => () => { draftActivityRef.current?.(false); }, []);
   const [message, setMessage] = useState("");
+  useEffect(() => {
+    const resize = () => {
+      const textarea = textareaRef.current;
+      if (!textarea) return;
+      textarea.style.height = "auto";
+      textarea.style.height = Math.min(textarea.scrollHeight, 120) + "px";
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [message]);
   const [isUploading, setIsUploading] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -99,7 +110,7 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
   };
 
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) {
       e.preventDefault();
       void handleSend();
     }
@@ -207,7 +218,8 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
           aria-describedby="message-input-help"
           aria-label="Mensaje para el cliente"
           className="chat-input-textarea" 
-          placeholder={isUploading ? "Subiendo archivo..." : "Escribe un mensaje..."}
+          placeholder={isUploading ? "Enviando..." : "Mensaje..."}
+          enterKeyHint="enter"
           value={message}
           maxLength={maxLength}
           onChange={(e) => {
@@ -224,16 +236,17 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
         />
         
         <div className="chat-input-actions">
-          {attachmentsEnabled && <AudioRecorder disabled={disabled || isUploading || Boolean(attachment) || Boolean(message.trim())} onRecorded={selectAttachment} onBusyChange={setIsRecording} onError={setUploadError} />}
+          {attachmentsEnabled && !message.trim() && !attachment && <AudioRecorder disabled={disabled || isUploading || Boolean(attachment) || Boolean(message.trim())} onRecorded={selectAttachment} onBusyChange={setIsRecording} onError={setUploadError} />}
           {!isRecording ? <button 
             aria-label="Enviar mensaje"
-            className="icon-btn" 
+            className="icon-btn chat-send-button"
+            onMouseDown={(event) => { if (document.activeElement === textareaRef.current) event.preventDefault(); }} 
             onClick={handleSend}
             disabled={disabled || (!message.trim() && !attachment) || isUploading || isRecording}
             title="Enviar"
             type="button"
           >
-            <Send size={18} />
+            {isUploading ? <Loader2 size={20} className="animate-spin" /> : <Send size={20} />}
           </button> : null}
         </div>
       </div>
