@@ -1,0 +1,150 @@
+{
+  "status": "existing-publication-verified",
+  "originalMessengerBuild": "onJrtCmJmgI7mLNWrhGh5",
+  "currentProduction": {
+    "verifiedAt": "2026-12-04T23:12:01.430765+00:00",
+    "buildId": "bTXO2EOVNMdfEv16GuxZ0",
+    "generationUnchangedDuringCheck": true,
+    "pm2Status": "online",
+    "files": {
+      "src/lib/inbox-single-flight.ts": {
+        "sha256": "8f13c65d9ab322758666d4889f258884b1aecfba9dad678feb32df5eef0a5c2b",
+        "matchesOriginalBytes": false,
+        "matchesOriginalWithNormalizedLineEndings": true,
+        "matchesReviewedCurrentSource": true
+      },
+      "src/lib/inbox-single-flight.test.ts": {
+        "sha256": "a0a5766e6b0e1ae1db3ccbd66d0476adb582be97d740bfc2ab5152f02e55bf59",
+        "matchesOriginalBytes": false,
+        "matchesOriginalWithNormalizedLineEndings": true,
+        "matchesReviewedCurrentSource": true
+      },
+      "src/lib/social-inbox-history.ts": {
+        "sha256": "fce08d4eb81b43cb66943ad38efc7b88d3114640daedca645544ead42b1c927e",
+        "matchesOriginalBytes": false,
+        "matchesOriginalWithNormalizedLineEndings": false,
+        "matchesReviewedCurrentSource": true
+      },
+      "src/lib/social-inbox-history.test.ts": {
+        "sha256": "96dbade9f2fe6281fda69d883095bdecd41ede6ffe1d044cd7c74517c119cdc5",
+        "matchesOriginalBytes": true,
+        "matchesOriginalWithNormalizedLineEndings": true,
+        "matchesReviewedCurrentSource": true
+      },
+      "src/components/admin/messages/SocialInbox.tsx": {
+        "sha256": "d11040655c21432c0aba7d128acd75721b4ca6f12c1bcd42447fd8689bb1dba8",
+        "matchesOriginalBytes": false,
+        "matchesOriginalWithNormalizedLineEndings": false,
+        "matchesReviewedCurrentSource": true
+      },
+      "src/app/api/admin/social/[channel]/route.ts": {
+        "sha256": "0d24d6ebb8109645eb4c174bcf7186b2dd9941eea4d1a22b69e9b0b90ac6bf06",
+        "matchesOriginalBytes": false,
+        "matchesOriginalWithNormalizedLineEndings": true,
+        "matchesReviewedCurrentSource": true
+      },
+      "src/app/api/asesor/social/[channel]/route.ts": {
+        "sha256": "a9b5d0f9fc2c4dfcc634dba7fd7bc48ecbc647336b043e77f6b27fc97062703a",
+        "matchesOriginalBytes": false,
+        "matchesOriginalWithNormalizedLineEndings": true,
+        "matchesReviewedCurrentSource": true
+      },
+      "src/lib/social-inbox.ts": {
+        "sha256": "1e2b87ab3c973eaacb183c50eea936b343dca6c66d66761bd39b14bd567d386c",
+        "matchesOriginalBytes": false,
+        "matchesOriginalWithNormalizedLineEndings": true,
+        "matchesReviewedCurrentSource": true
+      }
+    },
+    "runtime": [
+      {
+        "cwd": "/home/IMPORTADORA-releases/release-1b42b3b/.next/standalone",
+        "internalTransportEnabled": true,
+        "publicAttachmentOriginPreserved": true
+      }
+    ]
+  },
+  "gitPackage": {
+    "checkedAt": "2026-12-04T23:12:18.657Z",
+    "packageCommit": "90608e360",
+    "filesReproducedExactly": 8,
+    "patchAppliesToRecordedBase": true,
+    "matchesOriginalMessengerPublication": true
+  },
+  "sourceReview": {
+    "normalizedUnchangedFiles": 6,
+    "historyHelper": "Only import ordering and comment placement differ from the original publication.",
+    "inboxComponent": "Later release preserves concurrent reads, request coalescing, cached history and stale-response guards; adds non-overlapping polling, per-conversation drafts and an available composer during the first history read.",
+    "currentSourceHashesIdentifyReviewedFiles": true
+  },
+  "httpChecks": {
+    "passed": 9,
+    "checks": [
+      {
+        "label": "unauthenticated",
+        "status": 403,
+        "seconds": 4.902
+      },
+      {
+        "label": "advisor_cannot_use_admin_api",
+        "status": 403,
+        "seconds": 2.895
+      },
+      {
+        "label": "other_advisor_cannot_read",
+        "status": 404,
+        "seconds": 0.291
+      },
+      {
+        "label": "admin_list",
+        "status": 200,
+        "seconds": 3.087
+      },
+      {
+        "label": "advisor_list",
+        "status": 200,
+        "seconds": 4.224
+      },
+      {
+        "label": "admin_history_0",
+        "status": 200,
+        "seconds": 7.178
+      },
+      {
+        "label": "admin_history_1",
+        "status": 200,
+        "seconds": 8.71
+      },
+      {
+        "label": "advisor_history_0",
+        "status": 200,
+        "seconds": 10.691
+      },
+      {
+        "label": "advisor_history_1",
+        "status": 200,
+        "seconds": 5.811
+      }
+    ],
+    "historyContractVerified": true
+  },
+  "publicHealth": {
+    "publicLogin": 200,
+    "assets": [
+      {
+        "status": 200,
+        "bytes": 199870
+      },
+      {
+        "status": 200,
+        "bytes": 221957
+      }
+    ],
+    "seconds": 4.92
+  },
+  "measurementScope": "Small sequential sample from the VPS; not browser rendering, customer delivery, percentiles or a guaranteed speedup. History reads remained variable (5.811-10.691 seconds).",
+  "deploymentPerformedDuringThisVerification": false,
+  "serviceRestartedDuringThisVerification": false,
+  "customerMessagesSent": false,
+  "databaseSchemaChanged": false
+}

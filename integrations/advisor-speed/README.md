@@ -2,6 +2,10 @@
 
 Publicado el 4 de diciembre de 2026, 17:50 (Lima). Versión efectiva `onJrtCmJmgI7mLNWrhGh5`, con ocho hashes de fuente comprobados. [Informe de publicación y siguientes optimizaciones](../../docs/operations/advisor-speed-publish-20261204/informe-publicacion.html).
 
+Verificación posterior del 4 de diciembre de 2026, 18:12 (Lima): la versión activa `bTXO2EOVNMdfEv16GuxZ0` conserva esta mejora para Messenger de administración y asesoras. Se reprodujeron exactamente los ocho archivos originales aplicando el parche de Git sobre su base registrada. En producción, seis archivos mantienen el mismo contenido al normalizar finales de línea; el auxiliar de historial solo reordena un import y un comentario, y la interfaz incorpora sondeo sin superposición y borradores por conversación. Pasaron nueve comprobaciones HTTP de acceso, listado e historial; la página pública de acceso y dos recursos compilados respondieron 200. [Evidencia de esta verificación](../../docs/operations/advisor-speed-publish-20261204/messenger-current-verification.json).
+
+Esta comprobación no sustituyó la compilación activa ni reinició el servicio. Los tiempos de la muestra actual variaron entre 5,811 y 10,691 segundos para el historial; no representan una garantía de latencia ni una mejora porcentual. El paquete versiona los cambios sobre la base efectiva del despliegue y no convierte la copia de trabajo principal en una réplica completa de producción.
+
 El paquete contiene el parche de ocho archivos integrado sobre el código efectivo del VPS. La copia de trabajo principal contiene otros cambios y no es la base de este despliegue; los hashes de `source-hashes.json` identifican exactamente la base y el resultado.
 
 ## Comportamiento
