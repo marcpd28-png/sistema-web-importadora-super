@@ -1,0 +1,55 @@
+--- a/src/components/admin/messages/layout/MessagesSidebar.tsx
++++ b/src/components/admin/messages/layout/MessagesSidebar.tsx
+@@ -9,7 +9,6 @@
+ 
+   const navItems = [
+     { name: "Bandeja", href: "/admin/mensajes", icon: Inbox, exact: true },
+-    { name: "WhatsApp", href: "/admin/mensajes/whatsapp", icon: MessageCircleMore, exact: true },
+     { name: "Telegram", href: "/admin/mensajes/telegram", icon: Send, exact: true },
+     { name: "Messenger", href: "/admin/mensajes/messenger", icon: MessageCircleMore, exact: true },
+     { name: "TikTok", href: "/admin/mensajes/tiktok", icon: MessageCircleMore, exact: true },
+--- a/src/components/admin/admin-nav.tsx
++++ b/src/components/admin/admin-nav.tsx
+@@ -80,7 +80,6 @@
+     title: "Clientes y Atención",
+     links: [
+       { href: "/admin/users", label: "Usuarios", icon: UsersRound },
+-      { href: "/admin/mensajes/whatsapp", label: "Mensajes WhatsApp", icon: MessageCircle, requiresMessagingAccess: true },
+       { href: "/admin/mensajes", label: "Centro Mensajes", icon: MessageCircle, requiresMessagingAccess: true, exact: true },
+       { href: "/admin/opiniones", label: "Opiniones", icon: MessageSquareHeart },
+       { href: "/admin/reclamos", label: "Libro Reclam.", icon: ShieldAlert, badgeKey: "newComplaintsCount" },
+--- a/src/components/admin/admin-sidebar.tsx
++++ b/src/components/admin/admin-sidebar.tsx
+@@ -16,7 +16,6 @@
+   { href: "/admin", label: "Inicio", icon: House },
+   { href: "/admin/products", label: "Productos", icon: PackageSearch },
+   { href: "/admin/orders", label: "Pedidos", icon: ShoppingBag },
+-  { href: "/admin/mensajes/whatsapp", label: "WhatsApp", icon: MessageCircle, requiresMessagingAccess: true },
+ ];
+ 
+ const advisorDestinations: SidebarDestination[] = [
+--- a/src/components/advisor/advisor-message-channel-nav.tsx
++++ b/src/components/advisor/advisor-message-channel-nav.tsx
+@@ -1,12 +1,11 @@
+ "use client";
+ 
+ import Link from "next/link";
+-import { ChevronDown, MessageCircle, MessageCircleMore, Music2, Send } from "lucide-react";
++import { ChevronDown, MessageCircleMore, Music2, Send } from "lucide-react";
+ import { usePathname, useRouter } from "next/navigation";
+ import styles from "./advisor-message-channel-nav.module.css";
+ 
+ const channels = [
+-  { href: "/asesor/mensajes/whatsapp", label: "WhatsApp", icon: MessageCircle },
+   { href: "/asesor/mensajes", label: "Telegram", icon: Send },
+   { href: "/asesor/mensajes/messenger", label: "Messenger", icon: MessageCircleMore },
+   { href: "/asesor/mensajes/tiktok", label: "TikTok", icon: Music2 },
+@@ -15,7 +14,7 @@
+ export function AdvisorMessageChannelNav() {
+   const pathname = usePathname();
+   const router = useRouter();
+-  const current = channels.find(({ href }) => pathname === href || (href !== "/asesor/mensajes" && pathname.startsWith(`${href}/`))) ?? channels[1];
++  const current = channels.find(({ href }) => pathname === href || (href !== "/asesor/mensajes" && pathname.startsWith(`${href}/`))) ?? channels[0];
+   return (
+     <nav aria-label="Canal de mensajes" className={styles.navigation} data-channel-switcher="advisor">
+       <h1 className={styles.title}>Mensajes</h1>

@@ -1,0 +1,14 @@
+{
+  "before": {
+    "src/components/admin/messages/layout/MessagesSidebar.tsx": "cf49cbdf06c2df6d1b96ea93d356b02011bc995a0af9e817c9be7bd548d9b93c",
+    "src/components/admin/admin-nav.tsx": "f1760287c7728fb9e0a179f5bc2eda37908e4a4703d287cbe722ad35a1c70b48",
+    "src/components/admin/admin-sidebar.tsx": "527158fe21cc853abf53817d4b6aca745b9fcdfdd9df850c8146997b2a23640d",
+    "src/components/advisor/advisor-message-channel-nav.tsx": "849f4f30a0522c479340a70b55cea0e7884b5bb56f20451ee7d19e7310673d49"
+  },
+  "after": {
+    "src/components/admin/messages/layout/MessagesSidebar.tsx": "f64b5393455cee55d6c3b870d4f2932aaa9d01dfc47a44977e6d8efe2d456a47",
+    "src/components/admin/admin-nav.tsx": "6ab0eb3b621c0a05b9fa71dd3242974a1bf9ff6e59cce0c11c0614918ae748ee",
+    "src/components/admin/admin-sidebar.tsx": "fb548df8dd6ecd7b7c574b187e2d52b8d5be53749a98e0606f814f0a4e89cf06",
+    "src/components/advisor/advisor-message-channel-nav.tsx": "919b5f50c3ce4d73f51b01b1f0a59ce1f3a6fcbf19f4afcd30cafdf959a252c0"
+  }
+}

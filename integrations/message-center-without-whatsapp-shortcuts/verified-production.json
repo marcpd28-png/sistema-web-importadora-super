@@ -1,0 +1,15 @@
+{
+  "verified": true,
+  "publication": "exact changes included by concurrent release",
+  "build": "bTXO2EOVNMdfEv16GuxZ0",
+  "baselineBuild": "onJrtCmJmgI7mLNWrhGh5",
+  "files": [
+    "src/components/admin/messages/layout/MessagesSidebar.tsx",
+    "src/components/admin/admin-nav.tsx",
+    "src/components/admin/admin-sidebar.tsx",
+    "src/components/advisor/advisor-message-channel-nav.tsx"
+  ],
+  "navigationChecks": "passed",
+  "applicationStatus": "online",
+  "time": "2026-12-04T22:57:22Z"
+}
