@@ -1,0 +1,436 @@
+{
+  "containers": [
+    {
+      "name": "chatbotx-messenger-bridge",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 21 minutes (healthy)"
+    },
+    {
+      "name": "chatbotx-worker",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 45 minutes"
+    },
+    {
+      "name": "chatbotx-tiktok-bridge",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 4 weeks (healthy)"
+    },
+    {
+      "name": "chatbotx-builder",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 4 weeks (healthy)"
+    },
+    {
+      "name": "rocky-telegram-bridge",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 3 weeks (healthy)"
+    },
+    {
+      "name": "super_nginx_gateway",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 6 weeks"
+    },
+    {
+      "name": "gestion-compras",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 7 weeks (healthy)"
+    },
+    {
+      "name": "rocky-telegram-retention",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 7 weeks"
+    },
+    {
+      "name": "rocky-retention-login",
+      "same_container": true,
+      "before": "exited",
+      "after": "exited",
+      "status": "Exited (137) 8 weeks ago"
+    },
+    {
+      "name": "rocky-telegram-gateway",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 7 weeks (healthy)"
+    },
+    {
+      "name": "rocky-telegram-api",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 7 weeks (healthy)"
+    },
+    {
+      "name": "buildx_buildkit_rocky-api-build0",
+      "same_container": true,
+      "before": "exited",
+      "after": "exited",
+      "status": "Exited (1) 8 weeks ago"
+    },
+    {
+      "name": "chatbotx-realtime",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 2 days (healthy)"
+    },
+    {
+      "name": "chatbotx-filesystem-init",
+      "same_container": true,
+      "before": "exited",
+      "after": "exited",
+      "status": "Exited (0) 8 weeks ago"
+    },
+    {
+      "name": "chatbotx-redis",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 7 weeks (healthy)"
+    },
+    {
+      "name": "chatbotx-filesystem",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 7 weeks (healthy)"
+    },
+    {
+      "name": "chatbotx-postgres",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 7 weeks (healthy)"
+    },
+    {
+      "name": "chatbotx-javascript-executor",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 7 weeks (healthy)"
+    },
+    {
+      "name": "chatbotx-mailhog",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 7 weeks"
+    },
+    {
+      "name": "n8n",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 7 weeks"
+    },
+    {
+      "name": "n8n_postgres",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 7 weeks (healthy)"
+    },
+    {
+      "name": "super_analitico_cobranzas_app",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 2 weeks"
+    },
+    {
+      "name": "super_portal",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 3 weeks"
+    },
+    {
+      "name": "ventas_app",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 3 hours"
+    },
+    {
+      "name": "procesos_app",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 7 weeks"
+    },
+    {
+      "name": "rrhh_app",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 7 weeks"
+    },
+    {
+      "name": "portainer",
+      "same_container": true,
+      "before": "running",
+      "after": "running",
+      "status": "Up 7 weeks"
+    }
+  ],
+  "pm2": [
+    {
+      "name": "importadora-rocky-outbox",
+      "before": "stopped",
+      "after": "stopped",
+      "same_pid": true,
+      "restart_delta": 0
+    },
+    {
+      "name": "importadora-rocky-inbox",
+      "before": "stopped",
+      "after": "stopped",
+      "same_pid": true,
+      "restart_delta": 0
+    },
+    {
+      "name": "pm2-logrotate",
+      "before": "online",
+      "after": "online",
+      "same_pid": true,
+      "restart_delta": 0
+    },
+    {
+      "name": "importadora",
+      "before": "online",
+      "after": "online",
+      "same_pid": false,
+      "restart_delta": 0
+    },
+    {
+      "name": "importadora-messenger-queue",
+      "before": "online",
+      "after": "online",
+      "same_pid": true,
+      "restart_delta": 0
+    }
+  ],
+  "http": [
+    {
+      "url": "https://tiendavirtualsuper.com",
+      "status": 200
+    },
+    {
+      "url": "https://chatbot.tiendavirtualsuper.com",
+      "status": 200
+    }
+  ],
+  "disk": {
+    "total": 206900281344,
+    "used": 197411119104,
+    "free": 9472385024
+  },
+  "cleanups": {
+    "package-cache-cleanup.json": {
+      "before_free": 2341511168,
+      "after_free": 3501707264,
+      "difference_bytes": 1160196096,
+      "actions": [
+        {
+          "action": [
+            "npm",
+            "cache",
+            "clean",
+            "--force",
+            "--cache",
+            "/root/.npm"
+          ],
+          "exit": 0,
+          "output": "npm warn using --force Recommended protections disabled.\n"
+        },
+        {
+          "action": [
+            "apt-get",
+            "clean"
+          ],
+          "exit": 0,
+          "output": ""
+        }
+      ]
+    },
+    "old-cache-cleanup.json": {
+      "before_free": 3542732800,
+      "after_free": 3800588288,
+      "items": [
+        {
+          "path": "/tmp/importadora-next-cache.6e9JJY",
+          "deleted_cache_files": 525,
+          "allocated_bytes": 24670208,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/tmp/importadora-next-cache.Hd9V4t",
+          "deleted_cache_files": 1192,
+          "allocated_bytes": 42557440,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/tmp/importadora-next-cache.OABYOO",
+          "deleted_cache_files": 3,
+          "allocated_bytes": 1404928,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/tmp/importadora-next-cache.WswLBr",
+          "deleted_cache_files": 1533,
+          "allocated_bytes": 70955008,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/tmp/importadora-next-cache.ghtPu5",
+          "deleted_cache_files": 687,
+          "allocated_bytes": 28254208,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/tmp/importadora-next-cache.hYUiq1",
+          "deleted_cache_files": 1720,
+          "allocated_bytes": 70033408,
+          "recent_files_preserved": 0
+        }
+      ]
+    },
+    "release-cache-cleanup.json": {
+      "before_free": 4104278016,
+      "after_free": 9477574656,
+      "items": [
+        {
+          "path": "/home/IMPORTADORA-releases/superbot-b9be871/.next/cache",
+          "deleted_cache_files": 4,
+          "allocated_bytes": 405504,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/rocky-ai-20261020/.next/cache",
+          "deleted_cache_files": 4,
+          "allocated_bytes": 401408,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/admin-whatsapp-final-f2e3633/.next/cache",
+          "deleted_cache_files": 10,
+          "allocated_bytes": 538353664,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/superbot-unified-20261104-0101/.next/cache",
+          "deleted_cache_files": 10,
+          "allocated_bytes": 480231424,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/superbot-c40ea14/.next/cache",
+          "deleted_cache_files": 4,
+          "allocated_bytes": 405504,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/advisor-copy-edc7509/.next/cache",
+          "deleted_cache_files": 10,
+          "allocated_bytes": 533757952,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/superbot-c81403d/.next/cache",
+          "deleted_cache_files": 4,
+          "allocated_bytes": 405504,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/superbot-8801267/.next/cache",
+          "deleted_cache_files": 4,
+          "allocated_bytes": 405504,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/superbot-e1d0def/.next/cache",
+          "deleted_cache_files": 4,
+          "allocated_bytes": 405504,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/superbot-9300499/.next/cache",
+          "deleted_cache_files": 18,
+          "allocated_bytes": 613314560,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/release-3315ce4/.next/cache",
+          "deleted_cache_files": 12,
+          "allocated_bytes": 470917120,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/superbot-d30038a/.next/cache",
+          "deleted_cache_files": 4,
+          "allocated_bytes": 405504,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/superbot-2fedec7/.next/cache",
+          "deleted_cache_files": 18,
+          "allocated_bytes": 589295616,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/superbot-clarify-6fd5841/.next/cache",
+          "deleted_cache_files": 10,
+          "allocated_bytes": 540831744,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/advisor-whatsapp-hotfix-2523559/.next/cache",
+          "deleted_cache_files": 10,
+          "allocated_bytes": 540045312,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/advisor-channels-e0ebc6b/.next/cache",
+          "deleted_cache_files": 10,
+          "allocated_bytes": 536023040,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/rocky-ai-ui-20261020/.next/cache",
+          "deleted_cache_files": 4,
+          "allocated_bytes": 401408,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/admin-whatsapp-filter-f54c3a6/.next/cache",
+          "deleted_cache_files": 10,
+          "allocated_bytes": 538906624,
+          "recent_files_preserved": 0
+        },
+        {
+          "path": "/home/IMPORTADORA-releases/superbot-b556bf6/.next/cache",
+          "deleted_cache_files": 4,
+          "allocated_bytes": 405504,
+          "recent_files_preserved": 0
+        }
+      ]
+    }
+  }
+}
