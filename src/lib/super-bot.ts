@@ -49,7 +49,6 @@ function contactAction(href: string) {
 
 const VIRTUAL_STORE_URL = "https://tiendavirtualsuper.com/";
 const CATALOG_PORTAL_URL = "https://catalogos.tiendasuperperu.com/";
-const WHATSAPP_GROUP_URL = "https://chat.whatsapp.com/DzC3uepgwGE5vrdMtDpPpF";
 const MAX_CATALOG_REFERENCE_PRODUCTS = 3;
 
 const INITIAL_WELCOME_TEXT = `👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER.
@@ -65,8 +64,6 @@ Descarga nuestros 14 catálogos PDF:
 🛒 TIENDA VIRTUAL
 👉 https://tiendavirtualsuper.com
 
-📢 GRUPO DE WHATSAPP · NOVEDADES
-👉 ${WHATSAPP_GROUP_URL}
 
 🎬 SÍGUENOS EN TIKTOK
 👉 https://www.tiktok.com/@super_importaciones
@@ -93,10 +90,9 @@ type SuperBotDependencies = {
 
 function catalogLinkReply(): ShopAssistantReply {
   return {
-    text: `📚 Todos nuestros catálogos actualizados están aquí:\n👉 ${CATALOG_PORTAL_URL}\n\n💬 También tenemos un grupo de WhatsApp con novedades y consultas:\n👉 ${WHATSAPP_GROUP_URL}`,
+    text: `📚 Todos nuestros catálogos actualizados están aquí:\n👉 ${CATALOG_PORTAL_URL}`,
     quickActions: [
       { label: "📚 Ver catálogos", href: CATALOG_PORTAL_URL, accent: true },
-      { label: "💬 Unirme al grupo WhatsApp", href: WHATSAPP_GROUP_URL },
     ],
     meta: { intent: "catalog-link", usedOllama: false },
   };
@@ -146,10 +142,9 @@ function catalogDiscoveryReply(request: CatalogRequest, reply: ShopAssistantRepl
   return {
     ...reply,
     products: products.length ? products : undefined,
-    text: `${availabilityNote}🛍️ Encuentra todos los productos de ${label} disponibles en nuestra tienda virtual:\n👉 ${storeUrl}\n\n${referenceLine}${completeCatalogQuestion}\n\n💬 También tenemos un grupo de WhatsApp con novedades y consultas:\n👉 ${WHATSAPP_GROUP_URL}`,
+    text: `${availabilityNote}🛍️ Encuentra todos los productos de ${label} disponibles en nuestra tienda virtual:\n👉 ${storeUrl}\n\n${referenceLine}${completeCatalogQuestion}`,
     quickActions: [
       { label: `🛍️ Ver ${label}`, href: storeUrl, accent: true },
-      { label: "💬 Unirme al grupo WhatsApp", href: WHATSAPP_GROUP_URL },
     ],
     channelActions: undefined,
     meta: { intent: "catalog-discovery", usedOllama: false },
@@ -254,7 +249,7 @@ function catalogPdfReply(
     : `Preparé ${request.title.toLowerCase()} completo (${catalog.productCount} productos) en ${documents.length} PDFs. Te los envío en orden.`;
 
   return {
-    text: `${text}\n\n💬 También tenemos un grupo de WhatsApp con novedades y consultas:\n👉 ${WHATSAPP_GROUP_URL}`,
+    text: `${text}`,
     // Keep the first document for legacy channels, but `documents` is the
     // complete contract used by Telegram and every modern adapter.
     document: firstDocument,
@@ -262,7 +257,6 @@ function catalogPdfReply(
     quickActions: [
       { label: documents.length === 1 ? "Abrir PDF" : "Abrir primera parte", href: firstDocument.url, accent: true },
       { label: "Ver tienda virtual", href: VIRTUAL_STORE_URL },
-      { label: "Unirme al grupo WhatsApp", href: WHATSAPP_GROUP_URL },
     ],
     meta: { intent: "catalog-pdf", usedOllama: false },
   };

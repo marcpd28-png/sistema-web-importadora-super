@@ -244,7 +244,7 @@ export async function getConversations(
   } = input;
 
   const where: Prisma.ConversationWhereInput = {};
-  const and: Prisma.ConversationWhereInput[] = [];
+  const and: Prisma.ConversationWhereInput[] = [{ channel: { not: "WHATSAPP" } }];
 
   if (!includeSimulated) {
     and.push({
@@ -646,6 +646,7 @@ export async function updateConversation(id: string, input: UpdateConversationIn
 
 export async function processIncomingMessage(input: IncomingMessageInput) {
   const parsed = incomingMessageSchema.parse(input);
+  if (parsed.channel === "WHATSAPP") throw new Error("Este canal fue retirado del Centro de Mensajes.");
   const timestamp = new Date(parsed.timestamp);
   const isSimulator = parsed.externalContactId.startsWith("SIMULATOR:");
   const normalizedPhone = normalizeMessagePhone(parsed.phone ?? (isSimulator ? "" : parsed.externalContactId));
@@ -749,11 +750,8 @@ export async function processIncomingMessage(input: IncomingMessageInput) {
         data: {
           contactId: contact.id,
           channel: parsed.channel,
-          // Incoming WhatsApp messages must be surfaced to the shared advisor
-          // queue. The YCloud webhook is receive-only, so never wake an
-          // automation or imply that an automatic reply will be sent.
-          status: parsed.channel === "WHATSAPP" ? "REQUIERE_ASESOR" : "AUTOMATICO",
-          botEnabled: parsed.channel !== "WHATSAPP",
+          status: "AUTOMATICO",
+          botEnabled: true,
         },
       });
     }

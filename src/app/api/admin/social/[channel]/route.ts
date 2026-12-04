@@ -1,8 +1,8 @@
-import { socialAttachmentIndex, socialAttachmentScope } from "@/lib/social-attachment-index";
 import { queueOwners, markQueueHumanReply } from "@/lib/social-advisor-queue";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { getMessagingOwnerSession } from "@/lib/auth";
-import { dedupeSocialMessages, enableSocialBot, parseSocialChannel, refreshSocialConversationProfiles, socialConversationDisplayName, socialRequest, socialConversation, socialConnectionStatus, safeSocialMessage, sendSocialReply, SocialInboxError, type SocialPage, type SocialConversation, type SocialMessage } from "@/lib/social-inbox";
+import { enableSocialBot, parseSocialChannel, refreshSocialConversationProfiles, socialConversationDisplayName, socialRequest, socialConnectionStatus, sendSocialReply, SocialInboxError, type SocialPage, type SocialConversation } from "@/lib/social-inbox";
+import { socialConversationHistory } from "@/lib/social-inbox-history";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
@@ -36,12 +36,8 @@ export async function GET(request: NextRequest, context: Context) {
     const query = new URLSearchParams({ perPage: "50" });
     if (cursor) { if (cursor.length > 2000) throw new SocialInboxError("Cursor no válido.", 400); query.set("cursor", cursor); }
     if (id) {
-      const { conversation, inbox } = await socialConversation(id, channel);
-      const mediaObservedAt = Date.now();
-      const page = await socialRequest<SocialPage<SocialMessage>>(`/conversations/${id}/messages?${query}`);
-      socialAttachmentIndex.remember(socialAttachmentScope(channel), id, inbox.id, page.data, mediaObservedAt);
-      const channelMessages = page.data.filter(m => m.contactInboxId === inbox.id);
-      return NextResponse.json({ ...page, data: dedupeSocialMessages(channelMessages).map(message => safeSocialMessage(message, { channel, conversationId: id })), botEnabled: conversation.botEnabled }, { headers: { "Cache-Control": "no-store" } });
+      const page = await socialConversationHistory(channel, id, cursor, request.nextUrl.searchParams.get("fresh") === "1");
+      return NextResponse.json(page, { headers: { "Cache-Control": "no-store" } });
     }
     query.set("channel", channel);
     query.set("botCategory", "all");
@@ -55,7 +51,8 @@ export async function GET(request: NextRequest, context: Context) {
     // Contacts imported before Facebook profile data is available are stored as
     // "Cliente" by the provider. Refresh only those Messenger profiles; the
     // adapter applies its own cooldown and the helper caps concurrent calls.
-    const conversations = await refreshSocialConversationProfiles(page.data, channel);
+    const conversations = page.data;
+    after(async () => { await refreshSocialConversationProfiles(conversations, channel); });
     const owners = channel === "messenger" ? await queueOwners(conversations.map(c=>c.id)) : new Map<string,string>();
     // Only expose display fields, never provider auth or contact attributes.
     return NextResponse.json({ data: conversations

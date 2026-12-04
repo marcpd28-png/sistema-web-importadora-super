@@ -1,0 +1,140 @@
+{
+  "deployedBuild": "bTXO2EOVNMdfEv16GuxZ0",
+  "deployedAt": "2026-12-04T22:57:09Z",
+  "sourceBaseCommit": "c0fd856a5fda9fabbec0071a651820a8a096a845",
+  "removed": {
+    "conversations": 26651,
+    "messages": 125276,
+    "exclusiveContacts": 26623,
+    "exclusiveUploads": 37
+  },
+  "cleanedArchives": 18,
+  "cleanedConfigFiles": 105,
+  "retiredConfigKeysRemoved": 857,
+  "whatsappDataBackupCreated": false,
+  "tests": {
+    "targeted": 47,
+    "canaryHttp": 19,
+    "productionHttp": 15,
+    "browserFixture": "Passed with 12-second history delay; no real customer sends"
+  },
+  "productionHttpChecks": [
+    {
+      "label": "unauthenticated",
+      "port": 4000,
+      "status": 403,
+      "seconds": 1.101
+    },
+    {
+      "label": "advisor_cannot_use_admin_api",
+      "port": 4000,
+      "status": 403,
+      "seconds": 0.387
+    },
+    {
+      "label": "other_advisor_cannot_read",
+      "port": 4000,
+      "status": 404,
+      "seconds": 1.8
+    },
+    {
+      "label": "admin_list",
+      "port": 4000,
+      "status": 200,
+      "seconds": 4.695,
+      "count": 50
+    },
+    {
+      "label": "advisor_list",
+      "port": 4000,
+      "status": 200,
+      "seconds": 0.102,
+      "count": 19
+    },
+    {
+      "label": "admin_optimized_0",
+      "port": 4000,
+      "status": 200,
+      "seconds": 2.815,
+      "count": 2
+    },
+    {
+      "label": "admin_optimized_1",
+      "port": 4000,
+      "status": 200,
+      "seconds": 0.604,
+      "count": 2
+    },
+    {
+      "label": "asesor_optimized_0",
+      "port": 4000,
+      "status": 200,
+      "seconds": 0.405,
+      "count": 2
+    },
+    {
+      "label": "asesor_optimized_1",
+      "port": 4000,
+      "status": 200,
+      "seconds": 0.591,
+      "count": 2
+    },
+    {
+      "label": "retired_advisor_list",
+      "port": 4000,
+      "status": 410,
+      "seconds": 0.081
+    },
+    {
+      "label": "retired_advisor_history",
+      "port": 4000,
+      "status": 410,
+      "seconds": 0.007
+    },
+    {
+      "label": "admin_nav",
+      "status": 200,
+      "whatsappLinks": 0
+    },
+    {
+      "label": "advisor_nav",
+      "status": 200,
+      "whatsappLinks": 0
+    },
+    {
+      "label": "storefront",
+      "status": 200,
+      "whatsappLinks": 0
+    }
+  ],
+  "sourceHashes": {
+    "src/app/admin/mensajes/whatsapp/page.tsx": "a59440858876b28bf4d3cea35b55a2c443ade8f0351e4cd5d589ecbe301f145c",
+    "src/app/api/admin/messages/[id]/media/route.ts": "42bf2a3e9a0eb4148cdba35e6f6d80d9563272d6a55799df6873b226f27d6321",
+    "src/app/api/admin/social/[channel]/route.ts": "0d24d6ebb8109645eb4c174bcf7186b2dd9941eea4d1a22b69e9b0b90ac6bf06",
+    "src/app/api/asesor/mensajes/whatsapp/conversations/route.ts": "42bf2a3e9a0eb4148cdba35e6f6d80d9563272d6a55799df6873b226f27d6321",
+    "src/app/api/asesor/mensajes/whatsapp/conversations/[id]/messages/route.ts": "42bf2a3e9a0eb4148cdba35e6f6d80d9563272d6a55799df6873b226f27d6321",
+    "src/app/api/asesor/social/[channel]/route.ts": "a9b5d0f9fc2c4dfcc634dba7fd7bc48ecbc647336b043e77f6b27fc97062703a",
+    "src/app/api/webhook/ycloud/route.regression.test.ts": "48512f33ae1577b35d624af6965273b4e6d1c564eb490c834478a4f53396556f",
+    "src/app/api/webhook/ycloud/route.ts": "a81abe46578c0909a35608377ab4884c257f7293a1d2cbfa1dd2a1a058d9bb44",
+    "src/app/asesor/mensajes/whatsapp/page.tsx": "d2149361491a15cfb9989288847343ca2e8adc7eeab1f23d4e7420de375099b5",
+    "src/components/admin/admin-nav.tsx": "6ab0eb3b621c0a05b9fa71dd3242974a1bf9ff6e59cce0c11c0614918ae748ee",
+    "src/components/admin/admin-sidebar.tsx": "fb548df8dd6ecd7b7c574b187e2d52b8d5be53749a98e0606f814f0a4e89cf06",
+    "src/components/admin/messages/layout/MessagesSidebar.tsx": "f64b5393455cee55d6c3b870d4f2932aaa9d01dfc47a44977e6d8efe2d456a47",
+    "src/components/admin/messages/MessageInput.tsx": "893f51378aeecefc6c5441c520711534ddde0820e22d2e67aa6d356e915b1231",
+    "src/components/admin/messages/MessagesWorkspace.tsx": "ec0ad74dbac665bfa9c2a321bb6247f8733e0a8c6fedf5e71c9f4c80ff02a666",
+    "src/components/admin/messages/SocialInbox.tsx": "d11040655c21432c0aba7d128acd75721b4ca6f12c1bcd42447fd8689bb1dba8",
+    "src/components/advisor/advisor-message-channel-nav.tsx": "919b5f50c3ce4d73f51b01b1f0a59ce1f3a6fcbf19f4afcd30cafdf959a252c0",
+    "src/lib/conversation-assignment.test.ts": "42e481c25d184b169059294d575f77f2ffc7bd7c0377ea54862b9000a74efa86",
+    "src/lib/conversation-assignment.ts": "ff4c713b45de5055135cd7712537f3decb832e1fb247b0bdca80966cbcfbd147",
+    "src/lib/inbox-poller.test.ts": "6a0b58ab8b754568f9607e3699acd08a4a0e006e7f0b0f6f348e60e9faa50fdb",
+    "src/lib/inbox-poller.ts": "96f231dda402f0a30f17d68a8a8ee05e17368784cd63d307976e69b684d476a7",
+    "src/lib/inbox-single-flight.test.ts": "ecaecccf7adc4715a334671bad5a0c1707e3687321cc6cecc7bd92914530d9ef",
+    "src/lib/inbox-single-flight.ts": "5e20c868104483fb0427985ce4439476fc9e637e1be9f39d501eee7ccb8ea00d",
+    "src/lib/messages-service.ts": "74e2cfdb2aff84f1fa7ad022f8381e526370948cc96ce95ac4d1dbc0297301c4",
+    "src/lib/messaging-access-regression.test.ts": "8017e0c46d09f8e95aebc41753b38c2777a7d0129090c70c8c8c6fa4aaeb54bd",
+    "src/lib/social-inbox-history.ts": "fce08d4eb81b43cb66943ad38efc7b88d3114640daedca645544ead42b1c927e",
+    "src/lib/social-inbox.ts": "4529fcedff161c8ef212ee7c2566a4b77fb4d430da2ab12cbd95bdcd4efeacee",
+    "src/lib/super-bot.ts": "0ff15d34d549eff008abdba96e7d65bcf8352577456f582d2a9a38db20303365",
+    "src/lib/social-inbox-history.test.ts": "96dbade9f2fe6281fda69d883095bdecd41ede6ffe1d044cd7c74517c119cdc5"
+  }
+}

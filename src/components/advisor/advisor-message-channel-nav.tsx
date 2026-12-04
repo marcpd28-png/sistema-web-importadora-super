@@ -1,12 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronDown, MessageCircle, MessageCircleMore, Music2, Send } from "lucide-react";
+import { ChevronDown, MessageCircleMore, Music2, Send } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import styles from "./advisor-message-channel-nav.module.css";
 
 const channels = [
-  { href: "/asesor/mensajes/whatsapp", label: "WhatsApp", icon: MessageCircle },
   { href: "/asesor/mensajes", label: "Telegram", icon: Send },
   { href: "/asesor/mensajes/messenger", label: "Messenger", icon: MessageCircleMore },
   { href: "/asesor/mensajes/tiktok", label: "TikTok", icon: Music2 },
@@ -15,7 +14,7 @@ const channels = [
 export function AdvisorMessageChannelNav() {
   const pathname = usePathname();
   const router = useRouter();
-  const current = channels.find(({ href }) => pathname === href || (href !== "/asesor/mensajes" && pathname.startsWith(`${href}/`))) ?? channels[1];
+  const current = channels.find(({ href }) => pathname === href || (href !== "/asesor/mensajes" && pathname.startsWith(`${href}/`))) ?? channels[0];
   return (
     <nav aria-label="Canal de mensajes" className={styles.navigation} data-channel-switcher="advisor">
       <h1 className={styles.title}>Mensajes</h1>

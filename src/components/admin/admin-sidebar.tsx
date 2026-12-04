@@ -16,7 +16,6 @@ const defaultDestinations: SidebarDestination[] = [
   { href: "/admin", label: "Inicio", icon: House },
   { href: "/admin/products", label: "Productos", icon: PackageSearch },
   { href: "/admin/orders", label: "Pedidos", icon: ShoppingBag },
-  { href: "/admin/mensajes/whatsapp", label: "WhatsApp", icon: MessageCircle, requiresMessagingAccess: true },
 ];
 
 const advisorDestinations: SidebarDestination[] = [

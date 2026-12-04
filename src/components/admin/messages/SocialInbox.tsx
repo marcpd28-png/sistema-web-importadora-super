@@ -9,16 +9,20 @@ import { DynamicAvatar } from "./ConversationItem";
 import { DocumentAttachment } from "./DocumentAttachment";
 import styles from "./SocialInbox.module.css";
 import { readInboxResponse } from "@/lib/inbox-response";
+import { createInboxPoller } from "@/lib/inbox-poller";
+import { createInboxSingleFlight } from "@/lib/inbox-single-flight";
 
 type Conversation = { id: string; name: string; preview: string; assignedAdvisorName?: string | null; botEnabled: boolean };
 type Page<T> = { data: T[]; nextCursor: string | null };
 type InboxView = "inbox" | "pending";
 const TYPING_LEASE_INPUT_THROTTLE_MS = 3000;
-async function get<T>(url: string): Promise<T> {
-  const response = await fetch(url, { cache: "no-store" });
-  const body = await readInboxResponse(response);
-  if (!response.ok) throw new Error(body.error || "No se pudo actualizar la bandeja.");
-  return body as T;
+async function readInbox<T>(inboxReads: ReturnType<typeof createInboxSingleFlight>, url: string, fresh = false): Promise<T> {
+  return inboxReads.run(url.replace(/&fresh=1$/, ""), async () => {
+    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(25000) });
+    const body = await readInboxResponse(response);
+    if (!response.ok) throw new Error(body.error || "No se pudo actualizar la bandeja.");
+    return body as T;
+  }, fresh);
 }
 
 export function SocialInbox({
@@ -36,6 +40,8 @@ export function SocialInbox({
   channel: SocialChannel;
   configured: boolean;
 }) {
+  const [inboxReads] = useState(createInboxSingleFlight);
+  const get = useCallback(<T,>(url: string, fresh = false) => readInbox<T>(inboxReads, url, fresh), [inboxReads]);
   const title = channel === "messenger" ? "Messenger" : "TikTok";
   const base = `${apiBase}/${channel}`;
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -61,6 +67,8 @@ export function SocialInbox({
   const [authorizedAccounts, setAuthorizedAccounts] = useState<number | null>(null);
   const [connectedAccounts, setConnectedAccounts] = useState(0);
   const selectedId = useRef<string | null>(null);
+  const messageVersion = useRef(0);
+  const drafts = useRef(new Map<string, string>());
   const sendLock = useRef(false);
   const sendQueue = useRef<Promise<void>>(Promise.resolve());
   const pendingSendCount = useRef(0);
@@ -72,29 +80,30 @@ export function SocialInbox({
     const check = async () => {
       try { const status = await get<{authorizedAccounts:number;connectedAccounts:number}>(`${base}?status=1`);
         if(active) { setAuthorizedAccounts(status.authorizedAccounts); setConnectedAccounts(status.connectedAccounts); }
-      } catch { /* Connection status must not block an available conversation list. */ }
+      } catch { return false; /* Connection status must not block the list. */ }
     };
-    void check();
-    const timer=setInterval(()=>{if(!document.hidden) void check();},60000);
-    return ()=>{active=false;clearInterval(timer);};
-  },[base]);
+    const poller = createInboxPoller({ run: check, intervalMs: 60000, enabled: () => !document.hidden });
+    return () => { active = false; poller.stop(); };
+  },[base, get]);
   const refresh = useCallback(async () => {
     const queryKey = `${view}\u0000${keyword}`;
     if (listQuery.current !== queryKey) loadedMore.current = false;
     listQuery.current = queryKey;
     try {
       const page = await get<Page<Conversation>>(`${base}?keyword=${encodeURIComponent(keyword)}&view=${view}`);
-      if (listQuery.current !== queryKey) return;
+      if (listQuery.current !== queryKey) return true;
       setError("");
       setConversations(previous => loadedMore.current ? [...new Map([...page.data, ...previous.filter(c => !page.data.some(fresh => fresh.id === c.id))].map(c => [c.id, c])).values()] : page.data);
       if (!loadedMore.current) setCursor(page.nextCursor);
-    } catch (e) { setError((e as Error).message); }
+      return true;
+    } catch (e) { if (listQuery.current === queryKey) setError((e as Error).message); return false; }
     finally { setLoading(false); }
-  }, [base, keyword, view]);
+  }, [base, keyword, view, get]);
   useEffect(() => {
-    const initial = setTimeout(() => void refresh(), 0);
-    const timer = setInterval(() => { if (!document.hidden) void refresh(); }, 15000);
-    return () => { clearTimeout(initial); clearInterval(timer); };
+    const poller = createInboxPoller({ run: refresh, intervalMs: 15000, enabled: () => !document.hidden });
+    window.addEventListener("focus", poller.wake);
+    document.addEventListener("visibilitychange", poller.wake);
+    return () => { poller.stop(); window.removeEventListener("focus", poller.wake); document.removeEventListener("visibilitychange", poller.wake); };
   }, [refresh]);
   const postTypingLease = useCallback((conversationId: string, typing: boolean, keepalive = false) => {
     void fetch(`${base}/typing?conversationId=${encodeURIComponent(conversationId)}`, {
@@ -135,10 +144,19 @@ export function SocialInbox({
     updateTypingLease(selected.id, typing);
   }, [channel, canManageBot, selected, updateTypingLease]);
   useEffect(() => () => releaseTypingLease(), [releaseTypingLease]);
-  const loadMessages = useCallback(async (id: string, older?: string, initial = false) => {
-    const page = await get<Page<SocialMessage> & { botEnabled: boolean }>(`${base}?conversationId=${id}${older ? `&cursor=${encodeURIComponent(older)}` : ""}`);
-    if (selectedId.current !== id) return;
-    setSelected(current => current?.id === id ? { ...current, botEnabled: page.botEnabled } : current);
+  const loadMessages = useCallback(async (id: string, older?: string, initial = false, fresh = false) => {
+    const version = messageVersion.current;
+    let page: Page<SocialMessage> & { botEnabled: boolean };
+    try {
+      page = await get<typeof page>(`${base}?conversationId=${id}${older ? `&cursor=${encodeURIComponent(older)}` : ""}${fresh ? "&fresh=1" : ""}`, fresh);
+    } catch (error) {
+      if (selectedId.current !== id || messageVersion.current !== version) return;
+      setMessageLoading(false);
+      throw error;
+    }
+    if (selectedId.current !== id || messageVersion.current !== version) return;
+    setMessageLoading(false);
+    setSelected(current => current?.id === id && current.botEnabled !== page.botEnabled ? { ...current, botEnabled: page.botEnabled } : current);
     setMessages(previous => {
       const visibleMessages = page.data.filter(message => !message.systemEvent);
       // Messenger returns an API acknowledgement first and later its webhook
@@ -150,17 +168,26 @@ export function SocialInbox({
       return merged;
     });
     if (older || initial) setMessageCursor(page.nextCursor);
-  }, [base]);
+  }, [base, get]);
+  const activeConversationId = selected?.id;
   useEffect(() => {
-    if (!selected) return;
-    const timer = setInterval(() => { if (!document.hidden && !sendLock.current) void loadMessages(selected.id).catch(e => setError(e.message)); }, 10000);
-    return () => clearInterval(timer);
-  }, [selected, loadMessages]);
+    if (!activeConversationId) return;
+    const poller = createInboxPoller({
+      run: () => loadMessages(activeConversationId), intervalMs: 10000, initialDelayMs: 10000,
+      enabled: () => !document.hidden && !sendLock.current,
+      onError: error => setError(error instanceof Error ? error.message : "No se pudo actualizar el historial."),
+    });
+    window.addEventListener("focus", poller.wake);
+    document.addEventListener("visibilitychange", poller.wake);
+    return () => { poller.stop(); window.removeEventListener("focus", poller.wake); document.removeEventListener("visibilitychange", poller.wake); };
+  }, [activeConversationId, loadMessages]);
   async function select(conversation: Conversation) {
     releaseTypingLease();
-    selectedId.current = conversation.id; setSelected(conversation); setMessages(messageCache.current.get(conversation.id) || []); setMessageCursor(null); followBottom.current = true; setUncertain(false); setReactivatingBot(false); setMessageLoading(true); setError("");
+    const version = ++messageVersion.current;
+    const cached = messageCache.current.get(conversation.id) || [];
+    selectedId.current = conversation.id; setSelected(conversation); setMessages(cached); setMessageCursor(null); followBottom.current = true; setUncertain(false); setReactivatingBot(false); setMessageLoading(cached.length === 0); setError("");
     try { await loadMessages(conversation.id, undefined, true); } catch (e) { setError((e as Error).message); }
-    finally { if (selectedId.current === conversation.id) setMessageLoading(false); }
+    finally { if (selectedId.current === conversation.id && messageVersion.current === version) setMessageLoading(false); }
   }
   function selectView(nextView: InboxView) {
     if (nextView === view) return;
@@ -211,11 +238,12 @@ export function SocialInbox({
         }
 
         const confirmed = result.message ? { ...optimisticMessage, ...result.message, sendError: null } : optimisticMessage;
+        if (selectedId.current === id) messageVersion.current++;
         replacePendingMessage(confirmed);
         if (channel === "messenger") setSelected(current => current?.id === id ? { ...current, botEnabled: false } : current);
         // Reconcile in the background. The acknowledgement has already made
         // the reply visible, so this must never hold up the composer.
-        void loadMessages(id).catch(error => setError((error as Error).message));
+        if (selectedId.current === id) void loadMessages(id, undefined, false, true).catch(error => setError((error as Error).message));
       } catch (error) {
         const message = error instanceof Error ? error.message : "No se pudo confirmar el envío.";
         replacePendingMessage({ ...optimisticMessage, sendError: message });
@@ -254,8 +282,10 @@ export function SocialInbox({
         throw new Error(result.error || "No se pudo reactivar Super Bot.");
       }
       if (selectedId.current !== id) return;
+      messageVersion.current++;
       setSelected(current => current?.id === id ? { ...current, botEnabled: true } : current);
       setConversations(current => current.map(conversation => conversation.id === id ? { ...conversation, botEnabled: true } : conversation));
+      void loadMessages(id, undefined, false, true).catch(error => setError((error as Error).message));
     } catch (error) {
       setError(error instanceof Error ? error.message : "No se pudo reactivar Super Bot.");
     } finally {
@@ -299,7 +329,7 @@ export function SocialInbox({
           <div className="chat-count">{messages.length} mensajes cargados · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
           {!selected.botEnabled && canManageBot && <div className={styles.notice} role="status"><strong>Atención humana activa.</strong> {canManageBot ? <><span>La atención humana no lo reactiva automáticamente. </span><button className="btn btn-outline" type="button" disabled={!configured || sending || uploading || messageLoading || uncertain || reactivatingBot} onClick={() => void reactivateSuperBot()}>{reactivatingBot ? "Reactivando…" : "Reactivar Super Bot"}</button></> : null}</div>}
           {uncertain && <p className={styles.notice}>Comprueba el envío antes de repetirlo. <button className="btn btn-outline" onClick={async () => { try { await loadMessages(selected.id); setUncertain(false); setError(""); } catch (e) { setError((e as Error).message); } }}>Revisar conversación</button></p>}
-          <MessageInput key={`composer:${selected.id}`} disabled={sending || uploading || messageLoading || uncertain || reactivatingBot} onSendMessage={send} onUploadFile={upload} onDraftActivity={canManageBot ? handleDraftActivity : undefined} releaseDraftOnSend={channel !== "tiktok"} maxFileSizeMB={5} maxLength={1000} attachmentsEnabled={channel === "messenger"} accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" />
+          <MessageInput key={`composer:${selected.id}`} initialDraft={drafts.current.get(selected.id) || ""} onDraftChange={text => { if (text) drafts.current.set(selected.id, text); else drafts.current.delete(selected.id); }} disabled={sending || uploading || uncertain || reactivatingBot} onSendMessage={send} onUploadFile={upload} onDraftActivity={canManageBot ? handleDraftActivity : undefined} releaseDraftOnSend={channel !== "tiktok"} maxFileSizeMB={5} maxLength={1000} attachmentsEnabled={channel === "messenger"} accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" />
           <div className={styles.help}>{channel === "messenger" ? "Adjunta imágenes, PDF, documentos, videos o audio (hasta 5 MB). Al responder se pausa la automatización de esta conversación." : "Mientras un asesor escribe, el bot espera unos segundos antes de responder."}</div>
         </>}
       </section>

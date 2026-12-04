@@ -5,6 +5,8 @@ import type { MessageReply } from "@/lib/message-reply";
 import { AudioRecorder } from "./AudioRecorder";
 
 interface Props {
+  initialDraft?: string;
+  onDraftChange?: (text: string) => void;
   disabled?: boolean;
   maxFileSizeMB?: number;
   maxLength?: number;
@@ -23,13 +25,13 @@ interface Props {
   releaseDraftOnSend?: boolean;
 }
 
-export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
+export function MessageInput({ initialDraft = "", onDraftChange, onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const draftActivityRef = useRef(onDraftActivity);
   useEffect(() => { if (replyTo) textareaRef.current?.focus(); }, [replyTo]);
   useEffect(() => { draftActivityRef.current = onDraftActivity; }, [onDraftActivity]);
   useEffect(() => () => { draftActivityRef.current?.(false); }, []);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(initialDraft);
   useEffect(() => {
     const resize = () => {
       const textarea = textareaRef.current;
@@ -99,7 +101,7 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
       setUploadError(null);
       try {
         await onSendMessage(message.trim());
-        setMessage("");
+        setMessage(""); onDraftChange?.("");
       }
       catch (error) { setUploadError(error instanceof Error ? error.message : "No se pudo enviar el mensaje."); }
       finally {
@@ -136,7 +138,7 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
       if (onUploadFile) {
         const mediaId = await onUploadFile(file);
         await onSendMessage(message.trim(), mediaId);
-        setMessage(""); setAttachment(null); setPreviewUrl(null);
+        setMessage(""); onDraftChange?.(""); setAttachment(null); setPreviewUrl(null);
         return;
       }
       const formData = new FormData();
@@ -163,7 +165,7 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
       
       const textContent = message.trim() || `Archivo adjunto: ${file.name}`;
       await onSendMessage(textContent, data.url, type);
-      setMessage("");
+      setMessage(""); onDraftChange?.("");
       setAttachment(null);
       setPreviewUrl(null);
     } catch (err) {
@@ -225,6 +227,7 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
           onChange={(e) => {
             const nextMessage = e.target.value;
             setMessage(nextMessage);
+            onDraftChange?.(nextMessage);
             onDraftActivity?.(Boolean(nextMessage.trim()));
           }}
           onFocus={() => onDraftActivity?.(Boolean(message.trim()))}

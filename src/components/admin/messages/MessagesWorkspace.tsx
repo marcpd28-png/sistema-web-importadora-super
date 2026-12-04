@@ -866,7 +866,7 @@ export function MessagesWorkspace({
             ) : null}
             {readOnly ? (
               <p className="messages-channel-notice" role="status">
-                Bandeja de consulta: los mensajes de WhatsApp se muestran aquí sin habilitar envíos desde este panel.
+                Esta conversación solo está disponible para consulta.
               </p>
             ) : (
               <MessageInput

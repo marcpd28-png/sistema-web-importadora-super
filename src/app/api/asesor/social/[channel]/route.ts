@@ -1,23 +1,19 @@
-import { socialAttachmentIndex, socialAttachmentScope } from "@/lib/social-attachment-index";
 import { listAdvisorQueue, requireSocialQueueAccess, markQueueHumanReply } from "@/lib/social-advisor-queue";
 import { NextRequest, NextResponse } from "next/server";
 import { getMessageCenterSession } from "@/lib/auth";
 import {
-  dedupeSocialMessages,
   parseSocialChannel,
   refreshSocialConversationProfiles,
-  safeSocialMessage,
   sendSocialReply,
   socialConnectionStatus,
-  socialConversation,
   socialConversationDisplayName,
   socialRequest,
   SocialInboxError,
   type SocialConversation,
-  type SocialMessage,
   type SocialPage,
 } from "@/lib/social-inbox";
 import { z } from "zod";
+import { socialConversationHistory } from "@/lib/social-inbox-history";
 
 export const dynamic = "force-dynamic";
 
@@ -59,16 +55,8 @@ export async function GET(request: NextRequest, context: Context) {
     }
     if (id) {
       await requireSocialQueueAccess(session, channel, id);
-      const { conversation, inbox } = await socialConversation(id, channel);
-      const mediaObservedAt = Date.now();
-      const page = await socialRequest<SocialPage<SocialMessage>>(`/conversations/${id}/messages?${query}`);
-      socialAttachmentIndex.remember(socialAttachmentScope(channel), id, inbox.id, page.data, mediaObservedAt);
-      const channelMessages = page.data.filter((message) => message.contactInboxId === inbox.id);
-      return NextResponse.json({
-        ...page,
-        data: dedupeSocialMessages(channelMessages).map((message) => safeSocialMessage(message, { channel, conversationId: id })),
-        botEnabled: conversation.botEnabled,
-      }, { headers: { "Cache-Control": "no-store" } });
+      const page = await socialConversationHistory(channel, id, cursor, request.nextUrl.searchParams.get("fresh") === "1");
+      return NextResponse.json(page, { headers: { "Cache-Control": "no-store" } });
     }
 
     const view = request.nextUrl.searchParams.get("view") || "inbox";
