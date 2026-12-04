@@ -113,6 +113,11 @@ export function matchesCatalogProductFamily(product: ProductIdentity, query: str
   if (requested.key === "monitor" && /\b(?:bluetooth|bt)\b.*\bpantalla led\b/.test(head) &&
       /^(?:auriculares|audifonos)$/.test(normalize(product.category ?? ""))) return false;
   if (actual?.key === requested.key) return true;
+  // "Pantalla" spans electronic displays and projection screens. Keep both
+  // until the customer states the use; lexical matching still narrows it.
+  if (requested.key === "monitor" && actual?.key === "screen" && /\bpantallas?\b/.test(queryText)) return true;
+  if (requested.key === "screen" && actual?.key === "monitor" && /\bpantallas?\b/.test(head)
+      && /\b(?:proyector(?:es)?|proyeccion)\b/.test(name)) return true;
   if (["robot", "drone"].includes(requested.key) && actual?.key === "toy" && requested.name.test(head)) return true;
 
   // Only offer a secondary bundle component when a bundle was requested.

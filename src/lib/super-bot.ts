@@ -473,6 +473,12 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
       if (reply.meta?.intent === "catalog-link") return { ...reply, text: INITIAL_WELCOME_TEXT };
       return { ...reply, prelude: INITIAL_WELCOME_TEXT };
     };
+    // Clarification is a decision, not wording for a model to turn back into
+    // an assumed selection. No images, prices, or catalogue prompt precede it.
+    if (verifiedReply.meta?.intent === "product_type_clarification") return addFirstContactWelcome(verifiedReply);
+    // A uniquely identified product already answers "which one". Preserve
+    // its verified answer instead of reopening discovery in the visual layer.
+    if (verifiedReply.contextProductCode && verifiedReply.products?.length === 1) return addFirstContactWelcome(verifiedReply);
     // Explicit prices and selected-product details must remain visible in
     // text; Messenger sends the product photo without the web card fields.
     if (verifiedReply.products?.length && verifiedReply.contextProductCode &&
@@ -571,6 +577,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     }
     if (catalogRequest) {
       let discovery = await getShopAssistantReply({ ...input, message: catalogRequest.terms.join(" ") });
+      if (discovery.meta?.intent === "product_type_clarification") return finalizeReply(input, discovery);
       let exactMatchUnavailable = false;
       // Keep the prior useful behaviour for measured catalogues: when the
       // exact wattage/capacity is not saleable, show grounded same-family
