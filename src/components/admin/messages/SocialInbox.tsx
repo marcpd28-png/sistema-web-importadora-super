@@ -207,11 +207,7 @@ export function SocialInbox({
         const result = await readInboxResponse(response) as { error?: string; message?: SocialMessage };
         if (!response.ok) {
           definitiveFailure = response.status < 500;
-          const message = result.error || "No se pudo enviar.";
-          replacePendingMessage({ ...optimisticMessage, sendError: message });
-          setError(message);
-          if (!definitiveFailure) setUncertain(true);
-          return;
+          throw new Error(result.error || "No se pudo enviar.");
         }
 
         const confirmed = result.message ? { ...optimisticMessage, ...result.message, sendError: null } : optimisticMessage;
@@ -225,6 +221,8 @@ export function SocialInbox({
         replacePendingMessage({ ...optimisticMessage, sendError: message });
         setError(message);
         if (!definitiveFailure) setUncertain(true);
+        // Let the composer keep its text and attachment until delivery succeeds.
+        throw new Error(message);
       }
     };
 
@@ -299,7 +297,7 @@ export function SocialInbox({
             <div ref={bottom} />
           </div>
           <div className="chat-count">{messages.length} mensajes cargados · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
-          {!selected.botEnabled && <div className={styles.notice} role="status"><strong>Atención humana activa.</strong> {canManageBot ? <><span>La atención humana no lo reactiva automáticamente. </span><button className="btn btn-outline" type="button" disabled={!configured || sending || uploading || messageLoading || uncertain || reactivatingBot} onClick={() => void reactivateSuperBot()}>{reactivatingBot ? "Reactivando…" : "Reactivar Super Bot"}</button></> : null}</div>}
+          {!selected.botEnabled && canManageBot && <div className={styles.notice} role="status"><strong>Atención humana activa.</strong> {canManageBot ? <><span>La atención humana no lo reactiva automáticamente. </span><button className="btn btn-outline" type="button" disabled={!configured || sending || uploading || messageLoading || uncertain || reactivatingBot} onClick={() => void reactivateSuperBot()}>{reactivatingBot ? "Reactivando…" : "Reactivar Super Bot"}</button></> : null}</div>}
           {uncertain && <p className={styles.notice}>Comprueba el envío antes de repetirlo. <button className="btn btn-outline" onClick={async () => { try { await loadMessages(selected.id); setUncertain(false); setError(""); } catch (e) { setError((e as Error).message); } }}>Revisar conversación</button></p>}
           <MessageInput key={`composer:${selected.id}`} disabled={sending || uploading || messageLoading || uncertain || reactivatingBot} onSendMessage={send} onUploadFile={upload} onDraftActivity={canManageBot ? handleDraftActivity : undefined} releaseDraftOnSend={channel !== "tiktok"} maxFileSizeMB={5} maxLength={1000} attachmentsEnabled={channel === "messenger"} accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" />
           <div className={styles.help}>{channel === "messenger" ? "Adjunta imágenes, PDF, documentos, videos o audio (hasta 5 MB). Al responder se pausa la automatización de esta conversación." : "Mientras un asesor escribe, el bot espera unos segundos antes de responder."}</div>
