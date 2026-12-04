@@ -1,0 +1,64 @@
+{
+  "store": {
+    "src/lib/product-ad-references.test.ts": {
+      "baseline_sha256": null,
+      "installed_sha256": "c9c4f35cab2e48481bdc171f3a45d775827d261129e5ff20d5cf62243e8c9c23",
+      "installed_lf_sha256": "c9c4f35cab2e48481bdc171f3a45d775827d261129e5ff20d5cf62243e8c9c23"
+    },
+    "src/lib/product-ad-references.ts": {
+      "baseline_sha256": null,
+      "installed_sha256": "09617266cc9891c568ad81221a3b8f96e928ca21877991173ecdd750b95c18f5",
+      "installed_lf_sha256": "09617266cc9891c568ad81221a3b8f96e928ca21877991173ecdd750b95c18f5"
+    },
+    "src/lib/product-image-recognition-regression.test.ts": {
+      "baseline_sha256": null,
+      "installed_sha256": "cdfaf3d083442293ab63e360e92a3174e21043441106b9786befda3db8e8903f",
+      "installed_lf_sha256": "cdfaf3d083442293ab63e360e92a3174e21043441106b9786befda3db8e8903f"
+    },
+    "src/lib/shop-assistant-types.ts": {
+      "baseline_sha256": "cf90c09bfcbbe9fa7d7b8c136623f0a0ca849f8efcab1f3b1fec22207ceb5930",
+      "installed_sha256": "cd9c3a472387d3313fc757a930576bc85531e7b866c48a42b76b8ff30a7ea2de",
+      "installed_lf_sha256": "cd9c3a472387d3313fc757a930576bc85531e7b866c48a42b76b8ff30a7ea2de"
+    },
+    "src/lib/shop-assistant.ts": {
+      "baseline_sha256": "6515c1cd0de5ad054a47b2bcf611adbc5ec577c10ce1b972ddb6495173a802ce",
+      "installed_sha256": "ee772202ee81c3af91d9f2f42190cfa5fc8b8397407a3342edc3331991a37dce",
+      "installed_lf_sha256": "ee772202ee81c3af91d9f2f42190cfa5fc8b8397407a3342edc3331991a37dce"
+    },
+    "src/lib/super-bot-live-ai.ts": {
+      "baseline_sha256": "565071065baa2ac2d54879e721620f4057ab104473b68da17a4b1f198a2aa132",
+      "installed_sha256": "bf21f154dfe9e97c0027d8140364408b5dae66b7b7cb9c451bc3671d08b90139",
+      "installed_lf_sha256": "bf21f154dfe9e97c0027d8140364408b5dae66b7b7cb9c451bc3671d08b90139"
+    },
+    "src/lib/super-bot-simulator-image-match.test.ts": {
+      "baseline_sha256": "94f84bd3e2a25efb6a75119f9b87e620ae4b97f099d4819ffa2a431908d7a996",
+      "installed_sha256": "cb7a2e0e6a988175ad1be1a017adbafcdec05495a84b70790743ddfece076bdc",
+      "installed_lf_sha256": "cb7a2e0e6a988175ad1be1a017adbafcdec05495a84b70790743ddfece076bdc"
+    },
+    "src/lib/super-bot-simulator-image-match.ts": {
+      "baseline_sha256": "6168cd91c6a334f309c1b7ca182514457d81a886dfc62ffdd3440f27a4c558ab",
+      "installed_sha256": "8f6473a448f9fec6d4040bce7c77679329e4153b0a95ebdbba940f2dd26d10a8",
+      "installed_lf_sha256": "8f6473a448f9fec6d4040bce7c77679329e4153b0a95ebdbba940f2dd26d10a8"
+    },
+    "src/lib/super-bot.ts": {
+      "baseline_sha256": "79b1d0fd07ed550fad4fc752d19efe9bd94ff14c0698f0f5efa022fcca9f9e4d",
+      "installed_sha256": "0ddb5299c73e0b098546670e96cb1bb7a8b24db3f76aacbbe212fe16621faab5",
+      "installed_lf_sha256": "0ddb5299c73e0b098546670e96cb1bb7a8b24db3f76aacbbe212fe16621faab5"
+    },
+    "scripts/import-product-ad-references.ts": {
+      "baseline_sha256": null,
+      "installed_sha256": "914020f50a31b0e42ba0515e2081f1525e64f72893d6c2558593b9d00e5a2e8e",
+      "installed_lf_sha256": "914020f50a31b0e42ba0515e2081f1525e64f72893d6c2558593b9d00e5a2e8e"
+    },
+    "scripts/validate-product-image-release.ts": {
+      "baseline_sha256": null,
+      "installed_sha256": "e0d7ef161f5bcf288f7043ecdcdd68b9ba827339776f6ec7b60e036ed555e22a",
+      "installed_lf_sha256": "e0d7ef161f5bcf288f7043ecdcdd68b9ba827339776f6ec7b60e036ed555e22a"
+    }
+  },
+  "messenger": {
+    "baseline_lf_sha256": "3c0edb47b268a71ae998ab037e9b46f5e2f1ca5a49d3d8f5b863b361bc03e497",
+    "installed_sha256": "aec30c6c561456602748916b48d121d9236c9b1a23672ed84b17179e65cb99d5",
+    "installed_lf_sha256": "6ad9e0c4c6597891bbed79a13b83672f26d12fdccaab8007609a8e6a34fa19ac"
+  }
+}

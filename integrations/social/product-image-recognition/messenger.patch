@@ -1,0 +1,131 @@
+diff --git a/bridge.py b/bridge.py
+--- a/bridge.py
++++ b/bridge.py
+@@ -17,6 +17,7 @@
+ import hashlib
+ import hmac
+ import json
++import re
+ import base64
+ import mimetypes
+ import os
+@@ -189,6 +190,27 @@
+         return json.loads(body.decode("utf-8"))
+     except (UnicodeDecodeError, json.JSONDecodeError):
+         return None
++
++
++def _valid_storage_signature(query: str) -> bool:
++    """Only the known S3 signing parameters; no arbitrary query or redirect."""
++    required = {"X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date", "X-Amz-Expires", "X-Amz-SignedHeaders", "X-Amz-Signature"}
++    try:
++        entries = urllib.parse.parse_qsl(query, keep_blank_values=True, strict_parsing=True, max_num_fields=8)
++        values = dict(entries)
++        return bool(
++            len(query) <= 4096 and len(entries) == len(values)
++            and required.issubset(values)
++            and set(values).issubset(required | {"X-Amz-Security-Token"})
++            and all(value and len(value) <= 2048 for value in values.values())
++            and values["X-Amz-Algorithm"] == "AWS4-HMAC-SHA256"
++            and values["X-Amz-SignedHeaders"] == "host"
++            and re.fullmatch(r"\d{8}T\d{6}Z", values["X-Amz-Date"])
++            and re.fullmatch(r"[a-fA-F0-9]{64}", values["X-Amz-Signature"])
++            and 0 < int(values["X-Amz-Expires"]) <= 604800
++        )
++    except (ValueError, KeyError):
++        return False
+ 
+ 
+ class ChatbotXApi:
+@@ -287,26 +309,34 @@
+         try:
+             parsed_size = int(size)
+             parsed = urllib.parse.urlsplit(url)
++            port = parsed.port
+         except (TypeError, ValueError):
+             return None
++        decoded_path = urllib.parse.unquote(parsed.path)
+         if (
+             parsed_size <= 0
+             or parsed_size > MAX_VISION_IMAGE_BYTES
+             or parsed.scheme != "http"
+             or parsed.hostname != "filesystem"
+-            or parsed.port is not None
++            or port not in (None, 9000)
+             or parsed.username
+             or parsed.password
+-            or parsed.query
+             or parsed.fragment
+             or not parsed.path.startswith("/chatbotx/public/ws/")
++            or "\\" in decoded_path
++            or any(part in (".", "..") for part in decoded_path.split("/"))
+         ):
+             return None
+-        response = self.transport.request("GET", url, {
+-            "Authorization": f"Bearer {self.token}",
+-            "Accept": mime_type,
+-        }, timeout=30)
+-        content_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
++        if parsed.query and not _valid_storage_signature(parsed.query):
++            return None
++        # The query signature is the S3 authorization. A Bearer header would
++        # supply a second, conflicting authorization mechanism. Preserve the
++        # signed URL byte-for-byte, only for the already allow-listed storage.
++        headers = {"Accept": mime_type}
++        if not parsed.query:
++            headers["Authorization"] = f"Bearer {self.token}"
++        response = self.transport.request("GET", url, headers, timeout=30, max_bytes=MAX_VISION_IMAGE_BYTES)
++        content_type = next((value for key, value in response.headers.items() if key.lower() == "content-type"), "").split(";", 1)[0].strip().lower()
+         data = response.body
+         valid_magic = (
+             (mime_type == "image/jpeg" and data[:2] == b"\xff\xd8")
+@@ -471,6 +501,21 @@
+             return link[:MAX_TEXT]
+         text = f"{text[:available]}{separator}{link}"
+     return text
++
++
++def _product_text_parts(text: str) -> list[str]:
++    """Keep verified details in ordered, retry-stable channel-sized parts."""
++    parts: list[str] = []
++    while text:
++        if len(text) <= 1000:
++            parts.append(text)
++            break
++        end = max(text.rfind("\n", 0, 1001), text.rfind(" ", 0, 1001))
++        if end < 500:
++            end = 1000
++        parts.append(text[:end].rstrip())
++        text = text[end:].lstrip()
++    return parts
+ 
+ 
+ def _stable_id(conversation_id: str, first_id: str, last_id: str) -> str:
+@@ -1372,7 +1417,8 @@
+                 self.chatbot.send_media(conversation_id, inbox_id, media_id, key)
+                 self._remember_delivery(batch_id, key)
+ 
+-        text = _text_with_store_actions(_message_text(reply.get("text"), 1000), reply)
++        image_details = isinstance(reply.get("meta"), dict) and reply["meta"].get("intent") == "image-match"
++        text = _message_text(reply.get("text"), 12000) if image_details else _text_with_store_actions(_message_text(reply.get("text"), 1000), reply)
+         batch_text = _clean_text(payload.get("message"))
+         if document_delivery_unavailable:
+             if CHANNEL == "tiktok":
+@@ -1386,11 +1432,12 @@
+             text = "¿Cuál de estas opciones te interesa?" if images else "¿Qué detalle necesitas confirmar?"
+         if self.typing_active(conversation_id):
+             raise TypingDeferred("Un asesor está escribiendo.", 409)
+-        key = f"{batch_id}:text"
+-        if not self._delivered(batch_id, key):
+-            self._assert_automation_allowed(batch_id, conversation_id)
+-            self.chatbot.send_text(conversation_id, inbox_id, text, key)
+-            self._remember_delivery(batch_id, key)
++        for index, part in enumerate(_product_text_parts(text) if image_details else [text]):
++            key = f"{batch_id}:text" if index == 0 else f"{batch_id}:text:details:{index}"
++            if not self._delivered(batch_id, key):
++                self._assert_automation_allowed(batch_id, conversation_id)
++                self.chatbot.send_text(conversation_id, inbox_id, part, key)
++                self._remember_delivery(batch_id, key)
+ 
+ 
+ def _message_time(value: Any, fallback: float) -> float:

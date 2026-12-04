@@ -1,0 +1,63 @@
+{
+  "build": "5U0CrYFgiacw3Z2Rg9g6a",
+  "originalBuild": "TlEyAkZZ6sjF5yBErEwBp",
+  "pm2Status": "online",
+  "loginStatus": 200,
+  "servedBuildVerified": true,
+  "compiledImageMarkers": 1,
+  "bridgeImage": "sha256:16b698d91e86a8d663bb5cf8026a09edf8d8b59cb96c0aadddf09736f907b1ea",
+  "bridgeHealth": "healthy",
+  "bridgeSourceHash": "aec30c6c561456602748916b48d121d9236c9b1a23672ed84b17179e65cb99d5",
+  "bridgeSourceUnchanged": true,
+  "adReferences": 5,
+  "verified_date": "2026-12-04",
+  "store_files_match_deployment": true,
+  "store_regression_tests_passed": 105,
+  "messenger_image_delivery_tests_passed": 16,
+  "existing_handoff_tests_passed": 33,
+  "customer_test_messages_sent": 0,
+  "directed_model_cases": [
+    {
+      "expectedCode": "N2452",
+      "actualCode": "N2452",
+      "status": "matched",
+      "correct": true
+    },
+    {
+      "expectedCode": "N2448",
+      "actualCode": "N2448",
+      "status": "matched",
+      "correct": true
+    },
+    {
+      "expectedCode": "N2449",
+      "actualCode": "N2449",
+      "status": "matched",
+      "correct": true
+    },
+    {
+      "expectedCode": "N2451",
+      "actualCode": "N2451",
+      "status": "matched",
+      "correct": true
+    },
+    {
+      "expectedCode": "JUGT380",
+      "actualCode": "JUGT380",
+      "status": "matched",
+      "correct": true
+    },
+    {
+      "expectedCode": null,
+      "actualCode": null,
+      "status": "unmatched",
+      "correct": true
+    },
+    {
+      "expectedCode": null,
+      "actualCode": null,
+      "status": "unmatched",
+      "correct": true
+    }
+  ]
+}
