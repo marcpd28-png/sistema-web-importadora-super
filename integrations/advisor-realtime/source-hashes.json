@@ -29,11 +29,11 @@
   },
   "src/lib/social-inbox-realtime.test.ts": {
     "before": null,
-    "after": "3f68f794b74b6c980c084c998938d582d7c3170d7f6c460a5d5c12fa31a985ed"
+    "after": "7b92017dbac4e119ea1d489f6a651941925b957457c8fd929485e6fb2f6e78bf"
   },
   "src/lib/social-inbox-realtime.ts": {
     "before": null,
-    "after": "c640d15c9d28c47dae491a0d4528968bb689e8699f53cc133691c224fbefc96e"
+    "after": "adcb85120df7bc748d503e9d0d736d8bf5532927ce0321d08403630c7d94fab4"
   },
   "src/app/admin/mensajes/messenger/page.tsx": {
     "before": "f918e88dada962c08e52e04fcebd4632654dfe32890c1650ec9cbd71122aa5a5",

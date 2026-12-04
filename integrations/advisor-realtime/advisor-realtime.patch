@@ -805,7 +805,7 @@
 +test("socket autenticado se comparte, reconecta, filtra datos y cierra al salir la última pestaña", async () => {
 +  const previous = { ...process.env }; let memberAllowed = true, connections = 0;
 +  const secret = "fixture-secret-not-used-in-production";
-+  const member = { id: "9", userId: "8", workspaceId: "7", role: "agent", permissions: { contacts: true } };
++  const member = { id: "9", userId: "8", workspaceId: "7", role: "agent", permissions: { contacts: false } };
 +  const server = createServer((_request, response) => { response.writeHead(memberAllowed ? 200 : 404, { "Content-Type": "application/json" }); response.end(JSON.stringify(memberAllowed ? member : {})); });
 +  server.listen(0, "127.0.0.1"); await once(server, "listening");
 +  const port = (server.address() as { port: number }).port;
@@ -869,7 +869,7 @@
 +  if (!mapped || !/^\d+$/.test(mapped.memberId) || !/^\d+$/.test(mapped.userId) || !process.env.SOCIAL_INBOX_REALTIME_SECRET || !process.env.SOCIAL_INBOX_WORKSPACE_ID || typeof WebSocket === "undefined") throw new Error("Realtime unavailable");
 +  // Check live membership on every new stream and upstream reconnect.
 +  const member = await socialRequest<Member>(`/members/${mapped.memberId}`);
-+  if (member.userId !== mapped.userId || member.workspaceId !== process.env.SOCIAL_INBOX_WORKSPACE_ID || !(member.role === "owner" || member.permissions?.contacts || member.permissions?.superAdmin)) throw new Error("Realtime unavailable");
++  if (member.userId !== mapped.userId || member.workspaceId !== process.env.SOCIAL_INBOX_WORKSPACE_ID || !["owner", "agent"].includes(member.role)) throw new Error("Realtime unavailable");
 +  return member;
 +}
 +
