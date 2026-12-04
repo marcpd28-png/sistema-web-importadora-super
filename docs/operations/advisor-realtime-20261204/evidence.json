@@ -1,0 +1,273 @@
+{
+  "release": {
+    "buildId": "JLVCScBqMJEuFKb8rkQMJ",
+    "backup": "/home/IMPORTADORA-backups/advisor-realtime-20261204-234414",
+    "time": "2026-12-04T23:44:45Z",
+    "sourceFiles": 21,
+    "compiledOutsideVps": true,
+    "verifiedAt": "2026-12-04T23:45:21Z",
+    "baselineBuild": "QiJMhlByVuNRhGDm7RoR9",
+    "completeSourceFilesVerified": 577,
+    "changedFilesVerified": 21,
+    "web": "online",
+    "assignmentWorker": "online",
+    "nativeMemberMappings": 3,
+    "privateCanaryStopped": true,
+    "effectiveRuntime": "/home/IMPORTADORA-releases/release-1b42b3b/.next/standalone",
+    "productionHttpChecks": 14,
+    "freeDiskBytes": 9737826304
+  },
+  "tests": {
+    "code": 47,
+    "isolatedStream": {
+      "passed": 10,
+      "checks": [
+        "asesora no usa stream administrativo",
+        "stream exige sesión",
+        "cliente no usa stream",
+        "rechazo de origen externo",
+        "origen malformado falla cerrado",
+        "no filtra identificadores de otra asesora",
+        "revalida asignación antes de emitir",
+        "revocación cierra stream y limpia suscripción",
+        "cierre de pestaña libera recursos",
+        "TikTok no expone identificadores privados de Messenger"
+      ],
+      "isolated": true
+    },
+    "browser": {
+      "passed": 15,
+      "eventMs": 198,
+      "checks": [
+        "B no hereda texto de A",
+        "A conserva su borrador",
+        "Borrador recuperado tras recarga",
+        "Otra sesión no recibe borradores ajenos",
+        "B no hereda el adjunto de A",
+        "Adjunto de A restaurado al volver",
+        "Evento en vivo no borra el borrador",
+        "Ráfaga agrupada sin 20 peticiones",
+        "Envío rechazado conserva texto",
+        "Envío confirmado limpia solo A",
+        "Confirmación de A no borra B",
+        "Caída de eventos conserva consulta de recuperación",
+        "Reconexión automática confirmada",
+        "Evento durante lectura lenta se recupera",
+        "Cerrar sesión limpia borradores de la pestaña"
+      ],
+      "fixturePosts": 2,
+      "productionMessagesSent": 0
+    },
+    "compiledPrivateHttp": 14,
+    "productionLocalHttp": 14,
+    "productionPublicHttp": 14,
+    "productionCustomerMessagesSent": 0
+  },
+  "cpu": {
+    "sampleSeconds": 12.01,
+    "hostVcpu": 4,
+    "stealPercentSamples": [
+      49,
+      55,
+      54,
+      45,
+      52,
+      57
+    ],
+    "cpuPressure": "some avg10=48.61 avg60=59.65 avg300=67.20 total=566106750318\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    "memoryPressure": "some avg10=0.00 avg60=0.00 avg300=0.05 total=6172733730\nfull avg10=0.00 avg60=0.00 avg300=0.03 total=4947949961\n",
+    "containers": [
+      {
+        "name": "chatbotx-postgres",
+        "cpuQuota": 1000000000,
+        "healthIntervalSeconds": 10.0,
+        "cpuSeconds": 5.647,
+        "throttledSeconds": 7.259
+      },
+      {
+        "name": "chatbotx-builder",
+        "cpuQuota": 1500000000,
+        "healthIntervalSeconds": 15.0,
+        "cpuSeconds": 2.801,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "chatbotx-filesystem",
+        "cpuQuota": 1000000000,
+        "healthIntervalSeconds": 30.0,
+        "cpuSeconds": 1.064,
+        "throttledSeconds": 0.001
+      },
+      {
+        "name": "chatbotx-worker",
+        "cpuQuota": 1500000000,
+        "healthIntervalSeconds": 0.0,
+        "cpuSeconds": 0.673,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "chatbotx-messenger-bridge",
+        "cpuQuota": 0,
+        "healthIntervalSeconds": 30.0,
+        "cpuSeconds": 0.623,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "rocky-telegram-gateway",
+        "cpuQuota": 250000000,
+        "healthIntervalSeconds": 30.0,
+        "cpuSeconds": 0.383,
+        "throttledSeconds": 0.91
+      },
+      {
+        "name": "chatbotx-redis",
+        "cpuQuota": 500000000,
+        "healthIntervalSeconds": 10.0,
+        "cpuSeconds": 0.348,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "chatbotx-realtime",
+        "cpuQuota": 500000000,
+        "healthIntervalSeconds": 20.0,
+        "cpuSeconds": 0.276,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "chatbotx-tiktok-bridge",
+        "cpuQuota": 0,
+        "healthIntervalSeconds": 30.0,
+        "cpuSeconds": 0.219,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "rocky-telegram-api",
+        "cpuQuota": 500000000,
+        "healthIntervalSeconds": 30.0,
+        "cpuSeconds": 0.133,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "n8n_postgres",
+        "cpuQuota": 0,
+        "healthIntervalSeconds": 10.0,
+        "cpuSeconds": 0.119,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "gestion-compras",
+        "cpuQuota": 0,
+        "healthIntervalSeconds": 30.0,
+        "cpuSeconds": 0.108,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "n8n",
+        "cpuQuota": 0,
+        "healthIntervalSeconds": 0.0,
+        "cpuSeconds": 0.079,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "rocky-telegram-bridge",
+        "cpuQuota": 250000000,
+        "healthIntervalSeconds": 30.0,
+        "cpuSeconds": 0.006,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "super_analitico_cobranzas_app",
+        "cpuQuota": 0,
+        "healthIntervalSeconds": 0.0,
+        "cpuSeconds": 0.002,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "super_portal",
+        "cpuQuota": 0,
+        "healthIntervalSeconds": 0.0,
+        "cpuSeconds": 0.002,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "rrhh_app",
+        "cpuQuota": 0,
+        "healthIntervalSeconds": 0.0,
+        "cpuSeconds": 0.002,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "rocky-telegram-retention",
+        "cpuQuota": 0,
+        "healthIntervalSeconds": 0.0,
+        "cpuSeconds": 0.001,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "procesos_app",
+        "cpuQuota": 0,
+        "healthIntervalSeconds": 0.0,
+        "cpuSeconds": 0.001,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "portainer",
+        "cpuQuota": 0,
+        "healthIntervalSeconds": 0.0,
+        "cpuSeconds": 0.001,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "super_nginx_gateway",
+        "cpuQuota": 0,
+        "healthIntervalSeconds": 0.0,
+        "cpuSeconds": 0.0,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "chatbotx-javascript-executor",
+        "cpuQuota": 500000000,
+        "healthIntervalSeconds": 30.0,
+        "cpuSeconds": 0.0,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "chatbotx-mailhog",
+        "cpuQuota": 250000000,
+        "healthIntervalSeconds": 0.0,
+        "cpuSeconds": 0.0,
+        "throttledSeconds": 0.0
+      },
+      {
+        "name": "ventas_app",
+        "cpuQuota": 0,
+        "healthIntervalSeconds": 0.0,
+        "cpuSeconds": 0.0,
+        "throttledSeconds": 0.0
+      }
+    ],
+    "dockerDaemon": {
+      "name": "dockerd",
+      "cpuSeconds": 21.49
+    },
+    "docker": {
+      "NCPU": 4,
+      "NGoroutines": 267,
+      "NFd": 245,
+      "NEventsListener": 0,
+      "LoggingDriver": "json-file",
+      "Driver": "overlayfs",
+      "ServerVersion": "29.4.3"
+    },
+    "dockerSocketConnections": 5,
+    "postgresStatementStatisticsEnabled": false,
+    "cpuLimitsChanged": false
+  },
+  "limitations": [
+    "Los eventos HTTP son invalidaciones técnicas vacías, no mensajes enviados a clientes.",
+    "Los escenarios de navegador usan clientes ficticios.",
+    "Los adjuntos sobreviven al cambio de conversación, pero no a una recarga.",
+    "La reducción teórica de 80% corresponde solo a consultas de lista e historial en reposo con transporte conectado; no representa una reducción medida de CPU.",
+    "La muestra breve de CPU no demuestra rendimiento sostenido ni identifica por sí sola consultas SQL lentas."
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "origin": "https://tiendavirtualsuper.com",
+  "buildId": "JLVCScBqMJEuFKb8rkQMJ",
+  "checks": [
+    {
+      "label": "unauthenticated_stream",
+      "status": 403,
+      "milliseconds": 605
+    },
+    {
+      "label": "advisor_denied_admin_stream",
+      "status": 403,
+      "milliseconds": 797
+    },
+    {
+      "label": "cross_origin_denied",
+      "status": 403,
+      "milliseconds": 281
+    },
+    {
+      "label": "advisor_0_list",
+      "status": 200,
+      "milliseconds": 500
+    },
+    {
+      "label": "advisor_0_native_stream_ready",
+      "status": 200,
+      "milliseconds": 819
+    },
+    {
+      "label": "advisor_0_technical_event_received",
+      "status": 200,
+      "milliseconds": 302
+    },
+    {
+      "label": "advisor_1_list",
+      "status": 200,
+      "milliseconds": 199
+    },
+    {
+      "label": "advisor_1_native_stream_ready",
+      "status": 200,
+      "milliseconds": 1022
+    },
+    {
+      "label": "advisor_1_technical_event_received",
+      "status": 200,
+      "milliseconds": 299
+    },
+    {
+      "label": "advisor_2_list",
+      "status": 200,
+      "milliseconds": 97
+    },
+    {
+      "label": "advisor_2_native_stream_ready",
+      "status": 200,
+      "milliseconds": 213
+    },
+    {
+      "label": "advisor_2_technical_event_received",
+      "status": 200,
+      "milliseconds": 273
+    },
+    {
+      "label": "assigned_history",
+      "status": 200,
+      "milliseconds": 1006
+    },
+    {
+      "label": "foreign_history_denied",
+      "status": 404,
+      "milliseconds": 202
+    }
+  ],
+  "passed": 14
+}

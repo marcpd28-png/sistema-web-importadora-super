@@ -1,0 +1,18 @@
+{
+  "buildId": "JLVCScBqMJEuFKb8rkQMJ",
+  "backup": "/home/IMPORTADORA-backups/advisor-realtime-20261204-234414",
+  "time": "2026-12-04T23:44:45Z",
+  "sourceFiles": 21,
+  "compiledOutsideVps": true,
+  "verifiedAt": "2026-12-04T23:45:21Z",
+  "baselineBuild": "QiJMhlByVuNRhGDm7RoR9",
+  "completeSourceFilesVerified": 577,
+  "changedFilesVerified": 21,
+  "web": "online",
+  "assignmentWorker": "online",
+  "nativeMemberMappings": 3,
+  "privateCanaryStopped": true,
+  "effectiveRuntime": "/home/IMPORTADORA-releases/release-1b42b3b/.next/standalone",
+  "productionHttpChecks": 14,
+  "freeDiskBytes": 9737826304
+}

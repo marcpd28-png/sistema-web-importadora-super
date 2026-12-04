@@ -18,6 +18,8 @@ Los borradores de texto se guardan por sesión, canal y conversación en esta pe
 
 ## Operación
 
+Publicado el 4 de diciembre de 2026, 18:44 (Perú), con build `JLVCScBqMJEuFKb8rkQMJ`. Pasaron 14 comprobaciones del artefacto privado, 14 de producción local y 14 a través del dominio público, con las tres cuentas. Se verificaron 577 hashes de fuentes finales y el proceso periódico de asignación quedó en línea. El canary privado está detenido. Véase el [informe y evidencia](../../docs/operations/advisor-realtime-20261204/index.html).
+
 La configuración privada usa `SOCIAL_INBOX_REALTIME_URL`, `SOCIAL_INBOX_REALTIME_SECRET`, `SOCIAL_INBOX_REALTIME_MEMBERS` y el `SOCIAL_INBOX_WORKSPACE_ID` existente. El mapeo se obtuvo comparando los correos exactos de las tres asesoras con sus membresías reales. No copiar estos valores a Git ni al cliente. Una cuenta sin mapeo continúa con la actualización periódica.
 
 Se añadieron únicamente `ws` 8.23.1 y sus tipos 8.18.2. El transporte interno desactiva la compresión de WebSocket y usa ping/pong y terminación explícita para liberar conexiones rotas. No se modificaron límites de CPU ni servicios ajenos al despliegue web.

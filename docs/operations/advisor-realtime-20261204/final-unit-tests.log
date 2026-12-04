@@ -1,0 +1,293 @@
+TAP version 13
+# Subtest: permite mensajería a cualquier administrador activo
+ok 1 - permite mensajería a cualquier administrador activo
+  ---
+  duration_ms: 0.748813
+  type: 'test'
+  ...
+# Subtest: niega mensajería a otros roles y sesiones pendientes
+ok 2 - niega mensajería a otros roles y sesiones pendientes
+  ---
+  duration_ms: 3.587831
+  type: 'test'
+  ...
+# Subtest: habilita la bandeja para asesores sin otorgar controles de propietario
+ok 3 - habilita la bandeja para asesores sin otorgar controles de propietario
+  ---
+  duration_ms: 0.176843
+  type: 'test'
+  ...
+# Subtest: los textos se conservan por cliente y canal tras recargar la misma sesión
+ok 4 - los textos se conservan por cliente y canal tras recargar la misma sesión
+  ---
+  duration_ms: 1.301499
+  type: 'test'
+  ...
+# Subtest: adjuntos quedan en memoria y no se escriben al almacenamiento
+ok 5 - adjuntos quedan en memoria y no se escriben al almacenamiento
+  ---
+  duration_ms: 0.84513
+  type: 'test'
+  ...
+# Subtest: borrar un borrador confirmado no afecta otros clientes y logout limpia todo
+ok 6 - borrar un borrador confirmado no afecta otros clientes y logout limpia todo
+  ---
+  duration_ms: 0.427542
+  type: 'test'
+  ...
+# Subtest: caducidad, cuota y almacenamiento corrupto no impiden redactar
+ok 7 - caducidad, cuota y almacenamiento corrupto no impiden redactar
+  ---
+  duration_ms: 0.911205
+  type: 'test'
+  ...
+# Subtest: slow refreshes never overlap and stopping cancels future polls
+ok 8 - slow refreshes never overlap and stopping cancels future polls
+  ---
+  duration_ms: 57.076156
+  type: 'test'
+  ...
+# Subtest: failures back off, recover, and disabled tabs do no work
+ok 9 - failures back off, recover, and disabled tabs do no work
+  ---
+  duration_ms: 86.35507
+  type: 'test'
+  ...
+# Subtest: notificaciones eliminan contenido privado y descartan escritura/formatos desconocidos
+ok 10 - notificaciones eliminan contenido privado y descartan escritura/formatos desconocidos
+  ---
+  duration_ms: 3.30403
+  type: 'test'
+  ...
+# Subtest: cada asesora solo recibe identificadores permitidos y no se cachea la asignación
+ok 11 - cada asesora solo recibe identificadores permitidos y no se cachea la asignación
+  ---
+  duration_ms: 0.444201
+  type: 'test'
+  ...
+# Subtest: las ráfagas se limitan sin perder la señal de recuperar datos
+ok 12 - las ráfagas se limitan sin perder la señal de recuperar datos
+  ---
+  duration_ms: 0.45498
+  type: 'test'
+  ...
+# Subtest: un evento durante una actualización lenta genera una segunda lectura, sin solapamiento
+ok 13 - un evento durante una actualización lenta genera una segunda lectura, sin solapamiento
+  ---
+  duration_ms: 41.963545
+  type: 'test'
+  ...
+# Subtest: al desmontar la bandeja se cancelan eventos pendientes
+ok 14 - al desmontar la bandeja se cancelan eventos pendientes
+  ---
+  duration_ms: 25.659658
+  type: 'test'
+  ...
+# Subtest: slow polls share one read, but completed reads are never reused
+ok 15 - slow polls share one read, but completed reads are never reused
+  ---
+  duration_ms: 1.000517
+  type: 'test'
+  ...
+# Subtest: a read after sending does not reuse an earlier history response
+ok 16 - a read after sending does not reuse an earlier history response
+  ---
+  duration_ms: 0.264304
+  type: 'test'
+  ...
+# Subtest: failed reads can retry and other conversations do not wait
+ok 17 - failed reads can retry and other conversations do not wait
+  ---
+  duration_ms: 0.518142
+  type: 'test'
+  ...
+# Subtest: a persisted outgoing message replaces its optimistic bubble by request id
+ok 18 - a persisted outgoing message replaces its optimistic bubble by request id
+  ---
+  duration_ms: 3.472632
+  type: 'test'
+  ...
+# Subtest: same-text messages without a shared request id remain visible
+ok 19 - same-text messages without a shared request id remain visible
+  ---
+  duration_ms: 0.602351
+  type: 'test'
+  ...
+# Subtest: already authorized message pages resolve attachments without another provider lookup
+ok 20 - already authorized message pages resolve attachments without another provider lookup
+  ---
+  duration_ms: 2.317313
+  type: 'test'
+  ...
+# Subtest: deletion and inbox changes invalidate cached attachments; a late older response cannot restore them
+ok 21 - deletion and inbox changes invalidate cached attachments; a late older response cannot restore them
+  ---
+  duration_ms: 0.476727
+  type: 'test'
+  ...
+# Subtest: cache is bounded and slow responses cannot extend the metadata lifetime
+ok 22 - cache is bounded and slow responses cannot extend the metadata lifetime
+  ---
+  duration_ms: 0.400502
+  type: 'test'
+  ...
+# {"originalBytes":2194963,"previewBytes":99512,"savedPercent":95}
+# Subtest: a large photo becomes a small preview and concurrent/repeated requests reuse the result
+ok 23 - a large photo becomes a small preview and concurrent/repeated requests reuse the result
+  ---
+  duration_ms: 203.449092
+  type: 'test'
+  ...
+# Subtest: animated images are preserved without flattening; small images are not enlarged
+ok 24 - animated images are preserved without flattening; small images are not enlarged
+  ---
+  duration_ms: 9.755863
+  type: 'test'
+  ...
+# Subtest: failed, oversized and non-image downloads are not cached and can be retried
+ok 25 - failed, oversized and non-image downloads are not cached and can be retried
+  ---
+  duration_ms: 7.300193
+  type: 'test'
+  ...
+# Subtest: internal API transport preserves the public attachment origin
+ok 26 - internal API transport preserves the public attachment origin
+  ---
+  duration_ms: 23.087578
+  type: 'test'
+  ...
+# Subtest: history starts both reads together, coalesces callers, filters channels and primes attachment metadata
+ok 27 - history starts both reads together, coalesces callers, filters channels and primes attachment metadata
+  ---
+  duration_ms: 2.738995
+  type: 'test'
+  ...
+# Subtest: channel verification and malformed identifiers fail closed
+ok 28 - channel verification and malformed identifiers fail closed
+  ---
+  duration_ms: 1.593062
+  type: 'test'
+  ...
+# Subtest: socket autenticado se comparte, reconecta, filtra datos y cierra al salir la última pestaña
+ok 29 - socket autenticado se comparte, reconecta, filtra datos y cierra al salir la última pestaña
+  ---
+  duration_ms: 1499.466943
+  type: 'test'
+  ...
+# Subtest: Social channels fail closed and cannot fall through to another transport
+ok 30 - Social channels fail closed and cannot fall through to another transport
+  ---
+  duration_ms: 1.351007
+  type: 'test'
+  ...
+# Subtest: Conversation labels use the provider name fields before a generic fallback
+ok 31 - Conversation labels use the provider name fields before a generic fallback
+  ---
+  duration_ms: 0.541254
+  type: 'test'
+  ...
+# Subtest: preserva IDs bigint de ChatbotX sin reescribir el texto del cliente
+ok 32 - preserva IDs bigint de ChatbotX sin reescribir el texto del cliente
+  ---
+  duration_ms: 0.441575
+  type: 'test'
+  ...
+# Subtest: Messenger refreshes placeholder contacts with the Facebook profile name
+ok 33 - Messenger refreshes placeholder contacts with the Facebook profile name
+  ---
+  duration_ms: 21.334913
+  type: 'test'
+  ...
+# Subtest: la bandeja comparte la actualización de perfil de Messenger entre sondeos repetidos
+ok 34 - la bandeja comparte la actualización de perfil de Messenger entre sondeos repetidos
+  ---
+  duration_ms: 0.646593
+  type: 'test'
+  ...
+# Subtest: sincroniza un lote histórico de Messenger sin enviar mensajes
+ok 35 - sincroniza un lote histórico de Messenger sin enviar mensajes
+  ---
+  duration_ms: 1.303744
+  type: 'test'
+  ...
+# Subtest: Sending enforces channel and Messenger window before mutation, pauses bot first, and selects the exact inbox
+ok 36 - Sending enforces channel and Messenger window before mutation, pauses bot first, and selects the exact inbox
+  ---
+  duration_ms: 11.707796
+  type: 'test'
+  ...
+# Subtest: TikTok manual replies preserve automation instead of taking a permanent handoff
+ok 37 - TikTok manual replies preserve automation instead of taking a permanent handoff
+  ---
+  duration_ms: 0.542705
+  type: 'test'
+  ...
+# Subtest: An incomplete uploaded media record never pauses the bot
+ok 38 - An incomplete uploaded media record never pauses the bot
+  ---
+  duration_ms: 0.484146
+  type: 'test'
+  ...
+# Subtest: La reactivación de Super Bot es una acción explícita y valida el canal de la conversación
+ok 39 - La reactivación de Super Bot es una acción explícita y valida el canal de la conversación
+  ---
+  duration_ms: 0.851246
+  type: 'test'
+  ...
+# Subtest: una derivación automática de Messenger pausa el bot antes de exponer Pendientes
+ok 40 - una derivación automática de Messenger pausa el bot antes de exponer Pendientes
+  ---
+  duration_ms: 1.048573
+  type: 'test'
+  ...
+# Subtest: Provider response cannot leak secrets, deleted contents, or executable attachment links
+ok 41 - Provider response cannot leak secrets, deleted contents, or executable attachment links
+  ---
+  duration_ms: 0.519876
+  type: 'test'
+  ...
+# Subtest: Private ChatbotX attachment URLs use the authenticated store proxy
+ok 42 - Private ChatbotX attachment URLs use the authenticated store proxy
+  ---
+  duration_ms: 0.457764
+  type: 'test'
+  ...
+# Subtest: Media attachment display uses MIME values even when fileType is not a category
+ok 43 - Media attachment display uses MIME values even when fileType is not a category
+  ---
+  duration_ms: 0.25732
+  type: 'test'
+  ...
+# Subtest: A provider echo or repeated request cannot create two visible social replies
+ok 44 - A provider echo or repeated request cannot create two visible social replies
+  ---
+  duration_ms: 0.878049
+  type: 'test'
+  ...
+# Subtest: Provider handover notices stay out of reply bubbles
+ok 45 - Provider handover notices stay out of reply bubbles
+  ---
+  duration_ms: 0.08449
+  type: 'test'
+  ...
+# Subtest: Chatbot adapter uses documented data envelope, private auth and idempotency without retrying failures
+ok 46 - Chatbot adapter uses documented data envelope, private auth and idempotency without retrying failures
+  ---
+  duration_ms: 0.464695
+  type: 'test'
+  ...
+# Subtest: Connection status uses channel inboxes across pages and distinguishes disconnected accounts
+ok 47 - Connection status uses channel inboxes across pages and distinguishes disconnected accounts
+  ---
+  duration_ms: 0.433434
+  type: 'test'
+  ...
+1..47
+# tests 47
+# suites 0
+# pass 47
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2414.926149

@@ -1,0 +1,16 @@
+{
+  "passed": 10,
+  "checks": [
+    "asesora no usa stream administrativo",
+    "stream exige sesión",
+    "cliente no usa stream",
+    "rechazo de origen externo",
+    "origen malformado falla cerrado",
+    "no filtra identificadores de otra asesora",
+    "revalida asignación antes de emitir",
+    "revocación cierra stream y limpia suscripción",
+    "cierre de pestaña libera recursos",
+    "TikTok no expone identificadores privados de Messenger"
+  ],
+  "isolated": true
+}

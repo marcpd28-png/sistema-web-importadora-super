@@ -1,0 +1,77 @@
+{
+  "origin": "http://127.0.0.1:4326",
+  "buildId": "JLVCScBqMJEuFKb8rkQMJ",
+  "checks": [
+    {
+      "label": "unauthenticated_stream",
+      "status": 403,
+      "milliseconds": 207
+    },
+    {
+      "label": "advisor_denied_admin_stream",
+      "status": 403,
+      "milliseconds": 489
+    },
+    {
+      "label": "cross_origin_denied",
+      "status": 403,
+      "milliseconds": 87
+    },
+    {
+      "label": "advisor_0_list",
+      "status": 200,
+      "milliseconds": 21
+    },
+    {
+      "label": "advisor_0_native_stream_ready",
+      "status": 200,
+      "milliseconds": 1678
+    },
+    {
+      "label": "advisor_0_technical_event_received",
+      "status": 200,
+      "milliseconds": 306
+    },
+    {
+      "label": "advisor_1_list",
+      "status": 200,
+      "milliseconds": 84
+    },
+    {
+      "label": "advisor_1_native_stream_ready",
+      "status": 200,
+      "milliseconds": 1519
+    },
+    {
+      "label": "advisor_1_technical_event_received",
+      "status": 200,
+      "milliseconds": 282
+    },
+    {
+      "label": "advisor_2_list",
+      "status": 200,
+      "milliseconds": 17
+    },
+    {
+      "label": "advisor_2_native_stream_ready",
+      "status": 200,
+      "milliseconds": 189
+    },
+    {
+      "label": "advisor_2_technical_event_received",
+      "status": 200,
+      "milliseconds": 209
+    },
+    {
+      "label": "assigned_history",
+      "status": 200,
+      "milliseconds": 302
+    },
+    {
+      "label": "foreign_history_denied",
+      "status": 404,
+      "milliseconds": 13
+    }
+  ],
+  "passed": 14
+}
