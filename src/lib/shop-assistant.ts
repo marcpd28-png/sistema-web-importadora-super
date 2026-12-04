@@ -1226,6 +1226,7 @@ function createRealRepository(): ShopAssistantRepository {
 export function createShopAssistantService(repository: ShopAssistantRepository) {
   return async function answer(input: {
     message: string;
+    browsingCatalog?: boolean;
     productContextCode?: string | null;
     contextCategorySlug?: string | null;
     recentMessages?: Array<{ role: "assistant" | "user"; text: string }>;
@@ -1402,10 +1403,12 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
 
     if (matchedCategory && !wantsSupport && !code && matchesProductQuery({ name: matchedCategory.name }, resolvedSearchTerms)) {
       const matchedProducts = narrowProductsToKnownUse(resolvedSearchTerms, (shownContextProducts ?? await repository.searchVisibleProducts(resolvedSearchTerms)).filter(product => product.stockUnits > 0 && Number(product.unitPrice) > 0 && product.isVisible !== false && matchesProductQuery(product, resolvedSearchTerms)));
-      const clarification = buildProductTypeClarification(resolvedSearchTerms, matchedProducts);
+      const clarification = buildProductTypeClarification(resolvedSearchTerms, matchedProducts, input.browsingCatalog);
       if (clarification) return clarification;
       const products = matchedProducts.slice(0, maxProducts);
       return {
+        ...(input.browsingCatalog && (productQueryTerms(resolvedSearchTerms).length <= 2 || matchedProducts.length < MAX_SEARCH_CANDIDATES)
+          ? { catalogMatchCount: matchedProducts.length } : {}),
         text: products.length
           ? `${inferenceLead}En ${matchedCategory.name} encontré estas opciones para empezar rápido.`
           : `${inferenceLead}La categoría ${matchedCategory.name} existe, pero ahora no tiene productos visibles.`,
@@ -1858,7 +1861,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
       }
 
       productsForRanking = narrowProductsToKnownUse(resultQuery, productsForRanking);
-      const clarification = buildProductTypeClarification(resultQuery, productsForRanking);
+      const clarification = buildProductTypeClarification(resultQuery, productsForRanking, input.browsingCatalog);
       if (clarification) return clarification;
       const sortedProducts = quantity
         ? sortProductsForQuantity(productsForRanking, quantity, resultQuery, productFocus)
@@ -1967,6 +1970,7 @@ const answerWithRealRepository = createShopAssistantService(realRepository);
 
 export async function answerShopAssistant(input: {
   message: string;
+  browsingCatalog?: boolean;
   productContextCode?: string | null;
   contextCategorySlug?: string | null;
   recentMessages?: Array<{ role: "assistant" | "user"; text: string }>;

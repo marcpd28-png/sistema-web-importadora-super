@@ -141,3 +141,10 @@ export function matchesCatalogProductFamily(product: ProductIdentity, query: str
   }
   return false;
 }
+
+/** A branded model such as DJI Flip can identify a device even if its title
+ * omits the generic noun. Do not use descriptions or shelf names as proof. */
+export function titleIdentifiesCatalogFamily(name: string, query: string): boolean {
+  const family = primaryFamily(normalize(query), "query");
+  return Boolean(family && family.key !== "accessory" && matchesCatalogProductFamily({ name }, query));
+}

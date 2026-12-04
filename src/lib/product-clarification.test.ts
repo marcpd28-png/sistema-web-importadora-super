@@ -164,6 +164,36 @@ test("specific catalog request also preserves an unresolved type question", asyn
   const reply = await answer({ message: "catálogo de pantallas" });
   assert.equal(reply.meta?.intent, "product_type_clarification"); assert.equal(reply.documents?.length ?? 0, 0);
 });
+for (const [query, noun, shelves, accessory] of [
+  ["robots", "Robot", ["Novedades", "Dispositivos portátiles"], "Cargador para robot"],
+  ["drones", "Drone", ["Drones", "Entretenimiento y multimedia", "Periféricos"], "Batería para drone"],
+] as const) {
+  test(`el catálogo de ${query} de varios departamentos ofrece y adjunta el PDF tras confirmar`, async () => {
+    const rows = Array.from({ length: 9 }, (_, i) => product(`MD${101 + i}`, `${noun} modelo ${i + 1}`, shelves[i % shelves.length]));
+    if (query === "drones") rows[0] = product("O1006", "DJI FLIP (GL)", "Entretenimiento y multimedia", { description: "Drone DJI" });
+    rows.push(product("AC400", accessory, shelves[0]));
+    const filename = `catalogo-${query}.pdf`;
+    const categories = query === "drones" ? [{ id: "dr", name: "Drones", slug: "drones" }] : [];
+    const answer = createSuperBotService({ answerShopAssistant: service(rows, {
+      getBaseData: async () => ({ settings: { businessName: "Prueba", currencySymbol: "S/", supportHours: "", messengerUrl: "https://m.me/test" }, categories }),
+    }),
+      generateCatalogPdfBundle: async request => {
+        assert.deepEqual(request.terms, [query]);
+        return { productCount: 9, documents: [{ filename, relativeUrl: "/"+filename, absoluteUrl: "https://tiendavirtualsuper.com/"+filename, generated: false, sizeBytes: 1500, productCount: 9 }] };
+      } });
+    const message = `Hola, catálogo de ${query}`;
+    const first = await answer({ message });
+    assert.equal(first.meta?.intent, "catalog-discovery");
+    assert.match(first.text, /9 productos/);
+    assert.match(first.text, /catálogo completo en PDF/);
+    assert.ok(first.products?.every(p => p.code !== "AC400"));
+    const confirmed = await answer({ message: "Sí, mándame el PDF", recentMessages: [
+      { role: "user", text: message }, { role: "assistant", text: first.text },
+    ] });
+    assert.deepEqual(confirmed.documents?.map(doc => doc.filename), [filename]);
+    assert.match(confirmed.text, /9 productos/);
+  });
+}
 test("asking for a person remains a handoff even with a prior type question", async () => {
   const answer = createSuperBotService({ answerShopAssistant: service(), getMessengerUrl: async () => "https://m.me/test", composeLiveReply: async input => input.verifiedReply });
   const reply = await answer({ message: "quiero un asesor", recentMessages: [{ role: "assistant", text: "¿Qué tipo de pantalla buscas: para proyector o para carro?" }] });

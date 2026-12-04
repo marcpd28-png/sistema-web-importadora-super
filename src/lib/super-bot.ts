@@ -81,7 +81,7 @@ export function isCatalogLinkRequest(message: string) {
 }
 
 type SuperBotDependencies = {
-  answerShopAssistant?: (input: SuperBotInput) => Promise<ShopAssistantReply>;
+  answerShopAssistant?: (input: SuperBotInput & { browsingCatalog?: boolean }) => Promise<ShopAssistantReply>;
   composeLiveReply?: (input: SuperBotLiveReplyInput) => Promise<ShopAssistantReply>;
   /** Preferred complete-collection contract. */
   generateCatalogPdfBundle?: (request: CatalogRequest, options?: { maxBytes?: number }) => Promise<GeneratedCatalogPdfBundle>;
@@ -118,6 +118,7 @@ function productCatalogLabel(terms: string[]) {
 }
 
 function catalogProductCount(reply: ShopAssistantReply) {
+  if (reply.catalogMatchCount !== undefined) return reply.catalogMatchCount;
   const match = reply.text.match(/\bTenemos\s+(\d+)\s+productos\b/i);
   return match ? Number(match[1]) : null;
 }
@@ -576,7 +577,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
       }
     }
     if (catalogRequest) {
-      let discovery = await getShopAssistantReply({ ...input, message: catalogRequest.terms.join(" ") });
+      let discovery = await getShopAssistantReply({ ...input, message: catalogRequest.terms.join(" "), browsingCatalog: true });
       if (discovery.meta?.intent === "product_type_clarification") return finalizeReply(input, discovery);
       let exactMatchUnavailable = false;
       // Keep the prior useful behaviour for measured catalogues: when the
@@ -585,7 +586,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
       if (!discovery.products?.length) {
         const relaxedTerms = relaxedNumericCatalogTerms(catalogRequest);
         if (relaxedTerms) {
-          const alternatives = await getShopAssistantReply({ ...input, message: relaxedTerms.join(" ") });
+          const alternatives = await getShopAssistantReply({ ...input, message: relaxedTerms.join(" "), browsingCatalog: true });
           if (alternatives.products?.length) {
             discovery = alternatives;
             exactMatchUnavailable = true;
