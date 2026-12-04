@@ -1,3 +1,4 @@
+import { requireSocialQueueAccess } from "@/lib/social-advisor-queue";
 import { request as httpRequest } from "node:http";
 import { Readable } from "node:stream";
 import { NextRequest, NextResponse } from "next/server";
@@ -226,6 +227,7 @@ async function serve(request: NextRequest, context: Context, headOnly: boolean) 
     if (!/^\d+$/.test(conversationId) || !validOpaqueId(messageId) || !validOpaqueId(attachmentId)) {
       throw new SocialInboxError("Adjunto no válido.", 400);
     }
+    await requireSocialQueueAccess(session, channel, conversationId);
     const { inbox } = await socialConversation(conversationId, channel);
     const message = await attachmentMessage(conversationId, messageId);
     if (!message || message.deletedAt || message.contactInboxId !== inbox.id) {
