@@ -1,0 +1,16 @@
+{
+  "baseline_sha256": {
+    "src/lib/shop-assistant.ts": "ff1803c014bb1a802fb04085a45b74d781d996005782d8f9da1334795fdc41f1",
+    "src/lib/super-bot.ts": "7a15c1ece247a9bbd752fe020ebf2931e78a747e6a1ae679f29d3c2174d14de8",
+    "src/lib/product-reference.ts": null,
+    "src/lib/product-reference.test.ts": null,
+    "src/lib/product-price-regression.test.ts": null
+  },
+  "installed_sha256": {
+    "src/lib/shop-assistant.ts": "6515c1cd0de5ad054a47b2bcf611adbc5ec577c10ce1b972ddb6495173a802ce",
+    "src/lib/super-bot.ts": "79b1d0fd07ed550fad4fc752d19efe9bd94ff14c0698f0f5efa022fcca9f9e4d",
+    "src/lib/product-reference.ts": "3e95de89de9d555c8f974f234364d6e3597146fa08204b249c388a87dfc23e88",
+    "src/lib/product-reference.test.ts": "6afe3bab3809db08a5eef4bafca5ca354e44e0c488fa4ccc5985982aa47287c1",
+    "src/lib/product-price-regression.test.ts": "8b455596a9beca856bdb2f420143a1e3bf59c0364a31848e9b68df2c38e72579"
+  }
+}
