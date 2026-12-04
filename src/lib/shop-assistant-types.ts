@@ -66,6 +66,8 @@ export type ShopAssistantProductCard = {
 };
 
 export type ShopAssistantReply = {
+  /** Verified matches before slicing a catalogue down to its preview cards. */
+  catalogMatchCount?: number;
   text: string;
   /** A first-contact notice delivered before media/cards. */
   prelude?: string;

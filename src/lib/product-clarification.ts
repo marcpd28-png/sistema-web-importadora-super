@@ -1,4 +1,5 @@
 import { normalizeProductQuery, productQueryTerms, productTermAlternatives } from "./catalog-query";
+import { titleIdentifiesCatalogFamily } from "./catalog-product-family";
 import type { ShopAssistantReply } from "./shop-assistant-types";
 
 type ProductIdentity = { code: string; name: string; category: string | null; brand: string | null; stockUnits: number; isVisible?: boolean };
@@ -90,11 +91,17 @@ export function narrowProductsToKnownUse<T extends ProductIdentity>(query: strin
   return products.filter(p => codes.has(p.code));
 }
 
-export function buildProductTypeClarification(query: string, products: ProductIdentity[]): ShopAssistantReply | null {
+export function buildProductTypeClarification(query: string, products: ProductIdentity[], browsingCatalog = false): ShopAssistantReply | null {
   const groups = groupProductTypes(narrowProductsToKnownUse(query, products));
   if (groups.length < 2) return null;
   const queryTerms = terms(query).filter(t => !/^\d+$/.test(t));
   if (!queryTerms.length) return null;
+  // The same product family can appear on several store shelves. On an
+  // explicit catalogue request, offer the whole family if every title
+  // identifies it and the products specify no competing uses.
+  if (browsingCatalog && groups.every(group => group.key.startsWith("category:")
+    && group.products.every(product => includesTerms(terms(cleanName(product)), queryTerms)
+      || (queryTerms.length === 1 && titleIdentifiesCatalogFamily(product.name, queryTerms[0]))))) return null;
   // Three choices at most. For larger catalogs ask by use without presenting
   // a truncated list as though those were all the possible types.
   const relevance = (group: ProductTypeGroup) => {

@@ -78,7 +78,7 @@ export function isCatalogLinkRequest(message: string) {
 }
 
 type SuperBotDependencies = {
-  answerShopAssistant?: (input: SuperBotInput) => Promise<ShopAssistantReply>;
+  answerShopAssistant?: (input: SuperBotInput & { browsingCatalog?: boolean }) => Promise<ShopAssistantReply>;
   composeLiveReply?: (input: SuperBotLiveReplyInput) => Promise<ShopAssistantReply>;
   /** Preferred complete-collection contract. */
   generateCatalogPdfBundle?: (request: CatalogRequest, options?: { maxBytes?: number }) => Promise<GeneratedCatalogPdfBundle>;
@@ -114,6 +114,7 @@ function productCatalogLabel(terms: string[]) {
 }
 
 function catalogProductCount(reply: ShopAssistantReply) {
+  if (reply.catalogMatchCount !== undefined) return reply.catalogMatchCount;
   const match = reply.text.match(/\bTenemos\s+(\d+)\s+productos\b/i);
   return match ? Number(match[1]) : null;
 }
@@ -151,11 +152,13 @@ function catalogDiscoveryReply(request: CatalogRequest, reply: ShopAssistantRepl
   };
 }
 
-function paymentAndAdvisorReply(messengerUrl: string): ShopAssistantReply {
+function paymentAndAdvisorReply(messengerUrl: string, handoff = false): ShopAssistantReply {
   return {
-    text: "Puedes pagar con tarjeta o Yape por Culqi, transferencia Interbank o Plin. Un asesor continuará la atención para confirmar tu pedido.",
+    text: "Puedes pagar con tarjeta o Yape por Culqi, transferencia Interbank o Plin. " + (handoff
+      ? "Un asesor continuará la atención para confirmar tu pedido."
+      : "Si deseas confirmar tu pedido, puedes solicitar atención de un asesor."),
     quickActions: [contactAction(messengerUrl)],
-    meta: { intent: "payment", usedOllama: false },
+    meta: { intent: "payment", usedOllama: false, ...(handoff ? { handoffAfterReply: true } : {}) },
   };
 }
 
@@ -370,7 +373,7 @@ function serviceReply(message: string, messengerUrl: string): ShopAssistantReply
     return paymentAndAdvisorReply(messengerUrl);
   }
 
-  if (hasAnyIntent(text, ["asesor", "asesora", "humano", "persona", "representante", "vendedor", "vendedora"])) {
+  if (isHumanAssistanceRequest(message)) {
     return {
       text: "Claro. Un asesor puede continuar contigo por Messenger.",
       quickActions: [contactAction(messengerUrl)],
@@ -381,16 +384,24 @@ function serviceReply(message: string, messengerUrl: string): ShopAssistantReply
   return null;
 }
 
+function isHumanAssistanceRequest(message: string) {
+  const text = normalizeAssistantText(message);
+  const person = "(?:asesor[ae]?|humano|persona|representante|vendedor[ae]?)";
+  if (new RegExp(`\\bno (?:quiero|necesito|deseo|busco)\\b[^.!?;]{0,60}\\b${person}\\b`).test(text)) return false;
+  return new RegExp(`^(?:un |una )?${person}(?: por favor)?[.!?]*$`).test(text)
+    || new RegExp(`\\b(?:hablar|conversar|comunicarme|contactar|contactarme|pasame|pasenme|derivame|necesito|quiero|busco|atienda|atenderme)\\b[^.!?;]{0,60}\\b${person}\\b`).test(text)
+    || /\batencion (?:humana|personalizada)\b/.test(text);
+}
+
 function pendingAdvisorReply(intent: "attachment-human-assistance" | "human-assistance"): ShopAssistantReply {
   const attachment = intent === "attachment-human-assistance";
   return {
-    // Keep Super Bot active after a safe fallback. A customer who sends a
-    // second detail must never be stranded merely because one prior turn was
-    // unclear or asked for an adviser; a human can still answer in parallel.
+    // Unclear attachments can be clarified. An explicit request for a person
+    // is acknowledged first, then the bridge pauses and assigns the chat.
     text: attachment
       ? "📩 Recibí tu archivo o imagen. Puedo ayudarte a ubicarlo; si deseas, indícame el nombre, modelo o qué detalle necesitas confirmar."
-      : "👤 Claro, también puedo ayudarte por aquí mientras un asesor revisa tu consulta. Indícame el producto, modelo o envíame una foto.",
-    meta: { intent, usedOllama: false },
+      : "👤 Claro, te derivo a un asesor para que continúe con tu consulta.",
+    meta: { intent, usedOllama: false, ...(!attachment ? { handoffAfterReply: true } : {}) },
   };
 }
 
@@ -479,6 +490,9 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
         (isProductPriceQuestion(input.message) || verifiedReply.meta?.intent === "product-detail")) {
       return addFirstContactWelcome(verifiedReply);
     }
+    // Stock evidence and the distinction between the requested item and an
+    // alternative must survive both visual formatting and AI wording.
+    if (verifiedReply.meta?.intent === "product-unavailable") return addFirstContactWelcome(verifiedReply);
     const visualReply = makeProductReplyVisualFirst(verifiedReply);
     // A request for the general catalogue has an explicitly approved greeting
     // and two navigation links. Letting a language model rewrite it could
@@ -509,6 +523,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
   };
 
   return async function answerSuperBot(input: SuperBotInput): Promise<ShopAssistantReply> {
+    if (isHumanAssistanceRequest(input.message)) return pendingAdvisorReply("human-assistance");
     if (input.imageDataUrl) {
       // The visual matcher only returns a catalog card after local candidate
       // validation. An uncertain match never becomes an invented product.
@@ -551,7 +566,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     // cards instead of explaining the available payment paths.
     if (isProductInterestMessage(input.message) && !isProductPriceQuestion(input.message)) {
       const messengerUrl = await getMessengerUrl().catch(() => PUBLIC_MESSENGER_URL);
-      return finalizeReply(input, paymentAndAdvisorReply(messengerUrl));
+      return paymentAndAdvisorReply(messengerUrl, true);
     }
 
     // A specific request always has priority over a generic catalogue link.
@@ -570,7 +585,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
       }
     }
     if (catalogRequest) {
-      let discovery = await getShopAssistantReply({ ...input, message: catalogRequest.terms.join(" ") });
+      let discovery = await getShopAssistantReply({ ...input, message: catalogRequest.terms.join(" "), browsingCatalog: true });
       if (discovery.meta?.intent === "product_type_clarification") return finalizeReply(input, discovery);
       let exactMatchUnavailable = false;
       // Keep the prior useful behaviour for measured catalogues: when the
@@ -579,13 +594,14 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
       if (!discovery.products?.length) {
         const relaxedTerms = relaxedNumericCatalogTerms(catalogRequest);
         if (relaxedTerms) {
-          const alternatives = await getShopAssistantReply({ ...input, message: relaxedTerms.join(" ") });
+          const alternatives = await getShopAssistantReply({ ...input, message: relaxedTerms.join(" "), browsingCatalog: true });
           if (alternatives.products?.length) {
             discovery = alternatives;
             exactMatchUnavailable = true;
           }
         }
       }
+      if (discovery.meta?.intent === "product-unavailable") return finalizeReply(input, discovery);
       return finalizeReply(input, catalogDiscoveryReply(catalogRequest, discovery, exactMatchUnavailable));
     }
 

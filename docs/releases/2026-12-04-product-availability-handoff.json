@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-04",
+  "runtime_build": "QiJMhlByVuNRhGDm7RoR9",
+  "base_git_commit": "716184478ae10843044192dbdf495c41c27c3c87",
+  "base_runtime_build": "bTXO2EOVNMdfEv16GuxZ0",
+  "published": true,
+  "public_host_verified": "https://tiendavirtualsuper.com",
+  "behavior": [
+    "Consult the complete catalog including exhausted items before claiming availability.",
+    "Understand electric mosquito racket spelling variants and offer only verified alternatives.",
+    "Acknowledge explicit adviser requests and purchase confirmations, then pause and assign through the bridge.",
+    "Preserve clarified product context, robots/drone PDF catalogues, inbox performance and WhatsApp retirement."
+  ],
+  "validation": {
+    "targeted": {
+      "tests": 217,
+      "pass": 217,
+      "fail": 0
+    },
+    "legacy": {
+      "tests": 73,
+      "pass": 58,
+      "fail": 15
+    },
+    "existing_legacy_failures": [
+      "✖ TikTok catalogues receive a server-side five-megabyte PDF policy",
+      "✖ a chunked oversized body is rejected before JSON parsing",
+      "✖ comparte el PDF completo al querer comprar cámaras de seguridad en plural",
+      "✖ deriva una consulta sin coincidencia sin enviar una respuesta automática",
+      "✖ deriva una imagen sin texto a Pendientes sin inventar ni responder",
+      "✖ entrega un bundle completo y ordenado cuando un catálogo necesita varias partes",
+      "✖ envía cinco recomendaciones verificadas y acciones para continuar o pedir el catálogo",
+      "✖ envía el enlace de la tienda ante solicitudes de catálogo y sus variantes",
+      "✖ genera un único PDF para cada solicitud de catálogo específico",
+      "✖ mantiene la intersección de categoría y marca sin contaminar audífonos JBL",
+      "✖ mantiene líneas de compra independientes tras un PDF y abre una nueva búsqueda con también",
+      "✖ no entrega un catálogo parcial cuando ni una parte cabe dentro del límite",
+      "✖ recupera masajeadores por plural y por frase natural sin resultados no sustentados",
+      "✖ transport metadata is optional and never reaches the commercial decision engine",
+      "✖ una petición explícita de asesor se deriva sin acuse automático"
+    ],
+    "new_legacy_failures": [],
+    "compiled_http_cases": 14,
+    "public_build_verified": true,
+    "active_bridge_handoff_tests": 33,
+    "active_bridge_transport_tests": 8,
+    "compiled_replies_through_active_bridge": 4,
+    "production_assignment_transaction": "passed and rolled back",
+    "live_worker_guard": "blocked missing conversation without calling provider",
+    "active_bridge_sha256": "aec30c6c561456602748916b48d121d9236c9b1a23672ed84b17179e65cb99d5"
+  },
+  "handoff_integration_commit": "78f184b0a",
+  "handoff_integration_branch": "codex/document-preview",
+  "notes": [
+    "The independent ChatbotX handoff integration is already published and versioned in the referenced commit.",
+    "Tests used simulated recipients and a rolled-back assignment transaction; no customer test messages or historical chat reactivation.",
+    "Git uses LF line endings. Deployed byte hashes and normalized Git hashes are both recorded."
+  ],
+  "files": {
+    "src/lib/catalog-query.ts": {
+      "git_blob": "e031a00adb3aafcb73377bc265c2eed072dbc923",
+      "git_lf_sha256": "9842d6c533e64e7bd35426f4c8801d01a3fa14f2f378073028eb889596f5ae0e",
+      "deployed_sha256": "9842d6c533e64e7bd35426f4c8801d01a3fa14f2f378073028eb889596f5ae0e"
+    },
+    "src/lib/shop-assistant.ts": {
+      "git_blob": "318a1f30b1838668896d97c76622127c9afceb7c",
+      "git_lf_sha256": "e3265be094c35cf957f074c1a718c5a0afb2075cc222a1f0593aae8b2d9d26c2",
+      "deployed_sha256": "eb536d2081367f03a40ef96eb8a06ad76e4b0911fab990269e4408e77a28d30b"
+    },
+    "src/lib/super-bot.ts": {
+      "git_blob": "d130ff9d70a6d5369cae19a879c46a8b069aa540",
+      "git_lf_sha256": "220e88d14bd5bbd703ba65c8761d2f15f14f62a2678b127b6177608295e9c02a",
+      "deployed_sha256": "220e88d14bd5bbd703ba65c8761d2f15f14f62a2678b127b6177608295e9c02a"
+    },
+    "src/lib/product-availability.ts": {
+      "git_blob": "b874fec57d2811157c9b32e459daf6d948266acf",
+      "git_lf_sha256": "34b654febe4f890f2367c6269a2799b5d3673ed4cd9d5de62c16010625daf091",
+      "deployed_sha256": "34b654febe4f890f2367c6269a2799b5d3673ed4cd9d5de62c16010625daf091"
+    },
+    "src/lib/product-availability.test.ts": {
+      "git_blob": "0fd945bc02f0250f3cef82517aff5dd833aebebf",
+      "git_lf_sha256": "92dc628d06472af2cd152530dfee9227a7d8ea531dfd3569f315e58c47e9309a",
+      "deployed_sha256": "92dc628d06472af2cd152530dfee9227a7d8ea531dfd3569f315e58c47e9309a"
+    },
+    "src/lib/product-availability-regression.test.ts": {
+      "git_blob": "1869eda222f558576f002cd13d746a0203d668a3",
+      "git_lf_sha256": "c91bb3a8808cd2fdf4b2a2d982cf10a313dc13eb16f408c27cd83d4fbafd4f74",
+      "deployed_sha256": "c91bb3a8808cd2fdf4b2a2d982cf10a313dc13eb16f408c27cd83d4fbafd4f74"
+    },
+    "src/lib/advisor-handoff-regression.test.ts": {
+      "git_blob": "57c5cb59d453bbe4c4d42d7e339d179ecde41397",
+      "git_lf_sha256": "2b9af89309020bb94bb94f8cdfbaa7801c931ee7c424fb78055eba7288131931",
+      "deployed_sha256": "2b9af89309020bb94bb94f8cdfbaa7801c931ee7c424fb78055eba7288131931"
+    },
+    "src/lib/catalog-product-family.ts": {
+      "git_blob": "449636ee3bb41658c84a335b8884173fae2b6449",
+      "git_lf_sha256": "87420831eb2017c4a95ae49b243a94907a3016414080cd493c59ffc31577d466",
+      "deployed_sha256": "98eaccd323ee763e1ae0ab98b0db0f6d62a8d39a6329c222ceda841626c9f1f6"
+    },
+    "src/lib/product-clarification.ts": {
+      "git_blob": "43e38d37a9f0b08d120a26df8f63b425ccbe132d",
+      "git_lf_sha256": "e73fd397b907587eeacaf3c3b65a80da641d73beaa853efd11b88072cc5beb94",
+      "deployed_sha256": "bf10e063319cd98b3dae3a3f883778cd3207cca3f18af143f04dd20dc9568a5c"
+    },
+    "src/lib/product-clarification.test.ts": {
+      "git_blob": "151f746e47f64116dac16b679de846d42c7ec5f8",
+      "git_lf_sha256": "32585b63341e4c01b000940888a09e31913628d426fdb993a3516a1e283fb713",
+      "deployed_sha256": "59c745f2dadd4be33f46ca5aabd98355c5412e462b1241ba78a77a9fde71f438"
+    },
+    "src/lib/shop-assistant-types.ts": {
+      "git_blob": "594ea58a2af3ffda3e2fcbca7d01d096ff194939",
+      "git_lf_sha256": "18c091389fbf64115675b55ec98aeafc1f074b3bd941d6396aa7ef16cf352644",
+      "deployed_sha256": "ef4edc0364361aa07fa684729b7dbd766bc2766a1c3168d5a39c5d95af763309"
+    }
+  }
+}
