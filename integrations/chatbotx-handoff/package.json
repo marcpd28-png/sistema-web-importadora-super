@@ -1,0 +1,7 @@
+{
+  "name": "super-chatbotx-handoff-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {"test:postgres": "node test-atomic.mjs"},
+  "devDependencies": {"pg": "8.16.3"}
+}

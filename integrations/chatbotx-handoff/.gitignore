@@ -1,0 +1,6 @@
+__pycache__/
+node_modules/
+*-results.json
+*.db
+*.db-*
+private.env
