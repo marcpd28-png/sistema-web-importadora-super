@@ -1,0 +1,421 @@
+--- /dev/null
++++ b/src/lib/inbox-single-flight.ts
+@@ -0,0 +1,16 @@
++/** Share pending reads only. A completed response is never a permission cache. */
++export function createInboxSingleFlight() {
++  const pending = new Map<string, Promise<unknown>>();
++  return {
++    run<T>(key: string, read: () => Promise<T>, fresh = false): Promise<T> {
++      const existing = pending.get(key);
++      if (!fresh && existing) return existing as Promise<T>;
++      const operation = Promise.resolve().then(read).finally(() => {
++        // An earlier read must not remove a newer read started after a send.
++        if (pending.get(key) === operation) pending.delete(key);
++      });
++      pending.set(key, operation);
++      return operation;
++    },
++  };
++}
+--- /dev/null
++++ b/src/lib/inbox-single-flight.test.ts
+@@ -0,0 +1,40 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { createInboxSingleFlight } from "./inbox-single-flight";
++
++test("slow polls share one read, but completed reads are never reused", async () => {
++  const reader = createInboxSingleFlight();
++  let release!: (value: number) => void;
++  let calls = 0;
++  const read = () => { calls++; return new Promise<number>(resolve => { release = resolve; }); };
++  const first = reader.run("chat", read);
++  const second = reader.run("chat", read);
++  await Promise.resolve();
++  assert.equal(calls, 1);
++  assert.equal(first, second);
++  release(1);
++  assert.equal(await first, 1);
++  assert.equal(await reader.run("chat", async () => ++calls), 2);
++});
++
++test("a read after sending does not reuse an earlier history response", async () => {
++  const reader = createInboxSingleFlight();
++  let finishOld!: (value: string) => void;
++  let finishNew!: (value: string) => void;
++  const old = reader.run("chat", () => new Promise<string>(resolve => { finishOld = resolve; }));
++  const fresh = reader.run("chat", () => new Promise<string>(resolve => { finishNew = resolve; }), true);
++  await Promise.resolve();
++  finishOld("before send");
++  await old;
++  assert.equal(reader.run("chat", async () => "unexpected duplicate"), fresh);
++  finishNew("after send");
++  assert.equal(await fresh, "after send");
++});
++
++test("failed reads can retry and other conversations do not wait", async () => {
++  const reader = createInboxSingleFlight();
++  await assert.rejects(reader.run("failed", async () => { throw new Error("timeout"); }), /timeout/);
++  assert.equal(await reader.run("failed", async () => "recovered"), "recovered");
++  void reader.run("slow", () => new Promise(() => {}));
++  assert.equal(await reader.run("other", async () => "ready"), "ready");
++});
+--- /dev/null
++++ b/src/lib/social-inbox-history.ts
+@@ -0,0 +1,33 @@
++import { createInboxSingleFlight } from "./inbox-single-flight";
++import { socialAttachmentIndex, socialAttachmentScope } from "./social-attachment-index";
++import {
++  dedupeSocialMessages, safeSocialMessage, socialConversation, socialInboxApiUrl,
++  socialRequest, SocialInboxError, type SocialChannel, type SocialMessage, type SocialPage,
++} from "./social-inbox";
++
++const reads = createInboxSingleFlight();
++
++/** Caller must authenticate and check adviser assignment before calling this. */
++export function socialConversationHistory(channel: SocialChannel, id: string, cursor?: string | null, fresh = false) {
++  if (!/^\d+$/.test(id)) throw new SocialInboxError("Conversación no válida.", 400);
++  if (cursor && cursor.length > 2000) throw new SocialInboxError("Cursor no válido.", 400);
++  const query = new URLSearchParams({ perPage: "50" });
++  if (cursor) query.set("cursor", cursor);
++  // Include the provider/credential scope if the deployment configuration changes.
++  const key = JSON.stringify([socialInboxApiUrl(), process.env.SOCIAL_INBOX_INTERNAL_API_URL, process.env.SOCIAL_INBOX_API_TOKEN, channel, id, cursor || ""]);
++  return reads.run(key, async () => {
++    const mediaObservedAt = Date.now();
++    // These reads are independent. Validate the channel before returning any data.
++    const [{ conversation, inbox }, page] = await Promise.all([
++      socialConversation(id, channel),
++      socialRequest<SocialPage<SocialMessage>>(`/conversations/${id}/messages?${query}`),
++    ]);
++    socialAttachmentIndex.remember(socialAttachmentScope(channel), id, inbox.id, page.data, mediaObservedAt);
++    const channelMessages = page.data.filter(message => message.contactInboxId === inbox.id);
++    return {
++      ...page,
++      data: dedupeSocialMessages(channelMessages).map(message => safeSocialMessage(message, { channel, conversationId: id })),
++      botEnabled: conversation.botEnabled,
++    };
++  }, fresh);
++}
+--- /dev/null
++++ b/src/lib/social-inbox-history.test.ts
+@@ -0,0 +1,64 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { socialConversationHistory } from "./social-inbox-history";
++import { socialInboxApiUrl, socialRequest } from "./social-inbox";
++import { socialAttachmentIndex, socialAttachmentScope } from "./social-attachment-index";
++
++test("internal API transport preserves the public attachment origin", async () => {
++  const original = global.fetch;
++  const keys = ["SOCIAL_INBOX_API_URL", "SOCIAL_INBOX_INTERNAL_API_URL", "SOCIAL_INBOX_API_TOKEN"] as const;
++  const previous = keys.map(key => process.env[key]);
++  process.env.SOCIAL_INBOX_API_URL = "https://chatbot.tiendavirtualsuper.com/api";
++  process.env.SOCIAL_INBOX_INTERNAL_API_URL = "http://127.0.0.1:13123/api";
++  process.env.SOCIAL_INBOX_API_TOKEN = "test";
++  let requested = "";
++  try {
++    global.fetch = async url => { requested = String(url); return Response.json({ data: [] }); };
++    await socialRequest("/inboxes");
++    assert.equal(requested, "http://127.0.0.1:13123/api/v1/inboxes");
++    assert.equal(socialInboxApiUrl(), "https://chatbot.tiendavirtualsuper.com/api");
++  } finally {
++    global.fetch = original;
++    keys.forEach((key, index) => { if (previous[index] === undefined) delete process.env[key]; else process.env[key] = previous[index]; });
++  }
++});
++
++test("history starts both reads together, coalesces callers, filters channels and primes attachment metadata", async () => {
++  const original = global.fetch;
++  const token = process.env.SOCIAL_INBOX_API_TOKEN;
++  process.env.SOCIAL_INBOX_API_TOKEN = "history-test";
++  const pending = new Map<string, (response: Response) => void>();
++  try {
++    global.fetch = async url => new Promise<Response>(resolve => { pending.set(new URL(String(url)).pathname, resolve); });
++    const first = socialConversationHistory("messenger", "123");
++    const second = socialConversationHistory("messenger", "123");
++    await Promise.resolve();
++    assert.equal(pending.size, 2, "history must start before conversation metadata finishes");
++    assert.equal(first, second);
++    pending.get("/api/v1/conversations/123/messages")!(Response.json({ data: [
++      { id: "11", contactInboxId: "1", text: "Messenger", createdAt: "2026-12-04T00:00:00Z", messageType: "incoming", deletedAt: null, sendError: null, attachments: [{ id: "21", name: "test.jpg", url: "https://example.test/test.jpg" }] },
++      { id: "12", contactInboxId: "2", text: "Other channel", createdAt: "2026-12-04T00:00:01Z", messageType: "incoming", deletedAt: null, sendError: null, attachments: [{ id: "22", name: "other.jpg", url: "https://example.test/other.jpg" }] },
++    ], nextCursor: "older" }));
++    pending.get("/api/v1/conversations/123")!(Response.json({ data: { id: "123", botEnabled: false, contactInboxes: [{ id: "1", channel: "messenger" }] } }));
++    const page = await first;
++    assert.deepEqual(page.data.map(message => message.id), ["11"]);
++    assert.equal(page.botEnabled, false);
++    assert.equal(page.nextCursor, "older");
++    const scope = socialAttachmentScope("messenger");
++    assert.equal(socialAttachmentIndex.find(scope, "123", "11", "21")?.url, "https://example.test/test.jpg");
++    assert.equal(socialAttachmentIndex.find(scope, "123", "12", "22"), null);
++  } finally { global.fetch = original; if (token === undefined) delete process.env.SOCIAL_INBOX_API_TOKEN; else process.env.SOCIAL_INBOX_API_TOKEN = token; }
++});
++
++test("channel verification and malformed identifiers fail closed", async () => {
++  assert.throws(() => socialConversationHistory("messenger", "../integrations"), /no válida/);
++  const original = global.fetch;
++  const token = process.env.SOCIAL_INBOX_API_TOKEN;
++  process.env.SOCIAL_INBOX_API_TOKEN = "history-test";
++  try {
++    global.fetch = async url => Response.json(String(url).includes("/messages?")
++      ? { data: [{ id: "secret", contactInboxId: "2" }], nextCursor: null }
++      : { data: { id: "124", botEnabled: true, contactInboxes: [{ id: "2", channel: "tiktok" }] } });
++    await assert.rejects(socialConversationHistory("messenger", "124"), /única cuenta/);
++  } finally { global.fetch = original; if (token === undefined) delete process.env.SOCIAL_INBOX_API_TOKEN; else process.env.SOCIAL_INBOX_API_TOKEN = token; }
++});
+--- a/src/components/admin/messages/SocialInbox.tsx
++++ b/src/components/admin/messages/SocialInbox.tsx
+@@ -9,16 +9,19 @@
+ import { DocumentAttachment } from "./DocumentAttachment";
+ import styles from "./SocialInbox.module.css";
+ import { readInboxResponse } from "@/lib/inbox-response";
++import { createInboxSingleFlight } from "@/lib/inbox-single-flight";
+ 
+ type Conversation = { id: string; name: string; preview: string; assignedAdvisorName?: string | null; botEnabled: boolean };
+ type Page<T> = { data: T[]; nextCursor: string | null };
+ type InboxView = "inbox" | "pending";
+ const TYPING_LEASE_INPUT_THROTTLE_MS = 3000;
+-async function get<T>(url: string): Promise<T> {
+-  const response = await fetch(url, { cache: "no-store" });
+-  const body = await readInboxResponse(response);
+-  if (!response.ok) throw new Error(body.error || "No se pudo actualizar la bandeja.");
+-  return body as T;
++async function readInbox<T>(inboxReads: ReturnType<typeof createInboxSingleFlight>, url: string, fresh = false): Promise<T> {
++  return inboxReads.run(url.replace(/&fresh=1$/, ""), async () => {
++    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(25000) });
++    const body = await readInboxResponse(response);
++    if (!response.ok) throw new Error(body.error || "No se pudo actualizar la bandeja.");
++    return body as T;
++  }, fresh);
+ }
+ 
+ export function SocialInbox({
+@@ -36,6 +39,8 @@
+   channel: SocialChannel;
+   configured: boolean;
+ }) {
++  const [inboxReads] = useState(createInboxSingleFlight);
++  const get = useCallback(<T,>(url: string, fresh = false) => readInbox<T>(inboxReads, url, fresh), [inboxReads]);
+   const title = channel === "messenger" ? "Messenger" : "TikTok";
+   const base = `${apiBase}/${channel}`;
+   const [conversations, setConversations] = useState<Conversation[]>([]);
+@@ -61,6 +66,7 @@
+   const [authorizedAccounts, setAuthorizedAccounts] = useState<number | null>(null);
+   const [connectedAccounts, setConnectedAccounts] = useState(0);
+   const selectedId = useRef<string | null>(null);
++  const messageVersion = useRef(0);
+   const sendLock = useRef(false);
+   const sendQueue = useRef<Promise<void>>(Promise.resolve());
+   const pendingSendCount = useRef(0);
+@@ -77,7 +83,7 @@
+     void check();
+     const timer=setInterval(()=>{if(!document.hidden) void check();},60000);
+     return ()=>{active=false;clearInterval(timer);};
+-  },[base]);
++  },[base, get]);
+   const refresh = useCallback(async () => {
+     const queryKey = `${view}\u0000${keyword}`;
+     if (listQuery.current !== queryKey) loadedMore.current = false;
+@@ -90,11 +96,19 @@
+       if (!loadedMore.current) setCursor(page.nextCursor);
+     } catch (e) { setError((e as Error).message); }
+     finally { setLoading(false); }
+-  }, [base, keyword, view]);
++  }, [base, keyword, view, get]);
+   useEffect(() => {
+     const initial = setTimeout(() => void refresh(), 0);
+     const timer = setInterval(() => { if (!document.hidden) void refresh(); }, 15000);
+-    return () => { clearTimeout(initial); clearInterval(timer); };
++    let lastWake = 0;
++    const wake = () => {
++      if (document.hidden || Date.now() - lastWake < 1000) return;
++      lastWake = Date.now();
++      void refresh();
++    };
++    window.addEventListener("focus", wake);
++    document.addEventListener("visibilitychange", wake);
++    return () => { clearTimeout(initial); clearInterval(timer); window.removeEventListener("focus", wake); document.removeEventListener("visibilitychange", wake); };
+   }, [refresh]);
+   const postTypingLease = useCallback((conversationId: string, typing: boolean, keepalive = false) => {
+     void fetch(`${base}/typing?conversationId=${encodeURIComponent(conversationId)}`, {
+@@ -135,10 +149,17 @@
+     updateTypingLease(selected.id, typing);
+   }, [channel, canManageBot, selected, updateTypingLease]);
+   useEffect(() => () => releaseTypingLease(), [releaseTypingLease]);
+-  const loadMessages = useCallback(async (id: string, older?: string, initial = false) => {
+-    const page = await get<Page<SocialMessage> & { botEnabled: boolean }>(`${base}?conversationId=${id}${older ? `&cursor=${encodeURIComponent(older)}` : ""}`);
+-    if (selectedId.current !== id) return;
+-    setSelected(current => current?.id === id ? { ...current, botEnabled: page.botEnabled } : current);
++  const loadMessages = useCallback(async (id: string, older?: string, initial = false, fresh = false) => {
++    const version = messageVersion.current;
++    let page: Page<SocialMessage> & { botEnabled: boolean };
++    try {
++      page = await get<typeof page>(`${base}?conversationId=${id}${older ? `&cursor=${encodeURIComponent(older)}` : ""}${fresh ? "&fresh=1" : ""}`, fresh);
++    } catch (error) {
++      if (selectedId.current !== id || messageVersion.current !== version) return;
++      throw error;
++    }
++    if (selectedId.current !== id || messageVersion.current !== version) return;
++    setSelected(current => current?.id === id && current.botEnabled !== page.botEnabled ? { ...current, botEnabled: page.botEnabled } : current);
+     setMessages(previous => {
+       const visibleMessages = page.data.filter(message => !message.systemEvent);
+       // Messenger returns an API acknowledgement first and later its webhook
+@@ -150,17 +171,28 @@
+       return merged;
+     });
+     if (older || initial) setMessageCursor(page.nextCursor);
+-  }, [base]);
++  }, [base, get]);
++  const activeConversationId = selected?.id;
+   useEffect(() => {
+-    if (!selected) return;
+-    const timer = setInterval(() => { if (!document.hidden && !sendLock.current) void loadMessages(selected.id).catch(e => setError(e.message)); }, 10000);
+-    return () => clearInterval(timer);
+-  }, [selected, loadMessages]);
++    if (!activeConversationId) return;
++    const update = () => { if (!document.hidden && !sendLock.current) void loadMessages(activeConversationId).catch(e => setError(e.message)); };
++    const timer = setInterval(update, 10000);
++    let lastWake = 0;
++    const wake = () => {
++      if (document.hidden || Date.now() - lastWake < 1000) return;
++      lastWake = Date.now(); update();
++    };
++    window.addEventListener("focus", wake);
++    document.addEventListener("visibilitychange", wake);
++    return () => { clearInterval(timer); window.removeEventListener("focus", wake); document.removeEventListener("visibilitychange", wake); };
++  }, [activeConversationId, loadMessages]);
+   async function select(conversation: Conversation) {
+     releaseTypingLease();
+-    selectedId.current = conversation.id; setSelected(conversation); setMessages(messageCache.current.get(conversation.id) || []); setMessageCursor(null); followBottom.current = true; setUncertain(false); setReactivatingBot(false); setMessageLoading(true); setError("");
++    const version = ++messageVersion.current;
++    const cached = messageCache.current.get(conversation.id) || [];
++    selectedId.current = conversation.id; setSelected(conversation); setMessages(cached); setMessageCursor(null); followBottom.current = true; setUncertain(false); setReactivatingBot(false); setMessageLoading(cached.length === 0); setError("");
+     try { await loadMessages(conversation.id, undefined, true); } catch (e) { setError((e as Error).message); }
+-    finally { if (selectedId.current === conversation.id) setMessageLoading(false); }
++    finally { if (selectedId.current === conversation.id && messageVersion.current === version) setMessageLoading(false); }
+   }
+   function selectView(nextView: InboxView) {
+     if (nextView === view) return;
+@@ -211,11 +243,12 @@
+         }
+ 
+         const confirmed = result.message ? { ...optimisticMessage, ...result.message, sendError: null } : optimisticMessage;
++        if (selectedId.current === id) messageVersion.current++;
+         replacePendingMessage(confirmed);
+         if (channel === "messenger") setSelected(current => current?.id === id ? { ...current, botEnabled: false } : current);
+         // Reconcile in the background. The acknowledgement has already made
+         // the reply visible, so this must never hold up the composer.
+-        void loadMessages(id).catch(error => setError((error as Error).message));
++        if (selectedId.current === id) void loadMessages(id, undefined, false, true).catch(error => setError((error as Error).message));
+       } catch (error) {
+         const message = error instanceof Error ? error.message : "No se pudo confirmar el envío.";
+         replacePendingMessage({ ...optimisticMessage, sendError: message });
+@@ -254,8 +287,10 @@
+         throw new Error(result.error || "No se pudo reactivar Super Bot.");
+       }
+       if (selectedId.current !== id) return;
++      messageVersion.current++;
+       setSelected(current => current?.id === id ? { ...current, botEnabled: true } : current);
+       setConversations(current => current.map(conversation => conversation.id === id ? { ...conversation, botEnabled: true } : conversation));
++      void loadMessages(id, undefined, false, true).catch(error => setError((error as Error).message));
+     } catch (error) {
+       setError(error instanceof Error ? error.message : "No se pudo reactivar Super Bot.");
+     } finally {
+--- a/src/app/api/admin/social/[channel]/route.ts
++++ b/src/app/api/admin/social/[channel]/route.ts
+@@ -1,8 +1,8 @@
+-import { socialAttachmentIndex, socialAttachmentScope } from "@/lib/social-attachment-index";
+ import { queueOwners, markQueueHumanReply } from "@/lib/social-advisor-queue";
+-import { NextRequest, NextResponse } from "next/server";
++import { after, NextRequest, NextResponse } from "next/server";
+ import { getMessagingOwnerSession } from "@/lib/auth";
+-import { dedupeSocialMessages, enableSocialBot, parseSocialChannel, refreshSocialConversationProfiles, socialConversationDisplayName, socialRequest, socialConversation, socialConnectionStatus, safeSocialMessage, sendSocialReply, SocialInboxError, type SocialPage, type SocialConversation, type SocialMessage } from "@/lib/social-inbox";
++import { enableSocialBot, parseSocialChannel, refreshSocialConversationProfiles, socialConversationDisplayName, socialRequest, socialConnectionStatus, sendSocialReply, SocialInboxError, type SocialPage, type SocialConversation } from "@/lib/social-inbox";
++import { socialConversationHistory } from "@/lib/social-inbox-history";
+ import { z } from "zod";
+ 
+ export const dynamic = "force-dynamic";
+@@ -36,12 +36,8 @@
+     const query = new URLSearchParams({ perPage: "50" });
+     if (cursor) { if (cursor.length > 2000) throw new SocialInboxError("Cursor no válido.", 400); query.set("cursor", cursor); }
+     if (id) {
+-      const { conversation, inbox } = await socialConversation(id, channel);
+-      const mediaObservedAt = Date.now();
+-      const page = await socialRequest<SocialPage<SocialMessage>>(`/conversations/${id}/messages?${query}`);
+-      socialAttachmentIndex.remember(socialAttachmentScope(channel), id, inbox.id, page.data, mediaObservedAt);
+-      const channelMessages = page.data.filter(m => m.contactInboxId === inbox.id);
+-      return NextResponse.json({ ...page, data: dedupeSocialMessages(channelMessages).map(message => safeSocialMessage(message, { channel, conversationId: id })), botEnabled: conversation.botEnabled }, { headers: { "Cache-Control": "no-store" } });
++      const page = await socialConversationHistory(channel, id, cursor, request.nextUrl.searchParams.get("fresh") === "1");
++      return NextResponse.json(page, { headers: { "Cache-Control": "no-store" } });
+     }
+     query.set("channel", channel);
+     query.set("botCategory", "all");
+@@ -55,7 +51,8 @@
+     // Contacts imported before Facebook profile data is available are stored as
+     // "Cliente" by the provider. Refresh only those Messenger profiles; the
+     // adapter applies its own cooldown and the helper caps concurrent calls.
+-    const conversations = await refreshSocialConversationProfiles(page.data, channel);
++    const conversations = page.data;
++    after(async () => { await refreshSocialConversationProfiles(conversations, channel); });
+     const owners = channel === "messenger" ? await queueOwners(conversations.map(c=>c.id)) : new Map<string,string>();
+     // Only expose display fields, never provider auth or contact attributes.
+     return NextResponse.json({ data: conversations
+--- a/src/app/api/asesor/social/[channel]/route.ts
++++ b/src/app/api/asesor/social/[channel]/route.ts
+@@ -1,23 +1,19 @@
+-import { socialAttachmentIndex, socialAttachmentScope } from "@/lib/social-attachment-index";
+ import { listAdvisorQueue, requireSocialQueueAccess, markQueueHumanReply } from "@/lib/social-advisor-queue";
+ import { NextRequest, NextResponse } from "next/server";
+ import { getMessageCenterSession } from "@/lib/auth";
+ import {
+-  dedupeSocialMessages,
+   parseSocialChannel,
+   refreshSocialConversationProfiles,
+-  safeSocialMessage,
+   sendSocialReply,
+   socialConnectionStatus,
+-  socialConversation,
+   socialConversationDisplayName,
+   socialRequest,
+   SocialInboxError,
+   type SocialConversation,
+-  type SocialMessage,
+   type SocialPage,
+ } from "@/lib/social-inbox";
+ import { z } from "zod";
++import { socialConversationHistory } from "@/lib/social-inbox-history";
+ 
+ export const dynamic = "force-dynamic";
+ 
+@@ -59,16 +55,8 @@
+     }
+     if (id) {
+       await requireSocialQueueAccess(session, channel, id);
+-      const { conversation, inbox } = await socialConversation(id, channel);
+-      const mediaObservedAt = Date.now();
+-      const page = await socialRequest<SocialPage<SocialMessage>>(`/conversations/${id}/messages?${query}`);
+-      socialAttachmentIndex.remember(socialAttachmentScope(channel), id, inbox.id, page.data, mediaObservedAt);
+-      const channelMessages = page.data.filter((message) => message.contactInboxId === inbox.id);
+-      return NextResponse.json({
+-        ...page,
+-        data: dedupeSocialMessages(channelMessages).map((message) => safeSocialMessage(message, { channel, conversationId: id })),
+-        botEnabled: conversation.botEnabled,
+-      }, { headers: { "Cache-Control": "no-store" } });
++      const page = await socialConversationHistory(channel, id, cursor, request.nextUrl.searchParams.get("fresh") === "1");
++      return NextResponse.json(page, { headers: { "Cache-Control": "no-store" } });
+     }
+ 
+     const view = request.nextUrl.searchParams.get("view") || "inbox";
+--- a/src/lib/social-inbox.ts
++++ b/src/lib/social-inbox.ts
+@@ -438,7 +438,9 @@
+   if (!token) throw new SocialInboxError("La conexión de mensajería necesita configuración.", 503);
+   let response: Response;
+   try {
+-    response = await fetch(`${socialInboxApiUrl()}/v1${path}`, {
++    // Keep the public origin for attachment URLs; only API transport uses loopback.
++    const apiUrl = process.env.SOCIAL_INBOX_INTERNAL_API_URL || socialInboxApiUrl();
++    response = await fetch(`${apiUrl}/v1${path}`, {
+       method: body === undefined ? "GET" : "POST",
+       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(requestId ? { "Idempotency-Key": requestId } : {}) },
+       body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(20000),

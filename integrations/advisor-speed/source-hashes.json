@@ -1,0 +1,22 @@
+{
+  "before": {
+    "src/lib/inbox-single-flight.ts": null,
+    "src/lib/inbox-single-flight.test.ts": null,
+    "src/lib/social-inbox-history.ts": null,
+    "src/lib/social-inbox-history.test.ts": null,
+    "src/components/admin/messages/SocialInbox.tsx": "df43dda20fc5e97aac29e0d456c3db6b4b650e7c934520e9d4888a00fd95fec3",
+    "src/app/api/admin/social/[channel]/route.ts": "59b3971c5b60471eea1809ac279f12641d6c9289889a4de3d9f17a0512aec8ff",
+    "src/app/api/asesor/social/[channel]/route.ts": "5b0327bd2260c8d0d4beea99d74552e515430bd739abdd12986a4c2c65ba54eb",
+    "src/lib/social-inbox.ts": "d3341afdbf7b26da50a19742ce77442395d2c5c0fc1901ebb3858be9e22f1325"
+  },
+  "after": {
+    "src/lib/inbox-single-flight.ts": "5e20c868104483fb0427985ce4439476fc9e637e1be9f39d501eee7ccb8ea00d",
+    "src/lib/inbox-single-flight.test.ts": "ecaecccf7adc4715a334671bad5a0c1707e3687321cc6cecc7bd92914530d9ef",
+    "src/lib/social-inbox-history.ts": "ba67a83ea28d21d9de88d2bfbbe07a104a7b97cec6fa5249f346eb6f6f65f301",
+    "src/lib/social-inbox-history.test.ts": "96dbade9f2fe6281fda69d883095bdecd41ede6ffe1d044cd7c74517c119cdc5",
+    "src/components/admin/messages/SocialInbox.tsx": "6dd103ef02e802f0d659d7fca20e549ca51f2cd12fe5ee453339076198c9f0d4",
+    "src/app/api/admin/social/[channel]/route.ts": "82274f1acba8846d5b3a523cbd41cd951f4ffc2c76ff5caeefd1039a4ebe43c9",
+    "src/app/api/asesor/social/[channel]/route.ts": "6da9341bcedf8b6858ad52ff2e808341c79f4fdb592b16b70a023dd86b77472e",
+    "src/lib/social-inbox.ts": "4529fcedff161c8ef212ee7c2566a4b77fb4d430da2ab12cbd95bdcd4efeacee"
+  }
+}
