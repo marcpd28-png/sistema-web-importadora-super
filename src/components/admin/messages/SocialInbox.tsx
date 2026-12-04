@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dedupeSocialMessages, socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
 import { ArrowLeft, RefreshCw, MessageCircle } from "lucide-react";
+import { SocialImageAttachment } from "./SocialImageAttachment";
 import { MessageInput } from "./MessageInput";
 import { DynamicAvatar } from "./ConversationItem";
 import { DocumentAttachment } from "./DocumentAttachment";
@@ -294,7 +295,7 @@ export function SocialInbox({
           <div className="chat-messages" aria-live="polite" onScroll={e => { const el = e.currentTarget; followBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100; }}>
             {messageLoading && <p>Cargando mensajes…</p>}
             {messageCursor && <button className="messages-load-older" onClick={() => { followBottom.current = false; void loadMessages(selected.id, messageCursor).catch(e => setError(e.message)); }}>Ver mensajes anteriores</button>}
-            {messages.map(m => <article key={m.id} className={`message-bubble ${m.messageType === "outgoing" ? "message-agent" : "message-customer"} ${m.sendError ? "message-failed" : ""}`}><div className="message-content"><p className={styles.messageText}>{m.deletedAt ? "Mensaje eliminado" : m.text}</p>{m.attachments?.map(a => <SocialAttachment key={a.id} file={a} />)}</div><span className="message-time">{new Date(m.createdAt).toLocaleString("es-PE")}</span>{m.sendError && <small className={styles.sendError}>{m.sendError}</small>}</article>)}
+            {messages.map((m, index) => <article key={m.id} className={`message-bubble ${m.messageType === "outgoing" ? "message-agent" : "message-customer"} ${m.sendError ? "message-failed" : ""}`}><div className="message-content"><p className={styles.messageText}>{m.deletedAt ? "Mensaje eliminado" : m.text}</p>{m.attachments?.map(a => <SocialAttachment key={a.id} file={a} recent={index >= messages.length - 6} />)}</div><span className="message-time">{new Date(m.createdAt).toLocaleString("es-PE")}</span>{m.sendError && <small className={styles.sendError}>{m.sendError}</small>}</article>)}
             <div ref={bottom} />
           </div>
           <div className="chat-count">{messages.length} mensajes cargados · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
@@ -308,12 +309,10 @@ export function SocialInbox({
   </div>;
 }
 
-function SocialAttachment({ file }: { file: NonNullable<SocialMessage["attachments"]>[number] }) {
+function SocialAttachment({ file, recent }: { file: NonNullable<SocialMessage["attachments"]>[number]; recent: boolean }) {
   if (!file.url) return <span>El proveedor no entregó un enlace descargable para este adjunto.</span>;
   const type = socialAttachmentKind(file);
-  if (type === "image") return <a href={file.url} target="_blank" rel="noopener noreferrer" className={styles.image}>{/* Provider media uses signed remote URLs. */}
-    {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={file.url} alt={file.name || "Imagen adjunta"} loading="lazy" /></a>;
+  if (type === "image") return <SocialImageAttachment key={file.url} url={file.url} name={file.name} recent={recent} className={styles.image} />;
   if (type === "audio") return <audio className={styles.media} controls preload="none" src={file.url} />;
   if (type === "video") return <video className={styles.media} controls preload="metadata" src={file.url} />;
   return <DocumentAttachment src={file.url} originalUrl={file.url} metadata={{ filename: file.name }} />;

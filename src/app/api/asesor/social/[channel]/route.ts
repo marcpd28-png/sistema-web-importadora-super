@@ -1,3 +1,4 @@
+import { socialAttachmentIndex, socialAttachmentScope } from "@/lib/social-attachment-index";
 import { listAdvisorQueue, requireSocialQueueAccess, markQueueHumanReply } from "@/lib/social-advisor-queue";
 import { NextRequest, NextResponse } from "next/server";
 import { getMessageCenterSession } from "@/lib/auth";
@@ -59,7 +60,9 @@ export async function GET(request: NextRequest, context: Context) {
     if (id) {
       await requireSocialQueueAccess(session, channel, id);
       const { conversation, inbox } = await socialConversation(id, channel);
+      const mediaObservedAt = Date.now();
       const page = await socialRequest<SocialPage<SocialMessage>>(`/conversations/${id}/messages?${query}`);
+      socialAttachmentIndex.remember(socialAttachmentScope(channel), id, inbox.id, page.data, mediaObservedAt);
       const channelMessages = page.data.filter((message) => message.contactInboxId === inbox.id);
       return NextResponse.json({
         ...page,

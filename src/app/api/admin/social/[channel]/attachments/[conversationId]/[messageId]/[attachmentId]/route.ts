@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { socialAttachmentIndex, socialAttachmentScope } from "@/lib/social-attachment-index";
+import { socialImagePreview } from "@/lib/social-image-preview";
 import { requireSocialQueueAccess } from "@/lib/social-advisor-queue";
 import { request as httpRequest } from "node:http";
 import { Readable } from "node:stream";
@@ -228,19 +231,48 @@ async function serve(request: NextRequest, context: Context, headOnly: boolean) 
       throw new SocialInboxError("Adjunto no válido.", 400);
     }
     await requireSocialQueueAccess(session, channel, conversationId);
-    const { inbox } = await socialConversation(conversationId, channel);
-    const message = await attachmentMessage(conversationId, messageId);
-    if (!message || message.deletedAt || message.contactInboxId !== inbox.id) {
-      throw new SocialInboxError("Adjunto no disponible.", 404);
+    const scope = socialAttachmentScope(channel);
+    let file = socialAttachmentIndex.find(scope, conversationId, messageId, attachmentId);
+    if (file === undefined) {
+      const observedAt = Date.now();
+      const [{ inbox }, message] = await Promise.all([
+        socialConversation(conversationId, channel), attachmentMessage(conversationId, messageId),
+      ]);
+      if (!message || message.deletedAt || message.contactInboxId !== inbox.id) {
+        if (message) socialAttachmentIndex.remember(scope, conversationId, inbox.id, [message], observedAt);
+        throw new SocialInboxError("Adjunto no disponible.", 404);
+      }
+      socialAttachmentIndex.remember(scope, conversationId, inbox.id, [message], observedAt);
+      // Use the freshest entry if another message refresh finished meanwhile.
+      file = socialAttachmentIndex.find(scope, conversationId, messageId, attachmentId);
+      if (file === undefined) file = message.attachments?.find(attachment => attachment.id === attachmentId) || null;
     }
-    const file = message.attachments?.find((attachment) => attachment.id === attachmentId);
     if (!file) throw new SocialInboxError("Adjunto no disponible.", 404);
+
+    if (request.nextUrl.searchParams.get("preview") === "1") {
+      const previewKey = createHash("sha256").update(JSON.stringify([scope, conversationId, messageId, file])).digest("hex");
+      const previewFile = file;
+      const preview = await socialImagePreview(previewKey, () => fetchAttachment(previewFile, null));
+      const headers = new Headers({
+        "Content-Type": preview.contentType,
+        // Revalidate on every request so cached bytes never bypass session/queue checks.
+        "Cache-Control": "private, no-cache",
+        "Vary": "Cookie",
+        "ETag": preview.etag,
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": "inline",
+      });
+      if (request.headers.get("if-none-match") === preview.etag) return new NextResponse(null, { status: 304, headers });
+      headers.set("Content-Length", String(preview.bytes.length));
+      return new NextResponse(headOnly ? null : new Uint8Array(preview.bytes), { headers });
+    }
 
     const upstream = await fetchAttachment(file, requestedRange(request));
     if (!upstream.ok) {
       await upstream.body?.cancel().catch(() => {});
       throw new SocialInboxError("El proveedor no pudo entregar el adjunto.", 502);
     }
+    if (headOnly) await upstream.body?.cancel();
     return new NextResponse(headOnly ? null : upstream.body, { status: upstream.status, headers: outputHeaders(upstream, file) });
   } catch (error) {
     return failure(error);

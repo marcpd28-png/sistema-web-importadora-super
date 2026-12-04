@@ -1,3 +1,4 @@
+import { socialAttachmentIndex, socialAttachmentScope } from "@/lib/social-attachment-index";
 import { queueOwners, markQueueHumanReply } from "@/lib/social-advisor-queue";
 import { NextRequest, NextResponse } from "next/server";
 import { getMessagingOwnerSession } from "@/lib/auth";
@@ -36,7 +37,9 @@ export async function GET(request: NextRequest, context: Context) {
     if (cursor) { if (cursor.length > 2000) throw new SocialInboxError("Cursor no válido.", 400); query.set("cursor", cursor); }
     if (id) {
       const { conversation, inbox } = await socialConversation(id, channel);
+      const mediaObservedAt = Date.now();
       const page = await socialRequest<SocialPage<SocialMessage>>(`/conversations/${id}/messages?${query}`);
+      socialAttachmentIndex.remember(socialAttachmentScope(channel), id, inbox.id, page.data, mediaObservedAt);
       const channelMessages = page.data.filter(m => m.contactInboxId === inbox.id);
       return NextResponse.json({ ...page, data: dedupeSocialMessages(channelMessages).map(message => safeSocialMessage(message, { channel, conversationId: id })), botEnabled: conversation.botEnabled }, { headers: { "Cache-Control": "no-store" } });
     }
