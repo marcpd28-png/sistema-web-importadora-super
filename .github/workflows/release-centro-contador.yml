@@ -1,0 +1,68 @@
+name: Publicar contador de Centro Mensajes
+on:
+  push:
+    branches: [codex/centro-mensajes-contador-1205]
+permissions:
+  contents: read
+concurrency:
+  group: production-vps
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - uses: webfactory/ssh-agent@v0.9.1
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+      - name: Build from the active release and verify before switching
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -euo pipefail
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+          remote="$VPS_USER@$VPS_HOST"
+          patch=/tmp/importadora-centro-"${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}".patch
+          git diff 00c2a337^ 00c2a337 -- src | ssh "$remote" "umask 077; set -C; cat > '$patch'"
+          ssh "$remote" "bash -s -- '$patch' '$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT'" <<'REMOTE'
+          set -euo pipefail
+          patch=$1
+          active() { readlink -f "/proc/$(pm2 pid importadora)/cwd"; }
+          old=$(active)
+          case "$old" in /home/IMPORTADORA-releases/*|/home/IMPORTADORA) ;; *) exit 1;; esac
+          cd "$old"
+          git apply --check "$patch"
+          new=/home/IMPORTADORA-releases/centro-contador-$2
+          mkdir "$new"
+          rsync -a --exclude=/.git --exclude=/node_modules --exclude=/.next --exclude=/public/uploads ./ "$new/"
+          cd "$new"
+          ln -s "$(readlink -f "$old/public/uploads")" public/uploads
+          git apply "$patch"
+          npm ci
+          node --import tsx --test src/lib/conversation-assignment.test.ts
+          npm run build
+          test "$(active)" = "$old"
+          switch_to() {
+            pm2 delete importadora >/dev/null
+            pm2 start /usr/bin/npm --name importadora --cwd "$1" -- start >/dev/null
+          }
+          rollback() {
+            if pm2 describe importadora >/dev/null 2>&1; then switch_to "$old"; else pm2 start /usr/bin/npm --name importadora --cwd "$old" -- start >/dev/null; fi
+            pm2 save >/dev/null
+          }
+          trap rollback ERR
+          switch_to "$new"
+          for i in {1..30}; do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 http://127.0.0.1:4000/api/admin/messaging-unread)" = 403 ]; then break; fi
+            sleep 2
+          done
+          test "$(active)" = "$new"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/admin/messaging-unread)" = 403
+          curl -fsS --max-time 15 https://tiendavirtualsuper.com/login >/dev/null
+          pm2 save >/dev/null
+          trap - ERR
+          REMOTE
