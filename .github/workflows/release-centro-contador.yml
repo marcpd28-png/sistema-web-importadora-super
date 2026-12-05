@@ -28,6 +28,7 @@ jobs:
           remote="$VPS_USER@$VPS_HOST"
           patch=/tmp/importadora-centro-"${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}".patch
           git diff 00c2a337^ 00c2a337 -- src | ssh "$remote" "umask 077; set -C; cat > '$patch'"
+          ssh "$remote" 'cd "/proc/$(pm2 pid importadora)/cwd" && cat src/components/admin/messages/MessagesWorkspace.tsx' > "$RUNNER_TEMP/MessagesWorkspace.tsx"
           ssh "$remote" "bash -s -- '$patch' '$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT'" <<'REMOTE'
           set -euo pipefail
           patch=$1
@@ -66,3 +67,9 @@ jobs:
           pm2 save >/dev/null
           trap - ERR
           REMOTE
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: active-workspace-source
+          path: ${{ runner.temp }}/MessagesWorkspace.tsx
+          retention-days: 1
