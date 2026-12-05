@@ -10,6 +10,7 @@ import { MessageInput } from "./MessageInput";
 import type { ChatMessage, Conversation, MessageType } from "@/types/messages";
 import { createMessageReply, readMessageReply, type MessageReply } from "@/lib/message-reply";
 import { mergeChatMessages } from "@/lib/message-client-dedupe";
+import { unreadChanged } from "./use-unread-count";
 
 const CONVERSATION_PAGE_SIZE = 30;
 const MESSAGE_PAGE_SIZE = 60;
@@ -261,6 +262,17 @@ export function MessagesWorkspace({
   }>({ active: false, conversationId: null, lastRenewedAt: 0 });
 
   const activeConversation = conversations.find((conversation) => conversation.id === activeId);
+  const confirmRead = useCallback(async (id: string) => {
+    if (document.visibilityState !== "visible") return;
+    const response = await fetch(`/api/admin/conversations/${id}`, {
+      body: JSON.stringify({ markAsRead: true }),
+      headers: { "Content-Type": "application/json" },
+      method: "PATCH",
+    });
+    if (!response.ok) throw new Error("No se pudo marcar la conversación como leída.");
+    setConversations(current => current.map(chat => chat.id === id ? { ...chat, unreadCount: 0 } : chat));
+    window.dispatchEvent(new Event(unreadChanged));
+  }, []);
   const debouncedConversationKey = useMemo(() => JSON.stringify(debouncedFilters), [debouncedFilters]);
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "auto") => {
@@ -409,6 +421,7 @@ export function MessagesWorkspace({
         setMessageTotal(data.total);
         setMessageHasMore(data.hasMore);
         window.requestAnimationFrame(() => scrollToBottom("auto"));
+        if (!controller.signal.aborted) await confirmRead(activeId);
       } catch (error) {
         if (!controller.signal.aborted) {
           console.error("Failed to fetch messages", error);
@@ -424,7 +437,7 @@ export function MessagesWorkspace({
     loadInitialMessages();
 
     return () => controller.abort();
-  }, [activeId, conversationApiBase, messageFilters, scrollToBottom]);
+  }, [activeId, confirmRead, conversationApiBase, messageFilters, scrollToBottom]);
 
   useEffect(() => {
     if (!activeId) {
@@ -453,6 +466,10 @@ export function MessagesWorkspace({
         if (shouldScroll && newItems.length) {
           window.requestAnimationFrame(() => scrollToBottom("smooth"));
         }
+        if (newItems.some(message => message.direction === "INBOUND") ||
+            conversationsRef.current.some(chat => chat.id === activeId && chat.unreadCount > 0)) {
+          await confirmRead(activeId);
+        }
       } catch (error) {
         if (!controller.signal.aborted) console.error("Failed to poll messages", error);
       } finally {
@@ -461,7 +478,7 @@ export function MessagesWorkspace({
     }, MESSAGE_POLL_MS);
 
     return () => { controller.abort(); window.clearInterval(interval); };
-  }, [activeId, conversationApiBase, messageFilters, scrollToBottom]);
+  }, [activeId, confirmRead, conversationApiBase, messageFilters, scrollToBottom]);
 
   const handleFiltersChange = useCallback((nextFilters: Partial<ConversationFilters>) => {
     setFilters((current) => ({ ...current, ...nextFilters }));
@@ -583,29 +600,14 @@ export function MessagesWorkspace({
   }, [applyConversationAssignment]);
 
   const handleSelectConversation = async (id: string) => {
-    if (assignmentBusy) return;
+    if (assignmentBusy || id === activeId) return;
     if (!readOnly && !viewer.isMessagingOwner && !(await claimConversation(id))) return;
 
     setActiveId(id);
     setReplyTo(null);
-    setConversations((current) =>
-      current.map((conversation) =>
-        conversation.id === id ? { ...conversation, unreadCount: 0 } : conversation,
-      ),
-    );
     setActiveMessages([]);
     setMessageTotal(0);
     setMessageHasMore(false);
-    if (readOnly) return;
-
-    void fetch(`/api/admin/conversations/${id}`, {
-      body: JSON.stringify({ markAsRead: true }),
-      headers: { "Content-Type": "application/json" },
-      method: "PATCH",
-    }).catch((error) => {
-      console.error("Failed to mark conversation as read", error);
-      setRefreshNonce((value) => value + 1);
-    });
   };
 
   const handleBackToConversations = () => {
