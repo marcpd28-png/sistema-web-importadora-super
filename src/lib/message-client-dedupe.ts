@@ -7,6 +7,11 @@ export type MergeableChatMessage = {
   id: string;
   createdAt: Date | string;
   externalMessageId?: string | null;
+  direction?: string;
+  senderType?: string;
+  messageType?: string;
+  content?: string;
+  mediaUrl?: string | null;
   metadata: unknown;
   status: string | null;
 };
@@ -62,6 +67,33 @@ function preferredMessage<T extends MergeableChatMessage>(current: T, candidate:
   return timestamp(candidate.createdAt) >= timestamp(current.createdAt) ? candidate : current;
 }
 
+function superBotMessageIdentity(message: MergeableChatMessage) {
+  // Older automatic replies did not have a provider message ID. A transport
+  // retry therefore produced a second database row. The same legacy bridge
+  // also tagged its copied inbound messages with `rocky-sim:` IDs. Only those
+  // legacy rows, plus outbound bot rows without a provider ID, are eligible;
+  // real customer deliveries always remain separate.
+  const isLegacyRockyMessage = message.externalMessageId?.startsWith("rocky-sim:");
+  const isLegacyUnidentifiedBotMessage = !message.externalMessageId &&
+    message.senderType === "BOT" &&
+    message.direction === "OUTBOUND";
+  if (!isLegacyRockyMessage && !isLegacyUnidentifiedBotMessage) {
+    return null;
+  }
+
+  return [
+    // Legacy retries were written a few milliseconds apart. A second is
+    // precise enough to preserve separate automatic replies while folding a
+    // single duplicated delivery.
+    Math.floor(timestamp(message.createdAt) / 1_000),
+    message.direction ?? "",
+    message.senderType,
+    message.messageType ?? "",
+    message.content ?? "",
+    message.mediaUrl ?? "",
+  ].join("\u0000");
+}
+
 /** Merges polling and optimistic state without rendering one request twice. */
 export function mergeChatMessages<T extends MergeableChatMessage>(base: T[], incoming: T[]) {
   const byId = new Map<string, T>();
@@ -83,7 +115,20 @@ export function mergeChatMessages<T extends MergeableChatMessage>(base: T[], inc
     byRequestId.set(requestId, current ? preferredMessage(current, message) : message);
   }
 
-  return [...withoutRequestId, ...byRequestId.values()].sort(
+  const byLegacyIdentity = new Map<string, T>();
+  const visibleMessages: T[] = [];
+  for (const message of [...withoutRequestId, ...byRequestId.values()]) {
+    const identity = superBotMessageIdentity(message);
+    if (!identity) {
+      visibleMessages.push(message);
+      continue;
+    }
+
+    const current = byLegacyIdentity.get(identity);
+    byLegacyIdentity.set(identity, current ? preferredMessage(current, message) : message);
+  }
+
+  return [...visibleMessages, ...byLegacyIdentity.values()].sort(
     (a, b) => timestamp(a.createdAt) - timestamp(b.createdAt) || a.id.localeCompare(b.id),
   );
 }

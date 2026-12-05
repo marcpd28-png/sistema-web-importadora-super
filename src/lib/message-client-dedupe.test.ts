@@ -38,3 +38,64 @@ test("same-text messages without a shared request id remain visible", () => {
 
   assert.deepEqual(mergeChatMessages([first], [second]).map((message) => message.id), ["first", "second"]);
 });
+
+test("legacy duplicate bot rows collapse without hiding repeated customer messages", () => {
+  const legacyBot: TestMessage = {
+    id: "bot-first",
+    content: "¿Cuál eliges?",
+    createdAt: "2026-09-26T22:58:02.000Z",
+    externalMessageId: null,
+    metadata: { agentId: "rocky-simulator" },
+    status: "sent",
+    direction: "OUTBOUND",
+    senderType: "BOT",
+    messageType: "TEXT",
+    mediaUrl: null,
+  };
+  const duplicateBot = { ...legacyBot, id: "bot-second", createdAt: "2026-09-26T22:58:02.700Z" };
+  const repeatedCustomer: TestMessage = {
+    ...legacyBot,
+    id: "customer-first",
+    senderType: "CUSTOMER",
+    direction: "INBOUND",
+    externalMessageId: "provider-1",
+    metadata: { provider: "ycloud" },
+  };
+  const repeatedCustomerAgain = {
+    ...repeatedCustomer,
+    id: "customer-second",
+    externalMessageId: "provider-2",
+  };
+
+  assert.deepEqual(
+    mergeChatMessages([legacyBot, duplicateBot, repeatedCustomer, repeatedCustomerAgain], [])
+      .map((message) => message.id),
+    ["customer-first", "customer-second", "bot-second"],
+  );
+});
+
+test("legacy Rocky retries collapse across the copied inbound event and reply", () => {
+  const incoming: TestMessage = {
+    id: "customer-first",
+    content: "camara espia",
+    createdAt: "2026-09-26T22:28:26.100Z",
+    externalMessageId: "rocky-sim:request-1",
+    metadata: { agentId: "rocky-simulator" },
+    status: "delivered",
+    direction: "INBOUND",
+    senderType: "CUSTOMER",
+    messageType: "TEXT",
+    mediaUrl: null,
+  };
+  const duplicateIncoming = {
+    ...incoming,
+    id: "customer-second",
+    createdAt: "2026-09-26T22:28:26.450Z",
+    externalMessageId: "rocky-sim:request-2",
+  };
+
+  assert.deepEqual(
+    mergeChatMessages([incoming, duplicateIncoming], []).map((message) => message.id),
+    ["customer-second"],
+  );
+});

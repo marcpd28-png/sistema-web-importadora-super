@@ -394,7 +394,9 @@ export function MessagesWorkspace({
       try {
         const data = await fetchMessagesPage(activeId, filtersSnapshot, conversationApiBase, undefined, controller.signal);
         setWorkspaceError(null);
-        setActiveMessages(data.items);
+        // Apply the same reconciliation used by polling so legacy duplicate
+        // rows cannot reappear when a conversation is opened.
+        setActiveMessages(mergeMessages([], data.items));
         setMessageTotal(data.total);
         setMessageHasMore(data.hasMore);
         window.requestAnimationFrame(() => scrollToBottom("auto"));
