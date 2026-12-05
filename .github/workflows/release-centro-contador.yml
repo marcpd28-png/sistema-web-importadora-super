@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 3
+          fetch-depth: 0
       - uses: webfactory/ssh-agent@v0.9.1
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
@@ -27,8 +27,8 @@ jobs:
           ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
           remote="$VPS_USER@$VPS_HOST"
           patch=/tmp/importadora-centro-"${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}".patch
-          git diff 00c2a337^ 00c2a337 -- src | ssh "$remote" "umask 077; set -C; cat > '$patch'"
           ssh "$remote" 'cd "/proc/$(pm2 pid importadora)/cwd" && cat src/components/admin/messages/MessagesWorkspace.tsx' > "$RUNNER_TEMP/MessagesWorkspace.tsx"
+          git diff 00c2a337^ 00c2a337 -- src | ssh "$remote" "umask 077; set -C; cat > '$patch'"
           ssh "$remote" "bash -s -- '$patch' '$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT'" <<'REMOTE'
           set -euo pipefail
           patch=$1
