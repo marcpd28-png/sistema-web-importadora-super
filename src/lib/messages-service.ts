@@ -3,6 +3,7 @@ import { Channel, ConversationState, MessageType, Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma";
 import { normalizePhoneNumber } from "@/lib/utils";
 import { triggerPusherEvent } from "@/lib/pusher-server";
+import { UNASSIGNED_ADVISOR_FILTER } from "@/lib/message-filters";
 import { sendTelegramMessage, controlTelegram } from "./telegram-messages";
 import {
   advisorConversationScope,
@@ -129,7 +130,6 @@ export function normalizeMessagePhone(value: string | null | undefined) {
   return normalizePhoneNumber(value);
 }
 
-export const UNASSIGNED_ADVISOR_FILTER = "__unassigned__";
 
 function dateOnlyStart(value: string) {
   return new Date(`${value}${LIMA_DATE_SUFFIX}`);

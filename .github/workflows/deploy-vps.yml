@@ -1,0 +1,90 @@
+name: Verify and deploy to VPS
+
+on:
+  push:
+    branches: [main, codex/n2207-storefront]
+  workflow_dispatch:
+
+concurrency:
+  group: production-vps
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify production build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:assistant
+      - run: npm run test:catalog-sync
+      - run: npm run build
+
+  deploy:
+    name: Deploy verified release
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.1
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+      - name: Register the VPS host key
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+      - name: Upload release source
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_RELEASES_PATH: ${{ vars.VPS_RELEASES_PATH }}
+        run: |
+          release="${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}/github-${GITHUB_SHA}"
+          ssh "$VPS_USER@$VPS_HOST" "test ! -e '$release' && mkdir -p '$release'"
+          rsync -az --delete \
+            --exclude=.git --exclude=.github --exclude=node_modules --exclude=.next \
+            --exclude=.env --exclude=.env.local --exclude=public/uploads \
+            ./ "$VPS_USER@$VPS_HOST:$release/"
+      - name: Build and switch PM2 to the new release
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_RELEASES_PATH: ${{ vars.VPS_RELEASES_PATH }}
+          VPS_ENV_FILE: ${{ vars.VPS_ENV_FILE }}
+          VPS_SHARED_UPLOADS_PATH: ${{ vars.VPS_SHARED_UPLOADS_PATH }}
+          VPS_RELEASES_TO_KEEP: ${{ vars.VPS_RELEASES_TO_KEEP }}
+        run: |
+          ssh "$VPS_USER@$VPS_HOST" "VPS_RELEASES_PATH='${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}' VPS_ENV_FILE='${VPS_ENV_FILE:-/home/IMPORTADORA/.env}' VPS_SHARED_UPLOADS_PATH='${VPS_SHARED_UPLOADS_PATH:-/home/IMPORTADORA-shared/uploads}' VPS_RELEASES_TO_KEEP='${VPS_RELEASES_TO_KEEP:-3}' GITHUB_SHA='$GITHUB_SHA' bash -s" <<'REMOTE'
+          set -euo pipefail
+          release_root="${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}"
+          release="$release_root/github-${GITHUB_SHA}"
+          env_file="${VPS_ENV_FILE:-/home/IMPORTADORA/.env}"
+          uploads="${VPS_SHARED_UPLOADS_PATH:-/home/IMPORTADORA-shared/uploads}"
+          keep="${VPS_RELEASES_TO_KEEP:-3}"
+
+          test -f "$env_file"
+          test -d "$uploads"
+          cp --preserve=mode "$env_file" "$release/.env"
+          mkdir -p "$release/public"
+          ln -sfn "$uploads" "$release/public/uploads"
+
+          cd "$release"
+          npm ci
+          npm run build
+
+          pm2 delete importadora || true
+          pm2 start /usr/bin/npm --name importadora --cwd "$release" -- start
+          pm2 save
+
+          # Remove only CI-created releases, never manually named releases.
+          mapfile -t old_releases < <(find "$release_root" -maxdepth 1 -mindepth 1 -type d -name 'github-*' -printf '%T@ %p\n' | sort -nr | tail -n +$((keep + 1)) | cut -d' ' -f2-)
+          if ((${#old_releases[@]})); then rm -rf -- "${old_releases[@]}"; fi
+          REMOTE
