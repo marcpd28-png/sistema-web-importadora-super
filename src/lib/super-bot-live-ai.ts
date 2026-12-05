@@ -104,9 +104,13 @@ function productFacts(product: ShopAssistantProductCard) {
     name: product.name,
     description: product.description ?? null,
     technicalSpecs: product.technicalSpecs ?? null,
+    specifications: product.specifications ?? [],
     unitPrice: product.unitPrice,
     wholesalePrice: product.wholesalePrice,
     wholesaleMinQty: product.wholesaleMinQty,
+    boxPrice: product.boxPrice ?? null,
+    unitsPerBox: product.unitsPerBox,
+    stockUnits: product.stockUnits,
     availability: product.availabilityLabel,
   };
 }
@@ -188,6 +192,7 @@ function buildInstructions() {
     "Escribe siempre en español peruano, con una o dos frases breves y naturales.",
     "No te presentes ni saludes: el servidor controla el saludo de primer contacto.",
     "Usa exclusivamente verifiedStoreFacts como fuente comercial.",
+    "Antes de recomendar o cotizar, distingue el tipo o uso del producto. Si verifiedStoreFacts requiere aclaración, conserva una sola pregunta breve y sus opciones verificadas; nunca selecciones un producto ni inventes tipos. Si el mensaje, el historial o el producto verificado ya resuelven ese dato, responde sin volver a preguntarlo. Diferencias de tamaño, color o modelo dentro del mismo uso no requieren preguntar otra vez el tipo.",
     "No inventes, confirmes ni cambies productos, precios, stock, especificaciones, descuentos, políticas, pedidos, pagos, enlaces, archivos o documentos.",
     "No incluyas URL, nombre de archivo ni enlace en text. Los enlaces, las imágenes y el PDF se adjuntan únicamente por el servidor.",
     "Si hay productos verificados, productCodes debe contener los códigos exactos de las tarjetas recibidas; si no hay productos, debe ser una lista vacía.",

@@ -1,11 +1,12 @@
 "use client";
 
+import { clearInboxDrafts } from "@/lib/inbox-drafts";
 import { LogOut } from "lucide-react";
 import { logoutAction } from "@/app/admin/actions";
 
 export function LogoutButton() {
   return (
-    <form action={logoutAction} style={{ margin: 0 }}>
+    <form onSubmit={() => { clearInboxDrafts(); window.dispatchEvent(new Event("super:inbox-logout")); }} action={logoutAction} style={{ margin: 0 }}>
       <button 
         aria-label="Cerrar sesión"
         type="submit"

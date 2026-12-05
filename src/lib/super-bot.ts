@@ -1,3 +1,4 @@
+import { isProductPriceQuestion } from "./product-reference";
 import { answerShopAssistant, normalizeAssistantText } from "./shop-assistant";
 import {
   CatalogPdfImageCoverageError,
@@ -49,7 +50,6 @@ function contactAction(href: string) {
 
 const VIRTUAL_STORE_URL = "https://tiendavirtualsuper.com/";
 const CATALOG_PORTAL_URL = "https://catalogos.tiendasuperperu.com/";
-const WHATSAPP_GROUP_URL = "https://chat.whatsapp.com/DzC3uepgwGE5vrdMtDpPpF";
 const MAX_CATALOG_REFERENCE_PRODUCTS = 3;
 
 const INITIAL_WELCOME_TEXT = `👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER.
@@ -65,8 +65,6 @@ Descarga nuestros 14 catálogos PDF:
 🛒 TIENDA VIRTUAL
 👉 https://tiendavirtualsuper.com
 
-📢 GRUPO DE WHATSAPP · NOVEDADES
-👉 ${WHATSAPP_GROUP_URL}
 
 🎬 SÍGUENOS EN TIKTOK
 👉 https://www.tiktok.com/@super_importaciones
@@ -81,22 +79,21 @@ export function isCatalogLinkRequest(message: string) {
 }
 
 type SuperBotDependencies = {
-  answerShopAssistant?: (input: SuperBotInput) => Promise<ShopAssistantReply>;
+  answerShopAssistant?: (input: SuperBotInput & { browsingCatalog?: boolean }) => Promise<ShopAssistantReply>;
   composeLiveReply?: (input: SuperBotLiveReplyInput) => Promise<ShopAssistantReply>;
   /** Preferred complete-collection contract. */
   generateCatalogPdfBundle?: (request: CatalogRequest, options?: { maxBytes?: number }) => Promise<GeneratedCatalogPdfBundle>;
   /** Compatibility injection for callers/tests still producing one file. */
   generateCatalogPdf?: (request: CatalogRequest) => Promise<GeneratedCatalogPdf>;
   getMessengerUrl?: () => Promise<string>;
-  matchProductImage?: (imageDataUrl: string) => Promise<SimulatorImageMatch>;
+  matchProductImage?: (imageDataUrl: string, context?: Pick<SuperBotInput, "message" | "recentMessages">) => Promise<SimulatorImageMatch>;
 };
 
 function catalogLinkReply(): ShopAssistantReply {
   return {
-    text: `📚 Todos nuestros catálogos actualizados están aquí:\n👉 ${CATALOG_PORTAL_URL}\n\n💬 También tenemos un grupo de WhatsApp con novedades y consultas:\n👉 ${WHATSAPP_GROUP_URL}`,
+    text: `📚 Todos nuestros catálogos actualizados están aquí:\n👉 ${CATALOG_PORTAL_URL}`,
     quickActions: [
       { label: "📚 Ver catálogos", href: CATALOG_PORTAL_URL, accent: true },
-      { label: "💬 Unirme al grupo WhatsApp", href: WHATSAPP_GROUP_URL },
     ],
     meta: { intent: "catalog-link", usedOllama: false },
   };
@@ -118,6 +115,7 @@ function productCatalogLabel(terms: string[]) {
 }
 
 function catalogProductCount(reply: ShopAssistantReply) {
+  if (reply.catalogMatchCount !== undefined) return reply.catalogMatchCount;
   const match = reply.text.match(/\bTenemos\s+(\d+)\s+productos\b/i);
   return match ? Number(match[1]) : null;
 }
@@ -146,21 +144,22 @@ function catalogDiscoveryReply(request: CatalogRequest, reply: ShopAssistantRepl
   return {
     ...reply,
     products: products.length ? products : undefined,
-    text: `${availabilityNote}🛍️ Encuentra todos los productos de ${label} disponibles en nuestra tienda virtual:\n👉 ${storeUrl}\n\n${referenceLine}${completeCatalogQuestion}\n\n💬 También tenemos un grupo de WhatsApp con novedades y consultas:\n👉 ${WHATSAPP_GROUP_URL}`,
+    text: `${availabilityNote}🛍️ Encuentra todos los productos de ${label} disponibles en nuestra tienda virtual:\n👉 ${storeUrl}\n\n${referenceLine}${completeCatalogQuestion}`,
     quickActions: [
       { label: `🛍️ Ver ${label}`, href: storeUrl, accent: true },
-      { label: "💬 Unirme al grupo WhatsApp", href: WHATSAPP_GROUP_URL },
     ],
     channelActions: undefined,
     meta: { intent: "catalog-discovery", usedOllama: false },
   };
 }
 
-function paymentAndAdvisorReply(messengerUrl: string): ShopAssistantReply {
+function paymentAndAdvisorReply(messengerUrl: string, handoff = false): ShopAssistantReply {
   return {
-    text: "Puedes pagar con tarjeta o Yape por Culqi, transferencia Interbank o Plin. Un asesor continuará la atención para confirmar tu pedido.",
+    text: "Puedes pagar con tarjeta o Yape por Culqi, transferencia Interbank o Plin. " + (handoff
+      ? "Un asesor continuará la atención para confirmar tu pedido."
+      : "Si deseas confirmar tu pedido, puedes solicitar atención de un asesor."),
     quickActions: [contactAction(messengerUrl)],
-    meta: { intent: "payment", usedOllama: false },
+    meta: { intent: "payment", usedOllama: false, ...(handoff ? { handoffAfterReply: true } : {}) },
   };
 }
 
@@ -254,7 +253,7 @@ function catalogPdfReply(
     : `Preparé ${request.title.toLowerCase()} completo (${catalog.productCount} productos) en ${documents.length} PDFs. Te los envío en orden.`;
 
   return {
-    text: `${text}\n\n💬 También tenemos un grupo de WhatsApp con novedades y consultas:\n👉 ${WHATSAPP_GROUP_URL}`,
+    text: `${text}`,
     // Keep the first document for legacy channels, but `documents` is the
     // complete contract used by Telegram and every modern adapter.
     document: firstDocument,
@@ -262,7 +261,6 @@ function catalogPdfReply(
     quickActions: [
       { label: documents.length === 1 ? "Abrir PDF" : "Abrir primera parte", href: firstDocument.url, accent: true },
       { label: "Ver tienda virtual", href: VIRTUAL_STORE_URL },
-      { label: "Unirme al grupo WhatsApp", href: WHATSAPP_GROUP_URL },
     ],
     meta: { intent: "catalog-pdf", usedOllama: false },
   };
@@ -385,7 +383,7 @@ function serviceReply(message: string, messengerUrl: string): ShopAssistantReply
     };
   }
 
-  if (hasAnyIntent(text, ["asesor", "asesora", "humano", "persona", "representante", "vendedor", "vendedora"])) {
+  if (isHumanAssistanceRequest(message)) {
     return {
       text: "Claro. Un asesor puede continuar contigo por Messenger.",
       quickActions: [contactAction(messengerUrl)],
@@ -396,25 +394,55 @@ function serviceReply(message: string, messengerUrl: string): ShopAssistantReply
   return null;
 }
 
+function isHumanAssistanceRequest(message: string) {
+  const text = normalizeAssistantText(message);
+  const person = "(?:asesor[ae]?|humano|persona|representante|vendedor[ae]?)";
+  if (new RegExp(`\\bno (?:quiero|necesito|deseo|busco)\\b[^.!?;]{0,60}\\b${person}\\b`).test(text)) return false;
+  return new RegExp(`^(?:un |una )?${person}(?: por favor)?[.!?]*$`).test(text)
+    || new RegExp(`\\b(?:hablar|conversar|comunicarme|contactar|contactarme|pasame|pasenme|derivame|necesito|quiero|busco|atienda|atenderme)\\b[^.!?;]{0,60}\\b${person}\\b`).test(text)
+    || /\batencion (?:humana|personalizada)\b/.test(text);
+}
+
 function pendingAdvisorReply(intent: "attachment-human-assistance" | "human-assistance"): ShopAssistantReply {
   const attachment = intent === "attachment-human-assistance";
   return {
-    // Keep Super Bot active after a safe fallback. A customer who sends a
-    // second detail must never be stranded merely because one prior turn was
-    // unclear or asked for an adviser; a human can still answer in parallel.
+    // Unclear attachments can be clarified. An explicit request for a person
+    // is acknowledged first, then the bridge pauses and assigns the chat.
     text: attachment
       ? "📩 Recibí tu archivo o imagen. Puedo ayudarte a ubicarlo; si deseas, indícame el nombre, modelo o qué detalle necesitas confirmar."
-      : "👤 Claro, también puedo ayudarte por aquí mientras un asesor revisa tu consulta. Indícame el producto, modelo o envíame una foto.",
-    meta: { intent, usedOllama: false },
+      : "👤 Claro, te derivo a un asesor para que continúe con tu consulta.",
+    meta: { intent, usedOllama: false, ...(!attachment ? { handoffAfterReply: true } : {}) },
   };
 }
 
 function imageMatchReply(match: SimulatorImageMatch): ShopAssistantReply {
   if (match.status === "matched" && match.product && match.productIsSellable) {
+    const product = match.product;
+    const facts = [
+      `Identifiqué ${product.name}. Código: ${product.code}.`,
+      `Precio por unidad: ${product.unitPrice}.`,
+      product.wholesalePrice ? `Por mayor: ${product.wholesalePrice} por unidad, desde ${product.wholesaleMinQty} unidades.` : null,
+      product.boxPrice && product.unitsPerBox ? `Caja de ${product.unitsPerBox} unidades: ${product.boxPrice}.` : null,
+      `Stock registrado: ${product.stockUnits} unidades.`,
+      product.brand ? `Marca: ${product.brand}.` : null,
+      product.description?.trim() && product.description.trim() !== product.name.trim() ? product.description.trim() : null,
+      product.technicalSpecs?.trim() ? `Características:\n${product.technicalSpecs.trim()}` : null,
+      `Ficha del producto: https://tiendavirtualsuper.com/producto/${encodeURIComponent(product.slug)}`,
+      "¿Cuántas unidades necesitas?",
+    ].filter(Boolean);
     return {
-      text: `Identifiqué ${match.product.name}. ¿Qué detalle deseas confirmar?`,
-      products: [match.product],
+      text: facts.join("\n\n"),
+      products: [product],
+      contextProductCode: product.code,
       meta: { intent: "image-match", usedOllama: false },
+    };
+  }
+
+  if (match.status === "matched" && match.product) {
+    return {
+      text: `Identifiqué ${match.product.name} (${match.product.code}). ${match.product.stockUnits <= 0 ? "Actualmente está agotado." : "Actualmente no está disponible para venta."} ¿Quieres que busquemos una alternativa?`,
+      contextProductCode: match.product.code,
+      meta: { intent: "image-match-unavailable", usedOllama: false },
     };
   }
 
@@ -450,7 +478,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
       : generateCatalogPdfBundle);
   const getMessengerUrl = dependencies.getMessengerUrl ?? getConfiguredMessengerUrl;
   const matchProductImage = dependencies.matchProductImage
-    ?? ((imageDataUrl: string) => matchSimulatorProductImage(imageDataUrl, { enabled: isSuperBotLiveAiEnabled() }));
+    ?? ((imageDataUrl: string, context?: Pick<SuperBotInput, "message" | "recentMessages">) => matchSimulatorProductImage(imageDataUrl, { enabled: isSuperBotLiveAiEnabled(), context }));
 
   const finalizeReply = async (input: SuperBotInput, verifiedReply: ShopAssistantReply) => {
     const addFirstContactWelcome = (reply: ShopAssistantReply): ShopAssistantReply => {
@@ -460,11 +488,26 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
       if (reply.meta?.intent === "catalog-link") return { ...reply, text: INITIAL_WELCOME_TEXT };
       return { ...reply, prelude: INITIAL_WELCOME_TEXT };
     };
+    // Clarification is a decision, not wording for a model to turn back into
+    // an assumed selection. No images, prices, or catalogue prompt precede it.
+    if (verifiedReply.meta?.intent === "product_type_clarification") return addFirstContactWelcome(verifiedReply);
+    // A uniquely identified product already answers "which one". Preserve
+    // its verified answer instead of reopening discovery in the visual layer.
+    if (verifiedReply.contextProductCode && verifiedReply.products?.length === 1) return addFirstContactWelcome(verifiedReply);
+    // Explicit prices and selected-product details must remain visible in
+    // text; Messenger sends the product photo without the web card fields.
+    if (verifiedReply.products?.length && verifiedReply.contextProductCode &&
+        (isProductPriceQuestion(input.message) || verifiedReply.meta?.intent === "product-detail")) {
+      return addFirstContactWelcome(verifiedReply);
+    }
+    // Stock evidence and the distinction between the requested item and an
+    // alternative must survive both visual formatting and AI wording.
+    if (verifiedReply.meta?.intent === "product-unavailable") return addFirstContactWelcome(verifiedReply);
     const visualReply = makeProductReplyVisualFirst(verifiedReply);
     // A request for the general catalogue has an explicitly approved greeting
     // and two navigation links. Letting a language model rewrite it could
     // remove either link or the required short greeting, so deliver it as-is.
-    if (["catalog-link", "catalog-discovery", "catalog-pdf", "catalog-alternatives", "warranty", "continuation", "initial-welcome"].includes(visualReply.meta?.intent ?? "")) return addFirstContactWelcome(visualReply);
+    if (["image-match", "image-match-unmatched", "image-match-unavailable", "catalog-link", "catalog-discovery", "catalog-pdf", "catalog-alternatives", "warranty", "continuation", "initial-welcome"].includes(visualReply.meta?.intent ?? "")) return addFirstContactWelcome(visualReply);
     // Delivery pricing is deliberately assigned to a human adviser. A wording
     // model must not weaken or contradict that policy after the verified
     // catalog has found the requested product.
@@ -490,10 +533,16 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
   };
 
   return async function answerSuperBot(input: SuperBotInput): Promise<ShopAssistantReply> {
+    if (isHumanAssistanceRequest(input.message)) return pendingAdvisorReply("human-assistance");
     if (input.imageDataUrl) {
       // The visual matcher only returns a catalog card after local candidate
       // validation. An uncertain match never becomes an invented product.
-      return finalizeReply(input, imageMatchReply(await matchProductImage(input.imageDataUrl)));
+      const match = await matchProductImage(input.imageDataUrl, { message: input.message, recentMessages: input.recentMessages });
+      console.info("[SUPER_BOT_IMAGE_MATCH]", { status: match.status, reason: match.reason, confidence: match.confidence ?? null });
+      if (isProductPriceQuestion(input.message) && match.status === "matched" && match.product && match.productIsSellable) {
+        return finalizeReply(input, await getShopAssistantReply({ ...input, productContextCode: match.product.code }));
+      }
+      return finalizeReply(input, imageMatchReply(match));
     }
 
     if (input.hasAttachments && isAttachmentOnlyMessage(input.message)) {
@@ -525,9 +574,9 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     // A positive selection is the handoff moment. It is intentionally handled
     // before another catalogue lookup so a short "lo quiero" cannot repeat
     // cards instead of explaining the available payment paths.
-    if (isProductInterestMessage(input.message)) {
+    if (isProductInterestMessage(input.message) && !isProductPriceQuestion(input.message)) {
       const messengerUrl = await getMessengerUrl().catch(() => PUBLIC_MESSENGER_URL);
-      return finalizeReply(input, paymentAndAdvisorReply(messengerUrl));
+      return paymentAndAdvisorReply(messengerUrl, true);
     }
 
     // A specific request always has priority over a generic catalogue link.
@@ -547,7 +596,8 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
       }
     }
     if (catalogRequest) {
-      let discovery = await getShopAssistantReply({ ...input, message: catalogRequest.terms.join(" ") });
+      let discovery = await getShopAssistantReply({ ...input, message: catalogRequest.terms.join(" "), browsingCatalog: true });
+      if (discovery.meta?.intent === "product_type_clarification") return finalizeReply(input, discovery);
       let exactMatchUnavailable = false;
       // Keep the prior useful behaviour for measured catalogues: when the
       // exact wattage/capacity is not saleable, show grounded same-family
@@ -555,13 +605,14 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
       if (!discovery.products?.length) {
         const relaxedTerms = relaxedNumericCatalogTerms(catalogRequest);
         if (relaxedTerms) {
-          const alternatives = await getShopAssistantReply({ ...input, message: relaxedTerms.join(" ") });
+          const alternatives = await getShopAssistantReply({ ...input, message: relaxedTerms.join(" "), browsingCatalog: true });
           if (alternatives.products?.length) {
             discovery = alternatives;
             exactMatchUnavailable = true;
           }
         }
       }
+      if (discovery.meta?.intent === "product-unavailable") return finalizeReply(input, discovery);
       return finalizeReply(input, catalogDiscoveryReply(catalogRequest, discovery, exactMatchUnavailable));
     }
 
@@ -583,7 +634,10 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     }
     if (knownServiceReply) return finalizeReply(input, knownServiceReply);
 
-    return pendingAdvisorReply("human-assistance");
+    return {
+      text: "No pude identificar con seguridad qué producto buscas. Dime el nombre o código; si es uno de los que te mostré, indícame cuál.",
+      meta: { intent: "product_clarification", usedOllama: false },
+    };
   };
 }
 

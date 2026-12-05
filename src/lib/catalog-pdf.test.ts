@@ -111,6 +111,16 @@ test("quita márgenes transparentes sin convertir la foto rectangular en un cuad
   assert.equal(metadata.format, "jpeg");
 });
 
+test("conserva la orientación y admite fotos uniformes o de menos de tres píxeles", async () => {
+  const rotated = await sharp({ create: { width: 80, height: 40, channels: 3, background: "#224466" } })
+    .jpeg().withMetadata({ orientation: 6 }).toBuffer();
+  const upright = await sharp(await prepareCatalogImage(rotated)).metadata();
+  assert.deepEqual([upright.width, upright.height], [40, 80]);
+  const strip = await sharp({ create: { width: 2, height: 8, channels: 4, background: "#ffffff" } }).png().toBuffer();
+  const small = await sharp(await prepareCatalogImage(strip)).metadata();
+  assert.deepEqual([small.format, small.width, small.height], ["jpeg", 2, 8]);
+});
+
 test("no intercepta consultas comunes ni catálogos de otra categoría", () => {
   assert.equal(isProjectorCatalogRequest("¿Qué proyectores tienes?"), false);
   assert.equal(isProjectorCatalogRequest("Catálogo de cámaras"), false);

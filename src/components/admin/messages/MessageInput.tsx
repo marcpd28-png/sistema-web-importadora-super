@@ -5,6 +5,10 @@ import type { MessageReply } from "@/lib/message-reply";
 import { AudioRecorder } from "./AudioRecorder";
 
 interface Props {
+  initialDraft?: string;
+  onDraftChange?: (text: string) => void;
+  initialAttachment?: File | null;
+  onAttachmentChange?: (file: File | null) => void;
   disabled?: boolean;
   maxFileSizeMB?: number;
   maxLength?: number;
@@ -23,24 +27,37 @@ interface Props {
   releaseDraftOnSend?: boolean;
 }
 
-export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
+export function MessageInput({ initialDraft = "", onDraftChange, initialAttachment = null, onAttachmentChange, onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const draftActivityRef = useRef(onDraftActivity);
   useEffect(() => { if (replyTo) textareaRef.current?.focus(); }, [replyTo]);
   useEffect(() => { draftActivityRef.current = onDraftActivity; }, [onDraftActivity]);
   useEffect(() => () => { draftActivityRef.current?.(false); }, []);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(initialDraft);
+  useEffect(() => {
+    const resize = () => {
+      const textarea = textareaRef.current;
+      if (!textarea) return;
+      textarea.style.height = "auto";
+      textarea.style.height = Math.min(textarea.scrollHeight, 120) + "px";
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [message]);
   const [isUploading, setIsUploading] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [attachment, setAttachment] = useState<File | null>(null);
+  const [attachment, setAttachment] = useState<File | null>(initialAttachment);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sendingRef = useRef(false);
 
   useEffect(() => {
-    return () => { if (previewUrl) URL.revokeObjectURL(previewUrl); };
-  }, [previewUrl]);
+    const url = attachment && (attachment.type.startsWith("image/") || attachment.type.startsWith("audio/")) ? URL.createObjectURL(attachment) : null;
+    setPreviewUrl(url);
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [attachment]);
 
   const selectAttachment = (file: File) => {
     if (disabled || !attachmentsEnabled) return;
@@ -50,7 +67,7 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
     }
     setUploadError(null);
     setAttachment(file);
-    setPreviewUrl(file.type.startsWith("image/") || file.type.startsWith("audio/") ? URL.createObjectURL(file) : null);
+    onAttachmentChange?.(file);
   };
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -88,7 +105,7 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
       setUploadError(null);
       try {
         await onSendMessage(message.trim());
-        setMessage("");
+        setMessage(""); onDraftChange?.("");
       }
       catch (error) { setUploadError(error instanceof Error ? error.message : "No se pudo enviar el mensaje."); }
       finally {
@@ -99,7 +116,7 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
   };
 
   const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) {
       e.preventDefault();
       void handleSend();
     }
@@ -125,7 +142,7 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
       if (onUploadFile) {
         const mediaId = await onUploadFile(file);
         await onSendMessage(message.trim(), mediaId);
-        setMessage(""); setAttachment(null); setPreviewUrl(null);
+        setMessage(""); onDraftChange?.(""); setAttachment(null); onAttachmentChange?.(null); setPreviewUrl(null);
         return;
       }
       const formData = new FormData();
@@ -152,8 +169,8 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
       
       const textContent = message.trim() || `Archivo adjunto: ${file.name}`;
       await onSendMessage(textContent, data.url, type);
-      setMessage("");
-      setAttachment(null);
+      setMessage(""); onDraftChange?.("");
+      setAttachment(null); onAttachmentChange?.(null);
       setPreviewUrl(null);
     } catch (err) {
       console.error(err);
@@ -180,7 +197,7 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
             <img src={previewUrl} alt="Vista previa de la imagen adjunta" />
           ) : <Paperclip size={24} aria-hidden="true" />}
           <span>{attachment.name || "Imagen pegada"}<small>Listo para enviar</small></span>
-          <button type="button" className="icon-btn" aria-label="Quitar archivo adjunto" disabled={isUploading} onClick={() => { setAttachment(null); setPreviewUrl(null); setUploadError(null); }}><X size={18} /></button>
+          <button type="button" className="icon-btn" aria-label="Quitar archivo adjunto" disabled={isUploading} onClick={() => { setAttachment(null); onAttachmentChange?.(null); setPreviewUrl(null); setUploadError(null); }}><X size={18} /></button>
         </div>
       ) : null}
       <div className={`chat-input-wrapper${isRecording ? " is-recording" : ""}`}>
@@ -207,12 +224,14 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
           aria-describedby="message-input-help"
           aria-label="Mensaje para el cliente"
           className="chat-input-textarea" 
-          placeholder={isUploading ? "Subiendo archivo..." : "Escribe un mensaje..."}
+          placeholder={isUploading ? "Enviando..." : "Mensaje..."}
+          enterKeyHint="enter"
           value={message}
           maxLength={maxLength}
           onChange={(e) => {
             const nextMessage = e.target.value;
             setMessage(nextMessage);
+            onDraftChange?.(nextMessage);
             onDraftActivity?.(Boolean(nextMessage.trim()));
           }}
           onFocus={() => onDraftActivity?.(Boolean(message.trim()))}
@@ -224,16 +243,17 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
         />
         
         <div className="chat-input-actions">
-          {attachmentsEnabled && <AudioRecorder disabled={disabled || isUploading || Boolean(attachment) || Boolean(message.trim())} onRecorded={selectAttachment} onBusyChange={setIsRecording} onError={setUploadError} />}
+          {attachmentsEnabled && !message.trim() && !attachment && <AudioRecorder disabled={disabled || isUploading || Boolean(attachment) || Boolean(message.trim())} onRecorded={selectAttachment} onBusyChange={setIsRecording} onError={setUploadError} />}
           {!isRecording ? <button 
             aria-label="Enviar mensaje"
-            className="icon-btn" 
+            className="icon-btn chat-send-button"
+            onMouseDown={(event) => { if (document.activeElement === textareaRef.current) event.preventDefault(); }} 
             onClick={handleSend}
             disabled={disabled || (!message.trim() && !attachment) || isUploading || isRecording}
             title="Enviar"
             type="button"
           >
-            <Send size={18} />
+            {isUploading ? <Loader2 size={20} className="animate-spin" /> : <Send size={20} />}
           </button> : null}
         </div>
       </div>

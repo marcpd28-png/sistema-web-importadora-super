@@ -12,7 +12,6 @@ const advisorInboxHandlers = [
   "../app/api/admin/conversations/route.ts",
   "../app/api/admin/conversations/[id]/route.ts",
   "../app/api/admin/conversations/[id]/messages/route.ts",
-  "../app/api/admin/messages/[id]/media/route.ts",
 ];
 
 const assignmentHandler = "../app/api/admin/conversations/[id]/assignment/route.ts";
@@ -125,34 +124,14 @@ test("la interfaz reserva el centro de mensajes para perfiles con acceso adminis
   assert.match(mobileDock, /requiresMessagingAccess/);
 });
 
-test("los paneles administrativo y asesor ofrecen una bandeja de consulta de WhatsApp", () => {
-  const adminNav = readFileSync(new URL("../components/admin/admin-nav.tsx", import.meta.url), "utf8");
-  const advisorNav = readFileSync(new URL("../components/advisor/advisor-nav.tsx", import.meta.url), "utf8");
-  const advisorChannelNav = readFileSync(new URL("../components/advisor/advisor-message-channel-nav.tsx", import.meta.url), "utf8");
-  const adminPage = readFileSync(new URL("../app/admin/mensajes/whatsapp/page.tsx", import.meta.url), "utf8");
-  const advisorPage = readFileSync(new URL("../app/asesor/mensajes/whatsapp/page.tsx", import.meta.url), "utf8");
-
-  assert.match(adminNav, /href: "\/admin\/mensajes\/whatsapp"/);
-  assert.match(advisorNav, /href: "\/asesor\/mensajes\/whatsapp"/);
-  assert.match(advisorChannelNav, /href: "\/asesor\/mensajes\/whatsapp"/);
-  assert.ok(advisorChannelNav.indexOf('label: "WhatsApp"') < advisorChannelNav.indexOf('label: "Messenger"'));
-  assert.match(adminPage, /initialChannel="WHATSAPP"/);
-  assert.match(advisorPage, /initialChannel="WHATSAPP"/);
-  assert.match(advisorPage, /conversationApiBase="\/api\/asesor\/mensajes\/whatsapp\/conversations"/);
-  assert.match(adminPage, /readOnly/);
-  assert.match(advisorPage, /readOnly/);
+test("el canal retirado no aparece en la navegación y sus rutas redirigen", () => {
+  for (const file of ["../components/admin/admin-nav.tsx", "../components/advisor/advisor-message-channel-nav.tsx"]) {
+    assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), "utf8"), /\/mensajes\/whatsapp/);
+  }
+  for (const role of ["admin", "asesor"]) {
+    assert.match(readFileSync(new URL(`../app/${role}/mensajes/whatsapp/page.tsx`, import.meta.url), "utf8"), /redirect/);
+  }
 });
-
-test("la bandeja de WhatsApp del asesor sólo consulta conversaciones del canal", () => {
-  const list = readFileSync(new URL("../app/api/asesor/mensajes/whatsapp/conversations/route.ts", import.meta.url), "utf8");
-  const messages = readFileSync(new URL("../app/api/asesor/mensajes/whatsapp/conversations/[id]/messages/route.ts", import.meta.url), "utf8");
-
-  assert.match(list, /channel: "WHATSAPP"/);
-  assert.match(list, /session\.role !== "ASESOR"/);
-  assert.match(messages, /conversation\.channel !== "WHATSAPP"/);
-  assert.match(messages, /session\.role !== "ASESOR"/);
-});
-
 test("el layout asesor mantiene serializables las props del componente cliente", () => {
   const advisorLayout = readFileSync(new URL("../app/asesor/layout.tsx", import.meta.url), "utf8");
   const mobileDock = readFileSync(new URL("../components/admin/admin-sidebar.tsx", import.meta.url), "utf8");

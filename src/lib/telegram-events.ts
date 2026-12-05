@@ -54,32 +54,7 @@ export async function receiveTelegramEvent(input: unknown) {
       }
     } else if (externalMessageId) {
       const existing = await tx.chatMessage.findUnique({ where: { externalMessageId } });
-      const identifiedLocal = event.localMessageId
-        ? await tx.chatMessage.findFirst({ where: { id: event.localMessageId, conversationId: conversation.id, senderType: "AGENT" } })
-        : null;
-      // The bridge normally echoes the local message id. When its webhook wins
-      // the race against the send response, older bridge deployments can omit
-      // that field and would otherwise create a second outgoing row. Only
-      // reconcile a very recent, still-unconfirmed agent message with the same
-      // payload; regular repeated customer-facing messages stay distinct.
-      const local = identifiedLocal ?? (event.sender === "AGENT"
-        ? await tx.chatMessage.findFirst({
-            where: {
-              conversationId: conversation.id,
-              direction: "OUTBOUND",
-              senderType: "AGENT",
-              messageType: event.type,
-              content: event.content,
-              externalMessageId: null,
-              status: { in: ["pending", "uncertain"] },
-              createdAt: {
-                gte: new Date(stamp.getTime() - 2 * 60_000),
-                lte: new Date(stamp.getTime() + 2 * 60_000),
-              },
-            },
-            orderBy: { createdAt: "asc" },
-          })
-        : null);
+      const local = event.localMessageId ? await tx.chatMessage.findFirst({ where: { id: event.localMessageId, conversationId: conversation.id, senderType: "AGENT" } }) : null;
       const replyTarget = event.replyToMessageId ? await tx.chatMessage.findUnique({ where: { externalMessageId: telegramMessageKey(event.connectionId, event.chatId, event.replyToMessageId) } }) : null;
       const metadata: Prisma.InputJsonObject = { provider: "telegram", telegramMessageId: event.messageId!,
         ...(event.fileId ? { telegramFileId: event.fileId } : {}), ...(event.filename ? { filename: event.filename } : {}),

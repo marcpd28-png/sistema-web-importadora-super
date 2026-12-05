@@ -1,6 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { listAdvisorQueue, queueOwners, markQueueHumanReply } from "@/lib/social-advisor-queue";
+import { after, NextRequest, NextResponse } from "next/server";
 import { getMessagingOwnerSession } from "@/lib/auth";
-import { dedupeSocialMessages, enableSocialBot, parseSocialChannel, refreshSocialConversationProfiles, socialConversationDisplayName, socialRequest, socialConversation, socialConnectionStatus, safeSocialMessage, sendSocialReply, SocialInboxError, type SocialPage, type SocialConversation, type SocialMessage } from "@/lib/social-inbox";
+import { enableSocialBot, parseSocialChannel, refreshSocialConversationProfiles, socialConversationDisplayName, socialRequest, socialConnectionStatus, sendSocialReply, SocialInboxError, type SocialPage, type SocialConversation } from "@/lib/social-inbox";
+import { socialConversationHistory } from "@/lib/social-inbox-history";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
@@ -34,10 +36,8 @@ export async function GET(request: NextRequest, context: Context) {
     const query = new URLSearchParams({ perPage: "50" });
     if (cursor) { if (cursor.length > 2000) throw new SocialInboxError("Cursor no válido.", 400); query.set("cursor", cursor); }
     if (id) {
-      const { conversation, inbox } = await socialConversation(id, channel);
-      const page = await socialRequest<SocialPage<SocialMessage>>(`/conversations/${id}/messages?${query}`);
-      const channelMessages = page.data.filter(m => m.contactInboxId === inbox.id);
-      return NextResponse.json({ ...page, data: dedupeSocialMessages(channelMessages).map(message => safeSocialMessage(message, { channel, conversationId: id })), botEnabled: conversation.botEnabled }, { headers: { "Cache-Control": "no-store" } });
+      const page = await socialConversationHistory(channel, id, cursor, request.nextUrl.searchParams.get("fresh") === "1");
+      return NextResponse.json(page, { headers: { "Cache-Control": "no-store" } });
     }
     query.set("channel", channel);
     query.set("botCategory", "all");
@@ -46,20 +46,27 @@ export async function GET(request: NextRequest, context: Context) {
       throw new SocialInboxError("Vista de conversaciones no válida.", 400);
     }
     const keyword = request.nextUrl.searchParams.get("keyword");
+    const advisorId = request.nextUrl.searchParams.get("assignedUserId");
+    if (channel === "messenger" && advisorId) {
+      return NextResponse.json(await listAdvisorQueue(advisorId, view, keyword?.slice(0, 100) || "", cursor),
+        { headers: { "Cache-Control": "no-store" } });
+    }
     if (keyword) query.set("keyword", keyword.slice(0, 100));
     const page = await socialRequest<SocialPage<SocialConversation>>(`/conversations?${query}`);
     // Contacts imported before Facebook profile data is available are stored as
     // "Cliente" by the provider. Refresh only those Messenger profiles; the
     // adapter applies its own cooldown and the helper caps concurrent calls.
-    const conversations = await refreshSocialConversationProfiles(page.data, channel);
+    const conversations = page.data;
+    after(async () => { await refreshSocialConversationProfiles(conversations, channel); });
+    const owners = channel === "messenger" ? await queueOwners(conversations.map(c=>c.id)) : new Map<string,string>();
     // Only expose display fields, never provider auth or contact attributes.
     return NextResponse.json({ data: conversations
       .filter(c => c.contactInboxes.some(i => i.channel === channel))
       // A disabled ChatbotX conversation is a durable human handoff. Keep it
       // out of the active inbox until an adviser intentionally reactivates it.
-      .filter(c => view === "pending" ? !c.botEnabled : c.botEnabled)
+      .filter(c => view === "pending" ? !c.botEnabled : true)
       .map(c => ({
-      id: c.id, name: socialConversationDisplayName(c, channel), botEnabled: c.botEnabled,
+      id: c.id, assignedAdvisorName: owners.get(c.id) || null, name: socialConversationDisplayName(c, channel), botEnabled: c.botEnabled,
       preview: c.messages?.find(m => c.contactInboxes.some(i => i.channel === channel && i.id === m.contactInboxId))?.text || "Conversación",
     })), nextCursor: page.nextCursor }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return failure(error); }
@@ -79,6 +86,7 @@ export async function POST(request: NextRequest, context: Context) {
     if (!parsed.success) return NextResponse.json({ error: "Escribe hasta 1000 caracteres o adjunta un archivo." }, { status: 400 });
     const { conversationId, text, requestId, mediaFileId } = parsed.data;
     const message = await sendSocialReply(channel, conversationId, text, requestId, mediaFileId);
+    if (channel === "messenger") await markQueueHumanReply(conversationId, text);
     return NextResponse.json({ message });
   } catch (error) { return failure(error); }
 }

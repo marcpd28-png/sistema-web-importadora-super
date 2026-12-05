@@ -50,6 +50,9 @@ export type ShopAssistantProductCard = {
   outboundImageUrl?: string | null;
   imageAlt: string | null;
   technicalSpecs?: string | null;
+  specifications?: Array<{ name: string; value: string }>;
+  boxPrice?: string | null;
+  boxPriceValue?: number | null;
   unitPrice: string;
   unitPriceValue: number;
   wholesalePrice: string | null;
@@ -63,6 +66,8 @@ export type ShopAssistantProductCard = {
 };
 
 export type ShopAssistantReply = {
+  /** Verified matches before slicing a catalogue down to its preview cards. */
+  catalogMatchCount?: number;
   text: string;
   /** A first-contact notice delivered before media/cards. */
   prelude?: string;

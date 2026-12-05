@@ -1,21 +1,19 @@
+import { listAdvisorQueue, requireSocialQueueAccess, markQueueHumanReply } from "@/lib/social-advisor-queue";
 import { NextRequest, NextResponse } from "next/server";
 import { getMessageCenterSession } from "@/lib/auth";
 import {
-  dedupeSocialMessages,
   parseSocialChannel,
   refreshSocialConversationProfiles,
-  safeSocialMessage,
   sendSocialReply,
   socialConnectionStatus,
-  socialConversation,
   socialConversationDisplayName,
   socialRequest,
   SocialInboxError,
   type SocialConversation,
-  type SocialMessage,
   type SocialPage,
 } from "@/lib/social-inbox";
 import { z } from "zod";
+import { socialConversationHistory } from "@/lib/social-inbox-history";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +36,8 @@ function sameOrigin(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest, context: Context) {
-  if (!await getMessageCenterSession()) {
+  const session = await getMessageCenterSession();
+  if (!session) {
     return NextResponse.json({ error: "No autorizado." }, { status: 403 });
   }
 
@@ -55,18 +54,14 @@ export async function GET(request: NextRequest, context: Context) {
       query.set("cursor", cursor);
     }
     if (id) {
-      const { conversation, inbox } = await socialConversation(id, channel);
-      const page = await socialRequest<SocialPage<SocialMessage>>(`/conversations/${id}/messages?${query}`);
-      const channelMessages = page.data.filter((message) => message.contactInboxId === inbox.id);
-      return NextResponse.json({
-        ...page,
-        data: dedupeSocialMessages(channelMessages).map((message) => safeSocialMessage(message, { channel, conversationId: id })),
-        botEnabled: conversation.botEnabled,
-      }, { headers: { "Cache-Control": "no-store" } });
+      await requireSocialQueueAccess(session, channel, id);
+      const page = await socialConversationHistory(channel, id, cursor, request.nextUrl.searchParams.get("fresh") === "1");
+      return NextResponse.json(page, { headers: { "Cache-Control": "no-store" } });
     }
 
     const view = request.nextUrl.searchParams.get("view") || "inbox";
     if (view !== "inbox" && view !== "pending") throw new SocialInboxError("Vista de conversaciones no válida.", 400);
+    if (channel === "messenger") return NextResponse.json(await listAdvisorQueue(session.userId, view, request.nextUrl.searchParams.get("keyword")?.slice(0,100) || "", cursor), { headers: { "Cache-Control": "no-store" } });
     query.set("channel", channel);
     query.set("botCategory", "all");
     const keyword = request.nextUrl.searchParams.get("keyword");
@@ -98,7 +93,8 @@ const sendSchema = z.object({
 }).refine((value) => value.text || value.mediaFileId);
 
 export async function POST(request: NextRequest, context: Context) {
-  if (!await getMessageCenterSession()) {
+  const session = await getMessageCenterSession();
+  if (!session) {
     return NextResponse.json({ error: "No autorizado." }, { status: 403 });
   }
   if (!sameOrigin(request)) return NextResponse.json({ error: "Origen no autorizado." }, { status: 403 });
@@ -107,7 +103,9 @@ export async function POST(request: NextRequest, context: Context) {
     const channel = parseSocialChannel((await context.params).channel);
     const parsed = sendSchema.safeParse(await request.json());
     if (!parsed.success) return NextResponse.json({ error: "Escribe hasta 1000 caracteres o adjunta un archivo." }, { status: 400 });
+    await requireSocialQueueAccess(session, channel, parsed.data.conversationId);
     const message = await sendSocialReply(channel, parsed.data.conversationId, parsed.data.text, parsed.data.requestId, parsed.data.mediaFileId);
+    if (channel === "messenger") await markQueueHumanReply(parsed.data.conversationId, parsed.data.text);
     return NextResponse.json({ message });
   } catch (error) {
     return failure(error);

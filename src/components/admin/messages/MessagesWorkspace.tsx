@@ -252,6 +252,8 @@ export function MessagesWorkspace({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const activeMessagesRef = useRef<ChatMessage[]>([]);
   const conversationsRef = useRef<Conversation[]>([]);
+  const listController = useRef<AbortController | null>(null);
+  const loadedPages = useRef(1);
   const typingLeaseRef = useRef<{
     active: boolean;
     conversationId: string | null;
@@ -335,6 +337,9 @@ export function MessagesWorkspace({
   useEffect(() => {
     const controller = new AbortController();
     const filtersSnapshot = debouncedFilters;
+    listController.current = controller;
+    loadedPages.current = 1;
+    let refreshing = false;
 
     const loadInitialConversations = async () => {
       setLoadingConversations(true);
@@ -361,15 +366,19 @@ export function MessagesWorkspace({
     loadInitialConversations();
 
     const interval = window.setInterval(async () => {
+      if (document.visibilityState !== "visible" || refreshing) return;
+      refreshing = true;
       try {
-        if (document.visibilityState !== "visible") return;
-        const data = await fetchConversationsPage(filtersSnapshot, 1, conversationApiBase, { includeTotal: false });
-        const merged = mergeConversations(conversationsRef.current, data.items);
+        const data = await fetchConversationsPage(filtersSnapshot, 1, conversationApiBase, { includeTotal: false, signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const merged = loadedPages.current === 1 ? data.items : mergeConversations(conversationsRef.current, data.items);
         setConversations(merged);
         setConversationTotal((current) => data.total ?? Math.max(current, merged.length));
         setConversationHasMore(data.hasMore);
       } catch (error) {
-        console.error("Failed to refresh conversations", error);
+        if (!controller.signal.aborted) console.error("Failed to refresh conversations", error);
+      } finally {
+        refreshing = false;
       }
     }, CONVERSATION_POLL_MS);
 
@@ -423,14 +432,16 @@ export function MessagesWorkspace({
     }
 
     const filtersSnapshot = messageFilters;
-    let pollingCancelled = false;
+    const controller = new AbortController();
+    let busy = false;
     const interval = window.setInterval(async () => {
+      if (document.visibilityState !== "visible" || busy) return;
+      busy = true;
       try {
         // This one recent page includes both incoming messages and changes to
         // delivery/read receipts. The prior version requested it twice.
-        if (document.visibilityState !== "visible") return;
-        const data = await fetchMessagesPage(activeId, filtersSnapshot, conversationApiBase);
-        if (pollingCancelled) return;
+        const data = await fetchMessagesPage(activeId, filtersSnapshot, conversationApiBase, undefined, controller.signal);
+        if (controller.signal.aborted) return;
 
         const knownIds = new Set(activeMessagesRef.current.map((message) => message.id));
         const newItems = data.items.filter((message) => !knownIds.has(message.id));
@@ -443,11 +454,13 @@ export function MessagesWorkspace({
           window.requestAnimationFrame(() => scrollToBottom("smooth"));
         }
       } catch (error) {
-        console.error("Failed to poll messages", error);
+        if (!controller.signal.aborted) console.error("Failed to poll messages", error);
+      } finally {
+        busy = false;
       }
     }, MESSAGE_POLL_MS);
 
-    return () => { pollingCancelled = true; window.clearInterval(interval); };
+    return () => { controller.abort(); window.clearInterval(interval); };
   }, [activeId, conversationApiBase, messageFilters, scrollToBottom]);
 
   const handleFiltersChange = useCallback((nextFilters: Partial<ConversationFilters>) => {
@@ -460,11 +473,14 @@ export function MessagesWorkspace({
       return;
     }
 
+    const signal = listController.current?.signal;
     const nextPage = conversationPage + 1;
     setLoadingMoreConversations(true);
 
     try {
-      const data = await fetchConversationsPage(debouncedFilters, nextPage, conversationApiBase);
+      const data = await fetchConversationsPage(debouncedFilters, nextPage, conversationApiBase, { includeTotal: false, signal });
+      if (signal?.aborted) return;
+      loadedPages.current = nextPage;
       setConversations((current) => mergeConversations(current, data.items));
       setConversationPage(nextPage);
       setConversationTotal((current) => data.total ?? Math.max(current, data.items.length));
@@ -674,6 +690,7 @@ export function MessagesWorkspace({
           ? { ...message, status: "failed", metadata: { requestId, ...replyMetadata, error: reason } }
           : message)),
       );
+      throw new Error(reason);
     }
   };
 
@@ -872,7 +889,10 @@ export function MessagesWorkspace({
                     key={message.id}
                     message={message}
                     onReply={readOnly ? undefined : (message) => setReplyTo(createMessageReply(message))}
-                    onRetry={readOnly ? undefined : (failed) => void handleSendMessage(failed.content, failed.mediaUrl ?? undefined, failed.messageType, readMessageReply(failed.metadata))}
+                    onRetry={readOnly ? undefined : (failed) => {
+                      void handleSendMessage(failed.content, failed.mediaUrl ?? undefined, failed.messageType, readMessageReply(failed.metadata))
+                        .catch((error: Error) => setWorkspaceError(error.message));
+                    }}
                   />
                 ))
               )}
@@ -896,7 +916,7 @@ export function MessagesWorkspace({
             ) : null}
             {readOnly ? (
               <p className="messages-channel-notice" role="status">
-                Bandeja de consulta: los mensajes de WhatsApp se muestran aquí sin habilitar envíos desde este panel.
+                Esta conversación solo está disponible para consulta.
               </p>
             ) : (
               <MessageInput

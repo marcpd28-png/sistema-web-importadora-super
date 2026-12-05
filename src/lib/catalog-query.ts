@@ -1,7 +1,15 @@
 import { prisma } from "./prisma";
+import { matchesCatalogProductFamily } from "./catalog-product-family";
 
 const FILLER = new Set(`a al algo alguna alguno algun busco busca buscando como con cual cuanto cuesta cuestan de del el en es esta estan este esto hay habra habran la las los me mi para por precio precios producto productos opcion opciones otro otra otros otras mas adicional adicionales q que quiero quisiera deseo necesito saber consultar consulta informacion sobre un una unos unas ver vi tiene tienen tienes tendra tendran favor porfavor xfavor hola ola buenos buenas buen dia dias tardes noches muy gracias saludo saludos puede puedes pueden podria podrias podria dar darme brindar brindarme enviar enviarme mandame mandar pasame pasar mostrar mostrarme muestrame su sus tu ustedes catalogo catalogos catalog catalogo completo general virtual tienda web online pagina link enlace donde acceder entrar stock disponible disponibles disponibilidad costo vale vale cuanto estan ustedes estimado estimada amigo amiga porfa porfis electrico electrica electricos electricas`.split(/\s+/));
 const GROUPS = [
+  ["carro", "carros", "auto", "autos", "vehiculo", "vehiculos"],
+  ["laptop", "laptops", "notebook", "notebooks"],
+  ["robot", "robots"], ["dron", "drone", "drones"],
+  ["cargador", "cargadores", "charger", "chargers"],
+  ["adaptador", "adaptadores"], ["hervidor", "hervidores"],
+  ["reloj", "relojes"],
+  ["microfono", "microfonos", "microphone", "microphones", "mic"],
   ["televisor", "televisores", "television", "televisiones", "tv", "tvs"],
   ["celular", "celulares", "telefono", "telefonos", "smartphone", "smartphones"],
   ["tablet", "tablets"],
@@ -16,6 +24,9 @@ const GROUPS = [
   // Natural Spanish requests often name the action ("hacer masajes") rather
   // than the catalog noun. They remain a single, grounded product family.
   ["masajeador", "masajeadores", "masaje", "masajes", "massage", "massager"],
+  ["raqueta", "raquetas"],
+  ["electrico", "electrica", "electricos", "electricas"],
+  ["mosquito", "mosquitos", "zancudo", "zancudos", "antimosquitos", "insecto", "insectos"],
 ];
 // Connecting words describe the relationship between purchases, not a
 // catalog constraint. In particular, "también" starts a second product line;
@@ -34,6 +45,7 @@ const CORRECTIONS: Record<string, string> = {
   repedidor: "repetidor", repetdor: "repetidor", repetidorw: "repetidor", wfi: "wifi",
   audiphono: "audifono", audiphonos: "audifonos", aurikular: "auricular", teklado: "teclado", teklados: "teclados",
   blutut: "bluetooth", bluetoo: "bluetooth", smar: "smart", wach: "watch", cavle: "cable",
+  raquete: "raqueta", raquetes: "raquetas", sancudo: "zancudo", sancudos: "zancudos",
 };
 
 const MEASUREMENT_UNITS = ["pulgadas", "gb", "tb", "mb", "mah", "hz", "mm", "cm", "kg"] as const;
@@ -47,6 +59,7 @@ const GENERIC_PRODUCT_HEADS = new Set(["maquina", "maquinas", "equipo", "equipos
 
 export function normalizeProductQuery(value: string) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/\b(?:mata\s*|anti\s*|anto)(?:mosquitos?|[sz]ancudos?)\b/g, "antimosquitos")
     // Keep the portable-charger family precise: this only canonicalizes the
     // complete phrases, so an ordinary wall charger is never treated as a
     // power bank.
@@ -164,6 +177,7 @@ export function catalogPresentationGroup(
 }
 
 export function matchesProductQuery(product: { name: string; code?: string; externalCode?: string | null; brand?: string | null; category?: string | null; description?: string | null; technicalSpecs?: string | null }, query: string) {
+  if (!matchesCatalogProductFamily(product, normalizeProductQuery(query))) return false;
   const rawTerms = productQueryTerms(query);
   // Preserve generic heads in a query for explanations and catalog labels,
   // but do not require them of a row when a more specific identity exists.
@@ -174,6 +188,11 @@ export function matchesProductQuery(product: { name: string; code?: string; exte
   // contains products whose user-facing identity lives in a description or
   // structured technical attribute rather than the abbreviated ERP title.
   const text = normalizeProductQuery([product.name, product.code, product.externalCode, product.brand, product.category, product.description, product.technicalSpecs].filter(Boolean).join(" "));
+  // A rechargeable insect racket is an electric racket even when the ERP
+  // title omits "eléctrica". Never extend this to sports rackets or lamps.
+  const electricInsectRacket = /\braquetas?\b/.test(text) &&
+    /\b(?:antimosquitos|mosquitos?|insectos?|zancudos?)\b/.test(text) &&
+    /\b(?:recargables?|electric[oa]s?)\b/.test(text);
   // Dimensions/capacities are paired constraints: 32 GB is not a 32-inch screen.
   const measurements = normalizeProductQuery(query).matchAll(/\b(\d+(?: \d+)?) (pulgadas|gb|tb|mb|mah|hz|mm|cm|kg)\b/g);
   for (const measurement of measurements) {
@@ -206,7 +225,9 @@ export function matchesProductQuery(product: { name: string; code?: string; exte
     if (!new RegExp(termPattern(device)).test(normalizeProductQuery(product.name).split(" para ")[0])) return false;
   }
   return terms.length > 0 && terms.every(term =>
-    speaker && productTermAlternatives("parlante").includes(term)
+    electricInsectRacket && productTermAlternatives("electrico").includes(term)
+      ? true
+      : speaker && productTermAlternatives("parlante").includes(term)
       ? isSpeakerProduct
       : fan && productTermAlternatives("ventilador").includes(term)
         ? isFanProduct
@@ -450,7 +471,7 @@ const CATALOG_IDENTITY_SELECT = {
   unitPrice: true,
 } as const;
 
-async function loadCatalogIdentities() {
+export async function loadCatalogIdentities() {
   return prisma.product.findMany({
     select: CATALOG_IDENTITY_SELECT,
     orderBy: [{ isFeatured: "desc" }, { name: "asc" }, { id: "asc" }],

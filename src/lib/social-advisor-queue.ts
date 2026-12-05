@@ -1,0 +1,93 @@
+import { prisma } from './prisma';
+import { nextQueueAdvisor } from './advisor-rotation';
+import { SocialInboxError, socialConversationDisplayName, type SocialConversation } from './social-inbox';
+
+export type QueueSource = SocialConversation & { createdAt: string; lastActivityAt: string | null };
+type QueueState = { startedAt: Date; lastSyncedAt: Date | null; lastAdvisorId: string | null };
+const channel = 'messenger';
+
+export async function queueState(): Promise<QueueState> {
+  const rows = await prisma.$queryRaw<QueueState[]>`SELECT * FROM "SocialAdvisorQueueState" WHERE "channel"=${channel}`;
+  if (!rows[0]) throw new Error('Messenger queue has not been initialized');
+  return rows[0];
+}
+
+/** One transaction serializes the durable turn and assignments, including simultaneous arrivals. */
+export async function syncQueueConversations(conversations: QueueSource[]) {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(748391, 1)`;
+    const [state] = await tx.$queryRaw<QueueState[]>`SELECT * FROM "SocialAdvisorQueueState" WHERE "channel"=${channel} FOR UPDATE`;
+    if (!state) throw new Error('Messenger queue has not been initialized');
+    const advisors = await tx.user.findMany({ where: { role: 'ASESOR' }, select: { id: true, email: true, createdAt: true } });
+    let lastId = state.lastAdvisorId;
+    const ordered = [...conversations].sort((a,b) => Date.parse(a.createdAt)-Date.parse(b.createdAt) || (BigInt(a.id)<BigInt(b.id)?-1:1));
+    for (const conversation of ordered) {
+      const createdAt = new Date(conversation.createdAt);
+      const activity = new Date(conversation.lastActivityAt || conversation.createdAt);
+      if (!Number.isFinite(createdAt.getTime()) || !Number.isFinite(activity.getTime()) || createdAt < state.startedAt) continue;
+      if (!conversation.contactInboxes.some(i => i.channel === channel)) continue;
+      const name = socialConversationDisplayName(conversation, channel);
+      const preview = conversation.messages?.find(m => conversation.contactInboxes.some(i=>i.channel===channel && i.id===m.contactInboxId))?.text || 'Conversación';
+      await tx.$executeRaw`INSERT INTO "SocialAdvisorQueue" ("channel","conversationId","name","preview","botEnabled","lastActivityAt","createdAt")
+        VALUES (${channel},${conversation.id},${name},${preview},${conversation.botEnabled},${activity},${createdAt})
+        ON CONFLICT ("channel","conversationId") DO UPDATE SET "name"=EXCLUDED."name", "preview"=EXCLUDED."preview",
+        "botEnabled"=EXCLUDED."botEnabled", "lastActivityAt"=EXCLUDED."lastActivityAt"
+        WHERE "SocialAdvisorQueue"."lastActivityAt" <= EXCLUDED."lastActivityAt"`;
+    }
+    // Preserve active owners. If a user is deleted or no longer an advisor, return that work to rotation.
+    const unassigned = await tx.$queryRaw<{conversationId:string}[]>`SELECT q."conversationId" FROM "SocialAdvisorQueue" q
+      LEFT JOIN "User" u ON u.id=q."advisorId" WHERE q."channel"=${channel} AND (u.id IS NULL OR u.role::text <> 'ASESOR')
+      ORDER BY q."createdAt", q."conversationId"::bigint`;
+    for (const row of unassigned) {
+      const advisor = nextQueueAdvisor(advisors, lastId);
+      if (!advisor) break;
+      await tx.$executeRaw`UPDATE "SocialAdvisorQueue" SET "advisorId"=${advisor.id}, "assignedAt"=now()
+        WHERE "channel"=${channel} AND "conversationId"=${row.conversationId}`;
+      lastId = advisor.id;
+    }
+    await tx.$executeRaw`UPDATE "SocialAdvisorQueueState" SET "lastAdvisorId"=${lastId} WHERE "channel"=${channel}`;
+  }, { timeout: 20000 });
+}
+
+export async function requireSocialQueueAccess(session: {role:string; userId:string}, requestedChannel:string, id:string) {
+  if (session.role === 'ADMIN' || requestedChannel !== channel) return;
+  const rows = await prisma.$queryRaw<{advisorId:string|null}[]>`SELECT "advisorId" FROM "SocialAdvisorQueue"
+    WHERE "channel"=${channel} AND "conversationId"=${id}`;
+  if (rows[0]?.advisorId !== session.userId) throw new SocialInboxError('Esta conversación no está asignada a tu cola.',404);
+}
+
+export async function listAdvisorQueue(advisorId:string, view:string, keyword:string, cursor:string|null) {
+  let offset = 0;
+  if (cursor) { if (!/^\d{1,8}$/.test(cursor)) throw new SocialInboxError('Cursor no válido.',400); offset=Number(cursor); }
+  const pending = view === 'pending';
+  const pattern = `%${keyword.replace(/[\\%_]/g, '\\$&')}%`;
+  const rows = await prisma.$queryRaw<{id:string;name:string;preview:string;botEnabled:boolean}[]>`SELECT "conversationId" as id,"name","preview","botEnabled"
+    FROM "SocialAdvisorQueue" WHERE "channel"=${channel} AND "advisorId"=${advisorId}
+    AND (NOT ${pending} OR NOT "botEnabled") AND "name" ILIKE ${pattern}
+    ORDER BY "lastActivityAt" DESC,"conversationId" DESC LIMIT 31 OFFSET ${offset}`;
+  return {data:rows.slice(0,30),nextCursor:rows.length>30?String(offset+30):null};
+}
+
+export async function markQueueHumanReply(id:string, text:string) {
+  await prisma.$executeRaw`UPDATE "SocialAdvisorQueue" SET "botEnabled"=false,"preview"=${text || 'Archivo adjunto'}
+    WHERE "channel"=${channel} AND "conversationId"=${id}`;
+}
+
+export async function queueOwners(ids:string[]) {
+  if (!ids.length) return new Map<string,string>();
+  const rows = await prisma.$queryRaw<{conversationId:string;name:string}[]>`SELECT q."conversationId",u.name FROM "SocialAdvisorQueue" q
+    JOIN "User" u ON u.id=q."advisorId" WHERE q.channel=${channel} AND q."conversationId"=ANY(${ids}::text[])`;
+  return new Map(rows.map(r=>[r.conversationId,r.name]));
+}
+
+export async function transferQueueConversations(ids: string[], sourceId: string, advisorId: string) {
+  const uniqueIds = [...new Set(ids)];
+  return prisma.$transaction(async tx => {
+    const target = await tx.user.findFirst({ where: { id: advisorId, role: "ASESOR" }, select: { id: true } });
+    if (!target || advisorId === sourceId) throw new SocialInboxError("Selecciona otra asesora.", 400);
+    const count = await tx.$executeRaw`UPDATE "SocialAdvisorQueue" SET "advisorId"=${advisorId}, "assignedAt"=now()
+      WHERE "channel"=${channel} AND "advisorId"=${sourceId} AND "conversationId"=ANY(${uniqueIds}::text[])`;
+    if (count !== uniqueIds.length) throw new SocialInboxError("La asignación cambió. Actualiza la bandeja.", 409);
+    return count;
+  });
+}

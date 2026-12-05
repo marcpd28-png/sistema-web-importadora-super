@@ -16,6 +16,7 @@ export type SocialMessage = {
   id: string; text: string | null; createdAt: string; contactInboxId: string;
   messageType: string; deletedAt: string | null; sendError: string | null;
   sourceId?: string | null; senderType?: string | null; systemEvent?: SocialSystemEvent | null;
+  receipt?: "read" | "sent";
   attachments?: SocialAttachment[];
 };
 export type SocialConversation = {
@@ -31,6 +32,7 @@ export type SocialConversation = {
     inboxId: string;
     channel: string;
     lastIncomingMessageAt: string | null;
+    contactLastReadAt?: string | null;
     sourceUsername?: string | null;
     inbox: { name: string };
   }[];
@@ -67,7 +69,7 @@ const SOCIAL_REPLY_DEDUPLICATION_MS = 10_000;
 const SOCIAL_REPLY_PENDING_MS = 30_000;
 const SOCIAL_ECHO_FALLBACK_MS = 15_000;
 // ChatbotX can assign a new source id when it promotes its immediate API
-// acknowledgement into Messenger's webhook echo.  Distinct source ids are
+// acknowledgement into Messenger's webhook echo. Distinct source ids are
 // usually authoritative, except for this exact near-simultaneous API/user
 // pair; keep that exception much tighter than the missing-id fallback.
 const SOCIAL_ECHO_DISTINCT_SOURCE_MAX_MS = 1_000;
@@ -451,7 +453,9 @@ export async function socialRequest<T>(path: string, body?: unknown, requestId?:
   if (!token) throw new SocialInboxError("La conexión de mensajería necesita configuración.", 503);
   let response: Response;
   try {
-    response = await fetch(`${socialInboxApiUrl()}/v1${path}`, {
+    // Keep the public origin for attachment URLs; only API transport uses loopback.
+    const apiUrl = process.env.SOCIAL_INBOX_INTERNAL_API_URL || socialInboxApiUrl();
+    response = await fetch(`${apiUrl}/v1${path}`, {
       method: body === undefined ? "GET" : "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(requestId ? { "Idempotency-Key": requestId } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(20000),

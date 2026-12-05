@@ -1,5 +1,6 @@
 import { catalogPresentationGroup, findAllCatalogProductIds, normalizeProductQuery, productQueryTerms } from "./catalog-query";
-import { createHash } from "node:crypto";
+import { cachedCatalogPhoto, currentCatalogSelection } from "./catalog-pdf-cache";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -279,7 +280,7 @@ async function findProjectorImages(): Promise<CatalogProductImage[]> {
 async function findCatalogImages(terms: string[]): Promise<CatalogProductImage[]> {
   // Chat result lists have a display limit. A PDF request is a completeness
   // contract, so it deliberately loads every currently eligible match.
-  const ids = await findAllCatalogProductIds(terms.join(" "));
+  const ids = await currentCatalogSelection(terms.join(" "), findAllCatalogProductIds);
   if (!ids.length) return [];
   const products = await prisma.product.findMany({
     where: { id: { in: ids }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
@@ -319,7 +320,7 @@ async function findCatalogImages(terms: string[]): Promise<CatalogProductImage[]
 
 function getCatalogFingerprint(products: CatalogProductImage[]) {
   return createHash("sha256")
-    .update("large-product-page-v5-real-photos-current-prices")
+    .update("large-product-page-v6-fast-jpeg-current-prices")
     .update(
       JSON.stringify(
         products.map((product) => [
@@ -383,29 +384,22 @@ export async function loadCatalogImage(imageUrl: string) {
     }
   }
 
-  return prepareCatalogImage(source);
+  return cachedCatalogPhoto(source, prepareCatalogImage);
 }
 
 export async function prepareCatalogImage(source: Buffer) {
-  // Flatten transparency and remove only near-white padding, preserving artwork.
-  const flattened = await sharp(source).rotate().flatten({ background: "#FFFFFF" }).png().toBuffer();
-  let cropped = flattened;
-  try {
-    cropped = await sharp(flattened).trim({ background: "#FFFFFF", threshold: 8 }).toBuffer();
-  } catch {
-    // Uniform images cannot always be trimmed.
-  }
-  return sharp(cropped)
-    .resize({
-      width: 1800,
-      height: 2200,
-      fit: "inside",
-      withoutEnlargement: true,
-    })
-    .flatten({ background: "#FFFFFF" })
-    .withIccProfile("srgb")
-    .jpeg({ quality: 90, mozjpeg: true })
-    .toBuffer();
+  // Orient and composite before detecting margins. Pass pixels directly to
+  // the encoder so we decode the source once and never encode intermediate PNGs.
+  const { data, info } = await sharp(source).rotate().flatten({ background: "#FFFFFF" })
+    .removeAlpha().toColourspace("srgb").raw().toBuffer({ resolveWithObject: true });
+  const encode = (trim: boolean) => {
+    const image = sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
+    if (trim) image.trim({ background: "#FFFFFF", threshold: 8, lineArt: true });
+    return image.resize({ width: 1800, height: 2200, fit: "inside", withoutEnlargement: true })
+      .withIccProfile("srgb").jpeg({ quality: 90 }).toBuffer();
+  };
+  if (info.width < 3 || info.height < 3) return encode(false);
+  return encode(true).catch(() => encode(false));
 }
 
 async function loadFirstAvailableImage(product: CatalogProductImage) {
@@ -652,7 +646,7 @@ async function readCachedCatalogBundle(
 }
 
 async function writeAtomically(outputPath: string, contents: Buffer | string) {
-  const temporaryPath = `${outputPath}.${process.pid}.${Date.now()}.tmp`;
+  const temporaryPath = `${outputPath}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporaryPath, contents, { flag: "wx" });
     // Part files are deterministic. A process can die after writing one part
@@ -670,12 +664,19 @@ async function createCatalogPdfBundle(
   slug: string,
   title: string,
   fingerprint: string,
+  sharedFingerprint: string,
   maxBytes: number,
 ): Promise<GeneratedCatalogPdfBundle> {
   await mkdir(CATALOG_DIRECTORY, { recursive: true });
 
-  const cached = await readCachedCatalogBundle(products, slug, fingerprint, maxBytes);
+  // Web and Messenger share the same verified pages when they fit both limits.
+  // Keep the per-limit manifest for collections that actually need splitting.
+  const cached = await readCachedCatalogBundle(products, slug, sharedFingerprint, maxBytes);
   if (cached) return cached;
+  if (fingerprint !== sharedFingerprint) {
+    const split = await readCachedCatalogBundle(products, slug, fingerprint, maxBytes);
+    if (split) return split;
+  }
 
   const images = await loadCatalogImagesStrict(products);
   const renderedParts = await splitCatalogItemsByRenderedSize(
@@ -691,7 +692,7 @@ async function createCatalogPdfBundle(
     throw new CatalogPdfProductCoverageError(productIds);
   }
 
-  const baseFilename = catalogBundleBaseFilename(slug, fingerprint);
+  const baseFilename = catalogBundleBaseFilename(slug, renderedParts.length === 1 ? sharedFingerprint : fingerprint);
   const documents: GeneratedCatalogPdf[] = [];
   const manifestParts: CatalogBundleManifestPart[] = [];
 
@@ -720,17 +721,20 @@ async function generateCatalogPdfBundleForProducts(
   options?: CatalogPdfBundleOptions,
 ): Promise<GeneratedCatalogPdfBundle> {
   const maxBytes = catalogBundleMaxBytes(options);
-  const fingerprint = createHash("sha256")
+  const contentFingerprint = getCatalogFingerprint(products);
+  const fingerprintForLimit = (limit: number) => createHash("sha256")
     .update(slug)
-    .update(getCatalogFingerprint(products))
-    .update(`max-bytes:${maxBytes}`)
+    .update(contentFingerprint)
+    .update(`max-bytes:${limit}`)
     .digest("hex")
     .slice(0, 16);
+  const fingerprint = fingerprintForLimit(maxBytes);
+  const sharedFingerprint = maxBytes === MAX_CATALOG_PDF_BYTES ? fingerprint : fingerprintForLimit(MAX_CATALOG_PDF_BYTES);
   const cacheKey = `${slug}-${fingerprint}-${maxBytes}`;
   const existing = inFlightCatalogBundles.get(cacheKey);
   if (existing) return existing;
 
-  const generation = createCatalogPdfBundle(products, slug, title, fingerprint, maxBytes).finally(() => {
+  const generation = createCatalogPdfBundle(products, slug, title, fingerprint, sharedFingerprint, maxBytes).finally(() => {
     inFlightCatalogBundles.delete(cacheKey);
   });
   inFlightCatalogBundles.set(cacheKey, generation);

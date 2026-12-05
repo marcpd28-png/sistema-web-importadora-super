@@ -3,7 +3,6 @@ import { Channel, ConversationState, MessageType, Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma";
 import { normalizePhoneNumber } from "@/lib/utils";
 import { triggerPusherEvent } from "@/lib/pusher-server";
-import { UNASSIGNED_ADVISOR_FILTER } from "@/lib/message-filters";
 import { sendTelegramMessage, controlTelegram } from "./telegram-messages";
 import {
   advisorConversationScope,
@@ -130,6 +129,7 @@ export function normalizeMessagePhone(value: string | null | undefined) {
   return normalizePhoneNumber(value);
 }
 
+export const UNASSIGNED_ADVISOR_FILTER = "__unassigned__";
 
 function dateOnlyStart(value: string) {
   return new Date(`${value}${LIMA_DATE_SUFFIX}`);
@@ -252,7 +252,7 @@ export async function getConversations(
   } = input;
 
   const where: Prisma.ConversationWhereInput = {};
-  const and: Prisma.ConversationWhereInput[] = [];
+  const and: Prisma.ConversationWhereInput[] = [{ channel: { not: "WHATSAPP" } }];
 
   if (!includeSimulated) {
     and.push({
@@ -270,7 +270,7 @@ export async function getConversations(
     and.push(advisorConversationScope(scope.advisorId));
   }
 
-  and.push(conversationInboxStatusFilter(status));
+  if (status || !assignedUserId) and.push(conversationInboxStatusFilter(status));
 
   if (search) {
     and.push({
@@ -557,12 +557,12 @@ export async function transferConversations(
       throw new ConversationAssignmentError("Solo puedes derivar conversaciones asignadas a ti.");
     }
 
-    const eligibility = actor.isMessagingOwner
-      ? { id: { in: uniqueIds } }
-      : { id: { in: uniqueIds }, assignedUserId: actor.id };
+    const changing = conversations.filter((row) => row.assignedUserId !== targetAdvisorId);
+    if (!changing.length) return { transferredIds: uniqueIds, advisorId: targetAdvisorId };
+    const eligibility = changing.map(({ id, assignedUserId }) => ({ id, assignedUserId }));
     const result = await tx.conversation.updateMany({
       where: {
-        ...eligibility,
+        OR: eligibility,
         messages: {
           none: {
             direction: "OUTBOUND",
@@ -573,14 +573,17 @@ export async function transferConversations(
       },
       data: {
         assignedUserId: targetAdvisorId,
-        unreadCount: 1,
         lastReadAt: null,
       },
     });
-    if (result.count !== uniqueIds.length) {
+    if (result.count !== changing.length) {
       throw new ConversationAssignmentError("Una conversación cambió o tiene un mensaje en envío. Actualiza la bandeja.", 409);
     }
 
+    await tx.conversation.updateMany({
+      where: { id: { in: changing.map(({ id }) => id) }, unreadCount: 0 },
+      data: { unreadCount: 1 },
+    });
     return { transferredIds: uniqueIds, advisorId: targetAdvisorId };
   });
 }
@@ -741,6 +744,7 @@ export async function updateConversation(id: string, input: UpdateConversationIn
 
 export async function processIncomingMessage(input: IncomingMessageInput) {
   const parsed = incomingMessageSchema.parse(input);
+  if (parsed.channel === "WHATSAPP") throw new Error("Este canal fue retirado del Centro de Mensajes.");
   const timestamp = new Date(parsed.timestamp);
   const isSimulator = parsed.externalContactId.startsWith("SIMULATOR:");
   const normalizedPhone = normalizeMessagePhone(parsed.phone ?? (isSimulator ? "" : parsed.externalContactId));
@@ -844,11 +848,8 @@ export async function processIncomingMessage(input: IncomingMessageInput) {
         data: {
           contactId: contact.id,
           channel: parsed.channel,
-          // Incoming WhatsApp messages must be surfaced to the shared advisor
-          // queue. The YCloud webhook is receive-only, so never wake an
-          // automation or imply that an automatic reply will be sent.
-          status: parsed.channel === "WHATSAPP" ? "REQUIERE_ASESOR" : "AUTOMATICO",
-          botEnabled: parsed.channel !== "WHATSAPP",
+          status: "AUTOMATICO",
+          botEnabled: true,
         },
       });
     }
