@@ -235,8 +235,8 @@ test("envía el enlace de la tienda ante solicitudes de catálogo y sus variante
     assert.equal(isCatalogLinkRequest(message), true, message);
 
     const reply = await answerSuperBot({ message });
-    assert.match(reply.text, /https:\/\/tiendavirtualsuper\.com\//);
-    assert.equal(reply.quickActions?.[0]?.href, "https://tiendavirtualsuper.com/");
+    assert.match(reply.text, /https:\/\/catalogos\.tiendasuperperu\.com\//);
+    assert.equal(reply.quickActions?.[0]?.href, "https://catalogos.tiendasuperperu.com/");
     assert.equal(reply.meta?.intent, "catalog-link");
   }
 });
@@ -467,7 +467,7 @@ test("continúa una búsqueda de JBL con nuevas tarjetas y no mezcla captions an
   assert.ok(reply.text.trim());
 });
 
-test("envía cinco recomendaciones verificadas y acciones para continuar o pedir el catálogo", async () => {
+test("envía tres recomendaciones verificadas y acciones para continuar o pedir el catálogo", async () => {
   const speakers = Array.from({ length: 7 }, (_, index) => ({
     ...products[0],
     id: `recommendation-speaker-${index + 1}`,
@@ -487,9 +487,9 @@ test("envía cinco recomendaciones verificadas y acciones para continuar o pedir
 
   const reply = await assistant({ message: "Busco parlantes JBL" });
 
-  assert.equal(reply.products?.length, 5);
-  assert.deepEqual(reply.products?.map((product) => product.code), ["JBL-R1", "JBL-R2", "JBL-R3", "JBL-R4", "JBL-R5"]);
-  assert.equal(reply.text, "Tenemos 7 productos JBL en stock. ¿Quieres ver el catálogo completo?");
+  assert.equal(reply.products?.length, 3);
+  assert.deepEqual(reply.products?.map((product) => product.code), ["JBL-R1", "JBL-R2", "JBL-R3"]);
+  assert.equal(reply.text, "Tenemos 7 productos JBL en stock. Te comparto 3 opciones referenciales. ¿Deseas ver el catálogo completo?");
   assert.deepEqual(reply.channelActions, [
     { kind: "show-more", label: "Ver más opciones", message: "Muéstrame más opciones" },
     { kind: "request-catalog", label: "Solicitar catálogo", message: "Quiero catálogo de parlantes jbl" },
@@ -509,9 +509,9 @@ test("mantiene la intersección de categoría y marca sin contaminar audífonos 
   }));
 
   const reply = await assistant({ message: "Hola, ¿tienen parlantes JBL?" });
-  assert.equal(reply.products?.length, 5);
+  assert.equal(reply.products?.length, 3);
   assert.ok(reply.products?.every((product) => /parlante/i.test(product.name)));
-  assert.equal(reply.text, "Tenemos 6 productos JBL en stock. ¿Quieres ver el catálogo completo?");
+  assert.equal(reply.text, "Tenemos 6 productos JBL en stock. Te comparto 3 opciones referenciales. ¿Deseas ver el catálogo completo?");
 });
 
 test("mantiene líneas de compra independientes tras un PDF y abre una nueva búsqueda con también", async () => {
@@ -539,9 +539,10 @@ test("mantiene líneas de compra independientes tras un PDF y abre una nueva bú
   ];
 
   const fanReply = await assistant({ message: "busco también ventiladores", recentMessages: afterPdf });
-  assert.equal(fanReply.products?.length, 5);
-  assert.ok(fanReply.products?.every((product) => /ventilador|fan/i.test(product.name)));
-  assert.equal(fanReply.text, "Tenemos 6 productos en stock. ¿Quieres ver el catálogo completo?");
+  assert.equal(fanReply.meta?.intent, "product_type_clarification");
+  assert.match(fanReply.text, /ventiladores/i);
+  assert.deepEqual(fanReply.searchClarification?.map(option => option.code).sort(), ["FAN-2", "N368"]);
+  assert.equal(fanReply.products, undefined);
 
   const rawState = deriveConversationProductState(
     [...afterPdf, { role: "user", text: "busco también ventiladores" }, { role: "assistant", text: fanReply.text }],
@@ -573,7 +574,7 @@ test("recupera masajeadores por plural y por frase natural sin resultados no sus
 
   for (const message of ["¿tiene masajeadores?", "¿tiene máquinas para hacer masajes?"]) {
     const reply = await assistant({ message });
-    assert.equal(reply.products?.length, 5, message);
+    assert.equal(reply.products?.length, 3, message);
     assert.ok(reply.products?.every((product) => /masaje|cuidado/i.test(`${product.name} ${product.description}`)), message);
   }
 });
@@ -900,6 +901,33 @@ test("responde soporte y flujo de compra", async () => {
   assert.ok(containsNormalized(reply.text, "enviar pedido"));
   assert.ok(containsNormalized(reply.text, settings.supportHours));
   assert.ok(reply.quickActions?.some((action) => action.href === "https://m.me/importacionessuperoficial"));
+});
+
+test("prioriza el producto y aclara que un asesor cotiza el delivery", async () => {
+  const cooler: AssistantProductRecord = {
+    ...products[0],
+    id: "cooler-glacier",
+    code: "PC31-SQ",
+    slug: "cooler-para-laptop-glacier-pc31",
+    name: "Cooler para Laptop Glacier 6 en 1",
+    category: "Accesorios PC",
+    categoryId: null,
+    unitPrice: 79,
+    stockUnits: 34,
+  };
+  const assistant = createShopAssistantService(createMockRepository({
+    async searchVisibleProducts(query) {
+      return [cooler].filter((product) => matchesAllRequiredSearchTerms(product, query));
+    },
+  }));
+
+  const reply = await assistant({
+    message: "Hola, quisiera saber si hacen delivery. Estoy interesada en Cooler para laptop Glacier",
+  });
+
+  assert.equal(reply.products?.[0]?.code, "PC31-SQ");
+  assert.match(reply.text, /Cooler para Laptop Glacier/i);
+  assert.match(reply.text, /costo de delivery.*asesor/i);
 });
 
 test("no responde cuando no entiende la consulta", async () => {
