@@ -1,0 +1,97 @@
+import { SignJWT } from "jose";
+import WebSocket from "ws";
+import { socialRequest, type SocialConversation } from "./social-inbox";
+import { syncQueueConversations, type QueueSource } from "./social-advisor-queue";
+import { createInboxSingleFlight } from "./inbox-single-flight";
+import { parseInboxInvalidation, type InboxInvalidation } from "./inbox-realtime-events";
+
+type Member = { id: string; userId: string; workspaceId: string; role: string; permissions?: { contacts?: boolean; superAdmin?: boolean } };
+type Listener = { event: (value: InboxInvalidation) => void; status: (ready: boolean) => void };
+type Hub = { listeners: Set<Listener>; ready: boolean; stop: () => void };
+type State = { hubs: Map<string, Hub>; reads: ReturnType<typeof createInboxSingleFlight> };
+const shared = globalThis as typeof globalThis & { superInboxRealtime?: State };
+const state = shared.superInboxRealtime ??= { hubs: new Map(), reads: createInboxSingleFlight() };
+
+export async function resolveRealtimeMember(email: string): Promise<Member> {
+  const mapping = JSON.parse(process.env.SOCIAL_INBOX_REALTIME_MEMBERS || "{}") as Record<string, { memberId: string; userId: string }>;
+  const mapped = Object.hasOwn(mapping, email.toLowerCase()) ? mapping[email.toLowerCase()] : undefined;
+  if (!mapped || !/^\d+$/.test(mapped.memberId) || !/^\d+$/.test(mapped.userId) || !process.env.SOCIAL_INBOX_REALTIME_SECRET || !process.env.SOCIAL_INBOX_WORKSPACE_ID || typeof WebSocket === "undefined") throw new Error("Realtime unavailable");
+  // Check live membership on every new stream and upstream reconnect.
+  const member = await socialRequest<Member>(`/members/${mapped.memberId}`);
+  if (member.userId !== mapped.userId || member.workspaceId !== process.env.SOCIAL_INBOX_WORKSPACE_ID || !["owner", "agent"].includes(member.role)) throw new Error("Realtime unavailable");
+  return member;
+}
+
+/** Reuse the existing serialized rotation; its regular worker remains a fallback. */
+export async function reconcileRealtimeQueue(ids: readonly string[]) {
+  // Coalesce copies received by different advisers. Bound bulk events to avoid
+  // turning a single notification into an unbounded provider scan.
+  for (let offset = 0; offset < Math.min(ids.length, 24); offset += 3) {
+    await Promise.all(ids.slice(offset, offset + 3).map(id => state.reads.run(id, async () => {
+      const { data } = await socialRequest<{ data: SocialConversation & { createdAt?: string; lastActivityAt?: string | null } }>(`/conversations/${id}`);
+      if (data.id === id && typeof data.createdAt === "string" && data.contactInboxes.some(inbox => inbox.channel === "messenger")) {
+        await syncQueueConversations([{ ...data, createdAt: data.createdAt, lastActivityAt: data.lastActivityAt ?? null } as QueueSource]);
+      }
+    }).catch(() => undefined)));
+  }
+}
+
+/** One upstream connection per actual connected member, shared between their tabs. */
+export function subscribeInboxRealtime(email: string, member: Member, listener: Listener) {
+  const key = member.workspaceId + ":" + member.userId;
+  let hub = state.hubs.get(key);
+  if (!hub) {
+    const listeners = new Set<Listener>();
+    let socket: WebSocket | undefined, stopped = false, attempts = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined, heartbeat: ReturnType<typeof setInterval> | undefined;
+    const created: Hub = { listeners, ready: false, stop: () => {} };
+    const status = (ready: boolean) => { created.ready = ready; for (const target of listeners) target.status(ready); };
+    const connect = async () => {
+      if (stopped) return;
+      try {
+        const current = await resolveRealtimeMember(email);
+        if (stopped || current.userId !== member.userId || current.workspaceId !== member.workspaceId) return;
+        const token = await new SignJWT({ purpose: "member-connect", userId: member.userId }).setProtectedHeader({ alg: "HS256" }).setAudience("workspace:" + member.workspaceId).setIssuedAt().setExpirationTime("60s").sign(new TextEncoder().encode(process.env.SOCIAL_INBOX_REALTIME_SECRET!));
+        if (stopped) return;
+        const url = new URL(`/parties/workspaces/${member.workspaceId}`, process.env.SOCIAL_INBOX_REALTIME_URL || "ws://127.0.0.1:11999");
+        if (!["ws:", "wss:"].includes(url.protocol)) throw new Error("Invalid realtime transport");
+        url.searchParams.set("token", token); url.searchParams.set("protocol", "v2");
+        const currentSocket = new WebSocket(url, { handshakeTimeout: 12000, perMessageDeflate: false, maxPayload: 1024 * 1024 }); socket = currentSocket;
+        let alive = true;
+        currentSocket.on("pong", () => { alive = true; });
+        currentSocket.onopen = () => {
+          if (stopped || socket !== currentSocket) { currentSocket.terminate(); return; }
+          attempts = 0; currentSocket.send(JSON.stringify({ type: "subscribe", topics: ["chat"] })); status(true);
+          heartbeat = setInterval(() => {
+            if (!alive) { currentSocket.terminate(); return; }
+            alive = false; if (currentSocket.readyState === WebSocket.OPEN) currentSocket.ping();
+          }, 15000);
+        };
+        currentSocket.onmessage = event => {
+          if (stopped || socket !== currentSocket || typeof event.data !== "string") return;
+          const value = parseInboxInvalidation(event.data);
+          if (value) for (const target of listeners) target.event(value);
+        };
+        currentSocket.onerror = () => { if (socket === currentSocket) status(false); };
+        currentSocket.onclose = () => {
+          clearInterval(heartbeat);
+          if (socket !== currentSocket) return;
+          socket = undefined; status(false);
+          if (!stopped) retry = setTimeout(() => void connect(), Math.min(30000, 1000 * 2 ** Math.min(attempts++, 5)) + Math.random() * 500);
+        };
+      } catch {
+        status(false);
+        if (!stopped) retry = setTimeout(() => void connect(), Math.min(30000, 2000 * 2 ** Math.min(attempts++, 4)));
+      }
+    };
+    created.stop = () => { stopped = true; clearTimeout(retry); clearInterval(heartbeat); socket?.terminate(); socket = undefined; };
+    hub = created; state.hubs.set(key, created);
+    void connect();
+  }
+  if (hub.listeners.size >= 6) throw new Error("Too many streams");
+  hub.listeners.add(listener); listener.status(hub.ready);
+  return () => {
+    hub!.listeners.delete(listener);
+    if (!hub!.listeners.size) { hub!.stop(); if (state.hubs.get(key) === hub) state.hubs.delete(key); }
+  };
+}

@@ -23,6 +23,16 @@ export type ShopAssistantDocument = {
   url: string;
 };
 
+/** A short verified video that a channel adapter may deliver as an attachment.
+ * Unlike a quick action, this is sent directly in channels that support video. */
+export type ShopAssistantVideo = {
+  deliveryKey: string;
+  filename: string;
+  mimeType: "video/mp4";
+  sizeBytes: number;
+  url: string;
+};
+
 export type ShopAssistantProductCard = {
   id: string;
   slug: string;
@@ -40,6 +50,9 @@ export type ShopAssistantProductCard = {
   outboundImageUrl?: string | null;
   imageAlt: string | null;
   technicalSpecs?: string | null;
+  specifications?: Array<{ name: string; value: string }>;
+  boxPrice?: string | null;
+  boxPriceValue?: number | null;
   unitPrice: string;
   unitPriceValue: number;
   wholesalePrice: string | null;
@@ -53,7 +66,11 @@ export type ShopAssistantProductCard = {
 };
 
 export type ShopAssistantReply = {
+  /** Verified matches before slicing a catalogue down to its preview cards. */
+  catalogMatchCount?: number;
   text: string;
+  /** A first-contact notice delivered before media/cards. */
+  prelude?: string;
   /**
    * Ordered PDF delivery contract. When present it is authoritative over the
    * legacy singular `document`, so an adapter must deliver every entry rather
@@ -62,6 +79,8 @@ export type ShopAssistantReply = {
   documents?: ShopAssistantDocument[];
   /** Compatibility alias for channels that can still send only one file. */
   document?: ShopAssistantDocument;
+  /** Ordered video attachments for channels that support native video. */
+  videos?: ShopAssistantVideo[];
   searchClarification?: Array<{ code: string; name: string }>;
   contextProductCode?: string | null;
   contextCategorySlug?: string | null;
@@ -81,6 +100,13 @@ export type ShopAssistantReply = {
      * conversation in its human-review queue instead of sending a fallback.
      */
     requiresAdvisor?: boolean;
+    /**
+     * Deliver this acknowledgement first, then pause automation and put the
+     * conversation in the adviser queue. This is intentionally different
+     * from `requiresAdvisor`, which is retained only for legacy no-reply
+     * handoffs returned by trusted integrations.
+     */
+    handoffAfterReply?: boolean;
     /** Rebuilt from customer turns so adapters can inspect independent
      * purchase lines without treating one global query as conversation state. */
     conversationState?: import("./conversation-product-state").ConversationProductState;

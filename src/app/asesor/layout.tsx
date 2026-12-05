@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { BadgeCheck } from "lucide-react";
 import { requireAdvisor } from "@/lib/auth";
 import { BrandLogo } from "@/components/brand/brand-logo";
@@ -8,6 +8,11 @@ import { SidebarToggle } from "@/components/admin/sidebar-toggle";
 import { DarkModeToggle } from "@/components/admin/dark-mode-toggle";
 import { LogoutButton } from "@/components/admin/logout-button";
 import { AdvisorNav } from "@/components/advisor/advisor-nav";
+
+import { AdvisorViewport } from "@/components/advisor/advisor-viewport";
+import "./advisor-mobile.css";
+
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", interactiveWidget: "resizes-content" };
 
 export const metadata: Metadata = {
   title: "Panel asesor",
@@ -27,6 +32,7 @@ export default async function AdvisorLayout({ children }: Readonly<{ children: R
 
   return (
     <main className="admin-shell advisor-shell">
+      <AdvisorViewport />
       <a className="admin-skip-link" href="#advisor-main-content">Ir al contenido principal</a>
       <AdminSidebar mobileLabel="Asesor" variant="advisor">
         <div className="admin-sidebar-brand">

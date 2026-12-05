@@ -1,3 +1,4 @@
+import { requireSocialQueueAccess } from "@/lib/social-advisor-queue";
 import { NextRequest, NextResponse } from "next/server";
 import { getMessageCenterSession } from "@/lib/auth";
 import { parseSocialChannel, socialReplyInbox, SocialInboxError } from "@/lib/social-inbox";
@@ -15,7 +16,8 @@ function sameOrigin(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest, context: { params: Promise<{ channel: string }> }) {
-  if (!await getMessageCenterSession()) {
+  const session = await getMessageCenterSession();
+  if (!session) {
     return NextResponse.json({ error: "No autorizado." }, { status: 403 });
   }
   if (!sameOrigin(request)) return NextResponse.json({ error: "Origen no autorizado." }, { status: 403 });
@@ -30,6 +32,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ch
     const form = await request.formData();
     const file = form.get("file");
     if (!(file instanceof File)) throw new SocialInboxError("Selecciona un archivo.", 400);
+    await requireSocialQueueAccess(session, "messenger", String(form.get("conversationId") || ""));
     await socialReplyInbox("messenger", String(form.get("conversationId") || ""));
     return NextResponse.json(await uploadSocialFile(file));
   } catch (error) {

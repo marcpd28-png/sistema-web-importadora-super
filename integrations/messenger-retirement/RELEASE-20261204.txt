@@ -1,0 +1,57 @@
+Retirada de WhatsApp y carga del Centro de Mensajes
+
+Código publicado el 4 de diciembre de 2026 a las 17:57 (America/Lima).
+Build de producción: bTXO2EOVNMdfEv16GuxZ0.
+Base Git: c0fd856a5fda9fabbec0071a651820a8a096a845, que conserva los cambios
+de catálogo e imágenes presentes en el VPS antes de esta publicación.
+
+Cambios de la aplicación
+- Retira WhatsApp de navegación, enlaces y respuestas generadas.
+- Las páginas antiguas redirigen a Messenger y las API retiradas devuelven 410.
+- YCloud recibe un acuse inactivo: no procesa ni guarda el contenido recibido.
+- El servicio general impide crear conversaciones de WhatsApp.
+- Lee metadatos e historial en paralelo, comparte consultas pendientes y permite
+  configurar SOCIAL_INBOX_INTERNAL_API_URL sin cambiar la URL pública de adjuntos.
+- Evita sondeos simultáneos, pausa los de pestañas ocultas y espacia los reintentos.
+- Permite redactar mientras carga el historial y mantiene borradores por chat.
+- Ignora respuestas antiguas después de cambiar de chat o enviar un mensaje.
+- Conserva autorización, asignación por asesora, imágenes y pausa humana.
+
+Operaciones ya realizadas en el VPS
+- Eliminadas 26.651 conversaciones, 125.276 mensajes, 26.623 contactos exclusivos
+  y 37 archivos exclusivos de WhatsApp. Cero registros de ese canal al verificar.
+- Limpiados 18 archivos históricos de base de datos, conservando los demás datos.
+- Retiradas 857 claves en 105 archivos de configuración y dos procesos obsoletos.
+- No se creó una copia de los datos de WhatsApp eliminados.
+- Se conservaron los recursos de productos y catálogos compartidos.
+
+Los scripts purge-channel.mjs y scrub-archives.py documentan las operaciones
+ejecutadas. No forman parte del arranque ni de una migración automática.
+purge-channel.mjs usa DATABASE_URL del entorno y el directorio de la aplicación;
+sin --apply solo inspecciona. Con --apply elimina permanentemente los registros
+del canal y sus archivos exclusivos, y añade restricciones de entrada en la base.
+scrub-archives.py sin --apply ejecuta su comprobación de dependencias; con --apply
+reescribe los archivos de base de datos en las rutas expresas del servidor.
+No ejecutar otra eliminación para publicar el código: la limpieza ya terminó.
+
+Validación
+- Build Linux y TypeScript satisfactorios.
+- 47 pruebas relevantes aprobadas (concurrencia, permisos, asignación, adjuntos,
+  pausa humana y retirada del webhook).
+- Playwright con conversaciones ficticias y 12 segundos de demora: redacción,
+  cambio de borradores, un envío simulado y rechazo de respuestas antiguas.
+- 19 comprobaciones HTTP en preproducción y 15 en producción.
+- Portada y login públicos HTTP 200; navegación sin enlaces de WhatsApp.
+- La suite general super-bot.test.ts tenía siete fallos también presentes en la
+  base anterior; no se afirma que toda la suite del proyecto pase.
+- No se enviaron mensajes a clientes durante las pruebas.
+
+Muestras desde el servidor después de publicar: listado asignado 0,102 s;
+historial de una asesora 0,405 s y 0,591 s. No son percentiles ni representan
+la carga completa del navegador. El VPS aún mostró contención de CPU (steal
+64–65 %), que requiere revisión del alojamiento si continúan las demoras.
+
+verification.json contiene resultados agregados y hashes SHA-256 normalizados
+a LF de los archivos de esta publicación; no incluye secretos ni historiales.
+La eliminación cubre la aplicación y los archivos encontrados en el servidor,
+no afirma un borrado en sistemas externos de Meta/YCloud o del proveedor del VPS.

@@ -24,6 +24,8 @@ const CATALOG_SCOPE_NOISE = new Set([
   "especificos",
   "especifica",
   "especificas",
+  "actualizado",
+  "actualizados",
 ]);
 
 function normalizedWords(value: string) {

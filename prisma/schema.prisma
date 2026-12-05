@@ -212,6 +212,7 @@ model User {
   quotes                Quote[]               @relation("UserQuotes")
   orders                Order[]               @relation("UserOrders")
   conversations         Conversation[]
+  socialAdvisorQueues   SocialAdvisorQueue[]
   promoCodes            PromoCode[]           @relation("UserPromoCodes")
 }
 
@@ -1018,4 +1019,29 @@ model MessageTemplate {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+
+model SocialAdvisorQueueState {
+  channel       String    @id
+  lastAdvisorId String?
+  lastSyncedAt  DateTime? @db.Timestamptz(6)
+  startedAt     DateTime  @default(now()) @db.Timestamptz(6)
+}
+
+model SocialAdvisorQueue {
+  channel        String
+  conversationId String
+  advisorId      String?
+  advisor        User?     @relation(fields: [advisorId], references: [id], onDelete: SetNull)
+  name           String
+  preview        String    @default("")
+  botEnabled     Boolean
+  lastActivityAt DateTime  @db.Timestamptz(6)
+  assignedAt     DateTime? @db.Timestamptz(6)
+  createdAt      DateTime  @db.Timestamptz(6)
+
+  @@id([channel, conversationId])
+  @@index([channel, advisorId, lastActivityAt(sort: Desc), conversationId(sort: Desc)], map: "SocialAdvisorQueue_advisor_activity_idx")
+  @@index([channel, lastActivityAt(sort: Desc), conversationId(sort: Desc)], map: "SocialAdvisorQueue_activity_idx")
 }

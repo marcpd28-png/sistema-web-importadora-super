@@ -673,6 +673,7 @@ export function MessagesWorkspace({
           ? { ...message, status: "failed", metadata: { requestId, ...replyMetadata, error: reason } }
           : message)),
       );
+      throw new Error(reason);
     }
   };
 
@@ -838,7 +839,10 @@ export function MessagesWorkspace({
                     key={message.id}
                     message={message}
                     onReply={readOnly ? undefined : (message) => setReplyTo(createMessageReply(message))}
-                    onRetry={readOnly ? undefined : (failed) => void handleSendMessage(failed.content, failed.mediaUrl ?? undefined, failed.messageType, readMessageReply(failed.metadata))}
+                    onRetry={readOnly ? undefined : (failed) => {
+                      void handleSendMessage(failed.content, failed.mediaUrl ?? undefined, failed.messageType, readMessageReply(failed.metadata))
+                        .catch((error: Error) => setWorkspaceError(error.message));
+                    }}
                   />
                 ))
               )}
@@ -862,7 +866,7 @@ export function MessagesWorkspace({
             ) : null}
             {readOnly ? (
               <p className="messages-channel-notice" role="status">
-                Bandeja de consulta: los mensajes de WhatsApp se muestran aquí sin habilitar envíos desde este panel.
+                Esta conversación solo está disponible para consulta.
               </p>
             ) : (
               <MessageInput

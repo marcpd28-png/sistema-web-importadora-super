@@ -438,7 +438,9 @@ export async function socialRequest<T>(path: string, body?: unknown, requestId?:
   if (!token) throw new SocialInboxError("La conexión de mensajería necesita configuración.", 503);
   let response: Response;
   try {
-    response = await fetch(`${socialInboxApiUrl()}/v1${path}`, {
+    // Keep the public origin for attachment URLs; only API transport uses loopback.
+    const apiUrl = process.env.SOCIAL_INBOX_INTERNAL_API_URL || socialInboxApiUrl();
+    response = await fetch(`${apiUrl}/v1${path}`, {
       method: body === undefined ? "GET" : "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(requestId ? { "Idempotency-Key": requestId } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(20000),
