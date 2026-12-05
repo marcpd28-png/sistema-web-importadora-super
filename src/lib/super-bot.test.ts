@@ -116,22 +116,34 @@ test("un pedido de cámaras de seguridad también comienza con catálogo guiado"
   assert.match(reply.text, /q=camaras(?:\+|%20)seguridad/);
 });
 
-test("una consulta de robots con IA como EMO entrega el catálogo visual de robots", async () => {
-  let receivedQuery = "";
+test("envía el catálogo de robots inteligentes con fotos y precios aunque el canal solo muestre texto y adjuntos", async () => {
+  const robots = ["EMO1", "EMO2", "Eilik"].map((name, index) => ({ ...referenceProducts[index], name }));
+  const findRobots = async (input: { message: string }) => {
+    assert.equal(input.message, "robot inteligente");
+    return { text: "Tenemos 7 productos en stock.", products: robots };
+  };
+  const input = { message: "Precios de sus robots con IA como el EMO" };
   const answer = createSuperBotService({
-    answerShopAssistant: async (input) => {
-      receivedQuery = input.message;
-      return { text: "Tenemos 6 productos en stock.", products: referenceProducts };
+    answerShopAssistant: findRobots,
+    generateCatalogPdfBundle: async (request) => {
+      assert.deepEqual(request.terms, ["robot", "inteligente"]);
+      return generatedCatalogBundle;
     },
   });
+  const reply = await answer(input);
+  assert.equal(reply.meta?.intent, "catalog-pdf");
+  assert.deepEqual(reply.documents?.map(doc => doc.url), generatedCatalogBundle.documents.map(doc => doc.absoluteUrl));
+  assert.deepEqual(reply.products, robots);
+  for (const product of robots) assert.ok(reply.text.includes(`${product.name} — ${product.unitPrice}`));
 
-  const reply = await answer({ message: "Precios de sus robots con IA como el EMO" });
-
-  assert.equal(receivedQuery, "robot");
-  assert.equal(reply.meta?.intent, "catalog-discovery");
-  assert.equal(reply.products?.length, 3);
-  assert.match(reply.text, /productos de Robot disponibles/i);
-  assert.match(reply.text, /¿Deseas que te envíe el catálogo completo en PDF\?/);
+  const fallback = await createSuperBotService({
+    answerShopAssistant: findRobots,
+    generateCatalogPdfBundle: async () => { throw new Error("No se pudo generar el PDF"); },
+  })(input);
+  assert.equal(fallback.document, undefined);
+  assert.deepEqual(fallback.products, robots);
+  assert.match(fallback.text, /q=robot(?:\+|%20)inteligente/);
+  for (const product of robots) assert.ok(fallback.text.includes(product.unitPrice));
 });
 
 test("no entrega un catálogo parcial cuando el PDF confirmado no cabe", async () => {

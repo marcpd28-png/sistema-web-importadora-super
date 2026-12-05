@@ -64,11 +64,12 @@ test("reconoce una compra plural de cámaras de seguridad como catálogo dedicad
 
 test("reconoce robots con IA y modelos de compañía como una familia visual", () => {
   assert.deepEqual(parseAiRobotCatalogRequest("Precios de sus robots con IA como el EMO"), {
-    terms: ["robot"],
+    terms: ["robot", "inteligente"],
     slug: "robots-ia",
     title: "CATÁLOGO DE ROBOTS CON IA",
   });
-  assert.deepEqual(parseAiRobotCatalogRequest("¿Tienen robot inteligente EMO?" )?.terms, ["robot"]);
+  assert.deepEqual(parseAiRobotCatalogRequest("¿Tienen robot inteligente EMO?" )?.terms, ["robot", "inteligente"]);
+  assert.deepEqual(parseCatalogRequest("Catálogo de robots con inteligencia artificial")?.terms, ["robot", "inteligente"]);
   assert.equal(parseAiRobotCatalogRequest("Precio de robot vacuum"), null);
 });
 

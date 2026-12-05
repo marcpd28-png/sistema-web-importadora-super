@@ -158,12 +158,12 @@ export function parseAiRobotCatalogRequest(content: string): CatalogRequest | nu
   const words = normalizeProductQuery(content).split(/\s+/).filter(Boolean);
   const mentionsRobot = words.some((word) => /^(?:robot|robots)$/.test(word));
   const mentionsCompanionModel = words.some((word) => /^(?:emo|eilike?|loona|aibi)$/.test(word));
-  const mentionsAi = words.some((word) => /^(?:ia|ai|inteligente|inteligentes|companion|companero|companera)$/.test(word));
+  const mentionsAi = /\binteligencia artificial\b/.test(words.join(" ")) || words.some((word) => /^(?:ia|ai|inteligente|inteligentes|companion|companero|companera)$/.test(word));
 
   if (!(mentionsCompanionModel || (mentionsRobot && mentionsAi))) return null;
 
   return {
-    terms: ["robot"],
+    terms: ["robot", "inteligente"],
     slug: "robots-ia",
     title: "CATÁLOGO DE ROBOTS CON IA",
   };
@@ -184,6 +184,8 @@ export function isGeneralCatalogRequest(content: string) {
 export function parseCatalogRequest(content: string): CatalogRequest | null {
   const scope = catalogScope(content);
   if (scope === null) return null;
+  const robots = parseAiRobotCatalogRequest(scope);
+  if (robots) return robots;
   const terms = productQueryTerms(scope);
   if (!terms.length) return null;
   return { terms, slug: terms.join("-").slice(0, 80), title: "CATÁLOGO DE " + terms.join(" ").toUpperCase() };

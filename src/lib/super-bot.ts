@@ -189,7 +189,7 @@ function makeProductReplyVisualFirst(reply: ShopAssistantReply): ShopAssistantRe
   // A catalogue discovery reply carries the filtered-store URL, the exact
   // reference count and (only when useful) the PDF question. It is already
   // purpose-written for delivery after the images.
-  if (reply.meta?.intent === "catalog-discovery") return reply;
+  if (reply.meta?.intent === "catalog-discovery" || reply.meta?.intent === "catalog-pdf") return reply;
   // A numeric catalogue miss has a deliberately written explanation and a
   // price list of verified alternatives; the generic visual prompt would
   // hide both facts after the product images.
@@ -613,7 +613,19 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
         }
       }
       if (discovery.meta?.intent === "product-unavailable") return finalizeReply(input, discovery);
-      return finalizeReply(input, catalogDiscoveryReply(catalogRequest, discovery, exactMatchUnavailable));
+      const preview = catalogDiscoveryReply(catalogRequest, discovery, exactMatchUnavailable);
+      if (catalogRequest.slug === "robots-ia" && preview.products?.length) {
+        const prices = preview.products.map(product => `${product.name} — ${product.unitPrice}`).join("\n");
+        try {
+          const bundle = await createCatalogPdfBundle(catalogRequest, { maxBytes: input.catalogPdfMaxBytes });
+          const pdf = catalogPdfReply(catalogRequest, bundle);
+          return finalizeReply(input, { ...pdf, products: preview.products, text: `${prices}\n\n${pdf.text}` });
+        } catch {
+          // Keep the verified cards, prices and filtered store even if the PDF cannot be prepared.
+          preview.text = `${prices}\n\n${preview.text}`;
+        }
+      }
+      return finalizeReply(input, preview);
     }
 
     if (isCatalogLinkRequest(input.message)) {
