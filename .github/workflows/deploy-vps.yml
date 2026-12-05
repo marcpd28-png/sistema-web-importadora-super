@@ -47,7 +47,7 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_RELEASES_PATH: ${{ vars.VPS_RELEASES_PATH }}
         run: |
-          release="${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}/github-${GITHUB_SHA}"
+          release="${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}/github-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           ssh "$VPS_USER@$VPS_HOST" "test ! -e '$release' && mkdir -p '$release'"
           rsync -az --delete \
             --exclude=.git --exclude=.github --exclude=node_modules --exclude=.next \
@@ -62,10 +62,10 @@ jobs:
           VPS_SHARED_UPLOADS_PATH: ${{ vars.VPS_SHARED_UPLOADS_PATH }}
           VPS_RELEASES_TO_KEEP: ${{ vars.VPS_RELEASES_TO_KEEP }}
         run: |
-          ssh "$VPS_USER@$VPS_HOST" "VPS_RELEASES_PATH='${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}' VPS_ENV_FILE='${VPS_ENV_FILE:-/home/IMPORTADORA/.env}' VPS_SHARED_UPLOADS_PATH='${VPS_SHARED_UPLOADS_PATH:-/home/IMPORTADORA-shared/uploads}' VPS_RELEASES_TO_KEEP='${VPS_RELEASES_TO_KEEP:-3}' GITHUB_SHA='$GITHUB_SHA' bash -s" <<'REMOTE'
+          ssh "$VPS_USER@$VPS_HOST" "VPS_RELEASES_PATH='${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}' VPS_ENV_FILE='${VPS_ENV_FILE:-/home/IMPORTADORA/.env}' VPS_SHARED_UPLOADS_PATH='${VPS_SHARED_UPLOADS_PATH:-/home/IMPORTADORA-shared/uploads}' VPS_RELEASES_TO_KEEP='${VPS_RELEASES_TO_KEEP:-3}' RELEASE_NAME='github-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}' bash -s" <<'REMOTE'
           set -euo pipefail
           release_root="${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}"
-          release="$release_root/github-${GITHUB_SHA}"
+          release="$release_root/$RELEASE_NAME"
           env_file="${VPS_ENV_FILE:-/home/IMPORTADORA/.env}"
           uploads="${VPS_SHARED_UPLOADS_PATH:-/home/IMPORTADORA-shared/uploads}"
           keep="${VPS_RELEASES_TO_KEEP:-3}"
@@ -76,13 +76,41 @@ jobs:
           mkdir -p "$release/public"
           ln -sfn "$uploads" "$release/public/uploads"
 
+          active_release() { readlink -f "/proc/$(pm2 pid importadora)/cwd"; }
+          previous=$(active_release)
+          test -f "$previous/package.json"
+
           cd "$release"
           npm ci
           npm run build
 
-          pm2 delete importadora || true
-          pm2 start /usr/bin/npm --name importadora --cwd "$release" -- start
+          # Webpack can regenerate this build cache. The server uses .next/standalone.
+          rm -rf -- "$release/.next/cache/webpack"
+          test "$(active_release)" = "$previous"
+
+          start_release() {
+            pm2 start /usr/bin/npm --name importadora --cwd "$1" -- start
+          }
+          restore_previous() {
+            pm2 delete importadora >/dev/null 2>&1 || true
+            start_release "$previous" && pm2 save
+          }
+
+          pm2 delete importadora
+          trap restore_previous ERR
+          start_release "$release"
+          healthy=false
+          for attempt in {1..45}; do
+            if [[ "$(curl -s --max-time 4 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/login)" == 200 ]]; then
+              healthy=true
+              break
+            fi
+            sleep 2
+          done
+          test "$healthy" = true
+          test "$(active_release)" = "$release"
           pm2 save
+          trap - ERR
 
           # Remove only CI-created releases, never manually named releases.
           mapfile -t old_releases < <(find "$release_root" -maxdepth 1 -mindepth 1 -type d -name 'github-*' -printf '%T@ %p\n' | sort -nr | tail -n +$((keep + 1)) | cut -d' ' -f2-)
