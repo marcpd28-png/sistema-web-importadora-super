@@ -58,6 +58,35 @@ test("reply round trip and bridge echo create only one outgoing message", async 
   assert.equal(calls, 1); assert.equal(await prisma.chatMessage.count(), 2);
   assert.equal((await prisma.conversation.findUniqueOrThrow({ where: { id: result.conversationId } })).botEnabled, false);
 });
+test("a Telegram echo without its local id reconciles the pending agent message", async () => {
+  const result = await receiveTelegramEvent(inbound());
+  const localId = `tgout:${randomUUID()}`;
+  await prisma.chatMessage.create({
+    data: {
+      id: localId,
+      conversationId: result.conversationId!,
+      direction: "OUTBOUND",
+      senderType: "AGENT",
+      messageType: "TEXT",
+      content: "Respuesta sin eco local",
+      metadata: { requestId: localId.slice("tgout:".length) },
+      status: "pending",
+    },
+  });
+
+  await receiveTelegramEvent(inbound({
+    eventId: randomUUID(),
+    messageId: 101,
+    sender: "AGENT",
+    content: "Respuesta sin eco local",
+    localMessageId: undefined,
+  }));
+
+  assert.equal(await prisma.chatMessage.count({ where: { conversationId: result.conversationId! } }), 2);
+  const reconciled = await prisma.chatMessage.findUniqueOrThrow({ where: { id: localId } });
+  assert.equal(reconciled.status, "sent");
+  assert.equal(reconciled.externalMessageId, telegramMessageKey("test-linked", "12345", 101));
+});
 test("taking or transferring a Telegram chat does not pause Super Bot before a human sends", async () => {
   const result = await receiveTelegramEvent(inbound());
   const conversationId = result.conversationId!;
