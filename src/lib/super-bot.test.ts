@@ -27,6 +27,15 @@ const generatedCatalogBundle = {
   ],
 };
 
+test("responde una solicitud de WhatsApp sin reabrir el último producto", async () => {
+  const answer = createSuperBotService({ answerShopAssistant: async () => ({ text: "" }) });
+  const reply = await answer({ message: "¿Puedes mandarme tu WhatsApp?", productContextCode: "N2100" });
+  assert.equal(reply.meta?.intent, "whatsapp-contact");
+  assert.match(reply.text, /Kimberlin.*952 778 675/i);
+  assert.match(reply.text, /Leydy.*902 567 545/i);
+  assert.equal(reply.products, undefined);
+});
+
 test("genera un único PDF para cada solicitud de catálogo específico", async () => {
   const requests = [
     "Hola catálogo de parlantes",
