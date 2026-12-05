@@ -318,6 +318,103 @@ test("usa el contexto para responder seguimiento de precio sin mostrar cajón", 
   assert.ok(!containsNormalized(reply.text, "cajón"));
 });
 
+test("limita el contexto de producto a seguimientos reales y no repite la tarjeta en delivery", async () => {
+  const shipping = await answerShopAssistant({
+    message: "¿Hacen envío?",
+    productContextCode: "AGA-100",
+  });
+
+  assert.match(shipping.text, /delivery en Lima/i);
+  assert.match(shipping.text, /distrito o ciudad/i);
+  assert.equal(shipping.products, undefined);
+
+  const lima = await answerShopAssistant({
+    message: "Soy de Lima",
+    productContextCode: "AGA-100",
+    recentMessages: [{ role: "assistant", text: shipping.text }],
+  });
+
+  assert.match(lima.text, /distrito de Lima/i);
+  assert.equal(lima.products, undefined);
+
+  const district = await answerShopAssistant({
+    message: "Comas",
+    productContextCode: "AGA-100",
+    recentMessages: [{ role: "assistant", text: lima.text }],
+  });
+
+  assert.match(district.text, /cobertura y el costo/i);
+  assert.equal(district.products, undefined);
+});
+
+test("una búsqueda nueva descarta el producto de contexto", async () => {
+  const reply = await answerShopAssistant({
+    message: "busco audífonos",
+    productContextCode: "AGA-100",
+  });
+
+  assert.ok(reply.products?.every((product) => product.category === "Auriculares"));
+  assert.ok(!reply.products?.some((product) => product.code === "AGA-100"));
+});
+
+test("resume varias líneas seleccionadas antes de cotizar el pedido", async () => {
+  const first = await answerShopAssistant({ message: "quiero 2 AGA-100" });
+  const second = await answerShopAssistant({
+    message: "también 3 AUD-025",
+    recentMessages: [
+      { role: "user", text: "quiero 2 AGA-100" },
+      { role: "assistant", text: first.text },
+    ],
+  });
+  const reply = await answerShopAssistant({
+    message: "quiero hacer el pedido",
+    recentMessages: [
+      { role: "user", text: "quiero 2 AGA-100" },
+      { role: "assistant", text: first.text },
+      { role: "user", text: "también 3 AUD-025" },
+      { role: "assistant", text: second.text },
+    ],
+  });
+
+  assert.equal(reply.meta?.intent, "multi-product-quote");
+  assert.match(reply.text, /AGA-100/);
+  assert.match(reply.text, /AUD-025/);
+  assert.match(reply.text, /Total estimado/);
+  assert.equal(reply.products, undefined);
+});
+
+test("avisa cuando un producto oculto o agotado coincide con la consulta", async () => {
+  const unavailable: AssistantProductRecord = {
+    ...products[0],
+    id: "agotado-1",
+    code: "AGOT-1",
+    name: "Producto agotado",
+    stockUnits: 0,
+    isVisible: false,
+  };
+  const assistant = createShopAssistantService(createMockRepository({
+    async findProductByCode(code) {
+      return code === "AGOT-1" ? unavailable : null;
+    },
+    async searchVisibleProducts() {
+      return [];
+    },
+    async searchUnavailableProducts() {
+      return [unavailable];
+    },
+  }));
+
+  const byCode = await assistant({ message: "precio AGOT-1" });
+  const byName = await assistant({ message: "producto agotado" });
+
+  for (const reply of [byCode, byName]) {
+    assert.equal(reply.meta?.intent, "product-unavailable");
+    assert.match(reply.text, /se acaba de agotar|no está disponible/i);
+    assert.match(reply.text, /grupo de WhatsApp/i);
+    assert.equal(reply.products, undefined);
+  }
+});
+
 test("devuelve productos similares cuando el usuario lo pide", async () => {
   const reply = await answerShopAssistant({
     message: "tienes algo parecido",

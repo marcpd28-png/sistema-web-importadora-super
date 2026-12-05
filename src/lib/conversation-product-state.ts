@@ -36,6 +36,11 @@ function normalizeQuery(text: string) {
   return productQueryTerms(text).join(" ");
 }
 
+function withoutQuantityPrefix(text: string, quantity: number | null) {
+  if (quantity === null) return text;
+  return text.replace(/\b\d{1,4}\s*(?:(?:unidades?|uds?|piezas?)\s*)?(?=[a-záéíóúñ])/i, " ");
+}
+
 function hasProductIdentity(terms: string[]) {
   return terms.some((term) => /[a-z]/i.test(term));
 }
@@ -44,6 +49,11 @@ function quantityFrom(text: string) {
   // Do not mistake a model/code such as "Clip 5" or "N368" for a quantity.
   const numeric = text.match(/\b(\d{1,4})\s*(?:unidades?|uds?|piezas?)\b/i);
   if (numeric) return Number(numeric[1]);
+  // A product code may follow a bare leading quantity: “quiero 2 AGA-100”.
+  // Only accept a number followed by a word so a standalone model suffix is
+  // never reclassified as a quantity.
+  const beforeProduct = text.match(/\b(\d{1,4})\s+(?!(?:soles?|pen)\b)(?=[a-záéíóúñ])/i);
+  if (beforeProduct) return Number(beforeProduct[1]);
   const words: Record<string, number> = {
     un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5,
     seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
@@ -101,13 +111,17 @@ export function deriveConversationProductState(
     }
 
     for (const [clauseIndex, clause] of clauses.entries()) {
-      const terms = productQueryTerms(clause);
-      if (!hasProductIdentity(terms)) continue;
-      const query = normalizeQuery(clause);
+      const rawTerms = productQueryTerms(clause);
+      if (!hasProductIdentity(rawTerms)) continue;
       const quantity = quantityFrom(clause) ?? (clauseIndex > 0 ? firstQuantity : null);
+      const query = normalizeQuery(withoutQuantityPrefix(clause, quantity));
+      const terms = productQueryTerms(query);
       // A purchase verb plus a model/code/quantity selects a concrete item.
       // A broad "quiero parlantes" remains a discovery search.
-      const selected = purchase && (quantity !== null || terms.some((term) => /\d/.test(term)));
+      // In a multi-item order customers often omit “quiero” on the second
+      // line: “quiero 2 parlantes y también 3 audífonos”. A quantity or code
+      // after “también” is still an explicit selection, not a fresh browse.
+      const selected = (purchase || isAdditional) && (quantity !== null || terms.some((term) => /\d/.test(term)));
       const line: ConversationProductLine = {
         id: `line-${nextId++}`,
         query,

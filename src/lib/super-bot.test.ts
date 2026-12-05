@@ -35,6 +35,19 @@ const referenceProducts = Array.from({ length: 4 }, (_, index) => ({
   availabilityLabel: "Disponible", stockUnits: 10, unitsPerBox: null,
 }));
 
+test("responde una solicitud de WhatsApp sin reabrir el último producto", async () => {
+  const answer = createSuperBotService({
+    answerShopAssistant: async () => ({ text: "" }),
+  });
+
+  const reply = await answer({ message: "¿Puedes mandarme tu WhatsApp?", productContextCode: "N2100" });
+
+  assert.equal(reply.meta?.intent, "whatsapp-contact");
+  assert.match(reply.text, /Kimberlin.*952 778 675/i);
+  assert.match(reply.text, /Leydy.*902 567 545/i);
+  assert.equal(reply.products, undefined);
+});
+
 test("un catálogo específico entrega tres referencias y el enlace filtrado, no un PDF automático", async () => {
   const requests = [
     "Hola catálogo de parlantes",

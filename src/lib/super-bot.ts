@@ -375,6 +375,13 @@ function serviceReply(message: string, messengerUrl: string): ShopAssistantReply
     return paymentAndAdvisorReply(messengerUrl);
   }
 
+  if (hasAnyIntent(text, ["whatsapp", "wsp", "wasap", "whatsap"])) {
+    return {
+      text: "Para atención por WhatsApp: Kimberlin (mayor y cajón) 952 778 675; Leydy (ventas por unidad) 902 567 545.",
+      meta: { intent: "whatsapp-contact", usedOllama: false },
+    };
+  }
+
   if (hasAnyIntent(text, ["asesor", "asesora", "humano", "persona", "representante", "vendedor", "vendedora"])) {
     return {
       text: "Claro. Un asesor puede continuar contigo por Messenger.",

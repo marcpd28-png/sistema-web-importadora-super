@@ -173,6 +173,8 @@ const GIFT_SEARCH_SEEDS = [
   "iluminacion",
 ];
 
+const WHATSAPP_RESTOCK_GROUP_URL = "https://chat.whatsapp.com/DzC3uepgwGE5vrdMtDpPpF";
+
 export type AssistantProductRecord = {
   id: string;
   slug: string;
@@ -228,6 +230,9 @@ export type ShopAssistantRepository = {
   }>;
   findProductByCode: (code: string) => Promise<AssistantProductRecord | null>;
   searchVisibleProducts: (query: string) => Promise<AssistantProductRecord[]>;
+  /** Exact catalog matches that currently cannot be sold because they are
+   * hidden, out of stock, or lack a valid price. Never use these as cards. */
+  searchUnavailableProducts?: (query: string) => Promise<AssistantProductRecord[]>;
   inferProductSearch?: (query: string) => Promise<CatalogSearchInference>;
   getFeaturedProducts: () => Promise<AssistantProductRecord[]>;
   getCategoryProducts: (categoryId: string) => Promise<AssistantProductRecord[]>;
@@ -747,6 +752,47 @@ function getEffectivePrice(product: AssistantProductRecord, quantity: number | n
   return unitPrice;
 }
 
+function unavailableProductReply(
+  product: AssistantProductRecord,
+  messengerUrl: string,
+): ShopAssistantReply {
+  return {
+    text: `${product.name} (${product.code}) se acaba de agotar o no está disponible por el momento. Un asesor puede anotarte para avisarte cuando vuelva a llegar. También puedes unirte a nuestro grupo de WhatsApp para enterarte de las reposiciones: ${WHATSAPP_RESTOCK_GROUP_URL}`,
+    quickActions: buildQuickActions([
+      { label: "Unirme al grupo WhatsApp", href: WHATSAPP_RESTOCK_GROUP_URL, accent: true },
+      { label: "Hablar con un asesor", href: messengerUrl },
+    ]),
+    meta: { intent: "product-unavailable", usedOllama: false },
+  };
+}
+
+function multiProductQuoteReply(
+  lines: Array<{ product: AssistantProductRecord; quantity: number }>,
+  currencySymbol: string,
+  messengerUrl: string,
+): ShopAssistantReply {
+  const calculated = lines.map(({ product, quantity }) => {
+    const unitPrice = getEffectivePrice(product, quantity);
+    return { product, quantity, unitPrice, total: unitPrice * quantity };
+  });
+  const total = calculated.reduce((sum, line) => sum + line.total, 0);
+  const detail = calculated.map(({ product, quantity, unitPrice, total: lineTotal }, index) => {
+    const tier = product.wholesalePrice !== null && quantity >= product.wholesaleMinQty
+      ? "mayorista"
+      : "unitario";
+    return `${index + 1}. ${product.name} (${product.code}) — ${quantity} unidad${quantity === 1 ? "" : "es"} a ${formatCurrency(unitPrice, currencySymbol)} c/u (${tier}). Subtotal: ${formatCurrency(lineTotal, currencySymbol)}.`;
+  });
+
+  return {
+    text: `🛒 Resumen referencial de tu pedido:\n${detail.join("\n")}\n\nTotal estimado: ${formatCurrency(total, currencySymbol)}. El stock, la entrega y el pago se confirman antes de cerrar el pedido.`,
+    quickActions: buildQuickActions([
+      { label: "Cotizar con un asesor", href: messengerUrl, accent: true },
+      { label: "Abrir carrito", href: "/?drawer=cart" },
+    ]),
+    meta: { intent: "multi-product-quote", usedOllama: false },
+  };
+}
+
 function getSalesReason(
   product: AssistantProductRecord,
   input: {
@@ -907,6 +953,70 @@ function rejectsProductContext(message: string) {
   return /^(?:no\b|nope\b|negativo\b|ningun[oa]?\b|no es\b|otro\b|otra\b)/.test(
     normalizeAssistantText(message),
   );
+}
+
+// A card is a useful reference only while the customer is clearly talking
+// about that same item. Keeping it for every later turn turns a prior product
+// into an answer to unrelated questions such as delivery, district or contact.
+const PRODUCT_CONTEXT_FOLLOW_UP_TERMS = new Set([
+  "mayor",
+  "mayorista",
+  "precio",
+  "precios",
+  "stock",
+  "disponible",
+  "disponibilidad",
+  "garantia",
+  "garantias",
+  "similar",
+  "parecido",
+  "parecida",
+  "alternativa",
+  "alternativas",
+  "barato",
+  "barata",
+  "economico",
+  "economica",
+]);
+
+function isProductContextFollowUp(message: string) {
+  const normalized = normalizeAssistantText(message);
+  if (!normalized || rejectsProductContext(message) || extractProductCode(message)) return false;
+
+  // Operational questions are never product-detail follow-ups. They can be
+  // answered by the delivery, order or contact paths without showing a card
+  // again.
+  const isOperationalQuestion = /\b(?:envio|envios|delivery|entrega|despacho|provincia|agencia|distrito|whatsapp|wsp|contacto|asesor|pedido|pago)\b/.test(normalized);
+  if (isOperationalQuestion) {
+    return false;
+  }
+
+  if (extractQuantity(message) !== null) return true;
+  if (/^(?:si|claro|dale|ok|okay|de acuerdo)$/.test(normalized)) return true;
+
+  const isExplicitFollowUp = /\b(?:por mayor|mayorista|precio|cuanto cuesta|stock|disponib\w*|garantia\w*|similar\w*|parecid\w*|alternativ\w*|barat\w*|econom\w*)/.test(normalized);
+  if (!isExplicitFollowUp) return false;
+
+  // "¿Tienes algo parecido?" keeps the card context, while "¿Tienes algo
+  // parecido a unos audífonos?" starts a new search.
+  return productQueryTerms(removeBudgetText(message))
+    .every((term) => PRODUCT_CONTEXT_FOLLOW_UP_TERMS.has(term));
+}
+
+function lastAssistantMessage(messages: Array<{ role: "assistant" | "user"; text: string }> | undefined) {
+  for (const message of [...(messages ?? [])].reverse()) {
+    if (message.role === "assistant" && message.text.trim()) return normalizeAssistantText(message.text);
+  }
+  return "";
+}
+
+function isAwaitingDeliveryLocation(messages: Array<{ role: "assistant" | "user"; text: string }> | undefined) {
+  const lastReply = lastAssistantMessage(messages);
+  return /\b(?:indica|indicame|dime)\b.*\b(?:distrito|ciudad)\b/.test(lastReply);
+}
+
+function isLimaLocationReply(message: string) {
+  return /\b(?:lima|soy de lima|vivo en lima)\b/.test(normalizeAssistantText(message));
 }
 
 function shouldUseConversationContext(message: string, recentConversation: string) {
@@ -1158,6 +1268,17 @@ function createRealRepository(): ShopAssistantRepository {
         .sort((left, right) => scoreAssistantProduct(right, resolvedQuery) - scoreAssistantProduct(left, resolvedQuery));
     },
 
+    async searchUnavailableProducts(query) {
+      const { unavailableIds, query: resolvedQuery } = await searchCatalogIdentity(query, MAX_SEARCH_CANDIDATES);
+      if (!unavailableIds.length) return [];
+      const products = await prisma.product.findMany({
+        where: { id: { in: unavailableIds } },
+        select: ASSISTANT_PRODUCT_SELECT,
+      });
+      return products.filter(product => matchesProductQuery(product, resolvedQuery))
+        .sort((left, right) => scoreAssistantProduct(right, resolvedQuery) - scoreAssistantProduct(left, resolvedQuery));
+    },
+
     async getFeaturedProducts() {
       return prisma.product.findMany({
         where: {
@@ -1240,13 +1361,27 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
         candidate.stockUnits > 0 && Number(candidate.unitPrice) > 0 && candidate.isVisible !== false && matchesProductQuery(candidate, line.query),
       );
       return product
-        ? { lineId: line.id, code: product.code, name: product.name, brand: product.brand, category: product.category }
+        ? {
+          lineId: line.id,
+          code: product.code,
+          name: product.name,
+          brand: product.brand,
+          category: product.category,
+          quantity: line.quantity,
+          product,
+        }
         : null;
     }));
     const conversationState = reconcileConversationProductSelections(
       rawConversationState,
       resolvedSelections.filter((selection): selection is NonNullable<typeof selection> => Boolean(selection)),
     );
+    const selectedQuoteLines = resolvedSelections
+      .filter((selection): selection is NonNullable<typeof selection> => Boolean(selection))
+      .map((selection) => ({
+        product: selection.product,
+        quantity: selection.quantity ?? 1,
+      }));
     const activeProductLine = conversationState.activeLineId
       ? conversationState.lines.find((line) => line.id === conversationState.activeLineId) ?? null
       : null;
@@ -1325,7 +1460,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
       normalized,
     );
     const code = extractProductCode(trimmedMessage) ??
-      (rejectsProductContext(trimmedMessage) ? null : input.productContextCode) ??
+      (isProductContextFollowUp(trimmedMessage) ? input.productContextCode : null) ??
       null;
     const budget = extractBudget(trimmedMessage);
     // Quantity belongs to the focused purchase line. A prior "tres Clip 5"
@@ -1340,6 +1475,34 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
       budget === null &&
       quantity === null;
     const allowSensitiveProducts = isAdultIntent(assistantScope);
+
+    // Delivery is a short, bounded conversational flow. The location answer
+    // must not be treated as a new product query nor resurrect the last card.
+    if (isAwaitingDeliveryLocation(input.recentMessages)) {
+      return {
+        text: isLimaLocationReply(trimmedMessage)
+          ? "Perfecto. Indícame el distrito de Lima para que un asesor confirme la cobertura y el costo de delivery."
+          : "Gracias. Un asesor confirmará la cobertura y el costo de delivery para tu zona antes del pago.",
+        quickActions: buildQuickActions([
+          { label: "Hablar con un asesor", href: baseData.settings.messengerUrl, accent: true },
+        ]),
+        meta: { intent: "shipping", usedOllama: false },
+      };
+    }
+
+    if (
+      deliveryRequested &&
+      !productSearchTerms &&
+      !/\b(?:pedido|pedidos|comprar|compra|cotizacion|cotizar)\b/.test(normalized)
+    ) {
+      return {
+        text: "Hacemos delivery en Lima y envíos a todo el Perú. Indícame el distrito o ciudad para que un asesor confirme la cobertura y el costo antes del pago.",
+        quickActions: buildQuickActions([
+          { label: "Hablar con un asesor", href: baseData.settings.messengerUrl, accent: true },
+        ]),
+        meta: { intent: "shipping", usedOllama: false },
+      };
+    }
     const contextProduct = code ? await repository.findProductByCode(code) : null;
     const productSearchInference =
       !code && !budget && !quantity && searchTerms && repository.inferProductSearch
@@ -1443,6 +1606,27 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
           "¿Cómo hago mi pedido?",
         ],
       };
+    }
+
+    const wantsOrderSummary = /\b(?:hacer(?:\s+el)?\s+pedido|hacer(?:\s+una)?\s+cotizacion|cotizar|cotizacion|resumen(?:\s+del)?\s+pedido|quiero\s+pedir)\b/.test(normalized);
+    if (wantsOrderSummary && selectedQuoteLines.length > 1) {
+      const unavailable = selectedQuoteLines.find(({ product }) =>
+        product.isVisible === false || product.stockUnits <= 0 || Number(product.unitPrice) <= 0,
+      );
+      if (unavailable) return unavailableProductReply(unavailable.product, baseData.settings.messengerUrl);
+
+      const mergedLines = Array.from(selectedQuoteLines.reduce((byCode, line) => {
+        const existing = byCode.get(line.product.code);
+        if (existing) existing.quantity += line.quantity;
+        else byCode.set(line.product.code, { ...line });
+        return byCode;
+      }, new Map<string, { product: AssistantProductRecord; quantity: number }>()).values());
+
+      return multiProductQuoteReply(
+        mergedLines,
+        baseData.settings.currencySymbol,
+        baseData.settings.messengerUrl,
+      );
     }
 
     if (wantsSupport) {
@@ -1710,22 +1894,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
 
     if (contextProduct) {
       if (contextProduct.isVisible === false || contextProduct.stockUnits <= 0) {
-        return {
-          text:
-            `${contextProduct.name} (${contextProduct.code}) existe en el ERP, pero ahora no está visible en la tienda porque no tiene stock disponible.` +
-            " Si quieres, puedo ayudarte a buscar una alternativa visible o confirmarlo con un asesor.",
-          contextProductCode: contextProduct.code,
-          quickActions: buildQuickActions([
-            { label: "Buscar alternativas", href: `/?q=${encodeURIComponent(contextProduct.code)}`, accent: true },
-            { label: "Messenger", href: baseData.settings.messengerUrl },
-            { label: "Ver ofertas", href: "/?featured=1" },
-          ]),
-          suggestedPrompts: [
-            "Busca algo similar",
-            "Muéstrame ofertas",
-            "¿Cómo cotizo mi pedido?",
-          ],
-        };
+        return unavailableProductReply(contextProduct, baseData.settings.messengerUrl);
       }
 
       const stockWarning =
@@ -1762,6 +1931,13 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
         await repository.searchVisibleProducts(resolvedSearchTerms),
         allowSensitiveProducts,
       );
+      if (!matchedProducts.length && repository.searchUnavailableProducts) {
+        const unavailable = filterSensitiveProducts(
+          await repository.searchUnavailableProducts(resolvedSearchTerms),
+          allowSensitiveProducts,
+        )[0];
+        if (unavailable) return unavailableProductReply(unavailable, baseData.settings.messengerUrl);
+      }
       // The customer explicitly asked for another page. Never repeat cards
       // whose images the channel has already delivered. `shownProductCodes`
       // is authoritative; caption matching preserves behavior for a bridge
