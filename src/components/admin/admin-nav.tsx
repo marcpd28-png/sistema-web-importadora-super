@@ -30,6 +30,7 @@ import type { AdminNavBadges } from "@/lib/admin";
 import { cn } from "@/lib/utils";
 import { getAdminViewportBounds } from "@/lib/admin-viewport";
 import { useAdminMobile } from "./use-admin-mobile";
+import { useUnreadCount } from "./messages/use-unread-count";
 
 type AdminNavLink = {
   href?: string;
@@ -103,6 +104,7 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
   const pathname = usePathname();
   const router = useRouter();
   const mobile = useAdminMobile();
+  const unread = useUnreadCount(canAccessMessaging);
   const [search, setSearch] = useState("");
   const [mobileSection, setMobileSection] = useState<string | null>(null);
   const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -207,7 +209,8 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
                   isLink &&
                   (pathname === link.href ||
                     (!link.exact && link.href !== "/admin" && link.href !== "/" && pathname.startsWith(`${link.href}/`)));
-                const badgeCount = link.badgeKey && badges ? badges[link.badgeKey] : 0;
+                const messageCenter = link.href === "/admin/mensajes";
+                const badgeCount = messageCenter ? unread : link.badgeKey && badges ? badges[link.badgeKey] : 0;
 
                 if (link.kind === "action") {
                   return (
@@ -237,7 +240,7 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
                     )}
                     href={link.href}
                     aria-current={isActive ? "page" : undefined}
-                    aria-label={link.label}
+                    aria-label={messageCenter && unread ? `${link.label}, ${unread} sin leer` : link.label}
                     onFocus={event => { handlePrefetch(link.href); showTooltip(event.currentTarget, link.label); }}
                     onMouseEnter={event => { handlePrefetch(link.href); showTooltip(event.currentTarget, link.label); }}
                     onMouseLeave={() => setTooltip(null)}
