@@ -143,6 +143,31 @@ export function parseSecurityCameraPurchaseCatalogRequest(content: string): Cata
   };
 }
 
+/**
+ * Treat requests for companion/AI robots as a catalogue family, even when a
+ * customer asks for a price rather than using the word “catálogo”.  “IA” is a
+ * capability, not a reliable ERP search term; retaining it in the query made
+ * a real robot such as EMO disappear from the visual product response.
+ *
+ * This deliberately requires either the AI wording or a companion robot
+ * model. A generic request for a robot vacuum keeps the normal single-product
+ * search flow.
+ */
+export function parseAiRobotCatalogRequest(content: string): CatalogRequest | null {
+  const words = normalizeProductQuery(content).split(/\s+/).filter(Boolean);
+  const mentionsRobot = words.some((word) => /^(?:robot|robots)$/.test(word));
+  const mentionsCompanionModel = words.some((word) => /^(?:emo|eilike?|loona|aibi)$/.test(word));
+  const mentionsAi = words.some((word) => /^(?:ia|ai|inteligente|inteligentes|companion|companero|companera)$/.test(word));
+
+  if (!(mentionsCompanionModel || (mentionsRobot && mentionsAi))) return null;
+
+  return {
+    terms: ["robot"],
+    slug: "robots-ia",
+    title: "CATÁLOGO DE ROBOTS CON IA",
+  };
+}
+
 function catalogScope(content: string): string | null {
   const scope = getCatalogRequestScope(content);
   if (scope === null) return null;

@@ -10,6 +10,7 @@ import {
   isCatalogImagePlaceholder,
   isProjectorCatalogRequest,
   loadCatalogImagesStrict,
+  parseAiRobotCatalogRequest,
   parseCatalogRequest,
   parseSecurityCameraPurchaseCatalogRequest,
   prepareCatalogImage,
@@ -59,6 +60,16 @@ test("reconoce una compra plural de cámaras de seguridad como catálogo dedicad
   assert.equal(parseSecurityCameraPurchaseCatalogRequest("Quisiera adquirir una cámara de seguridad"), null);
   assert.equal(parseSecurityCameraPurchaseCatalogRequest("¿Instalan cámaras de seguridad?"), null);
   assert.equal(parseSecurityCameraPurchaseCatalogRequest("Quisiera adquirir cámaras para fotos"), null);
+});
+
+test("reconoce robots con IA y modelos de compañía como una familia visual", () => {
+  assert.deepEqual(parseAiRobotCatalogRequest("Precios de sus robots con IA como el EMO"), {
+    terms: ["robot"],
+    slug: "robots-ia",
+    title: "CATÁLOGO DE ROBOTS CON IA",
+  });
+  assert.deepEqual(parseAiRobotCatalogRequest("¿Tienen robot inteligente EMO?" )?.terms, ["robot"]);
+  assert.equal(parseAiRobotCatalogRequest("Precio de robot vacuum"), null);
 });
 
 test("ordena el catálogo amplio de ventiladores por tipo de producto", () => {

@@ -4,6 +4,7 @@ import {
   CatalogPdfProductCoverageError,
   CatalogPdfSizeLimitError,
   generateCatalogPdfBundle,
+  parseAiRobotCatalogRequest,
   parseCatalogRequest,
   parseSecurityCameraPurchaseCatalogRequest,
   type CatalogRequest,
@@ -301,7 +302,9 @@ function confirmedCatalogRequest(input: SuperBotInput) {
   if (!wasOffered) return null;
   for (const message of [...(input.recentMessages ?? [])].reverse()) {
     if (message.role !== "user") continue;
-    const request = parseCatalogRequest(message.text) ?? parseSecurityCameraPurchaseCatalogRequest(message.text);
+    const request = parseCatalogRequest(message.text)
+      ?? parseAiRobotCatalogRequest(message.text)
+      ?? parseSecurityCameraPurchaseCatalogRequest(message.text);
     if (request) return request;
   }
   return null;
@@ -531,6 +534,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     // It returns a manifest-checked complete bundle; the bridge delivers each
     // part idempotently and never selects just the first document.
     const catalogRequest = parseCatalogRequest(input.message)
+      ?? parseAiRobotCatalogRequest(input.message)
       ?? parseSecurityCameraPurchaseCatalogRequest(input.message);
     const requestedPdf = confirmedCatalogRequest(input);
     if (requestedPdf) {

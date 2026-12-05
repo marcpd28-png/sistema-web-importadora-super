@@ -117,6 +117,24 @@ test("un pedido de cámaras de seguridad también comienza con catálogo guiado"
   assert.match(reply.text, /q=camaras(?:\+|%20)seguridad/);
 });
 
+test("una consulta de robots con IA como EMO entrega el catálogo visual de robots", async () => {
+  let receivedQuery = "";
+  const answer = createSuperBotService({
+    answerShopAssistant: async (input) => {
+      receivedQuery = input.message;
+      return { text: "Tenemos 6 productos en stock.", products: referenceProducts };
+    },
+  });
+
+  const reply = await answer({ message: "Precios de sus robots con IA como el EMO" });
+
+  assert.equal(receivedQuery, "robot");
+  assert.equal(reply.meta?.intent, "catalog-discovery");
+  assert.equal(reply.products?.length, 3);
+  assert.match(reply.text, /productos de Robot disponibles/i);
+  assert.match(reply.text, /¿Deseas que te envíe el catálogo completo en PDF\?/);
+});
+
 test("no entrega un catálogo parcial cuando el PDF confirmado no cabe", async () => {
   const answer = createSuperBotService({
     generateCatalogPdf: async () => {
