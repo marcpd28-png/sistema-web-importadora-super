@@ -2,7 +2,10 @@ import { useId, useState, type UIEvent } from "react";
 import type { Conversation, ConversationState, Channel } from "@/types/messages";
 import { ConversationItem } from "./ConversationItem";
 import { CalendarDays, CheckSquare, Hash, Phone, RotateCw, Search, SlidersHorizontal, UserRound, X } from "lucide-react";
-import { UNASSIGNED_ADVISOR_FILTER } from "@/lib/messages-service";
+
+// This must remain client-safe: importing the message service here would pull
+// server-only channel adapters (and node:crypto) into the browser bundle.
+const UNASSIGNED_ADVISOR_FILTER = "__unassigned__";
 
 export type ConversationFilters = {
   channel: Channel | "";
