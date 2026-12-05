@@ -66,6 +66,11 @@ export class SocialInboxError extends Error {
 const SOCIAL_REPLY_DEDUPLICATION_MS = 10_000;
 const SOCIAL_REPLY_PENDING_MS = 30_000;
 const SOCIAL_ECHO_FALLBACK_MS = 15_000;
+// ChatbotX can assign a new source id when it promotes its immediate API
+// acknowledgement into Messenger's webhook echo.  Distinct source ids are
+// usually authoritative, except for this exact near-simultaneous API/user
+// pair; keep that exception much tighter than the missing-id fallback.
+const SOCIAL_ECHO_DISTINCT_SOURCE_MAX_MS = 1_000;
 const SOCIAL_PROFILE_REFRESH_SUCCESS_COOLDOWN_MS = 30 * 60_000;
 const SOCIAL_PROFILE_REFRESH_UNAVAILABLE_COOLDOWN_MS = 5 * 60_000;
 const SOCIAL_PROFILE_REFRESH_FAILURE_COOLDOWN_MS = 30_000;
@@ -328,8 +333,8 @@ function attachmentFingerprint(message: SocialMessage) {
 function isUnidentifiedProviderEcho(first: SocialMessage, second: SocialMessage) {
   // sourceId is the authoritative key. This fallback is deliberately narrow:
   // it handles only the API acknowledgement + webhook echo shape observed for
-  // outgoing messages when one row lacks that provider identifier.
-  if (first.sourceId && second.sourceId) return false;
+  // outgoing messages when an acknowledgement is missing or rewrites its
+  // provider identifier.
   if (first.contactInboxId !== second.contactInboxId) return false;
   if (first.messageType.toLowerCase() !== "outgoing" || second.messageType.toLowerCase() !== "outgoing") return false;
   if (compactText(first.text || "") !== compactText(second.text || "")) return false;
@@ -340,7 +345,15 @@ function isUnidentifiedProviderEcho(first: SocialMessage, second: SocialMessage)
 
   const firstAt = Date.parse(first.createdAt);
   const secondAt = Date.parse(second.createdAt);
-  return Number.isFinite(firstAt) && Number.isFinite(secondAt) && Math.abs(firstAt - secondAt) <= SOCIAL_ECHO_FALLBACK_MS;
+  if (!Number.isFinite(firstAt) || !Number.isFinite(secondAt)) return false;
+
+  const elapsed = Math.abs(firstAt - secondAt);
+  if (!first.sourceId || !second.sourceId) return elapsed <= SOCIAL_ECHO_FALLBACK_MS;
+
+  // The provider supplied two different source ids, so do not collapse an
+  // ordinary repeated reply. The exact same-second API acknowledgement and
+  // webhook echo shown by Messenger is the sole supported exception.
+  return elapsed <= SOCIAL_ECHO_DISTINCT_SOURCE_MAX_MS;
 }
 
 export function dedupeSocialMessages(messages: SocialMessage[]) {

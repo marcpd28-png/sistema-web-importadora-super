@@ -391,6 +391,30 @@ test("A provider echo or repeated request cannot create two visible social repli
     ]);
     assert.deepEqual(missingSourceId.map(message => message.id), ["webhook-echo"]);
 
+    const rewrittenSourceId = dedupeSocialMessages([
+      {
+        id: "api-source", sourceId: "local-api-message", senderType: "api", contactInboxId: "inbox-1", messageType: "outgoing",
+        text: "respuesta única", createdAt: "2026-12-05T19:13:04.000Z", deletedAt: null, sendError: null,
+      },
+      {
+        id: "messenger-source", sourceId: "facebook-echo-message", senderType: "user", contactInboxId: "inbox-1", messageType: "outgoing",
+        text: "respuesta única", createdAt: "2026-12-05T19:13:04.000Z", deletedAt: null, sendError: null,
+      },
+    ]);
+    assert.deepEqual(rewrittenSourceId.map(message => message.id), ["messenger-source"]);
+
+    const distinctReplies = dedupeSocialMessages([
+      {
+        id: "first-reply", sourceId: "facebook-one", senderType: "api", contactInboxId: "inbox-1", messageType: "outgoing",
+        text: "respuesta única", createdAt: "2026-12-05T19:13:04.000Z", deletedAt: null, sendError: null,
+      },
+      {
+        id: "second-reply", sourceId: "facebook-two", senderType: "user", contactInboxId: "inbox-1", messageType: "outgoing",
+        text: "respuesta única", createdAt: "2026-12-05T19:13:06.000Z", deletedAt: null, sendError: null,
+      },
+    ]);
+    assert.deepEqual(distinctReplies.map(message => message.id), ["first-reply", "second-reply"]);
+
     const repeatedCustomerMessages = dedupeSocialMessages([
       {
         id: "customer-one", sourceId: null, senderType: "user", contactInboxId: "inbox-1", messageType: "incoming",
