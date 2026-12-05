@@ -60,6 +60,10 @@ export const getConversationsSchema = z.object({
   includeSimulated: optionalBoolean,
   unreadOnly: optionalBoolean,
   botEnabled: optionalBoolean,
+  // Owners may scope the inbox to one advisor (or the unassigned queue).
+  // Routes decide whether the current role is allowed to pass this filter.
+  assignedUserId: z.string().trim().min(1).max(191).optional(),
+  includeTotal: optionalBoolean.default(true),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(60).default(20),
 });
@@ -124,6 +128,8 @@ type DateRange = Prisma.DateTimeFilter<"ChatMessage">;
 export function normalizeMessagePhone(value: string | null | undefined) {
   return normalizePhoneNumber(value);
 }
+
+export const UNASSIGNED_ADVISOR_FILTER = "__unassigned__";
 
 function dateOnlyStart(value: string) {
   return new Date(`${value}${LIMA_DATE_SUFFIX}`);
@@ -239,6 +245,8 @@ export async function getConversations(
     includeSimulated,
     unreadOnly,
     botEnabled,
+    assignedUserId,
+    includeTotal,
     page,
     limit,
   } = input;
@@ -305,10 +313,19 @@ export async function getConversations(
     where.botEnabled = botEnabled;
   }
 
+  if (assignedUserId === UNASSIGNED_ADVISOR_FILTER) {
+    where.assignedUserId = null;
+  } else if (assignedUserId) {
+    where.assignedUserId = assignedUserId;
+  }
+
   const skip = (page - 1) * limit;
 
-  const [total, conversations] = await Promise.all([
-    prisma.conversation.count({ where }),
+  // Background refreshes need the first page only. Avoiding count(*) on each
+  // poll removes a full second query from every open inbox without changing
+  // the initial pagination contract.
+  const [total, fetchedConversations] = await Promise.all([
+    includeTotal ? prisma.conversation.count({ where }) : Promise.resolve(null),
     prisma.conversation.findMany({
       where,
       include: {
@@ -329,19 +346,26 @@ export async function getConversations(
       },
       orderBy: { lastMessageAt: "desc" },
       skip,
-      take: limit,
+      take: includeTotal ? limit : limit + 1,
     }),
   ]);
+
+  const hasMore = includeTotal
+    ? skip + fetchedConversations.length < (total ?? 0)
+    : fetchedConversations.length > limit;
+  const conversations = hasMore && !includeTotal
+    ? fetchedConversations.slice(0, limit)
+    : fetchedConversations;
 
   return {
     items: conversations.map(({ messages, ...conversation }) => ({
       ...conversation,
       lastMessage: messages[0] ?? null,
     })),
-    total,
+    total: total ?? undefined,
     page,
-    totalPages: Math.ceil(total / limit),
-    hasMore: skip + conversations.length < total,
+    totalPages: total === null ? undefined : Math.ceil(total / limit),
+    hasMore,
   };
 }
 
@@ -488,6 +512,77 @@ export async function transferConversation(
   }
 
   return requireCustomerConversation(await assignmentConversation(id));
+}
+
+/**
+ * Transfer a deliberate selection as one all-or-nothing operation. Advisors
+ * can only hand off chats they currently own; messaging owners can rebalance
+ * any customer chat. Conditional writes preserve that rule if another user
+ * changes an assignment while the selection dialog is open.
+ */
+export async function transferConversations(
+  ids: string[],
+  targetAdvisorId: string,
+  actor: { id: string; isMessagingOwner: boolean },
+) {
+  const uniqueIds = [...new Set(ids)];
+  if (!uniqueIds.length) {
+    throw new ConversationAssignmentError("Selecciona al menos una conversación.", 409);
+  }
+
+  const target = await prisma.user.findUnique({
+    where: { id: targetAdvisorId },
+    select: { id: true, role: true },
+  });
+  if (target?.role !== "ASESOR") {
+    throw new ConversationAssignmentError("Selecciona un asesor válido.", 409);
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const conversations = await tx.conversation.findMany({
+      where: { id: { in: uniqueIds } },
+      include: { contact: { select: { externalId: true } } },
+    });
+    if (conversations.length !== uniqueIds.length) {
+      throw new ConversationAssignmentError("Una o más conversaciones ya no están disponibles.");
+    }
+    if (conversations.some((conversation) => conversation.contact.externalId?.startsWith("SIMULATOR:"))) {
+      throw new ConversationAssignmentError("Las conversaciones de simulación no se pueden derivar.");
+    }
+    if (conversations.some((conversation) => !canTransferConversation({
+      assignedUserId: conversation.assignedUserId,
+      actorId: actor.id,
+      isMessagingOwner: actor.isMessagingOwner,
+    }))) {
+      throw new ConversationAssignmentError("Solo puedes derivar conversaciones asignadas a ti.");
+    }
+
+    const eligibility = actor.isMessagingOwner
+      ? { id: { in: uniqueIds } }
+      : { id: { in: uniqueIds }, assignedUserId: actor.id };
+    const result = await tx.conversation.updateMany({
+      where: {
+        ...eligibility,
+        messages: {
+          none: {
+            direction: "OUTBOUND",
+            senderType: "AGENT",
+            status: { in: ["pending", "sending"] },
+          },
+        },
+      },
+      data: {
+        assignedUserId: targetAdvisorId,
+        unreadCount: 1,
+        lastReadAt: null,
+      },
+    });
+    if (result.count !== uniqueIds.length) {
+      throw new ConversationAssignmentError("Una conversación cambió o tiene un mensaje en envío. Actualiza la bandeja.", 409);
+    }
+
+    return { transferredIds: uniqueIds, advisorId: targetAdvisorId };
+  });
 }
 
 export async function getConversationMessages(input: GetConversationMessagesInput) {

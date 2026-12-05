@@ -1,7 +1,8 @@
 import { useId, useState, type UIEvent } from "react";
 import type { Conversation, ConversationState, Channel } from "@/types/messages";
 import { ConversationItem } from "./ConversationItem";
-import { CalendarDays, Hash, Phone, RotateCw, Search, SlidersHorizontal } from "lucide-react";
+import { CalendarDays, CheckSquare, Hash, Phone, RotateCw, Search, SlidersHorizontal, UserRound, X } from "lucide-react";
+import { UNASSIGNED_ADVISOR_FILTER } from "@/lib/messages-service";
 
 export type ConversationFilters = {
   channel: Channel | "";
@@ -11,20 +12,30 @@ export type ConversationFilters = {
   q: string;
   search: string;
   status: ConversationState | "";
+  assignedUserId: string;
   unreadOnly: boolean;
 };
 
+type AdvisorTarget = { id: string; name: string };
+
 interface Props {
   activeId?: string;
+  advisorTargets?: AdvisorTarget[];
+  canBulkTransfer?: boolean;
+  canViewAdvisorInbox?: boolean;
   conversations: Conversation[];
   filters: ConversationFilters;
   hasMore: boolean;
   loading: boolean;
   loadingMore: boolean;
   onFiltersChange: (filters: Partial<ConversationFilters>) => void;
+  onBulkTransfer?: (advisorId: string) => void;
+  onClearSelection?: () => void;
   onLoadMore: () => void;
   onRefresh: () => void;
   onSelect: (id: string) => void;
+  onToggleSelected?: (id: string) => void;
+  selectedIds?: string[];
   total: number;
 }
 
@@ -49,21 +60,36 @@ function getActiveFilter(filters: ConversationFilters) {
 
 export function ConversationList({
   activeId,
+  advisorTargets = [],
+  canBulkTransfer = false,
+  canViewAdvisorInbox = false,
   conversations,
   filters,
   hasMore,
   loading,
   loadingMore,
   onFiltersChange,
+  onBulkTransfer,
+  onClearSelection,
   onLoadMore,
   onRefresh,
   onSelect,
+  onToggleSelected,
+  selectedIds = [],
   total,
 }: Props) {
   const activeFilter = getActiveFilter(filters);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [bulkAdvisorId, setBulkAdvisorId] = useState("");
   const filtersId = useId();
   const extraFilterCount = [filters.phone, filters.q, filters.dateFrom, filters.dateTo].filter(Boolean).length;
+
+  const leaveSelectionMode = () => {
+    setSelectionMode(false);
+    setBulkAdvisorId("");
+    onClearSelection?.();
+  };
 
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
     const element = event.currentTarget;
@@ -140,6 +166,46 @@ export function ConversationList({
           </div>
         </section>
 
+        {canViewAdvisorInbox ? (
+          <label className="messages-advisor-filter">
+            <UserRound aria-hidden="true" size={15} />
+            <span className="sr-only">Bandeja asignada</span>
+            <select
+              aria-label="Bandeja asignada"
+              onChange={(event) => onFiltersChange({ assignedUserId: event.target.value })}
+              value={filters.assignedUserId}
+            >
+              <option value="">Todas las bandejas</option>
+              <option value={UNASSIGNED_ADVISOR_FILTER}>Sin asignar</option>
+              {advisorTargets.map((advisor) => <option key={advisor.id} value={advisor.id}>{advisor.name}</option>)}
+            </select>
+          </label>
+        ) : null}
+
+        {canBulkTransfer ? (
+          <div className="messages-bulk-transfer">
+            {!selectionMode ? (
+              <button className="messages-filter-btn messages-selection-toggle" onClick={() => setSelectionMode(true)} type="button">
+                <CheckSquare aria-hidden="true" size={14} /> Seleccionar y transferir
+              </button>
+            ) : (
+              <>
+                <div className="messages-bulk-transfer-heading">
+                  <strong>{selectedIds.length ? `${selectedIds.length} seleccionada${selectedIds.length === 1 ? "" : "s"}` : "Selecciona conversaciones"}</strong>
+                  <button aria-label="Cancelar selección" className="icon-btn" onClick={leaveSelectionMode} title="Cancelar selección" type="button"><X size={15} /></button>
+                </div>
+                <div className="messages-bulk-transfer-actions">
+                  <select aria-label="Asesor destinatario" onChange={(event) => setBulkAdvisorId(event.target.value)} value={bulkAdvisorId}>
+                    <option value="">Transferir a…</option>
+                    {advisorTargets.map((advisor) => <option key={advisor.id} value={advisor.id}>{advisor.name}</option>)}
+                  </select>
+                  <button className="btn btn-primary" disabled={!bulkAdvisorId || selectedIds.length === 0} onClick={() => onBulkTransfer?.(bulkAdvisorId)} type="button">Transferir</button>
+                </div>
+              </>
+            )}
+          </div>
+        ) : null}
+
         <div className="messages-advanced-filters" id={filtersId} hidden={!filtersOpen}>
           <div className="messages-filter-grid">
             <div className="messages-field">
@@ -194,8 +260,11 @@ export function ConversationList({
             <ConversationItem
               conversation={conversation}
               isActive={conversation.id === activeId}
+              isSelected={selectedIds.includes(conversation.id)}
               key={conversation.id}
               onClick={() => onSelect(conversation.id)}
+              onToggleSelected={onToggleSelected ? () => onToggleSelected(conversation.id) : undefined}
+              selectionMode={selectionMode}
             />
           ))
         ) : (

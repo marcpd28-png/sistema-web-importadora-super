@@ -47,7 +47,9 @@ export function ChatHeader({
   const { contact, botEnabled, assignedUser } = conversation;
   const [targetSelection, setTargetSelection] = useState({ scope: "", advisorId: "" });
   const isCurrentAdvisor = assignedUser?.id === viewer.id;
-  const canTransfer = !readOnly && (viewer.isMessagingOwner || isCurrentAdvisor);
+  // A read-only channel only blocks sending customer messages. Messaging
+  // owners still need to rebalance its assigned queue between advisors.
+  const canTransfer = viewer.isMessagingOwner || (!readOnly && isCurrentAdvisor);
   const transferScope = `${conversation.id}:${assignedUser?.id ?? "unassigned"}`;
   const targetId = targetSelection.scope === transferScope ? targetSelection.advisorId : "";
   const targets = useMemo(

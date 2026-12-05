@@ -620,6 +620,42 @@
   gap: 5px;
 }
 
+.messages-advisor-filter,
+.messages-bulk-transfer {
+  display: grid;
+  gap: 7px;
+  padding: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary) 4%, var(--surface-bg));
+}
+
+.messages-advisor-filter {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  color: var(--primary);
+}
+
+.messages-advisor-filter select,
+.messages-bulk-transfer select {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface-bg);
+  font: inherit;
+  font-size: 12px;
+}
+
+.messages-selection-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.messages-bulk-transfer-heading, .messages-bulk-transfer-actions { display: flex; align-items: center; gap: 7px; }
+.messages-bulk-transfer-heading { justify-content: space-between; font-size: 11px; color: var(--text-muted); }
+.messages-bulk-transfer-actions select { flex: 1; }
+.messages-bulk-transfer-actions .btn { min-height: 32px; padding: 5px 8px; font-size: 11px; }
+
 .messages-filter-dock-title {
   color: var(--text-muted);
   font-size: 10px;
@@ -690,16 +726,10 @@
 
 .conversation-item {
   width: 100%;
-  border: 0;
   border-bottom: 1px solid var(--border-color);
   background: transparent;
   color: inherit;
-  text-align: left;
-  font: inherit;
   display: flex;
-  padding: 12px 16px;
-  gap: 12px;
-  cursor: pointer;
   transition: background 0.2s;
 }
 .conversation-item:hover {
@@ -709,6 +739,22 @@
   background: var(--bg-alt);
   border-left: 3px solid var(--primary);
 }
+
+.conversation-item-open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+  padding: 12px 16px;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.conversation-item-open:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
 
 .conversation-avatar-img {
   width: 100%;
@@ -1210,8 +1256,17 @@
   opacity: 0.7;
   text-align: right;
   margin-top: 4px;
-  display: block;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 3px;
 }
+
+.message-receipt { display: inline-flex; color: currentColor; opacity: .86; }
+.message-receipt.is-read { color: #38bdf8; opacity: 1; }
+.conversation-item.selected { background: color-mix(in srgb, var(--primary) 10%, var(--surface-bg)); }
+.conversation-select { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 2px 2px 2px 12px; }
+.conversation-select input { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
 
 .chat-input-container {
   padding: 16px;

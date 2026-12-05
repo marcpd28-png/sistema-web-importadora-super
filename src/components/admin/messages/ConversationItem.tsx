@@ -4,7 +4,10 @@ import { Bot, Globe, MessageSquare, UserRound, Send } from "lucide-react";
 interface Props {
   conversation: Conversation;
   isActive: boolean;
+  isSelected?: boolean;
   onClick: () => void;
+  onToggleSelected?: () => void;
+  selectionMode?: boolean;
 }
 
 const MESSAGE_TYPE_LABELS: Record<string, string> = {
@@ -96,7 +99,7 @@ export function DynamicAvatar({ name }: { name: string }) {
   );
 }
 
-export function ConversationItem({ conversation, isActive, onClick }: Props) {
+export function ConversationItem({ conversation, isActive, isSelected = false, onClick, onToggleSelected, selectionMode = false }: Props) {
   const { contact, channel, unreadCount, status, botEnabled, lastMessageAt } = conversation;
   const ChannelIcon = channel === "WEB" ? Globe : channel === "TELEGRAM" ? Send : MessageSquare;
   const OwnerIcon = botEnabled ? Bot : UserRound;
@@ -104,7 +107,18 @@ export function ConversationItem({ conversation, isActive, onClick }: Props) {
   const needsResponse = conversation.lastMessage?.direction === "INBOUND";
 
   return (
-    <button className={`conversation-item ${isActive ? "active" : ""}`} onClick={onClick} type="button">
+    <div className={`conversation-item ${isActive ? "active" : ""} ${isSelected ? "selected" : ""}`}>
+      {selectionMode ? (
+        <label className="conversation-select">
+          <input
+            aria-label={`Seleccionar conversación con ${contact.name}`}
+            checked={isSelected}
+            onChange={onToggleSelected}
+            type="checkbox"
+          />
+        </label>
+      ) : null}
+      <button className="conversation-item-open" onClick={onClick} type="button">
       <div className="conversation-avatar">
         {contact.avatar ? (
           /* eslint-disable-next-line @next/next/no-img-element */
@@ -147,6 +161,7 @@ export function ConversationItem({ conversation, isActive, onClick }: Props) {
           </span>
         </div>
       </div>
-    </button>
+      </button>
+    </div>
   );
 }

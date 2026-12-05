@@ -12,6 +12,12 @@ test("the YCloud webhook stores inbound WhatsApp messages without enabling deliv
   assert.doesNotMatch(route, /sendYCloudOutboundMessage|api\.ycloud\.com/);
 });
 
+test("the YCloud webhook accepts signed outbound delivery and read receipts", () => {
+  assert.match(route, /whatsapp\.message\.updated/);
+  assert.match(route, /processMessageStatus/);
+  assert.match(route, /deliveryReceipt/);
+});
+
 test("rejects an unauthenticated webhook before it can touch the inbox", async () => {
   const response = await POST(new Request("https://store.example/api/webhook/ycloud", {
     method: "POST",

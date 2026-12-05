@@ -928,6 +928,9 @@ model Conversation {
   @@index([lastMessageAt(sort: Desc)])
   @@index([botEnabled])
   @@index([assignedUserId])
+  @@index([channel, assignedUserId, lastMessageAt(sort: Desc)])
+  @@index([assignedUserId, status, lastMessageAt(sort: Desc)])
+  @@index([channel, status, lastMessageAt(sort: Desc)])
 }
 
 model TelegramInboxEvent {
@@ -951,7 +954,6 @@ model ChatMessage {
 
   @@index([conversationId])
   @@index([conversationId, createdAt(sort: Desc), id(sort: Desc)])
-  @@index([externalMessageId])
   @@index([createdAt(sort: Asc)])
 }
 

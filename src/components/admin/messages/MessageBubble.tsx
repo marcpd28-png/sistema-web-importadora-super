@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Expand, X, ChevronDown, Reply } from "lucide-react";
+import { Check, CheckCheck, Clock3, Expand, X, ChevronDown, Reply } from "lucide-react";
 import { readMessageReply } from "@/lib/message-reply";
 import type { ChatMessage } from "@/types/messages";
 import { DocumentAttachment } from "./DocumentAttachment";
@@ -27,6 +27,14 @@ function MediaAttachment({ message, onOpen }: { message: ChatMessage; onOpen: ()
   if (message.messageType === "VIDEO") return <div className="message-media-attachment"><video controls preload="metadata" src={src}>Tu navegador no permite reproducir este video.</video><button className="message-media-open" onClick={onOpen} type="button"><Expand size={14} /> Ver video</button>{message.content && !/^video recibido$/i.test(message.content.trim()) ? <span>{message.content}</span> : null}</div>;
   if (message.messageType === "AUDIO") return <div className="message-media-attachment"><audio controls preload="metadata" src={src}>Tu navegador no permite reproducir este audio.</audio><button className="message-media-open" onClick={onOpen} type="button"><Expand size={14} /> Abrir audio</button></div>;
   return <DocumentAttachment key={src} src={src} originalUrl={message.mediaUrl || src} caption={message.content} metadata={message.metadata} />;
+}
+
+function DeliveryReceipt({ status }: { status: string | null }) {
+  if (status === "read") return <span aria-label="Leído por el cliente" className="message-receipt is-read" title="Leído por el cliente"><CheckCheck size={15} /></span>;
+  if (status === "delivered") return <span aria-label="Entregado al cliente" className="message-receipt" title="Entregado al cliente"><CheckCheck size={15} /></span>;
+  if (status === "sent") return <span aria-label="Enviado" className="message-receipt" title="Enviado"><Check size={15} /></span>;
+  if (status === "accepted") return <span aria-label="Aceptado por el canal" className="message-receipt" title="Aceptado por el canal"><Clock3 size={14} /></span>;
+  return null;
 }
 
 export function MessageBubble({ message, onRetry, onReply }: Props) {
@@ -62,7 +70,7 @@ export function MessageBubble({ message, onRetry, onReply }: Props) {
       {message.messageType === "IMAGE" && !mediaSource ? <span className="message-media-unavailable">Imagen sin URL disponible</span> : null}
       {["VIDEO", "AUDIO", "DOCUMENT"].includes(message.messageType) ? <MediaAttachment message={message} onOpen={() => setIsMediaOpen(true)} /> : null}
     </div>
-    <span className="message-time">{timeStr}</span>
+    <span className="message-time">{timeStr}<DeliveryReceipt status={message.status} /></span>
     {(isAgent || isBot) && message.status === "accepted" ? <span className="message-delivery-status">Aceptado; entrega no confirmada.</span> : null}
     {message.status === "queued" ? <span className="message-sending-status">En cola; todavía no enviado.</span> : null}
     {message.status === "cancelled" ? <span className="message-delivery-status">Cancelado; no se envió.</span> : null}

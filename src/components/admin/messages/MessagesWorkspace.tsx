@@ -18,6 +18,7 @@ const MESSAGE_POLL_MS = 5000;
 const TYPING_LEASE_INPUT_THROTTLE_MS = 3000;
 
 const DEFAULT_FILTERS: ConversationFilters = {
+  assignedUserId: "",
   channel: "",
   dateFrom: "",
   dateTo: "",
@@ -32,8 +33,8 @@ type ConversationsResponse = {
   hasMore: boolean;
   items: Conversation[];
   page: number;
-  total: number;
-  totalPages: number;
+  total?: number;
+  totalPages?: number;
 };
 
 type MessagesResponse = {
@@ -81,7 +82,7 @@ function appendParam(params: URLSearchParams, key: string, value: string | boole
   }
 }
 
-function buildConversationParams(filters: ConversationFilters, page: number) {
+function buildConversationParams(filters: ConversationFilters, page: number, includeTotal = true) {
   const params = new URLSearchParams({
     limit: String(CONVERSATION_PAGE_SIZE),
     page: String(page),
@@ -96,6 +97,8 @@ function buildConversationParams(filters: ConversationFilters, page: number) {
   appendParam(params, "dateTo", filters.dateTo);
   appendParam(params, "status", filters.status || undefined);
   appendParam(params, "unreadOnly", filters.unreadOnly);
+  appendParam(params, "assignedUserId", filters.assignedUserId);
+  if (!includeTotal) params.set("includeTotal", "false");
 
   return params;
 }
@@ -124,12 +127,12 @@ async function fetchConversationsPage(
   filters: ConversationFilters,
   page: number,
   conversationApiBase: string,
-  signal?: AbortSignal,
+  options: { includeTotal?: boolean; signal?: AbortSignal } = {},
 ) {
-  const params = buildConversationParams(filters, page);
+  const params = buildConversationParams(filters, page, options.includeTotal);
   const response = await fetch(`${conversationApiBase}?${params.toString()}`, {
     cache: "no-store",
-    signal,
+    signal: options.signal,
   });
 
   if (!response.ok) {
@@ -244,6 +247,7 @@ export function MessagesWorkspace({
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [assignmentBusy, setAssignmentBusy] = useState(false);
   const [assignmentAnnouncement, setAssignmentAnnouncement] = useState("");
+  const [selectedConversationIds, setSelectedConversationIds] = useState<string[]>([]);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const activeMessagesRef = useRef<ChatMessage[]>([]);
@@ -337,10 +341,10 @@ export function MessagesWorkspace({
       setConversationPage(1);
 
       try {
-        const data = await fetchConversationsPage(filtersSnapshot, 1, conversationApiBase, controller.signal);
+        const data = await fetchConversationsPage(filtersSnapshot, 1, conversationApiBase, { signal: controller.signal });
         setWorkspaceError(null);
         setConversations(data.items);
-        setConversationTotal(data.total);
+        setConversationTotal(data.total ?? data.items.length);
         setConversationHasMore(data.hasMore);
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -358,11 +362,12 @@ export function MessagesWorkspace({
 
     const interval = window.setInterval(async () => {
       try {
-        const data = await fetchConversationsPage(filtersSnapshot, 1, conversationApiBase);
+        if (document.visibilityState !== "visible") return;
+        const data = await fetchConversationsPage(filtersSnapshot, 1, conversationApiBase, { includeTotal: false });
         const merged = mergeConversations(conversationsRef.current, data.items);
         setConversations(merged);
-        setConversationTotal(data.total);
-        setConversationHasMore(data.total > merged.length);
+        setConversationTotal((current) => data.total ?? Math.max(current, merged.length));
+        setConversationHasMore(data.hasMore);
       } catch (error) {
         console.error("Failed to refresh conversations", error);
       }
@@ -418,25 +423,18 @@ export function MessagesWorkspace({
     const filtersSnapshot = messageFilters;
     let pollingCancelled = false;
     const interval = window.setInterval(async () => {
-      const latestMessage = activeMessagesRef.current.at(-1);
-
       try {
-        // Existing messages change state when a delivery is confirmed or
-        // rejected by a connected transport. An after-only cursor cannot see these updates.
-        const [data, recent] = await Promise.all([
-          fetchMessagesPage(activeId, filtersSnapshot, conversationApiBase, latestMessage ? {
-            afterId: latestMessage.id,
-            after: new Date(latestMessage.createdAt).toISOString(),
-          } : undefined),
-          fetchMessagesPage(activeId, filtersSnapshot, conversationApiBase),
-        ]);
+        // This one recent page includes both incoming messages and changes to
+        // delivery/read receipts. The prior version requested it twice.
+        if (document.visibilityState !== "visible") return;
+        const data = await fetchMessagesPage(activeId, filtersSnapshot, conversationApiBase);
         if (pollingCancelled) return;
 
         const knownIds = new Set(activeMessagesRef.current.map((message) => message.id));
         const newItems = data.items.filter((message) => !knownIds.has(message.id));
 
         const shouldScroll = isNearBottom(messagesContainerRef.current);
-        setActiveMessages((current) => mergeMessages(current, [...recent.items, ...data.items]));
+        setActiveMessages((current) => mergeMessages(current, data.items));
         setMessageTotal(data.total);
 
         if (shouldScroll && newItems.length) {
@@ -452,6 +450,7 @@ export function MessagesWorkspace({
 
   const handleFiltersChange = useCallback((nextFilters: Partial<ConversationFilters>) => {
     setFilters((current) => ({ ...current, ...nextFilters }));
+    setSelectedConversationIds([]);
   }, []);
 
   const handleLoadMoreConversations = useCallback(async () => {
@@ -466,7 +465,7 @@ export function MessagesWorkspace({
       const data = await fetchConversationsPage(debouncedFilters, nextPage, conversationApiBase);
       setConversations((current) => mergeConversations(current, data.items));
       setConversationPage(nextPage);
-      setConversationTotal(data.total);
+      setConversationTotal((current) => data.total ?? Math.max(current, data.items.length));
       setConversationHasMore(data.hasMore);
     } catch (error) {
       console.error("Failed to load more conversations", error);
@@ -747,6 +746,32 @@ export function MessagesWorkspace({
     }
   };
 
+  const handleBulkTransfer = async (advisorId: string) => {
+    if (!selectedConversationIds.length || assignmentBusy || (readOnly && !viewer.isMessagingOwner)) return;
+    setAssignmentBusy(true);
+    try {
+      const response = await fetch(conversationApiBase, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "transfer", advisorId, conversationIds: selectedConversationIds }),
+      });
+      const payload = await response.json().catch(() => null) as { transferredIds?: string[]; error?: string } | null;
+      if (!response.ok) throw new Error(payload?.error || "No se pudieron derivar las conversaciones.");
+
+      const recipient = advisorTargets.find((advisor) => advisor.id === advisorId)?.name || "el asesor seleccionado";
+      const count = payload?.transferredIds?.length ?? selectedConversationIds.length;
+      setAssignmentAnnouncement(`${count} ${count === 1 ? "conversación derivada" : "conversaciones derivadas"} a ${recipient}.`);
+      setSelectedConversationIds([]);
+      setRefreshNonce((value) => value + 1);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "No se pudieron derivar las conversaciones.";
+      setWorkspaceError(reason);
+      setAssignmentAnnouncement(reason);
+    } finally {
+      setAssignmentBusy(false);
+    }
+  };
+
   const handleCloseConversation = async () => {
     if (!activeId) {
       return;
@@ -793,15 +818,22 @@ export function MessagesWorkspace({
       ) : null}
       <ConversationList
         activeId={activeId}
+        advisorTargets={advisorTargets}
+        canBulkTransfer={viewer.isMessagingOwner || !readOnly}
+        canViewAdvisorInbox={viewer.isMessagingOwner}
         conversations={conversations}
         filters={filters}
         hasMore={conversationHasMore}
         loading={loadingConversations}
         loadingMore={loadingMoreConversations}
         onFiltersChange={handleFiltersChange}
+        onBulkTransfer={(advisorId) => void handleBulkTransfer(advisorId)}
+        onClearSelection={() => setSelectedConversationIds([])}
         onLoadMore={handleLoadMoreConversations}
         onRefresh={() => setRefreshNonce((current) => current + 1)}
         onSelect={handleSelectConversation}
+        onToggleSelected={(id) => setSelectedConversationIds((current) => current.includes(id) ? current.filter((selected) => selected !== id) : [...current, id])}
+        selectedIds={selectedConversationIds}
         total={conversationTotal}
       />
 

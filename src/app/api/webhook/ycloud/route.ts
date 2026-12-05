@@ -1,6 +1,8 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import { MessageType } from "@prisma/client";
 import { processIncomingMessage } from "@/lib/messages-service";
+import { prisma } from "@/lib/prisma";
+import { triggerPusherEvent } from "@/lib/pusher-server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -101,6 +103,59 @@ async function processInbound(event: JsonRecord) {
   });
 }
 
+const receiptRank: Record<string, number> = {
+  accepted: 1,
+  sent: 2,
+  failed: 2,
+  delivered: 3,
+  read: 4,
+};
+
+function receiptStatus(value: unknown) {
+  const status = text(value)?.toLowerCase();
+  return status && status in receiptRank ? status : null;
+}
+
+/**
+ * YCloud can send the same update more than once and out of order. Persist
+ * only an equally strong or stronger receipt; a late failure must not replace
+ * a confirmed delivered/read state. The message is correlated with any of the
+ * provider identifiers YCloud exposes for an outbound send.
+ */
+async function processMessageStatus(event: JsonRecord) {
+  const message = asRecord(event.whatsappMessage);
+  if (!message) return null;
+
+  const status = receiptStatus(message.status);
+  const identifiers = [text(message.id), text(message.wamid), text(message.externalId)].filter((value): value is string => Boolean(value));
+  if (!status || !identifiers.length) return null;
+
+  const existing = await prisma.chatMessage.findFirst({
+    where: { externalMessageId: { in: identifiers } },
+  });
+  if (!existing || existing.direction !== "OUTBOUND") return null;
+
+  const currentStatus = existing.status?.toLowerCase() ?? "";
+  if ((receiptRank[currentStatus] ?? 0) > receiptRank[status]) return { updated: false, conversationId: existing.conversationId };
+
+  const existingMetadata = existing.metadata && typeof existing.metadata === "object" && !Array.isArray(existing.metadata)
+    ? existing.metadata as JsonRecord
+    : {};
+  const receipt = {
+    provider: "ycloud",
+    status,
+    updatedAt: text(message.readTime) ?? text(message.deliverTime) ?? text(message.sendTime) ?? text(event.createTime),
+    ...(text(message.errorCode) ? { errorCode: text(message.errorCode) } : {}),
+    ...(text(message.errorMessage) ? { error: text(message.errorMessage) } : {}),
+  };
+  const updated = await prisma.chatMessage.update({
+    where: { id: existing.id },
+    data: { status, metadata: { ...existingMetadata, deliveryReceipt: receipt } },
+  });
+  triggerPusherEvent(`chat-${updated.conversationId}`, "message-receipt", updated);
+  return { updated: true, conversationId: updated.conversationId };
+}
+
 export async function POST(request: Request) {
   const declaredLength = Number(request.headers.get("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
@@ -124,9 +179,15 @@ export async function POST(request: Request) {
   if (!event) return Response.json({ error: "Evento inválido" }, { status: 400 });
 
   try {
-    if (event.type !== "whatsapp.inbound_message.received") return Response.json({ received: true });
-    const result = await processInbound(event);
-    return Response.json({ received: true, processed: Boolean(result), duplicate: result?.duplicate ?? false });
+    if (event.type === "whatsapp.inbound_message.received") {
+      const result = await processInbound(event);
+      return Response.json({ received: true, processed: Boolean(result), duplicate: result?.duplicate ?? false });
+    }
+    if (event.type === "whatsapp.message.updated") {
+      const result = await processMessageStatus(event);
+      return Response.json({ received: true, processed: Boolean(result?.updated) });
+    }
+    return Response.json({ received: true });
   } catch (error) {
     // A non-2xx response tells YCloud to retry a message that was not stored.
     console.error("ycloud_inbound_failed", error instanceof Error ? error.name : "unknown");
