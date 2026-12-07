@@ -13,7 +13,7 @@ function invalidateAdminCaches() {
   revalidatePath("/sitemap.xml");
   try {
     revalidateTag("admin-dashboard", "max");
-    revalidateTag("admin-product-stats", "max");
+    revalidateTag("admin-product-stats", { expire: 0 });
   } catch {
     // safe fallback
   }

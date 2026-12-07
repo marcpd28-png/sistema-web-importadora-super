@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
+import { unstable_cache } from "next/cache";
 import type { Prisma } from "@prisma/client";
 import { PackageSearch } from "lucide-react";
 import { requireAdvisor } from "@/lib/auth";
@@ -13,6 +14,16 @@ type AdvisorCatalogPageProps = {
 };
 
 const pageSize = 24;
+
+const getCatalogCategories = unstable_cache(
+  async () => prisma.category.findMany({
+    where: { products: { some: buildSellableProductWhere() } },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, slug: true },
+  }),
+  ["advisor-sellable-categories"],
+  { tags: ["admin-product-stats"], revalidate: 30 },
+);
 
 function pageHref(input: { q: string; category: string; page: number }) {
   const params = new URLSearchParams({ page: String(input.page) });
@@ -49,36 +60,37 @@ export default async function AdvisorCatalogPage({ searchParams }: AdvisorCatalo
 
   const where: Prisma.ProductWhereInput = { AND: conditions };
 
-  const [total, categories] = await Promise.all([
+  function readProducts(page: number) {
+    return prisma.product.findMany({
+      where,
+      orderBy: [{ isFeatured: "desc" }, { updatedAt: "desc" }, { name: "asc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      select: {
+        id: true,
+        code: true,
+        slug: true,
+        name: true,
+        brand: true,
+        imageUrl: true,
+        localImageUrl: true,
+        unitPrice: true,
+        wholesalePrice: true,
+        wholesaleMinQty: true,
+        stockUnits: true,
+        media: { where: { type: "IMAGE" }, orderBy: { sortOrder: "asc" }, take: 1, select: { url: true } },
+      },
+    });
+  }
+
+  const [total, categories, firstPage] = await Promise.all([
     prisma.product.count({ where }),
-    prisma.category.findMany({
-      where: { products: { some: { AND: [buildSellableProductWhere()] } } },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, slug: true },
-    }),
+    getCatalogCategories(),
+    requestedPage === 1 ? readProducts(1) : null,
   ]);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(requestedPage, totalPages);
-  const products = await prisma.product.findMany({
-    where,
-    orderBy: [{ isFeatured: "desc" }, { updatedAt: "desc" }, { name: "asc" }],
-    skip: (page - 1) * pageSize,
-    take: pageSize,
-    select: {
-      id: true,
-      code: true,
-      slug: true,
-      name: true,
-      brand: true,
-      imageUrl: true,
-      localImageUrl: true,
-      unitPrice: true,
-      wholesalePrice: true,
-      wholesaleMinQty: true,
-      stockUnits: true,
-      media: { where: { type: "IMAGE" }, orderBy: { sortOrder: "asc" }, take: 1, select: { url: true } },
-    },
-  });
+  const products = firstPage ?? await readProducts(page);
 
   return (
     <section className={styles.page}>
@@ -99,11 +111,11 @@ export default async function AdvisorCatalogPage({ searchParams }: AdvisorCatalo
 
       <div className={styles.results}><span><strong>{total}</strong> resultado{total === 1 ? "" : "s"}{q ? ` para “${q}”` : ""}</span><span>Página {page} de {totalPages}</span></div>
 
-      {products.length ? <div className={styles.grid}>{products.map((product) => {
+      {products.length ? <div className={styles.grid}>{products.map((product, index) => {
         const imageUrl = product.localImageUrl || product.media[0]?.url || product.imageUrl;
         return <article className={styles.card} key={product.id}>
           <div className={styles.media}>
-            {imageUrl ? <img alt={product.name} src={imageUrl} /> : <span className={styles.placeholder}>Sin imagen</span>}
+            {imageUrl ? <img loading={index < 4 ? "eager" : "lazy"} alt={product.name} src={imageUrl} /> : <span className={styles.placeholder}>Sin imagen</span>}
             <span className={styles.stock} data-empty={product.stockUnits <= 0}>{product.stockUnits > 0 ? `${product.stockUnits} disponibles` : "Sin stock"}</span>
           </div>
           <div className={styles.body}>

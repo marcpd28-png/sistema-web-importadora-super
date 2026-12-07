@@ -1,23 +1,24 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import { Settings } from "lucide-react";
 import { MobileDisclosure } from "./mobile-disclosure";
-import { CouponBarChart, PaymentMethodDonut, InfluencerDonut, DiscountVsNetDonut } from "./promo-charts";
 import { formatCurrency } from "@/lib/utils";
 import { UsersRound } from "lucide-react";
+import type { CouponBarData, DonutData } from "./promo-charts";
+import type { getAdminDashboardData } from "@/lib/store-admin";
 
 export type ChartsData = {
-  couponBars: any[];
-  paymentMethods: any[];
-  influencers: any[];
-  discountVsNet: any[];
-  exportRows: any[];
+  couponBars: CouponBarData[];
+  paymentMethods: DonutData[];
+  influencers: DonutData[];
+  discountVsNet: DonutData[];
+  exportRows: Record<string, string | number>[];
 };
 
 import { QrScansCard, QuotesTotalCard, TopProductList } from "./analytics-widgets";
-import { FunnelChart, CategoryRevenueChart, QuotesVsOrdersChart, TopPromotersChart, PeakHoursChart } from "./advanced-dashboard-charts";
 import { QrCode, ShoppingCart } from "lucide-react";
 import {
   DASHBOARD_PREFERENCES_KEY,
@@ -28,6 +29,40 @@ import {
   type DashboardPreferences,
   type DashboardWidgetId,
 } from "@/lib/dashboard-preferences";
+
+const CouponBarChart = dynamic(() => import("./promo-charts").then((charts) => charts.CouponBarChart));
+const PaymentMethodDonut = dynamic(() => import("./promo-charts").then((charts) => charts.PaymentMethodDonut));
+const InfluencerDonut = dynamic(() => import("./promo-charts").then((charts) => charts.InfluencerDonut));
+const DiscountVsNetDonut = dynamic(() => import("./promo-charts").then((charts) => charts.DiscountVsNetDonut));
+const FunnelChart = dynamic(() => import("./advanced-dashboard-charts").then((charts) => charts.FunnelChart));
+const CategoryRevenueChart = dynamic(() => import("./advanced-dashboard-charts").then((charts) => charts.CategoryRevenueChart));
+const QuotesVsOrdersChart = dynamic(() => import("./advanced-dashboard-charts").then((charts) => charts.QuotesVsOrdersChart));
+const TopPromotersChart = dynamic(() => import("./advanced-dashboard-charts").then((charts) => charts.TopPromotersChart));
+const PeakHoursChart = dynamic(() => import("./advanced-dashboard-charts").then((charts) => charts.PeakHoursChart));
+
+function ChartViewport({ height, children }: { height: number; children: ReactNode }) {
+  const container = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const node = container.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === "undefined") {
+      const frame = requestAnimationFrame(() => setVisible(true));
+      return () => cancelAnimationFrame(frame);
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setVisible(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "160px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  return <div ref={container} style={{ minHeight: height }}>{visible ? children : null}</div>;
+}
 
 export type PromoStats = {
   id: string;
@@ -47,7 +82,7 @@ export function CustomizableDashboard({
 }: {
   chartsData: ChartsData;
   promoStats: PromoStats[];
-  storeData: any;
+  storeData: Awaited<ReturnType<typeof getAdminDashboardData>>;
   children?: React.ReactNode;
 }) {
   const [preferences, setPreferences] = useState<DashboardPreferences>(DEFAULT_DASHBOARD_PREFERENCES);
@@ -92,7 +127,7 @@ export function CustomizableDashboard({
         return (
           <TopProductList
             emptyCopy="Sin datos de escaneo en este periodo."
-            maxCount={storeData.storeAnalysis.topScannedProducts.length ? Math.max(...storeData.storeAnalysis.topScannedProducts.map((p: any) => p.count)) : 1}
+            maxCount={storeData.storeAnalysis.topScannedProducts.length ? Math.max(...storeData.storeAnalysis.topScannedProducts.map(p => p.count)) : 1}
             products={storeData.storeAnalysis.topScannedProducts}
             title="Fichas Técnicas más Escaneadas"
             subtitle="Interés del Consumidor"
@@ -104,7 +139,7 @@ export function CustomizableDashboard({
         return (
           <TopProductList
             emptyCopy="Sin cotizaciones en este periodo."
-            maxCount={storeData.storeAnalysis.topQuotedProducts.length ? Math.max(...storeData.storeAnalysis.topQuotedProducts.map((p: any) => p.count)) : 1}
+            maxCount={storeData.storeAnalysis.topQuotedProducts.length ? Math.max(...storeData.storeAnalysis.topQuotedProducts.map(p => p.count)) : 1}
             products={storeData.storeAnalysis.topQuotedProducts}
             title="Productos más Solicitados"
             subtitle="Comportamiento de Compra"
@@ -119,7 +154,9 @@ export function CustomizableDashboard({
               <p style={{ margin: 0, fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--muted)", letterSpacing: 1 }}>Comparativa de Códigos</p>
               <h3 style={{ margin: "4px 0 0", fontSize: 16, fontWeight: 700 }}>📊 Usos vs Comisiones por Cupón</h3>
             </div>
-            <CouponBarChart data={chartsData.couponBars} />
+            <ChartViewport height={280}>
+              <CouponBarChart data={chartsData.couponBars} />
+            </ChartViewport>
           </div>
         );
       case "payment_donut":
@@ -129,7 +166,9 @@ export function CustomizableDashboard({
               <p style={{ margin: 0, fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--muted)", letterSpacing: 1 }}>Preferencia del Cliente</p>
               <h3 style={{ margin: "4px 0 0", fontSize: 15, fontWeight: 700 }}>💳 Ventas por Método de Pago</h3>
             </div>
-            <PaymentMethodDonut data={chartsData.paymentMethods} />
+            <ChartViewport height={280}>
+              <PaymentMethodDonut data={chartsData.paymentMethods} />
+            </ChartViewport>
           </div>
         );
       case "influencer_donut":
@@ -139,7 +178,9 @@ export function CustomizableDashboard({
               <p style={{ margin: 0, fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--muted)", letterSpacing: 1 }}>Aporte de Promotores</p>
               <h3 style={{ margin: "4px 0 0", fontSize: 15, fontWeight: 700 }}>👥 Ventas por Influencer (S/)</h3>
             </div>
-            <InfluencerDonut data={chartsData.influencers} />
+            <ChartViewport height={280}>
+              <InfluencerDonut data={chartsData.influencers} />
+            </ChartViewport>
           </div>
         );
       case "discount_donut":
@@ -149,7 +190,9 @@ export function CustomizableDashboard({
               <p style={{ margin: 0, fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--muted)", letterSpacing: 1 }}>Análisis Financiero</p>
               <h3 style={{ margin: "4px 0 0", fontSize: 15, fontWeight: 700 }}>💰 Descuentos vs Ingreso Neto</h3>
             </div>
-            <DiscountVsNetDonut data={chartsData.discountVsNet} />
+            <ChartViewport height={280}>
+              <DiscountVsNetDonut data={chartsData.discountVsNet} />
+            </ChartViewport>
           </div>
         );
       case "promo_table":
@@ -206,7 +249,9 @@ export function CustomizableDashboard({
               <p style={{ margin: 0, fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--muted)", letterSpacing: 1 }}>Rendimiento General</p>
               <h3 style={{ margin: "4px 0 0", fontSize: 16, fontWeight: 700 }}>🔻 Embudo de Conversión</h3>
             </div>
-            <FunnelChart data={[]} />
+            <ChartViewport height={300}>
+              <FunnelChart data={[]} />
+            </ChartViewport>
           </div>
         );
       case "advanced_category":
@@ -216,7 +261,9 @@ export function CustomizableDashboard({
               <p style={{ margin: 0, fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--muted)", letterSpacing: 1 }}>Inventario Múltiple</p>
               <h3 style={{ margin: "4px 0 0", fontSize: 16, fontWeight: 700 }}>📦 Ventas por Categoría</h3>
             </div>
-            <CategoryRevenueChart data={[]} />
+            <ChartViewport height={300}>
+              <CategoryRevenueChart data={[]} />
+            </ChartViewport>
           </div>
         );
       case "advanced_quotes_orders":
@@ -226,7 +273,9 @@ export function CustomizableDashboard({
               <p style={{ margin: 0, fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--muted)", letterSpacing: 1 }}>Evolución Mensual</p>
               <h3 style={{ margin: "4px 0 0", fontSize: 16, fontWeight: 700 }}>📈 Cotizaciones vs Órdenes Cerradas</h3>
             </div>
-            <QuotesVsOrdersChart data={[]} />
+            <ChartViewport height={300}>
+              <QuotesVsOrdersChart data={[]} />
+            </ChartViewport>
           </div>
         );
       case "advanced_promoters":
@@ -236,7 +285,9 @@ export function CustomizableDashboard({
               <p style={{ margin: 0, fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--muted)", letterSpacing: 1 }}>Influencers Activos</p>
               <h3 style={{ margin: "4px 0 0", fontSize: 16, fontWeight: 700 }}>🏆 Top Promotores (Ventas)</h3>
             </div>
-            <TopPromotersChart data={[]} />
+            <ChartViewport height={300}>
+              <TopPromotersChart data={[]} />
+            </ChartViewport>
           </div>
         );
       case "advanced_heatmap":
@@ -246,7 +297,9 @@ export function CustomizableDashboard({
               <p style={{ margin: 0, fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--muted)", letterSpacing: 1 }}>Intención de Compra</p>
               <h3 style={{ margin: "4px 0 0", fontSize: 16, fontWeight: 700 }}>🔥 Horas Pico de Transacciones</h3>
             </div>
-            <PeakHoursChart data={[]} />
+            <ChartViewport height={300}>
+              <PeakHoursChart data={[]} />
+            </ChartViewport>
           </div>
         );
 
