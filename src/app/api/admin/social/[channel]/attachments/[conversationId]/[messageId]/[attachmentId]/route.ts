@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { socialAttachmentIndex, socialAttachmentScope } from "@/lib/social-attachment-index";
+import { socialAttachmentScope } from "@/lib/social-attachment-index";
+import { findSocialAttachment } from "@/lib/social-inbox-history";
 import { socialImagePreview } from "@/lib/social-image-preview";
 import { requireSocialQueueAccess } from "@/lib/social-advisor-queue";
 import { request as httpRequest } from "node:http";
@@ -8,19 +9,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { getMessageCenterSession } from "@/lib/auth";
 import {
   parseSocialChannel,
-  socialConversation,
   socialInboxApiUrl,
-  socialRequest,
   SocialInboxError,
   type SocialAttachment,
-  type SocialMessage,
 } from "@/lib/social-inbox";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 type Context = { params: Promise<{ channel: string; conversationId: string; messageId: string; attachmentId: string }> };
-type MessagePage = { data: SocialMessage[]; nextCursor: string | null };
 
 function failure(error: unknown) {
   return NextResponse.json(
@@ -31,31 +28,6 @@ function failure(error: unknown) {
 
 function validOpaqueId(value: string) {
   return value.length > 0 && value.length <= 200 && !/[\x00-\x1f\x7f\\/]/.test(value) && value !== "." && value !== "..";
-}
-
-/**
- * ChatbotX exposes conversation messages through its paginated collection.
- * Its individual-message URL is not available to the inbox token, so looking
- * up an attachment there made every private image, video and audio fail even
- * though the message was visible in the conversation itself.
- */
-async function attachmentMessage(conversationId: string, messageId: string) {
-  let cursor: string | null = null;
-  const visitedCursors = new Set<string>();
-
-  for (let pageNumber = 0; pageNumber < 100; pageNumber++) {
-    const query = new URLSearchParams({ perPage: "50" });
-    if (cursor) query.set("cursor", cursor);
-    const page = await socialRequest<MessagePage>(`/conversations/${encodeURIComponent(conversationId)}/messages?${query}`);
-    const message = page.data.find((candidate) => candidate.id === messageId);
-    if (message) return message;
-
-    if (!page.nextCursor || visitedCursors.has(page.nextCursor)) break;
-    visitedCursors.add(page.nextCursor);
-    cursor = page.nextCursor;
-  }
-
-  return null;
 }
 
 function requestedRange(request: NextRequest) {
@@ -232,21 +204,7 @@ async function serve(request: NextRequest, context: Context, headOnly: boolean) 
     }
     await requireSocialQueueAccess(session, channel, conversationId);
     const scope = socialAttachmentScope(channel);
-    let file = socialAttachmentIndex.find(scope, conversationId, messageId, attachmentId);
-    if (file === undefined) {
-      const observedAt = Date.now();
-      const [{ inbox }, message] = await Promise.all([
-        socialConversation(conversationId, channel), attachmentMessage(conversationId, messageId),
-      ]);
-      if (!message || message.deletedAt || message.contactInboxId !== inbox.id) {
-        if (message) socialAttachmentIndex.remember(scope, conversationId, inbox.id, [message], observedAt);
-        throw new SocialInboxError("Adjunto no disponible.", 404);
-      }
-      socialAttachmentIndex.remember(scope, conversationId, inbox.id, [message], observedAt);
-      // Use the freshest entry if another message refresh finished meanwhile.
-      file = socialAttachmentIndex.find(scope, conversationId, messageId, attachmentId);
-      if (file === undefined) file = message.attachments?.find(attachment => attachment.id === attachmentId) || null;
-    }
+    const file = await findSocialAttachment(channel, conversationId, messageId, attachmentId);
     if (!file) throw new SocialInboxError("Adjunto no disponible.", 404);
 
     if (request.nextUrl.searchParams.get("preview") === "1") {

@@ -38,3 +38,41 @@ export function socialConversationHistory(channel: SocialChannel, id: string, cu
     };
   }, fresh);
 }
+
+/** A delayed thumbnail can miss the metadata saved when the chat was opened. */
+export async function findSocialAttachment(channel: SocialChannel, id: string, messageId: string, attachmentId: string) {
+  const scope = socialAttachmentScope(channel);
+  const cached = socialAttachmentIndex.find(scope, id, messageId, attachmentId);
+  if (cached !== undefined) return cached;
+
+  // Share concurrent lookups for the same chat. The route checks session and
+  // assignment on every request, including hits in the metadata index.
+  const key = JSON.stringify([scope, process.env.SOCIAL_INBOX_INTERNAL_API_URL, id]);
+  const conversation = reads.run(key, () => socialConversation(id, channel));
+  const visited = new Set<string>();
+  let cursor = "";
+  while (visited.size < 100 && !visited.has(cursor)) {
+    visited.add(cursor);
+    const query = new URLSearchParams({ perPage: "50" });
+    if (cursor) query.set("cursor", cursor);
+    const [{ inbox }, { page, observedAt }] = await Promise.all([
+      conversation,
+      reads.run(`${key}:${cursor}`, async () => {
+        const observedAt = Date.now();
+        const page = await socialRequest<SocialPage<SocialMessage>>(`/conversations/${id}/messages?${query}`);
+        return { page, observedAt };
+      }),
+    ]);
+    socialAttachmentIndex.remember(scope, id, inbox.id, page.data, observedAt);
+    const message = page.data.find(row => row.id === messageId);
+    if (message) {
+      if (message.deletedAt || message.contactInboxId !== inbox.id) return null;
+      const file = socialAttachmentIndex.find(scope, id, messageId, attachmentId);
+      // A very slow upstream read can outlive the index TTL.
+      return file === undefined ? message.attachments?.find(item => item.id === attachmentId) ?? null : file;
+    }
+    if (!page.nextCursor) break;
+    cursor = page.nextCursor;
+  }
+  return null;
+}

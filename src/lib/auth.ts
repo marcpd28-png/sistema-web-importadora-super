@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { SignJWT, jwtVerify } from "jose";
@@ -238,7 +239,8 @@ export async function requireMessagingOwner() {
   return session;
 }
 
-export async function requireAdvisor() {
+// Layouts and pages in the same render share one live role check.
+export const requireAdvisor = cache(async function requireAdvisor() {
   const session = await getSession();
 
   if (!session) {
@@ -250,7 +252,7 @@ export async function requireAdvisor() {
   }
 
   return session;
-}
+});
 
 export async function requireQuoteManager() {
   const session = await getSession();

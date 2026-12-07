@@ -332,19 +332,14 @@ function attachmentFingerprint(message: SocialMessage) {
     .join("\u0003");
 }
 
+function echoGroup(message: SocialMessage) {
+  if (message.messageType?.toLowerCase() !== "outgoing" || !messagePriority(message)) return null;
+  return JSON.stringify([message.contactInboxId, compactText(message.text || ""), attachmentFingerprint(message)]);
+}
+
 function isUnidentifiedProviderEcho(first: SocialMessage, second: SocialMessage) {
-  // sourceId is the authoritative key. This fallback is deliberately narrow:
-  // it handles only the API acknowledgement + webhook echo shape observed for
-  // outgoing messages when an acknowledgement is missing or rewrites its
-  // provider identifier.
-  if (first.contactInboxId !== second.contactInboxId) return false;
-  if (first.messageType.toLowerCase() !== "outgoing" || second.messageType.toLowerCase() !== "outgoing") return false;
-  if (compactText(first.text || "") !== compactText(second.text || "")) return false;
-  if (attachmentFingerprint(first) !== attachmentFingerprint(second)) return false;
-
-  const senders = new Set([first.senderType?.toLowerCase(), second.senderType?.toLowerCase()]);
-  if (senders.size !== 2 || !senders.has("api") || !senders.has("user")) return false;
-
+  // The caller has already matched the inbox, outgoing text and attachments.
+  if (messagePriority(first) === messagePriority(second)) return false;
   const firstAt = Date.parse(first.createdAt);
   const secondAt = Date.parse(second.createdAt);
   if (!Number.isFinite(firstAt) || !Number.isFinite(secondAt)) return false;
@@ -369,9 +364,16 @@ export function dedupeSocialMessages(messages: SocialMessage[]) {
   }
 
   const visible: SocialMessage[] = [];
+  const groups = new Map<string, number[]>();
   for (const message of unique.values()) {
-    const echoIndex = visible.findIndex((current) => isUnidentifiedProviderEcho(current, message));
-    if (echoIndex === -1) {
+    const group = echoGroup(message);
+    const candidates = group === null ? undefined : groups.get(group);
+    const echoIndex = candidates?.find(index => isUnidentifiedProviderEcho(visible[index], message));
+    if (echoIndex === undefined) {
+      if (group !== null) {
+        if (candidates) candidates.push(visible.length);
+        else groups.set(group, [visible.length]);
+      }
       visible.push(message);
       continue;
     }

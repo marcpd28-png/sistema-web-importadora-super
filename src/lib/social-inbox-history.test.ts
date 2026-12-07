@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { socialConversationHistory } from "./social-inbox-history";
+import { findSocialAttachment, socialConversationHistory } from "./social-inbox-history";
 import { socialInboxApiUrl, socialRequest } from "./social-inbox";
 import { socialAttachmentIndex, socialAttachmentScope } from "./social-attachment-index";
 
@@ -61,4 +61,34 @@ test("channel verification and malformed identifiers fail closed", async () => {
       : { data: { id: "124", botEnabled: true, contactInboxes: [{ id: "2", channel: "tiktok" }] } });
     await assert.rejects(socialConversationHistory("messenger", "124"), /única cuenta/);
   } finally { global.fetch = original; if (token === undefined) delete process.env.SOCIAL_INBOX_API_TOKEN; else process.env.SOCIAL_INBOX_API_TOKEN = token; }
+});
+
+test("four cold image requests share the conversation and both pages, keeping deleted and foreign files private", async () => {
+  const original = global.fetch;
+  const previousToken = process.env.SOCIAL_INBOX_API_TOKEN;
+  process.env.SOCIAL_INBOX_API_TOKEN = "attachment-test";
+  const calls: string[] = [];
+  try {
+    global.fetch = async input => {
+      const url = new URL(String(input));
+      calls.push(url.pathname + url.search);
+      if (!url.pathname.endsWith("/messages")) {
+        return Response.json({ data: { contactInboxes: [{ id: "1", channel: "messenger" }] } });
+      }
+      if (!url.searchParams.has("cursor")) return Response.json({ data: [], nextCursor: "older" });
+      return Response.json({ nextCursor: null, data: ["1", "2", "3", "4", "5"].map(id => ({
+        id, contactInboxId: id === "4" ? "other" : "1", deletedAt: id === "3" ? "today" : null,
+        attachments: [{ id, name: "image.png", url: "/image-" + id }],
+      })) });
+    };
+    const file = (id: string) => findSocialAttachment("messenger", "876", id, id);
+    const images = await Promise.all(["1", "2", "3", "4"].map(file));
+    assert.deepEqual(images.map(image => image?.url ?? null), ["/image-1", "/image-2", null, null]);
+    assert.equal((await file("5"))?.url, "/image-5");
+    assert.equal(calls.length, 3);
+  } finally {
+    global.fetch = original;
+    if (previousToken === undefined) delete process.env.SOCIAL_INBOX_API_TOKEN;
+    else process.env.SOCIAL_INBOX_API_TOKEN = previousToken;
+  }
 });

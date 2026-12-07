@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { dedupeSocialMessages, socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
 import { ArrowLeft, RefreshCw, MessageCircle } from "lucide-react";
 import { DeliveryReceipt } from "./DeliveryReceipt";
@@ -38,6 +38,7 @@ export function SocialInbox({
   channel,
   configured,
   draftScope = "ephemeral",
+  initialPage,
 }: {
   advisors?: { id: string; name: string }[];
   apiBase?: string;
@@ -47,6 +48,7 @@ export function SocialInbox({
   channel: SocialChannel;
   configured: boolean;
   draftScope?: string;
+  initialPage?: Page<Conversation>;
 }) {
   const [inboxReads] = useState(createInboxSingleFlight);
   const [drafts] = useState(() => {
@@ -59,10 +61,10 @@ export function SocialInbox({
   const get = useCallback(<T,>(url: string, fresh = false) => readInbox<T>(inboxReads, url, fresh), [inboxReads]);
   const title = channel === "messenger" ? "Messenger" : "TikTok";
   const base = `${apiBase}/${channel}`;
-  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>(initialPage?.data ?? []);
   const [selected, setSelected] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<SocialMessage[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<string | null>(initialPage?.nextCursor ?? null);
   const [messageCursor, setMessageCursor] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [keyword, setKeyword] = useState("");
@@ -74,7 +76,8 @@ export function SocialInbox({
   const [transferring, setTransferring] = useState(false);
   const [notice, setNotice] = useState("");
   const assignmentQuery = sourceId ? "&assignedUserId=" + encodeURIComponent(sourceId) : "";
-  const listQuery = useRef<string | null>(null);
+  const seededList = useRef(Boolean(initialPage));
+  const listQuery = useRef<string | null>(initialPage ? "inbox\u0000" : null);
   const listVersion = useRef(0);
   const sessionEnded = useRef(false);
   const loadedMore = useRef(false);
@@ -82,7 +85,7 @@ export function SocialInbox({
   const messageCache = useRef(new Map<string, SocialMessage[]>());
   const followBottom = useRef(true);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialPage);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [reactivatingBot, setReactivatingBot] = useState(false);
@@ -130,7 +133,15 @@ export function SocialInbox({
     finally { setLoading(false); }
   }, [base, keyword, view, get, assignmentQuery]);
   useEffect(() => {
-    const poller = createInboxPoller({ run: refresh, intervalMs: realtimeReady ? 60000 : 15000, initialDelayMs: 0, enabled: () => !document.hidden && !sessionEnded.current });
+    if (seededList.current) {
+      seededList.current = false;
+    } else if (!document.hidden && !sessionEnded.current) {
+      void refresh();
+    }
+  }, [refresh]);
+  useEffect(() => {
+    const intervalMs = realtimeReady ? 60000 : 15000;
+    const poller = createInboxPoller({ run: refresh, intervalMs, initialDelayMs: intervalMs, enabled: () => !document.hidden && !sessionEnded.current });
     window.addEventListener("focus", poller.wake);
     document.addEventListener("visibilitychange", poller.wake);
     return () => { poller.stop(); window.removeEventListener("focus", poller.wake); document.removeEventListener("visibilitychange", poller.wake); };
@@ -420,7 +431,9 @@ export function SocialInbox({
           <div className="chat-messages" aria-live="polite" onScroll={e => { const el = e.currentTarget; followBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100; }}>
             {messageLoading && <p>Cargando mensajes…</p>}
             {messageCursor && <button className="messages-load-older" onClick={() => { followBottom.current = false; void loadMessages(selected.id, messageCursor).catch(e => setError(e.message)); }}>Ver mensajes anteriores</button>}
-            {messages.map((m, index) => <article key={m.id} className={`message-bubble ${m.messageType === "outgoing" ? "message-agent" : "message-customer"} ${m.sendError ? "message-failed" : ""}`}><div className="message-content"><p className={styles.messageText}>{m.deletedAt ? "Mensaje eliminado" : m.text}</p>{m.attachments?.map(a => <SocialAttachment key={a.id} file={a} recent={index >= messages.length - 6} />)}</div><span className="message-time">{new Date(m.createdAt).toLocaleString("es-PE")}<DeliveryReceipt status={m.receipt} /></span>{m.sendError && <small className={styles.sendError}>{m.sendError}</small>}</article>)}
+            {messages.map((message, index) => (
+              <SocialMessageBubble key={message.id} message={message} recent={index >= messages.length - 6} />
+            ))}
             <div ref={bottom} />
           </div>
           <div className="chat-count">{messages.length} mensajes cargados · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
@@ -433,6 +446,27 @@ export function SocialInbox({
     </div></div>
   </div>;
 }
+
+const messageDate = new Intl.DateTimeFormat("es-PE", {
+  year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+});
+
+const SocialMessageBubble = memo(function SocialMessageBubble({ message, recent }: { message: SocialMessage; recent: boolean }) {
+  const created = Date.parse(message.createdAt);
+  return (
+    <article className={`message-bubble ${message.messageType === "outgoing" ? "message-agent" : "message-customer"} ${message.sendError ? "message-failed" : ""}`}>
+      <div className="message-content">
+        <p className={styles.messageText}>{message.deletedAt ? "Mensaje eliminado" : message.text}</p>
+        {message.attachments?.map(file => <SocialAttachment key={file.id} file={file} recent={recent} />)}
+      </div>
+      <span className="message-time">
+        {Number.isFinite(created) ? messageDate.format(created) : new Date(created).toString()}
+        <DeliveryReceipt status={message.receipt} />
+      </span>
+      {message.sendError && <small className={styles.sendError}>{message.sendError}</small>}
+    </article>
+  );
+});
 
 function SocialAttachment({ file, recent }: { file: NonNullable<SocialMessage["attachments"]>[number]; recent: boolean }) {
   if (!file.url) return <span>El proveedor no entregó un enlace descargable para este adjunto.</span>;
