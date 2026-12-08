@@ -111,6 +111,24 @@ class BridgeTests(unittest.TestCase):
         self.bridge.close()
         self.temp.cleanup()
 
+    def test_history_orders_all_pages_before_limiting_and_excludes_other_turns(self):
+        base = self.chatbot.messages[0]
+        count = bridge_module.MAX_HISTORY + 4
+        def turn(i, text, **extra):
+            return {**base, "id": str(i), "sourceId": "src-" + str(i), "text": text,
+                    "createdAt": f"2026-11-05T12:00:{i // 2:02d}Z", **extra}
+        self.chatbot.messages = [turn(i, str(i)) for i in reversed(range(count))]
+        self.chatbot.messages.extend([
+            turn(count, "¿Deseas que te envíe el catálogo completo en PDF?", senderType="api"),
+            turn(count + 1, "Sí por favor"), turn(count + 2, "futuro"),
+            turn(count, "otra bandeja", contactInboxId="otra"), turn(count, "eliminado", deletedAt="hoy"),
+        ])
+        before = bridge_module._message_time(self.chatbot.messages[count + 1]["createdAt"], 0)
+        history = self.bridge._history("123", "contact-1", {"src-" + str(count + 1)}, before=before)
+        self.assertEqual(len(history), bridge_module.MAX_HISTORY)
+        self.assertEqual([m["text"] for m in history[:-1]], [str(i) for i in range(count - bridge_module.MAX_HISTORY + 1, count)])
+        self.assertEqual(history[-1], {"role": "assistant", "text": "¿Deseas que te envíe el catálogo completo en PDF?"})
+
     def test_active_conversation_feed_excludes_paused_human_handoffs(self):
         transport = RecordingTransport()
         api = bridge_module.ChatbotXApi("https://chatbot.test/api", "token", transport=transport)

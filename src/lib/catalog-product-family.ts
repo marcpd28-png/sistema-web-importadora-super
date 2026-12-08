@@ -44,7 +44,7 @@ const FAMILIES: Family[] = [
   family("tablet", "tablets?|ipad", "tablets?|ipad|honor pad|redmi pad|blackview link", "tablets"),
   family("phone", "celulares?|celular|telefonos?|smartphones?|iphone", "celulares?|celular|telefonos?|smartphones?|iphone|galaxy [aszm][0-9]|redmi (?:note|[0-9])", "celulares"),
   family("tv", "televisores?|televisor|television|televisiones|tvs?", "televisores?|televisor|television|tvs?", "televisores"),
-  family("camera", "camaras?|cameras?|webcam", "(?:foco )?camaras?|cameras?|webcam|dashcam", "camara de seguridad|camaras de seguridad"),
+  family("camera", "(?:focos? )?camaras?|cameras?|webcam", "(?:focos? )?camaras?|cameras?|webcam|dashcam", "camara de seguridad|camaras de seguridad"),
   family("memory", "memorias?|microsd|pendrive", "memorias?|micro ?sd(?:xc)?|pendrive|disco (?:duro|solido)|ssd", "dispositivos de almacenamiento"),
   family("router", "routers?|repetidores?|repetidor|extensores?|extensor", "routers?|repetidores?|repetidor|range extender|extensor(?:es)? (?:de )?(?:wifi|senal)"),
   family("fan", "ventiladores?|ventilador|fans?|coolers?", "ventiladores?|ventilador|fans?|coolers?"),
@@ -100,6 +100,10 @@ export function matchesCatalogProductFamily(product: ProductIdentity, query: str
   const identity = name.split(/\b(?:para|compatible|compatibles)\b/)[0];
   const head = identity.split(/\b(?:con|with|incluye)\b/)[0];
   const actual = primaryFamily(head, "name");
+  if (requested.key === "camera" && /\bfoco camara\b/.test(queryText)) {
+    return (actual?.key === "camera" || actual?.key === "light") &&
+      /\b(?:focos? (?:con )?camaras?|camaras? (?:de seguridad )?(?:tipo |en forma de )?focos?)\b/.test(identity);
+  }
 
   // Retain the established fan catalogue, including laptop cooling stands
   // and light/fan combinations, but not plain batteries or spare fan parts.

@@ -13,7 +13,7 @@ import {
   type GeneratedCatalogPdfBundle,
 } from "./catalog-pdf";
 import { prisma } from "./prisma";
-import { findAllCatalogProductIds, productQueryTerms } from "./catalog-query";
+import { findAllCatalogProductIds, normalizeProductQuery, productQueryTerms } from "./catalog-query";
 import { isCatalogRequest } from "./catalog-intent";
 import type { ShopAssistantReply } from "./shop-assistant-types";
 import { getConfiguredMessengerUrl } from "./messenger-url";
@@ -253,13 +253,8 @@ function makeProductReplyVisualFirst(reply: ShopAssistantReply): ShopAssistantRe
 function wantsAllShownProducts(input: SuperBotInput) {
   if (!input.shownProductCodes?.length) return false;
   if (!/^(si|claro|dale|ok|okay|de acuerdo|quiero verlos|si quiero verlos)([!. ]|$)/.test(normalizeAssistantText(input.message))) return false;
-  return (input.recentMessages ?? []).some((message) =>
-    // A catalogue-complete confirmation is a distinct document action. It
-    // must never be reinterpreted as pagination merely because its response
-    // is an affirmative word. Pagination is only for the explicit next-lot
-    // prompt emitted after a previous page.
-    message.role === "assistant" && /quieres ver el siguiente lote/.test(normalizeAssistantText(message.text)),
-  );
+  const lastTurn = input.recentMessages?.findLast(message => message.text.trim());
+  return lastTurn?.role === "assistant" && /quieres ver el siguiente lote/.test(normalizeAssistantText(lastTurn.text));
 }
 
 function catalogPdfReply(
@@ -327,8 +322,8 @@ function confirmedCatalogRequest(input: SuperBotInput) {
   const answer = normalizeAssistantText(input.message);
   if (!/^(?:(?:si|claro|dale|ok|okay|de acuerdo)(?: por favor)?|(?:si )?(?:(?:enviame|mandame|pasame|quiero) )?(?:el |en )?pdf(?: por favor| porfa)?|si enviamelo)$/.test(answer)) return null;
   const history = input.recentMessages ?? [];
-  const offerIndex = history.findLastIndex(message => message.role === "assistant" && message.text.trim());
-  if (offerIndex < 0) return null;
+  const offerIndex = history.findLastIndex(message => message.text.trim());
+  if (offerIndex < 0 || history[offerIndex].role !== "assistant") return null;
   const offer = history[offerIndex].text;
   if (!/deseas que te envie el catalogo completo en pdf/.test(normalizeAssistantText(offer))) return null;
   // Our own filtered-store link retains the exact scope even if older turns have expired.
@@ -531,6 +526,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     if (verifiedReply.meta?.intent === "product_type_clarification") return addFirstContactWelcome(verifiedReply);
     // A uniquely identified product already answers "which one". Preserve
     // its verified answer instead of reopening discovery in the visual layer.
+    if (verifiedReply.meta?.intent === "product-detail" && verifiedReply.products?.length) return addFirstContactWelcome(verifiedReply);
     if (verifiedReply.contextProductCode && verifiedReply.products?.length === 1) return addFirstContactWelcome(verifiedReply);
     // Explicit prices and selected-product details must remain visible in
     // text; Messenger sends the product photo without the web card fields.
@@ -572,6 +568,16 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
 
   return async function answerSuperBot(input: SuperBotInput): Promise<ShopAssistantReply> {
     if (isHumanAssistanceRequest(input.message)) return pendingAdvisorReply("human-assistance");
+    if (/^(?:es )?(?:un )?foco camara$/.test(normalizeProductQuery(input.message))) {
+      // The customer has named the type, even when the preceding photo was ambiguous.
+      const reply = await getShopAssistantReply({ message: "foco camara" });
+      if (reply.products?.length) {
+        const options = reply.products.map(product => `${product.name} — ${product.unitPrice}`);
+        return finalizeReply(input, { ...reply, text: `Estas son las cámaras tipo foco disponibles:\n${options.join("\n")}\n¿Cuál te interesa?`, meta: { intent: "product-detail" } });
+      }
+      if (reply.text) return finalizeReply(input, reply);
+      return finalizeReply(input, { text: "Entendí que buscas una cámara tipo foco. Por ahora no pude confirmar modelos disponibles.", meta: { intent: "product-unavailable" } });
+    }
     if (input.imageDataUrl) {
       // The visual matcher only returns a catalog card after local candidate
       // validation. An uncertain match never becomes an invented product.

@@ -64,3 +64,13 @@ const retained = [
 for (const [query, name] of retained) test(`${query}: retains ${name}`, () => {
   assert.equal(matchesProductQuery({ name }, query), true);
 });
+
+test("el nombre compuesto foco cámara conserva el tipo de producto, incluso con la errata del chat", () => {
+  for (const query of ["foco cámara", "Es focoo camara", "foco con cámara"]) {
+    assert.equal(matchesProductQuery({ name: "(N190) FOCO CAMARA DE SEGURIDAD DOBLE LENTE" }, query), true);
+    assert.equal(matchesProductQuery({ name: "CAMARA DE SEGURIDAD TIPO FOCO TREBOL" }, query), true);
+    assert.equal(matchesProductQuery({ name: "SOPORTE PARA FOCO CAMARA" }, query), false);
+    assert.equal(matchesProductQuery({ name: "FOCO LED", description: "compatible con cámara" }, query), false);
+    assert.equal(matchesProductQuery({ name: "CAMARA WIFI", description: "foco led de iluminación" }, query), false);
+  }
+});

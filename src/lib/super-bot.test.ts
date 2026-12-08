@@ -573,3 +573,24 @@ test("EILIK y elik con una pregunta de precio no se convierten en catálogo de r
     assert.equal(reply.documents, undefined);
   }
 });
+
+test("una aclaración escrita después de la foto muestra los modelos de cámara tipo foco y sus precios", async () => {
+  const card = { ...referenceProducts[0], code: "N579", name: "Foco cámara de seguridad IC-8177", unitPrice: "S/ 55.00" };
+  const answer = createSuperBotService({ answerShopAssistant: async input => {
+    assert.deepEqual(input, { message: "foco camara" });
+    return { text: "", products: [card] };
+  } });
+  const reply = await answer({ message: "Es focoo camara", recentMessages: [{ role: "assistant", text: "No pude identificar el producto con seguridad." }] });
+  assert.match(reply.text, /cámaras tipo foco.*\n.*IC-8177.*55\.00/);
+  assert.equal(reply.products?.[0].code, "N579");
+});
+
+test("sí por favor no acepta una oferta de PDF anterior a un nuevo tema", async () => {
+  const answer = createSuperBotService({ answerShopAssistant: async () => ({ text: "Seguimos con el nuevo tema." }), generateCatalogPdfBundle: async () => { throw Error("Oferta antigua"); } });
+  const history = [{ role: "user", text: "Catálogo de robots" }, { role: "assistant", text: "¿Deseas que te envíe el catálogo completo en PDF?" }] as const;
+  for (const turn of [{ role: "user", text: "Mejor quiero una cámara" }, { role: "assistant", text: "¿Quieres hablar con una asesora?" }] as const) {
+    const reply = await answer({ message: "sí por favor", recentMessages: [...history, turn] });
+    assert.equal(reply.text, "Seguimos con el nuevo tema.");
+    assert.equal(reply.documents, undefined);
+  }
+});

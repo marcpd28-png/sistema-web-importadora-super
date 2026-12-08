@@ -874,7 +874,7 @@ class Bridge:
             if events and float(events[-1][3]) <= cutoff:
                 yield conversation_id, inbox_id, events
 
-    def _history(self, conversation_id: str, contact_inbox_id: str, excluded: set[str]) -> list[dict[str, str]]:
+    def _history(self, conversation_id: str, contact_inbox_id: str, excluded: set[str], before: float = float("inf")) -> list[dict[str, str]]:
         # A support operator may reset Super Bot's context for one existing
         # Messenger thread without deleting the customer's visible history.
         # Keep only turns that arrived after that reset marker.
@@ -887,19 +887,25 @@ class Bridge:
             context_reset_after = float(row[0]) if row else 0.0
         except (TypeError, ValueError):
             context_reset_after = 0.0
-        result: list[dict[str, str]] = []
+        turns: list[tuple[float, int, dict[str, str]]] = []
         for message in self.chatbot.list_messages(conversation_id):
             if message.get("contactInboxId") != contact_inbox_id or message.get("deletedAt"):
                 continue
-            if _message_time(message.get("createdAt"), 0) < context_reset_after:
+            created = _message_time(message.get("createdAt"), 0)
+            if created < context_reset_after or created > before:
                 continue
             identifier = str(message.get("sourceId") or message.get("id") or "")
             text = _clean_text(message.get("text"), 4000)
             if not text or identifier in excluded:
                 continue
             role = "user" if message.get("senderType") == "contact" else "assistant"
-            result.append({"role": role, "text": text})
-        return result[-MAX_HISTORY:]
+            # The provider paginates newest first. Its numeric message id orders
+            # turns sharing a timestamp independently of source ids and page order.
+            message_id = str(message.get("id") or "")
+            sequence = int(message_id) if message_id.isascii() and message_id.isdecimal() and len(message_id) <= 30 else 0
+            turns.append((created, sequence, {"role": role, "text": text}))
+        turns.sort(key=lambda turn: (turn[0], turn[1]))
+        return [turn[2] for turn in turns[-MAX_HISTORY:]]
 
     def _shown_codes(self, conversation_id: str) -> list[str]:
         with self.lock:
@@ -927,7 +933,7 @@ class Bridge:
             "channel": CHANNEL,
             "conversationId": conversation_id,
             "message": content,
-            "recentMessages": self._history(conversation_id, chat[0], {str(row[2]) for row in events}),
+            "recentMessages": self._history(conversation_id, chat[0], {str(row[2]) for row in events}, before=events[0][3]),
             "hasAttachments": any(bool(row[5]) for row in events),
             "attachmentCount": min(sum(int(row[6]) for row in events), 10),
             # Only stable provider message IDs are persisted. Private media

@@ -23,6 +23,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: python3 -m unittest discover -s integrations/chatbotx-tiktok
+      - run: node --import tsx --test src/lib/catalog-family-regression.test.ts
       - run: npm run test:assistant
       - run: node --import tsx --test src/lib/social-attachment-index.test.ts src/lib/social-inbox-history.test.ts
       - run: npm run test:catalog-sync

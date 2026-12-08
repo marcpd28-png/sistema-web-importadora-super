@@ -60,6 +60,7 @@ const GENERIC_PRODUCT_HEADS = new Set(["maquina", "maquinas", "equipo", "equipos
 export function normalizeProductQuery(value: string) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/\b(?:mata\s*|anti\s*|anto)(?:mosquitos?|[sz]ancudos?)\b/g, "antimosquitos")
+    .replace(/\bfoco+s?\s+(?:con\s+)?camaras?\b/g, "foco camara")
     // Keep the portable-charger family precise: this only canonicalizes the
     // complete phrases, so an ordinary wall charger is never treated as a
     // power bank.
