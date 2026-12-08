@@ -215,7 +215,7 @@ test("el catálogo general inicial entrega la bienvenida aprobada", async () => 
     assert.match(reply.text, /^👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER\./, message);
     assert.match(
       reply.text,
-      /Descarga nuestros 14 catálogos PDF:\n👉 dale clik  https:\/\/catalogos\.tiendasuperperu\.com\/\n\n👩‍💼 ATENCIÓN PERSONALIZADA/,
+      /Descarga nuestros 14 catálogos PDF:\n👉 Haz clic aquí: https:\/\/catalogos\.tiendasuperperu\.com\/\n\n👩‍💼 ATENCIÓN PERSONALIZADA/,
       message,
     );
     assert.match(reply.text, /Descarga nuestros 14 catálogos PDF/, message);
@@ -544,4 +544,32 @@ test("entrega el estado confiable de primer contacto y la respuesta verificada a
     verifiedText: "Producto verificado.",
   });
   assert.equal(reply.text, "Respuesta breve.");
+});
+
+test("un pedido de PDF recupera la categoría exacta del último ofrecimiento", async () => {
+  const offer = "🛍️ https://tiendavirtualsuper.com/?q=tv+box&inStock=1\n¿Deseas que te envíe el catálogo completo en PDF?";
+  const answer = createSuperBotService({ generateCatalogPdfBundle: async request => {
+    assert.deepEqual(request.terms, ["tv", "box"]);
+    return generatedCatalogBundle;
+  } });
+  for (const message of ["PDF por favor", "Sí", "Envíame el PDF"]) {
+    const reply = await answer({ message, shownProductCodes: ["O437"], recentMessages: [
+      { role: "assistant", text: "¿Quieres ver el siguiente lote?" }, { role: "assistant", text: offer },
+    ] });
+    assert.equal(reply.documents?.length, generatedCatalogBundle.documents.length);
+  }
+});
+
+test("EILIK y elik con una pregunta de precio no se convierten en catálogo de robots", async () => {
+  const exact = { ...referenceProducts[0], name: "Robot Eilik", code: "N2448" };
+  const answer = createSuperBotService({ answerShopAssistant: async input => {
+    assert.match(input.message, /Eilik/);
+    assert.equal(input.productContextCode, null);
+    return { text: "Robot Eilik — S/ 1599", contextProductCode: exact.code, products: [exact] };
+  } });
+  for (const message of ["EILIK cuanto esta", "precio del robot elik"]) {
+    const reply = await answer({ message, productContextCode: "OTRO" });
+    assert.match(reply.text, /Eilik.*1599/);
+    assert.equal(reply.documents, undefined);
+  }
 });

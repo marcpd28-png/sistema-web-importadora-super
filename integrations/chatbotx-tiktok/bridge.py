@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import base64
 import mimetypes
 import os
@@ -164,7 +165,7 @@ class HttpResponse:
 class UrllibTransport:
     """Tiny injectable HTTP transport; tests use a fake instead."""
 
-    def request(self, method: str, url: str, headers: dict[str, str] | None = None, body: bytes | None = None, timeout: float = 30) -> HttpResponse:
+    def request(self, method: str, url: str, headers: dict[str, str] | None = None, body: bytes | None = None, timeout: float = 30, *, max_bytes: int | None = None) -> HttpResponse:
         request = urllib.request.Request(url, data=body, headers=headers or {}, method=method)
         try:
             # Store assets are allow-listed before this method is called. Do
@@ -174,9 +175,12 @@ class UrllibTransport:
                 def redirect_request(self, *_args: Any, **_kwargs: Any) -> None:
                     return None
             with urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout) as response:
-                return HttpResponse(response.status, dict(response.headers.items()), response.read())
+                data = response.read() if max_bytes is None else response.read(max_bytes + 1)
+                if max_bytes is not None and len(data) > max_bytes:
+                    raise BridgeError("La imagen excede el tamaño permitido.", 413)
+                return HttpResponse(response.status, dict(response.headers.items()), data)
         except urllib.error.HTTPError as error:
-            return HttpResponse(error.code, dict(error.headers.items()) if error.headers else {}, error.read())
+            return HttpResponse(error.code, dict(error.headers.items()) if error.headers else {}, error.read() if max_bytes is None else error.read(max_bytes))
         except (urllib.error.URLError, TimeoutError) as error:
             raise BridgeError("No se pudo comunicar con el servicio de mensajería.", 503, True) from error
 
@@ -186,6 +190,27 @@ def _json(body: bytes) -> Any:
         return json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         return None
+
+
+def _valid_storage_signature(query: str) -> bool:
+    """Only the known S3 signing parameters; no arbitrary query or redirect."""
+    required = {"X-Amz-Algorithm", "X-Amz-Credential", "X-Amz-Date", "X-Amz-Expires", "X-Amz-SignedHeaders", "X-Amz-Signature"}
+    try:
+        entries = urllib.parse.parse_qsl(query, keep_blank_values=True, strict_parsing=True, max_num_fields=8)
+        values = dict(entries)
+        return bool(
+            len(query) <= 4096 and len(entries) == len(values)
+            and required.issubset(values)
+            and set(values).issubset(required | {"X-Amz-Security-Token"})
+            and all(value and len(value) <= 2048 for value in values.values())
+            and values["X-Amz-Algorithm"] == "AWS4-HMAC-SHA256"
+            and values["X-Amz-SignedHeaders"] == "host"
+            and re.fullmatch(r"\d{8}T\d{6}Z", values["X-Amz-Date"])
+            and re.fullmatch(r"[a-fA-F0-9]{64}", values["X-Amz-Signature"])
+            and 0 < int(values["X-Amz-Expires"]) <= 604800
+        )
+    except (ValueError, KeyError):
+        return False
 
 
 class ChatbotXApi:
@@ -272,26 +297,34 @@ class ChatbotXApi:
         try:
             parsed_size = int(size)
             parsed = urllib.parse.urlsplit(url)
+            port = parsed.port
         except (TypeError, ValueError):
             return None
+        decoded_path = urllib.parse.unquote(parsed.path)
         if (
             parsed_size <= 0
             or parsed_size > MAX_VISION_IMAGE_BYTES
             or parsed.scheme != "http"
             or parsed.hostname != "filesystem"
-            or parsed.port is not None
+            or port not in (None, 9000)
             or parsed.username
             or parsed.password
-            or parsed.query
             or parsed.fragment
             or not parsed.path.startswith("/chatbotx/public/ws/")
+            or "\\" in decoded_path
+            or any(part in (".", "..") for part in decoded_path.split("/"))
         ):
             return None
-        response = self.transport.request("GET", url, {
-            "Authorization": f"Bearer {self.token}",
-            "Accept": mime_type,
-        }, timeout=30)
-        content_type = response.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        if parsed.query and not _valid_storage_signature(parsed.query):
+            return None
+        # The query signature is the S3 authorization. A Bearer header would
+        # supply a second, conflicting authorization mechanism. Preserve the
+        # signed URL byte-for-byte, only for the already allow-listed storage.
+        headers = {"Accept": mime_type}
+        if not parsed.query:
+            headers["Authorization"] = f"Bearer {self.token}"
+        response = self.transport.request("GET", url, headers, timeout=30, max_bytes=MAX_VISION_IMAGE_BYTES)
+        content_type = next((value for key, value in response.headers.items() if key.lower() == "content-type"), "").split(";", 1)[0].strip().lower()
         data = response.body
         valid_magic = (
             (mime_type == "image/jpeg" and data[:2] == b"\xff\xd8")

@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
   // browser asset during the production build.
   serverExternalPackages: ["ffmpeg-static", "pdfkit", "ws"],
   outputFileTracingIncludes: {
+    // PDFKit opens its standard fonts at render time, after Next traces the server.
+    "/**": ["./node_modules/pdfkit/js/standard-fonts/**/*", "./node_modules/pdfkit/js/pdfkit.js"],
     "/api/admin/uploads": ["./node_modules/ffmpeg-static/ffmpeg", "./node_modules/ffmpeg-static/ffmpeg.exe"],
   },
   images: {

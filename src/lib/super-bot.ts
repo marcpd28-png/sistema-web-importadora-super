@@ -12,7 +12,8 @@ import {
   type GeneratedCatalogPdf,
   type GeneratedCatalogPdfBundle,
 } from "./catalog-pdf";
-import { productQueryTerms } from "./catalog-query";
+import { prisma } from "./prisma";
+import { findAllCatalogProductIds, productQueryTerms } from "./catalog-query";
 import { isCatalogRequest } from "./catalog-intent";
 import type { ShopAssistantReply } from "./shop-assistant-types";
 import { getConfiguredMessengerUrl } from "./messenger-url";
@@ -56,7 +57,7 @@ const INITIAL_WELCOME_TEXT = `👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER.
 
 📚 CATÁLOGOS POR MAYOR Y UNIDAD
 Descarga nuestros 14 catálogos PDF:
-👉 dale clik  ${CATALOG_PORTAL_URL}
+👉 Haz clic aquí: ${CATALOG_PORTAL_URL}
 
 👩‍💼 ATENCIÓN PERSONALIZADA
 📦 Kimberlin — Mayor y cajón: 952 778 675
@@ -323,12 +324,18 @@ function continuationGreetingReply(input: SuperBotInput): ShopAssistantReply | n
 }
 
 function confirmedCatalogRequest(input: SuperBotInput) {
-  if (!/^(si|claro|dale|ok|okay|de acuerdo)([!. ]|$)/.test(normalizeAssistantText(input.message))) return null;
-  const wasOffered = (input.recentMessages ?? []).some((message) =>
-    message.role === "assistant" && /deseas que te envie el catalogo completo en pdf/i.test(normalizeAssistantText(message.text)),
-  );
-  if (!wasOffered) return null;
-  for (const message of [...(input.recentMessages ?? [])].reverse()) {
+  const answer = normalizeAssistantText(input.message);
+  if (!/^(?:(?:si|claro|dale|ok|okay|de acuerdo)(?: por favor)?|(?:si )?(?:(?:enviame|mandame|pasame|quiero) )?(?:el |en )?pdf(?: por favor| porfa)?|si enviamelo)$/.test(answer)) return null;
+  const history = input.recentMessages ?? [];
+  const offerIndex = history.findLastIndex(message => message.role === "assistant" && message.text.trim());
+  if (offerIndex < 0) return null;
+  const offer = history[offerIndex].text;
+  if (!/deseas que te envie el catalogo completo en pdf/.test(normalizeAssistantText(offer))) return null;
+  // Our own filtered-store link retains the exact scope even if older turns have expired.
+  const link = offer.match(/https:\/\/tiendavirtualsuper\.com\/\?q=([^\s&]+)&inStock=1/i);
+  const scope = link && new URLSearchParams("q=" + link[1]).get("q");
+  if (scope) return parseCatalogRequest("catálogo de " + scope);
+  for (const message of history.slice(0, offerIndex).reverse()) {
     if (message.role !== "user") continue;
     const request = parseCatalogRequest(message.text)
       ?? parseAiRobotCatalogRequest(message.text)
@@ -338,17 +345,18 @@ function confirmedCatalogRequest(input: SuperBotInput) {
   return null;
 }
 
-function catalogPdfFallback(error: unknown): ShopAssistantReply {
+function catalogPdfFallback(error: unknown, request: CatalogRequest): ShopAssistantReply {
+  const storeUrl = catalogStoreSearchUrl(request.terms);
   const text = error instanceof CatalogPdfImageCoverageError || error instanceof CatalogPdfProductCoverageError
-    ? `No pude preparar un PDF completo porque falta una foto verificable o cambió un producto del catálogo. Puedes revisarlo completo en la tienda virtual: ${VIRTUAL_STORE_URL}`
+    ? `No pude preparar un PDF completo porque falta una foto verificable o cambió un producto del catálogo. Puedes revisarlo completo en la tienda virtual: ${storeUrl}`
     : error instanceof CatalogPdfSizeLimitError
-      ? `No pude preparar una de las partes del catálogo dentro del tamaño permitido. Puedes revisarlo completo en la tienda virtual: ${VIRTUAL_STORE_URL}`
-      : `No pude preparar el catálogo solicitado como PDF. Puedes revisarlo completo en la tienda virtual: ${VIRTUAL_STORE_URL}`;
+      ? `No pude preparar una de las partes del catálogo dentro del tamaño permitido. Puedes revisarlo completo en la tienda virtual: ${storeUrl}`
+      : `No pude preparar el catálogo solicitado como PDF. Puedes revisarlo completo en la tienda virtual: ${storeUrl}`;
 
   return {
     text,
     quickActions: [
-      { label: "Ver tienda virtual", href: VIRTUAL_STORE_URL, accent: true },
+      { label: "Ver tienda virtual", href: storeUrl, accent: true },
     ],
     meta: { intent: "catalog-link", usedOllama: false },
   };
@@ -575,6 +583,10 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
       return finalizeReply(input, imageMatchReply(match));
     }
 
+    if (input.hasAttachments && isProductPriceQuestion(input.message)) {
+      return { text: "Recibí tu adjunto, pero no pude leer la imagen para confirmar el precio. ¿Puedes reenviar la foto o indicarme el modelo?", meta: { intent: "image-match-unavailable" } };
+    }
+
     if (input.hasAttachments && isAttachmentOnlyMessage(input.message)) {
       return pendingAdvisorReply("attachment-human-assistance");
     }
@@ -598,7 +610,8 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     // An affirmative reply to the bounded visual catalogue means “next page”,
     // not payment. The original search lives in trusted customer history and
     // shownProductCodes advances the page without relying on visible captions.
-    if (wantsAllShownProducts(input)) {
+    const requestedPdf = confirmedCatalogRequest(input);
+    if (!requestedPdf && wantsAllShownProducts(input)) {
       return finalizeReply(input, await getShopAssistantReply({
         ...input,
         message: "Muéstrame más opciones",
@@ -616,17 +629,42 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     // A specific request always has priority over a generic catalogue link.
     // It returns a manifest-checked complete bundle; the bridge delivers each
     // part idempotently and never selects just the first document.
+    const text = normalizeAssistantText(input.message);
+    // A named model and a price question take priority over the companion-robot family.
+    const eilikPrice = /\b(?:eilik|elik|eilike)\b/.test(text) && /\b(?:precio|cuanto|cuesta|vale|costo)\b/.test(text)
+      && !/\b(?:catalogo|robots|modelos|accesorios?|base|cargador|funda|repuesto)\b/.test(text);
+    if (eilikPrice) {
+      const query = input.message.replace(/\b(?:elik|eilike?)\b/i, "Eilik");
+      const reply = await getShopAssistantReply({ ...input, message: query.replace(/\b(?:cu[aá]nto est[aá])\b/i, "precio"), recentMessages: [], shownProductCodes: [], productContextCode: null });
+      if (reply.meta?.intent === "product-unavailable" || reply.products?.some(product => /\beilik\b/i.test(product.name))) return finalizeReply(input, reply);
+      return { text: "Por ahora no pude confirmar el precio del robot Eilik en el catálogo.", meta: { intent: "product-unavailable" } };
+    }
+
+    const allModels = text.match(/^(?:(?:esos|estos|esas|estas) )?(?:son |estan )?todos los modelos de (.{1,100})$/);
+    if (allModels) {
+      const request = parseCatalogRequest("catálogo de " + allModels[1]);
+      if (request) {
+        const ids = await findAllCatalogProductIds(request.terms.join(" "));
+        const models = await prisma.product.findMany({
+          where: { id: { in: ids }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
+          select: { code: true, name: true }, orderBy: { name: "asc" },
+        });
+        const label = productCatalogLabel(request.terms);
+        if (!models.length) return { text: `Por ahora no encontré modelos de ${label} disponibles.`, meta: { intent: "product-unavailable" } };
+        const list = models.slice(0, 8).map(p => p.name.includes(p.code) ? p.name : `${p.name} (${p.code})`).join("\n");
+        return { text: `Hay ${models.length} referencias de ${label} disponibles.\n${list}\n\n${catalogStoreSearchUrl(request.terms)}\n¿Deseas que te envíe el catálogo completo en PDF?`, meta: { intent: "catalog-discovery" } };
+      }
+    }
     const catalogRequest = parseCatalogRequest(input.message)
       ?? parseAiRobotCatalogRequest(input.message)
       ?? parseSecurityCameraPurchaseCatalogRequest(input.message);
-    const requestedPdf = confirmedCatalogRequest(input);
     if (requestedPdf) {
       try {
         return finalizeReply(input, catalogPdfReply(requestedPdf, await createCatalogPdfBundle(requestedPdf, {
           maxBytes: input.catalogPdfMaxBytes,
         })));
       } catch (error) {
-        return finalizeReply(input, catalogPdfFallback(error));
+        return finalizeReply(input, catalogPdfFallback(error, requestedPdf));
       }
     }
     if (catalogRequest) {

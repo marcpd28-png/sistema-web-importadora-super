@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import MagicMock, patch
 
 
 SPEC = importlib.util.spec_from_file_location("tiktok_bridge", os.path.join(os.path.dirname(__file__), "bridge.py"))
@@ -10,6 +11,22 @@ bridge_module = importlib.util.module_from_spec(SPEC)
 assert SPEC.loader is not None
 sys.modules[SPEC.name] = bridge_module
 SPEC.loader.exec_module(bridge_module)
+
+
+class ImageTransportTests(unittest.TestCase):
+    def test_private_image_is_read_with_a_byte_limit(self):
+        response = MagicMock()
+        response.status = 200
+        response.headers = {"Content-Type": "image/jpeg"}
+        response.read.return_value = b"12345"
+        with patch.object(bridge_module.urllib.request, "build_opener") as opener:
+            opener.return_value.open.return_value.__enter__.return_value = response
+            with self.assertRaises(bridge_module.BridgeError):
+                bridge_module.UrllibTransport().request("GET", "http://filesystem:9000/test", max_bytes=4)
+            response.read.assert_called_once_with(5)
+            response.read.return_value = b"1234"
+            result = bridge_module.UrllibTransport().request("GET", "http://filesystem:9000/test", max_bytes=4)
+            self.assertEqual(result.body, b"1234")
 
 
 class FakeChatbot:

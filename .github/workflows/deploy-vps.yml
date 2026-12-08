@@ -27,6 +27,19 @@ jobs:
       - run: node --import tsx --test src/lib/social-attachment-index.test.ts src/lib/social-inbox-history.test.ts
       - run: npm run test:catalog-sync
       - run: npm run build
+      - name: Render a PDF with the packaged production fonts
+        working-directory: .next/standalone
+        run: |
+          node --input-type=module <<'JS'
+          import PDFDocument from 'pdfkit';
+          const pdf = new PDFDocument();
+          const chunks = [];
+          pdf.on('data', chunk => chunks.push(chunk));
+          pdf.on('end', () => {
+            if (!Buffer.concat(chunks).subarray(0, 5).equals(Buffer.from('%PDF-'))) process.exitCode = 1;
+          });
+          pdf.font('Helvetica-Bold').text('Catálogo').font('Helvetica').text('Precio por unidad').end();
+          JS
 
   deploy:
     name: Deploy verified release

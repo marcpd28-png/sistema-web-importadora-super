@@ -225,7 +225,7 @@ export async function generateSuperBotSimulatorReply(
     || verifiedReply.documents?.length,
   );
 
-  if (input.preferVerifiedReply || verifiedReply.meta?.intent === "exact-model" || verifiedReply.meta?.intent === "product-unavailable") return fallback(verifiedReply, null, null);
+  if (input.preferVerifiedReply || ["exact-model", "product-detail", "product-unavailable", "catalog-pdf", "catalog-discovery"].includes(verifiedReply.meta?.intent ?? "")) return fallback(verifiedReply, null, null);
   if (!enabled) return fallback(verifiedReply, null, "disabled");
   if (!hasVerifiedAnswer) return fallback(verifiedReply, model, "no_verified_answer");
 
