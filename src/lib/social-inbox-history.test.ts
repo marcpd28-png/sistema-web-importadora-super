@@ -30,8 +30,8 @@ test("history starts both reads together, coalesces callers, filters channels an
   const pending = new Map<string, (response: Response) => void>();
   try {
     global.fetch = async url => new Promise<Response>(resolve => { pending.set(new URL(String(url)).pathname, resolve); });
-    const first = socialConversationHistory("messenger", "123");
-    const second = socialConversationHistory("messenger", "123");
+    const first = socialConversationHistory("messenger", "123", "previous-page");
+    const second = socialConversationHistory("messenger", "123", "previous-page");
     await Promise.resolve();
     assert.equal(pending.size, 2, "history must start before conversation metadata finishes");
     assert.equal(first, second);
@@ -47,6 +47,8 @@ test("history starts both reads together, coalesces callers, filters channels an
     const scope = socialAttachmentScope("messenger");
     assert.equal(socialAttachmentIndex.find(scope, "123", "11", "21")?.url, "https://example.test/test.jpg");
     assert.equal(socialAttachmentIndex.find(scope, "123", "12", "22"), null);
+    assert.equal(socialAttachmentIndex.pageCursor(scope, "123", "11"), "previous-page");
+    assert.equal(socialAttachmentIndex.pageCursor(scope, "123", "12"), undefined);
   } finally { global.fetch = original; if (token === undefined) delete process.env.SOCIAL_INBOX_API_TOKEN; else process.env.SOCIAL_INBOX_API_TOKEN = token; }
 });
 
@@ -90,5 +92,42 @@ test("four cold image requests share the conversation and both pages, keeping de
     global.fetch = original;
     if (previousToken === undefined) delete process.env.SOCIAL_INBOX_API_TOKEN;
     else process.env.SOCIAL_INBOX_API_TOKEN = previousToken;
+  }
+});
+
+test("late thumbnails revalidate one known page and recover from a stale location", async () => {
+  const original = global.fetch;
+  const token = process.env.SOCIAL_INBOX_API_TOKEN;
+  process.env.SOCIAL_INBOX_API_TOKEN = "delayed-page-test";
+  try {
+    const scope = socialAttachmentScope("messenger");
+    const image = { id: "81", contactInboxId: "1", deletedAt: null, attachments: [{ id: "31", name: "test.jpg", url: "/old" }] };
+    for (const mode of ["hit", "deleted", "foreign", "missing", "expired", "busy", "cold"]) {
+      const pages: number[] = [];
+      const id = String(2000 + ["hit", "deleted", "foreign", "missing", "expired", "busy", "cold"].indexOf(mode));
+      if (mode !== "cold") socialAttachmentIndex.remember(scope, id, "1", [image], Date.now() - 30_000, "12");
+      global.fetch = async input => {
+        const url = new URL(String(input));
+        if (!url.pathname.endsWith("/messages")) return Response.json({ data: { contactInboxes: [{ id: "1", channel: "messenger" }] } });
+        const page = Number(url.searchParams.get("cursor") || "1");
+        pages.push(page);
+        if (page === 12 && mode === "expired") return new Response(null, { status: 400 });
+        if (page === 12 && mode === "busy") return new Response(null, { status: 429 });
+        const targetPage = mode === "missing" || mode === "expired" ? 2 : 12;
+        return Response.json({ nextCursor: page < 12 ? String(page + 1) : null, data: page === targetPage ? [{
+          ...image, contactInboxId: mode === "foreign" ? "2" : "1", deletedAt: mode === "deleted" ? "today" : null,
+          attachments: [{ ...image.attachments[0], url: "/fresh" }],
+        }] : [] });
+      };
+      const read = findSocialAttachment("messenger", id, "81", "31");
+      if (mode === "busy") await assert.rejects(read, /demasiadas/);
+      else assert.equal((await read)?.url ?? null, ["deleted", "foreign"].includes(mode) ? null : "/fresh");
+      if (mode === "cold") assert.deepEqual(pages, Array.from({ length: 12 }, (_, i) => i + 1));
+      else assert.deepEqual(pages, mode === "missing" || mode === "expired" ? [12, 1, 2] : [12]);
+    }
+  } finally {
+    global.fetch = original;
+    if (token === undefined) delete process.env.SOCIAL_INBOX_API_TOKEN;
+    else process.env.SOCIAL_INBOX_API_TOKEN = token;
   }
 });

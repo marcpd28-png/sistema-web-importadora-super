@@ -11,8 +11,8 @@ const webScript = process.argv[2]?.trim() || "start:web";
 const children = [];
 let shuttingDown = false;
 
-function startScript(script) {
-  const child = spawn(npmCommand, ["run", script], {
+function startScript(script, command, args) {
+  const child = spawn(command, args, {
     detached: process.platform !== "win32",
     env: process.env,
     stdio: "inherit",
@@ -91,10 +91,14 @@ function shutdown(exitCode = 0) {
 process.once("SIGINT", () => shutdown(0));
 process.once("SIGTERM", () => shutdown(0));
 
-startScript(webScript);
+if (webScript === "start:web") {
+  startScript(webScript, process.execPath, ["prisma/start-web.mjs"]);
+} else {
+  startScript(webScript, npmCommand, ["run", webScript]);
+}
 
 if (schedulerEnabled) {
-  startScript("sync:facturador-scheduler");
+  startScript("sync:facturador-scheduler", process.execPath, ["--import", "tsx", "prisma/erp-sync-scheduler.ts"]);
 } else {
   console.log("[production] Scheduler ERP deshabilitado por configuración.");
 }

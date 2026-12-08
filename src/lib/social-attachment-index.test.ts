@@ -37,3 +37,16 @@ test("cache is bounded and slow responses cannot extend the metadata lifetime", 
   cache.remember("scope", "4", "inbox", [message], 80);
   assert.equal(cache.find("scope", "4", "m1", "a1"), undefined);
 });
+
+test("old page locations are scoped, bounded and expire independently of file metadata", () => {
+  let now = 100;
+  const cache = createAttachmentIndex(() => now, 15, 2);
+  for (const id of ["1", "2", "3"]) cache.remember("scope", id, "inbox", [message], now, "older");
+  now += 20;
+  assert.equal(cache.find("scope", "3", "m1", "a1"), undefined);
+  assert.equal(cache.pageCursor("scope", "1", "m1"), undefined);
+  assert.equal(cache.pageCursor("elsewhere", "3", "m1"), undefined);
+  assert.equal(cache.pageCursor("scope", "3", "m1"), "older");
+  now += 10 * 60_000;
+  assert.equal(cache.pageCursor("scope", "3", "m1"), undefined);
+});

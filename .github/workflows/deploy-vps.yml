@@ -24,6 +24,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:assistant
+      - run: node --import tsx --test src/lib/social-attachment-index.test.ts src/lib/social-inbox-history.test.ts
       - run: npm run test:catalog-sync
       - run: npm run build
 
@@ -81,8 +82,9 @@ jobs:
           test -f "$previous/package.json"
 
           cd "$release"
-          npm ci
-          npm run build
+          # Give live chat workers priority while compiling the next release.
+          nice -n 10 ionice -c 2 -n 7 npm ci
+          nice -n 10 ionice -c 2 -n 7 npm run build
 
           # Webpack can regenerate this build cache. The server uses .next/standalone.
           rm -rf -- "$release/.next/cache/webpack"

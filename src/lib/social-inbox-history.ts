@@ -22,7 +22,7 @@ export function socialConversationHistory(channel: SocialChannel, id: string, cu
       socialConversation(id, channel),
       socialRequest<SocialPage<SocialMessage>>(`/conversations/${id}/messages?${query}`),
     ]);
-    socialAttachmentIndex.remember(socialAttachmentScope(channel), id, inbox.id, page.data, mediaObservedAt);
+    socialAttachmentIndex.remember(socialAttachmentScope(channel), id, inbox.id, page.data, mediaObservedAt, cursor);
     const channelMessages = page.data.filter(message => message.contactInboxId === inbox.id);
     const readThrough = Date.parse(inbox.contactLastReadAt || "");
     return {
@@ -49,10 +49,7 @@ export async function findSocialAttachment(channel: SocialChannel, id: string, m
   // assignment on every request, including hits in the metadata index.
   const key = JSON.stringify([scope, process.env.SOCIAL_INBOX_INTERNAL_API_URL, id]);
   const conversation = reads.run(key, () => socialConversation(id, channel));
-  const visited = new Set<string>();
-  let cursor = "";
-  while (visited.size < 100 && !visited.has(cursor)) {
-    visited.add(cursor);
+  async function lookupPage(cursor: string) {
     const query = new URLSearchParams({ perPage: "50" });
     if (cursor) query.set("cursor", cursor);
     const [{ inbox }, { page, observedAt }] = await Promise.all([
@@ -63,16 +60,36 @@ export async function findSocialAttachment(channel: SocialChannel, id: string, m
         return { page, observedAt };
       }),
     ]);
-    socialAttachmentIndex.remember(scope, id, inbox.id, page.data, observedAt);
+    socialAttachmentIndex.remember(scope, id, inbox.id, page.data, observedAt, cursor);
     const message = page.data.find(row => row.id === messageId);
-    if (message) {
-      if (message.deletedAt || message.contactInboxId !== inbox.id) return null;
-      const file = socialAttachmentIndex.find(scope, id, messageId, attachmentId);
-      // A very slow upstream read can outlive the index TTL.
-      return file === undefined ? message.attachments?.find(item => item.id === attachmentId) ?? null : file;
+    if (!message) return { nextCursor: page.nextCursor };
+    if (message.deletedAt || message.contactInboxId !== inbox.id) return { file: null };
+    const indexed = socialAttachmentIndex.find(scope, id, messageId, attachmentId);
+    // A newer observation may already have revoked the attachment.
+    return { file: indexed === undefined
+      ? message.attachments?.find(item => item.id === attachmentId) ?? null : indexed };
+  }
+
+  const hint = socialAttachmentIndex.pageCursor(scope, id, messageId);
+  let hintedPage: Awaited<ReturnType<typeof lookupPage>> | undefined;
+  if (hint) {
+    try {
+      hintedPage = await lookupPage(hint);
+      if (hintedPage.file !== undefined) return hintedPage.file;
+    } catch (error) {
+      // An expired provider cursor can be recovered by following current pagination.
+      if (!(error instanceof SocialInboxError) || ![400, 404, 410, 422].includes(error.upstreamStatus ?? 0)) throw error;
     }
-    if (!page.nextCursor) break;
-    cursor = page.nextCursor;
+  }
+
+  let cursor = "";
+  const visited = new Set<string>();
+  while (visited.size < 100 && !visited.has(cursor)) {
+    visited.add(cursor);
+    const result = cursor === hint && hintedPage ? hintedPage : await lookupPage(cursor);
+    if (result.file !== undefined) return result.file;
+    if (!result.nextCursor) break;
+    cursor = result.nextCursor;
   }
   return null;
 }

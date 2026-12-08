@@ -62,7 +62,7 @@ type SocialMediaFile = {
 };
 
 export class SocialInboxError extends Error {
-  constructor(message: string, public status = 502) { super(message); }
+  constructor(message: string, public status = 502, public upstreamStatus?: number) { super(message); }
 }
 
 const SOCIAL_REPLY_DEDUPLICATION_MS = 10_000;
@@ -468,7 +468,7 @@ export async function socialRequest<T>(path: string, body?: unknown, requestId?:
     throw new SocialInboxError(response.status === 401 || response.status === 403
       ? "La conexión necesita revisar sus permisos de acceso."
       : response.status === 429 ? "Hay demasiadas solicitudes. Espera unos segundos."
-      : "El canal rechazó la operación. Revisa la conexión y el plazo para responder.", response.status === 429 ? 429 : 502);
+      : "El canal rechazó la operación. Revisa la conexión y el plazo para responder.", response.status === 429 ? 429 : 502, response.status);
   }
   try {
     return parseSocialResponse<T>(await response.text());
