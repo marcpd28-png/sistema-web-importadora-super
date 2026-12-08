@@ -8,7 +8,7 @@ import type {
 } from "@/lib/shop-assistant";
 import { createShopAssistantService, matchesAllRequiredSearchTerms } from "@/lib/shop-assistant";
 import { buildGiftReply, detectGiftIntent, getGiftKeywords } from "@/lib/shop-gift-intent";
-import { answerSuperBot, isCatalogLinkRequest } from "@/lib/super-bot";
+import { answerSuperBot, createSuperBotService, isCatalogLinkRequest } from "@/lib/super-bot";
 import {
   deriveConversationProductState,
   reconcileConversationProductSelections,
@@ -976,4 +976,43 @@ test("filtra regalos para padre y evita cocina u hogar", async () => {
   assert.ok(texts.includes("papá") || texts.includes("papa"));
   assert.ok(!texts.includes("cocina"));
   assert.ok(!texts.includes("hogar"));
+});
+
+test("Messenger reconoce la generación de JBL Boombox incluso si se reformula la consulta", async () => {
+  const variant = (code: string, name: string, stockUnits = 2): AssistantProductRecord => ({
+    ...products[0], id: code, code, name, brand: null, stockUnits, unitPrice: 1650,
+  });
+  const inventory = [
+    variant("3", "PARLANTE JBL BOOMBOX 3 CAMUFLADO", 0),
+    variant("4N", "JBL PARLANTE BOOMBOX 4 NEGRO"), variant("4A", "PARLANTE JBL BOOMBOX4 AZUL"),
+    variant("40", "JBL BOOMBOX 40"), variant("C", "FUNDA PARA JBL BOOMBOX 3"),
+    variant("R", "PARLANTE TIPO JBL BOOMBOX 3"), variant("S", "SQ BOOMSBOX4"),
+    { ...variant("F", "JBL BOOMBOX 3"), brand: "Otra" },
+    { ...variant("H", "JBL BOOMBOX 4 OCULTO"), isVisible: false },
+  ];
+  const answer = createSuperBotService({
+    answerShopAssistant: createShopAssistantService(createMockRepository({ findBoomboxVariants: async () => inventory })),
+    composeLiveReply: async ({ verifiedReply }) => ({ ...verifiedReply, text: "Mira las opciones." }),
+  });
+  const history: Array<{ role: "assistant" | "user"; text: string }> = [];
+  for (const message of ["Jbl bombo 3", "Jbl bombo 4", "Jbl bombox 4", "Parlante jbl"]) {
+    const reply = await answer({ message, recentMessages: history, shownProductCodes: ["AUD-040"] });
+    if (message.endsWith("3")) {
+      assert.match(reply.text, /JBL Boombox 3.*agotado/);
+      assert.equal(reply.products, undefined);
+    } else {
+      assert.match(reply.text, /JBL Boombox 4.*1[,.\s]?650/);
+      assert.match(reply.text, /NEGRO.*AZUL/);
+      assert.deepEqual(reply.products?.map(p => p.code), ["4N", "4A"]);
+    }
+    history.push({ role: "user", text: message }, { role: "assistant", text: reply.text });
+  }
+  const missing = await answer({ message: "JBL Boombox 9", recentMessages: history });
+  assert.match(missing.text, /Boombox 9.*disponible en el catálogo/);
+  assert.doesNotMatch(missing.text, /agotado/);
+  assert.equal(missing.products, undefined);
+  const broad = await answer({ message: "Parlante JBL" });
+  assert.notEqual(broad.meta?.intent, "exact-model");
+  const accessory = await answer({ message: "funda JBL Boombox 4", recentMessages: history });
+  assert.notEqual(accessory.meta?.intent, "exact-model");
 });

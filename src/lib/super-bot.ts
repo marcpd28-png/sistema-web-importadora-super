@@ -532,7 +532,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     }
     // Stock evidence and the distinction between the requested item and an
     // alternative must survive both visual formatting and AI wording.
-    if (verifiedReply.meta?.intent === "product-unavailable") return addFirstContactWelcome(verifiedReply);
+    if (verifiedReply.meta?.intent === "product-unavailable" || verifiedReply.meta?.intent === "exact-model") return addFirstContactWelcome(verifiedReply);
     const visualReply = makeProductReplyVisualFirst(verifiedReply);
     // A request for the general catalogue has an explicitly approved greeting
     // and two navigation links. Letting a language model rewrite it could

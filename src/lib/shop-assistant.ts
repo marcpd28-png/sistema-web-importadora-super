@@ -1,3 +1,4 @@
+import { requestedBoomboxGeneration, isJblBoomboxVariant } from "./jbl-boombox";
 import { buildProductTypeClarification, hasPendingProductTypeClarification, narrowProductsToKnownUse, productContextMatchesMessage, resolveProductSearchContext } from "./product-clarification";
 import { inferShownProductReference, resolveShownProductReference, type ReferenceInput, type ReferenceProduct, type ReferenceDecision } from "./product-reference";
 import {
@@ -235,6 +236,7 @@ export type ShopAssistantRepository = {
   }>;
   findProductByCode: (code: string) => Promise<AssistantProductRecord | null>;
   searchVisibleProducts: (query: string) => Promise<AssistantProductRecord[]>;
+  findBoomboxVariants?: () => Promise<AssistantProductRecord[]>;
   inferProductReference?: (input: ReferenceInput, candidates: ReferenceProduct[]) => Promise<ReferenceDecision | null>;
   /** Exact catalog matches that currently cannot be sold because they are
    * hidden, out of stock, or lack a valid price. Never use these as cards. */
@@ -1266,6 +1268,17 @@ function createRealRepository(): ShopAssistantRepository {
       });
     },
 
+    async findBoomboxVariants() {
+      // Include hidden and exhausted variants to distinguish a stockout from an unknown model.
+      return prisma.product.findMany({
+        where: { name: { contains: "boom", mode: "insensitive" }, OR: [
+          { brand: { equals: "JBL", mode: "insensitive" } }, { name: { contains: "JBL", mode: "insensitive" } },
+        ] },
+        select: ASSISTANT_PRODUCT_SELECT,
+        orderBy: { code: "asc" },
+      });
+    },
+
     async inferProductSearch(query) {
       return inferCatalogSearchIntentFromDatabase(query);
     },
@@ -1369,6 +1382,35 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
     /** Product cards the trusted channel already delivered visually. */
     shownProductCodes?: string[];
   }): Promise<ShopAssistantReply> {
+    const generation = requestedBoomboxGeneration(input.message, input.recentMessages);
+    if (generation && repository.findBoomboxVariants) {
+      const [candidates, { settings }] = await Promise.all([repository.findBoomboxVariants(), repository.getBaseData()]);
+      const variants = candidates.filter(product => isJblBoomboxVariant(product, generation));
+      const available = variants.filter(isSaleableProduct);
+      const model = `JBL Boombox ${generation}`;
+      if (!available.length) {
+        const exhausted = variants.length > 0 && variants.every(product => product.stockUnits <= 0);
+        return {
+          text: exhausted ? `El ${model} está agotado por el momento.` : `Por ahora no tengo el ${model} disponible en el catálogo.`,
+          meta: { intent: "product-unavailable", usedOllama: false },
+        };
+      }
+      const products = available.slice(0, productCardLimit(settings)).map(product => mapAssistantProduct(product, settings.currencySymbol));
+      const price = products[0].unitPrice;
+      const samePrice = available.every(product => Number(product.unitPrice) === products[0].unitPriceValue);
+      const options = available.slice(0, 8).map(product => {
+        const suffix = product.name.split(/\bboom[ -]?box\s*\d+\b/i)[1]?.trim();
+        const colorInCode = /-(blanco|negro|azul|rojo|purpura|camuflado)$/i.exec(product.code)?.[1];
+        const variant = suffix || colorInCode || product.code;
+        return samePrice ? variant : `${variant} — ${formatCurrency(Number(product.unitPrice), settings.currencySymbol)}`;
+      });
+      return {
+        text: `Sí, tenemos el ${model} en stock${samePrice ? ` a ${price} por unidad` : ""}. Opciones disponibles: ${options.join(", ")}.`,
+        products,
+        contextProductCode: available.length === 1 ? available[0].code : null,
+        meta: { intent: "exact-model", usedOllama: false },
+      };
+    }
     let shownContextProducts: AssistantProductRecord[] | null = null;
     const pendingType = hasPendingProductTypeClarification(input.recentMessages);
     if (pendingType) input = { ...input, productContextCode: null };
