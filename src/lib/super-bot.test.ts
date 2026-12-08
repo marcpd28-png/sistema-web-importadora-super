@@ -303,6 +303,33 @@ test("responde la garantía como política y no como una búsqueda de ofertas", 
   assert.match(reply.text, /Lunes a viernes, de 9:00 a\. m\. a 5:00 p\. m\./i);
 });
 
+test("responde amablemente una duda sobre los 30 días con el contexto de garantía", async () => {
+  const answer = createSuperBotService({
+    answerShopAssistant: async () => {
+      throw new Error("El seguimiento de garantía no debe buscar un producto nuevo.");
+    },
+    composeLiveReply: async () => {
+      throw new Error("La política de garantía debe conservar su respuesta verificada.");
+    },
+  });
+
+  const reply = await answer({
+    message: "¿Solo 30 días?",
+    recentMessages: [
+      {
+        role: "assistant",
+        text: "✅ Sí, todos nuestros productos cuentan con garantía por falla de fábrica.\n\n🛡️ Políticas de garantía\n⏳ Garantía por falla de fábrica: 30 días o más, según la marca.",
+      },
+    ],
+  });
+
+  assert.equal(reply.meta?.intent, "warranty-duration-follow-up");
+  assert.match(reply.text, /entendemos tu preocupación/i);
+  assert.match(reply.text, /30 días son el plazo mínimo/i);
+  assert.match(reply.text, /algunas marcas ofrecen una cobertura mayor/i);
+  assert.doesNotMatch(reply.text, /no pude identificar/i);
+});
+
 test("prioriza tarjetas visuales y deja solo una pregunta breve después", async () => {
   const answer = createSuperBotService({
     answerShopAssistant: async () => ({

@@ -20,6 +20,8 @@
     "db:seed:test": "tsx scripts/seed-test-data.ts",
     "db:sync-categories": "tsx prisma/sync-categories.ts",
     "images:index": "tsx scripts/index-product-image-visuals.ts",
+    "audit:facturador-catalog": "tsx scripts/audit-facturador-catalog.ts",
+    "proposal:facturador-categorization": "tsx scripts/propose-facturador-categorization.ts",
     "messages:backfill-phones": "tsx scripts/backfill-message-phones.ts",
     "sync:facturador-product": "tsx prisma/sync-facturador-product.ts",
     "sync:facturador-products": "tsx prisma/sync-facturador-products.ts",

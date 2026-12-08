@@ -179,6 +179,36 @@ function warrantyReply(): ShopAssistantReply {
   };
 }
 
+function lastAssistantMessageMatchesWarrantyPolicy(
+  recentMessages: SuperBotInput["recentMessages"],
+) {
+  const lastAssistantMessage = [...(recentMessages ?? [])]
+    .reverse()
+    .find((message) => message.role === "assistant");
+  return Boolean(
+    lastAssistantMessage
+    && /garantia.*falla.*fabrica/.test(normalizeAssistantText(lastAssistantMessage.text)),
+  );
+}
+
+/** A short duration question is meaningful only in the context of the policy
+ * the bot just sent. Keep it deterministic so it cannot turn into an
+ * unrelated product search when the customer says, for example, "¿Solo 30
+ * días?". */
+function isWarrantyDurationFollowUp(input: SuperBotInput) {
+  const text = normalizeAssistantText(input.message);
+  return lastAssistantMessageMatchesWarrantyPolicy(input.recentMessages)
+    && /\b(?:solo|solamente|apenas|nomas)\b/.test(text)
+    && /\b(?:30|treinta)\s*dias?\b/.test(text);
+}
+
+function warrantyDurationFollowUpReply(): ShopAssistantReply {
+  return {
+    text: "Entendemos tu preocupación. Los 30 días son el plazo mínimo de garantía por falla de fábrica; algunas marcas ofrecen una cobertura mayor. Si nos indicas el producto o la marca, revisamos la garantía que le corresponde. Recuerda conservar tu comprobante de compra.",
+    meta: { intent: "warranty-duration-follow-up", usedOllama: false },
+  };
+}
+
 /**
  * Product facts live in the card. Keep the accompanying copy intentionally
  * short, whether it came directly from the deterministic catalogue service
@@ -507,7 +537,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     // A request for the general catalogue has an explicitly approved greeting
     // and two navigation links. Letting a language model rewrite it could
     // remove either link or the required short greeting, so deliver it as-is.
-    if (["image-match", "image-match-unmatched", "image-match-unavailable", "catalog-link", "catalog-discovery", "catalog-pdf", "catalog-alternatives", "warranty", "continuation", "initial-welcome"].includes(visualReply.meta?.intent ?? "")) return addFirstContactWelcome(visualReply);
+    if (["image-match", "image-match-unmatched", "image-match-unavailable", "catalog-link", "catalog-discovery", "catalog-pdf", "catalog-alternatives", "warranty", "warranty-duration-follow-up", "continuation", "initial-welcome"].includes(visualReply.meta?.intent ?? "")) return addFirstContactWelcome(visualReply);
     // Delivery pricing is deliberately assigned to a human adviser. A wording
     // model must not weaken or contradict that policy after the verified
     // catalog has found the requested product.
@@ -557,6 +587,10 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     // store policy, not a fresh product discovery request, so never generate
     // product cards or offers from this turn.
     if (isWarrantyQuestion(input.message)) return finalizeReply(input, warrantyReply());
+
+    if (isWarrantyDurationFollowUp(input)) {
+      return finalizeReply(input, warrantyDurationFollowUpReply());
+    }
 
     const continuation = continuationGreetingReply(input);
     if (continuation) return finalizeReply(input, continuation);
