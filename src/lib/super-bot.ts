@@ -60,8 +60,8 @@ Descarga nuestros 14 catálogos PDF:
 👉 Haz clic aquí: ${CATALOG_PORTAL_URL}
 
 👩‍💼 ATENCIÓN PERSONALIZADA
-📦 Kimberlin — Mayor y cajón: 952 778 675
-🛍️ Leydy — Solo unidad: 902 567 545
+📦 Kimberlin — Mayor y cajón: 960 890 271
+🛍️ Dayana — Solo por unidad: 973735781
 
 🛒 TIENDA VIRTUAL
 👉 https://tiendavirtualsuper.com

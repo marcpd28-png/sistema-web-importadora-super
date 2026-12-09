@@ -219,8 +219,8 @@ test("el catálogo general inicial entrega la bienvenida aprobada", async () => 
       message,
     );
     assert.match(reply.text, /Descarga nuestros 14 catálogos PDF/, message);
-    assert.match(reply.text, /Kimberlin — Mayor y cajón: 952 778 675/, message);
-    assert.match(reply.text, /Leydy — Solo unidad: 902 567 545/, message);
+    assert.match(reply.text, /Kimberlin — Mayor y cajón: 960 890 271/, message);
+    assert.match(reply.text, /Dayana — Solo por unidad: 973735781/, message);
     assert.match(reply.text, /tiktok\.com\/@super_importaciones/, message);
     assert.match(reply.text, /https:\/\/catalogos\.tiendasuperperu\.com\//, message);
     assert.match(reply.text, /https:\/\/tiendavirtualsuper\.com\b/, message);
@@ -244,7 +244,7 @@ test("una primera consulta de producto recibe bienvenida antes de la atención p
   const reply = await answer({ message: "tiene parlantes", isFirstContact: true });
 
   assert.match(reply.prelude ?? "", /Bienvenido a IMPORTACIONES SUPER/);
-  assert.match(reply.prelude ?? "", /Kimberlin — Mayor y cajón: 952 778 675/);
+  assert.match(reply.prelude ?? "", /Kimberlin — Mayor y cajón: 960 890 271/);
   assert.equal(reply.text, "Tenemos parlantes disponibles.");
 });
 
