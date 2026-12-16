@@ -104,10 +104,12 @@ export function iceProposal(id: string, messages: Turn[], row: Machine) {
 export function extendHistory(history: Message[], all: Turn[], target?: string) {
   const boundary = target ? all.findIndex(m => m.id === target && m.role === "user" && m.image) : all.length;
   if (history.length !== 12 || boundary < 0) return history;
+  // Match the adapter's _clean_text: collapse whitespace before truncation.
+  const clean = (text: string) => text.trim().replace(/\s+/gu, " ").slice(0, 4000);
   const indexed = all.slice(0, boundary).map((m, i) => ({ m, i })).filter(({ m }) => m.text);
   const matches = indexed.filter((_, i) => i >= history.length - 1 && history.every((m, j) => {
     const at = indexed[i - history.length + 1 + j].m;
-    return m.role === at.role && m.text.trim() === at.text.trim().slice(0, 4000);
+    return m.role === at.role && clean(m.text) === clean(at.text);
   }));
   if (matches.length !== 1 || (target && matches[0] !== indexed.at(-1))) return history;
   return all.slice(0, matches[0].i + 1);
@@ -126,13 +128,16 @@ export async function iceDecision(input: MessengerTurn, hash: string | null,
   const history = input.recentMessages ?? [];
   const turn = { role: "user" as const, text: message };
   let choice = iceSelection([...history, turn]);
-  if (!choice) return null;
+  // An earlier quote is only a hint to retrieve the original customer choice.
+  // It cannot supply a missing code or quantity by itself.
+  if (!choice && !(history.length === 12 && history.some(m =>
+    m.role === "assistant" && m.text.includes("Modelo TX-H334 (N1434)") && m.text.includes("sin incluir envío")))) return null;
   const approved = await load();
   if (!approved) return null;
-  if (!choice.quantity && history.length === 12) {
+  if (!choice?.quantity && history.length === 12) {
     choice = iceSelection([...await extend(history), turn]);
-    if (!choice) return null;
   }
+  if (!choice) return null;
   const { row, productId } = approved;
   if (!row || row.id !== productId || !available(row)) {
     return { text: "Por ahora no puedo confirmar la disponibilidad de la máquina de hielo N1434. ¿Deseas que lo revise un asesor?" };

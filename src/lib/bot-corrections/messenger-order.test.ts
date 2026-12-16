@@ -46,6 +46,19 @@ test("recupera la cantidad elegida fuera de la ventana sin incorporar compras po
   assert.deepEqual(extendHistory(window.slice(1), all), window.slice(1));
 });
 
+test("el puente compacta espacios y saltos de línea sin borrar la elección del comprador", async () => {
+  const previous = iceProposal(photo.id, all, row)!.preview;
+  const older = [...selected, bot(previous), ...Array.from({ length: 11 }, (_, i) =>
+    i % 2 ? turn("Ok") : bot("Seguimiento " + i))];
+  const recent = older.slice(-12).map(m => ({ ...m, text: m.text.replace(/\s+/g, " ") }));
+  const delivery = input("¿Puede ser con delivery?", recent);
+  assert.equal(await iceDecision(delivery, null, load, async () => recent), null);
+  const reply = await iceDecision(delivery, null, load, async h => extendHistory(h, older));
+  assert.match(reply!.text, /N1434[^]*Cantidad 1 unidad[^]*359.00/);
+  const cancelled = [...older, turn("Ya no quiero la máquina")];
+  assert.equal(await iceDecision(input("Ok", cancelled.slice(-12)), null, load, async h => extendHistory(h, cancelled)), null);
+});
+
 test("una reacción, delivery o cantidad explícita retoma la selección sin confirmar pedidos", async () => {
   for (const message of ["👍", "👍🏾", "Ok", "Sí", "¿Puede ser con delivery?", "Hacen envíos?", "Quisiera 1", "1 unidad"]) {
     const reply = await decide(input(message));
