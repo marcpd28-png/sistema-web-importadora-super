@@ -10,7 +10,7 @@ import { MessageInput } from "./MessageInput";
 import type { ChatMessage, Conversation, MessageType } from "@/types/messages";
 import { createMessageReply, readMessageReply, type MessageReply } from "@/lib/message-reply";
 import { mergeChatMessages } from "@/lib/message-client-dedupe";
-import { unreadChanged } from "./use-unread-count";
+import { unreadChanged } from "./use-unread-counts";
 
 const CONVERSATION_PAGE_SIZE = 30;
 const MESSAGE_PAGE_SIZE = 60;
@@ -477,7 +477,7 @@ export function MessagesWorkspace({
       }
     }, MESSAGE_POLL_MS);
 
-    return () => { controller.abort(); window.clearInterval(interval); };
+    return () => { pollingCancelled = true; window.clearInterval(interval); };
   }, [activeId, confirmRead, conversationApiBase, messageFilters, scrollToBottom]);
 
   const handleFiltersChange = useCallback((nextFilters: Partial<ConversationFilters>) => {

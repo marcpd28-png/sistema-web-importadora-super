@@ -30,7 +30,7 @@ import type { AdminNavBadges } from "@/lib/admin";
 import { cn } from "@/lib/utils";
 import { getAdminViewportBounds } from "@/lib/admin-viewport";
 import { useAdminMobile } from "./use-admin-mobile";
-import { useUnreadCount } from "./messages/use-unread-count";
+import { useUnreadCounts } from "./messages/use-unread-counts";
 
 type AdminNavLink = {
   href?: string;
@@ -38,6 +38,7 @@ type AdminNavLink = {
   icon: typeof ChartNoAxesCombined;
   kind?: "link" | "action";
   badgeKey?: keyof AdminNavBadges;
+  unreadKey?: "total" | "whatsapp";
   requiresMessagingAccess?: boolean;
   exact?: boolean;
 };
@@ -81,7 +82,8 @@ const sections: AdminNavSection[] = [
     title: "Clientes y Atención",
     links: [
       { href: "/admin/users", label: "Usuarios", icon: UsersRound },
-      { href: "/admin/mensajes", label: "Centro Mensajes", icon: MessageCircle, requiresMessagingAccess: true, exact: true },
+      { href: "/admin/mensajes/whatsapp", label: "Mensajes WhatsApp", icon: MessageCircle, unreadKey: "whatsapp", requiresMessagingAccess: true },
+      { href: "/admin/mensajes", label: "Centro Mensajes", icon: MessageCircle, unreadKey: "total", requiresMessagingAccess: true, exact: true },
       { href: "/admin/opiniones", label: "Opiniones", icon: MessageSquareHeart },
       { href: "/admin/reclamos", label: "Libro Reclam.", icon: ShieldAlert, badgeKey: "newComplaintsCount" },
     ],
@@ -104,7 +106,7 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
   const pathname = usePathname();
   const router = useRouter();
   const mobile = useAdminMobile();
-  const unread = useUnreadCount(canAccessMessaging);
+  const unread = useUnreadCounts(canAccessMessaging);
   const [search, setSearch] = useState("");
   const [mobileSection, setMobileSection] = useState<string | null>(null);
   const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -209,8 +211,7 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
                   isLink &&
                   (pathname === link.href ||
                     (!link.exact && link.href !== "/admin" && link.href !== "/" && pathname.startsWith(`${link.href}/`)));
-                const messageCenter = link.href === "/admin/mensajes";
-                const badgeCount = messageCenter ? unread : link.badgeKey && badges ? badges[link.badgeKey] : 0;
+                const badgeCount = link.unreadKey ? unread[link.unreadKey] : link.badgeKey && badges ? badges[link.badgeKey] : 0;
 
                 if (link.kind === "action") {
                   return (
@@ -240,7 +241,7 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
                     )}
                     href={link.href}
                     aria-current={isActive ? "page" : undefined}
-                    aria-label={messageCenter && unread ? `${link.label}, ${unread} sin leer` : link.label}
+                    aria-label={link.unreadKey && badgeCount ? `${link.label}, ${badgeCount} sin leer` : link.label}
                     onFocus={event => { handlePrefetch(link.href); showTooltip(event.currentTarget, link.label); }}
                     onMouseEnter={event => { handlePrefetch(link.href); showTooltip(event.currentTarget, link.label); }}
                     onMouseLeave={() => setTooltip(null)}
