@@ -1,9 +1,12 @@
 import { PublicStoreHeader } from "@/components/catalog/public-store-header";
 import { StoreFooter } from "@/components/catalog/store-footer";
 import { getStoreSettings } from "@/lib/store-shared";
+import { DEFAULT_STORE_HOURS } from "@/lib/store-hours";
 
 export default async function LegalLayout({ children }: { children: React.ReactNode }) {
-  const { supportHours } = await getStoreSettings();
+  const supportHours = process.env.DATABASE_URL
+    ? (await getStoreSettings()).supportHours
+    : DEFAULT_STORE_HOURS;
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
       <PublicStoreHeader />
