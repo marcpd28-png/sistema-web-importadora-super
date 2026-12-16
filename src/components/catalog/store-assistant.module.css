@@ -52,3 +52,55 @@
 @keyframes pulse { 0%, 80%, 100% { opacity: .35; } 40% { opacity: 1; } }
 @media (max-width: 600px) { .panel { right: 0; bottom: 0; width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; border: 0; } .header { padding: max(18px, env(safe-area-inset-top)) 18px 18px; } .body { padding: 24px 20px; } .footer { padding: 8px 16px max(16px, env(safe-area-inset-bottom)); } .composer textarea { font-size: 16px; } .footnote span:last-child { display: none; } }
 @media (prefers-reduced-motion: reduce) { .loading i { animation: none; } .composer { transition: none; } }
+
+/* Full-page shopping chat. The floating assistant retains its compact controls. */
+.carouselActions {
+  display: grid;
+  grid-template-columns: minmax(126px, 1fr) minmax(96px, 1fr);
+  gap: 8px;
+  padding: 0 10px;
+  align-items: center;
+}
+.carouselActions a, .carouselActions > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 45px;
+  font-size: .94rem;
+  font-weight: 600;
+  gap: 6px;
+}
+.carouselActions a {
+  margin-inline: -10px;
+  grid-column: 1 / -1;
+  color: var(--action);
+  border-top: 1px solid var(--divider);
+}
+.carouselActions .quantityControl {
+  border-radius: 24px;
+  background: #f0f3f4;
+  border: 0;
+}
+.carouselActions .quantityControl button { flex: none; color: var(--action); }
+.carouselActions .quantityControl button:disabled { color: #98a5ac; }
+.carouselActions .quantityControl input {
+  flex: 1;
+  width: 0;
+  height: 44px;
+  padding: 0;
+  appearance: textfield;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.carouselActions input::-webkit-inner-spin-button { appearance: none; }
+.carouselActions > button {
+  gap: 5px;
+  padding: 6px 3px;
+  color: white;
+  background: var(--teal);
+  border-radius: 24px;
+}
+.carouselActions > button:disabled { background: #64767b; }
+.carouselActions .cartFeedback { grid-column: 1 / -1; justify-content: center; font-size: .82rem; color: var(--action); }
+.carouselActions .cartFeedback:empty { display: none; }

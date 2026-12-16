@@ -19,15 +19,16 @@ export async function GET(request: Request) {
   const rows = await prisma.shopAssistantLog.findMany({
     where: { sessionId: parsed.data.sessionId },
     select: { id: true, userMessage: true, finalReply: true, replyPayload: true, createdAt: true },
-    orderBy: { createdAt: "asc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 80,
   });
 
   return Response.json({
-    messages: rows.flatMap((row) => [
-      { id: `${row.id}:user`, role: "user", text: row.userMessage },
+    messages: rows.reverse().flatMap((row) => [
+      { id: `${row.id}:user`, role: "user", text: row.userMessage, createdAt: row.createdAt },
       row.finalReply
-        ? { id: `${row.id}:assistant`, role: "assistant", text: row.finalReply, ...(row.replyPayload && typeof row.replyPayload === "object" && !Array.isArray(row.replyPayload) ? row.replyPayload : {}) }
+        ? { ...(row.replyPayload && typeof row.replyPayload === "object" && !Array.isArray(row.replyPayload) ? row.replyPayload : {}),
+            id: `${row.id}:assistant`, role: "assistant", text: row.finalReply, createdAt: row.createdAt }
         : null,
     ].filter(Boolean)),
   }, { headers: { "Cache-Control": "private, no-store" } });

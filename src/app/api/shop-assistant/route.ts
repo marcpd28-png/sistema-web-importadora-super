@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { answerSuperBot } from "@/lib/super-bot";
+import { answerWebAssistant, readWebTurns } from "@/lib/web-assistant";
+import { rememberReply } from "@/lib/web-assistant-context";
 import { getConfiguredMessengerUrl } from "@/lib/messenger-url";
 import { finalizeStoreReply } from "@/lib/store-reply-policy";
 import { createShopAssistantLog } from "@/lib/shop-assistant-log";
@@ -10,18 +11,21 @@ const schema = z.object({
   productContextCode: z.string().max(64).nullish(),
   contextCategorySlug: z.string().max(120).nullish(),
   presentation: z.enum(["web-carousel"]).optional(),
-  recentMessages: z.array(z.object({ role: z.enum(["assistant", "user"]), text: z.string().max(4000) })).max(6).optional(),
+  recentMessages: z.array(z.object({ role: z.enum(["assistant", "user"]), text: z.string().max(4000) })).max(24).optional(),
 });
 export async function POST(request: Request) {
   const input = schema.safeParse(await request.json().catch(() => null));
   if (!input.success) return Response.json({ error: "Consulta no válida." }, { status: 400 });
   const messengerUrl = await getConfiguredMessengerUrl().catch(() => undefined);
   try {
-    const reply = await answerSuperBot({
+    const rows = await readWebTurns(input.data.context?.sessionId);
+    const { reply, memory } = await answerWebAssistant({
       ...input.data,
+      messengerUrl,
       maxProductCards: input.data.presentation === "web-carousel" ? 12 : undefined,
-    });
+    }, rows);
     const finalReply = finalizeStoreReply(reply, messengerUrl);
+    const webState = rememberReply(memory, finalReply);
     await createShopAssistantLog({
       sessionId: input.data.context?.sessionId,
       userMessage: input.data.message,
@@ -33,10 +37,12 @@ export async function POST(request: Request) {
       ollamaLatencyMs: finalReply.meta?.ollamaLatencyMs,
       productsCount: finalReply.products?.length ?? 0,
       productIds: finalReply.products?.map((product) => product.id),
-      replyPayload: finalReply as unknown as Record<string, unknown>,
+      replyPayload: { ...finalReply, webState },
     });
     return Response.json(finalReply, { headers: { "Cache-Control": "no-store" } });
-  } catch {
-    return Response.json(finalizeStoreReply({ text: "" }, messengerUrl), { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    console.error("[WEB_ASSISTANT_ERROR]", error instanceof Error ? error.name : "unknown");
+    return Response.json({ error: "No se pudo consultar el catálogo. Vuelve a intentarlo." },
+      { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 }

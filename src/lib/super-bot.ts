@@ -31,6 +31,7 @@ import {
   type SimulatorImageMatch,
 } from "./super-bot-simulator-image-match";
 import { PUBLIC_MESSENGER_URL } from "./utils";
+import { catalogPortalUrl as CATALOG_PORTAL_URL } from "./web-assistant-shortcuts";
 
 export type SuperBotInput = {
   /** Set only by the authenticated adapter after checking the active rule. */
@@ -57,7 +58,6 @@ function contactAction(href: string) {
 }
 
 const VIRTUAL_STORE_URL = "https://tiendavirtualsuper.com/";
-const CATALOG_PORTAL_URL = "https://catalogos.tiendasuperperu.com/";
 const MAX_CATALOG_REFERENCE_PRODUCTS = 3;
 
 const INITIAL_WELCOME_TEXT = `👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER.

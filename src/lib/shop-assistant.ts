@@ -351,7 +351,7 @@ export function mapAssistantProduct(
   };
 }
 
-const ASSISTANT_PRODUCT_SELECT = {
+export const ASSISTANT_PRODUCT_SELECT = {
   id: true,
   slug: true,
   code: true,
@@ -760,7 +760,7 @@ function withRecommendation(
   };
 }
 
-function getEffectivePrice(product: AssistantProductRecord, quantity: number | null) {
+export function getEffectivePrice(product: AssistantProductRecord, quantity: number | null) {
   const unitPrice = getProductUnitPrice(product);
   const wholesalePrice =
     product.wholesalePrice !== null ? Number(product.wholesalePrice) : null;
@@ -1312,7 +1312,8 @@ function createRealRepository(): ShopAssistantRepository {
         select: ASSISTANT_PRODUCT_SELECT,
       });
       return products.filter(product => matchesProductQuery(product, resolvedQuery))
-        .sort((left, right) => scoreAssistantProduct(right, resolvedQuery) - scoreAssistantProduct(left, resolvedQuery));
+        .sort((left, right) => scoreAssistantProduct(right, resolvedQuery) - scoreAssistantProduct(left, resolvedQuery)
+          || left.code.localeCompare(right.code, "es", { numeric: true }));
     },
 
     async searchUnavailableProducts(query) {
@@ -1916,7 +1917,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
     }
 
     if (contextProduct && quantity && !wantsSupport) {
-      if (contextProduct.isVisible === false || contextProduct.stockUnits <= 0) {
+      if (!isSaleableProduct(contextProduct)) {
         return {
           text: `${contextProduct.name} existe, pero no está disponible ahora. Te busco una alternativa visible.`,
           contextProductCode: contextProduct.code,
@@ -1928,6 +1929,10 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
         };
       }
 
+      if (quantity > contextProduct.stockUnits) return {
+        text: "Para " + contextProduct.code + " hay " + contextProduct.stockUnits + " unidades disponibles. ¿Cuántas necesitas?",
+        contextProductCode: contextProduct.code, meta: { intent: "stock-limit" },
+      };
       const effectivePrice = getEffectivePrice(contextProduct, quantity);
       const total = effectivePrice * quantity;
       const wholesaleNote =
@@ -2040,7 +2045,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
     }
 
     if (contextProduct) {
-      if (contextProduct.isVisible === false || contextProduct.stockUnits <= 0) {
+      if (!isSaleableProduct(contextProduct)) {
         return unavailableProductReply(contextProduct, baseData.settings.messengerUrl);
       }
 

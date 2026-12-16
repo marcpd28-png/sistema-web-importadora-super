@@ -1,0 +1,43 @@
+import type { ShopAssistantReply } from "./shop-assistant-types";
+import { slugify } from "./utils";
+
+export const catalogPortalUrl = "https://catalogos.tiendasuperperu.com/";
+export const webPrompts = ["Ver catálogo", "Métodos de envío", "Hablar con un asesor"] as const;
+
+// Only match a complete menu request. A catalog search with a product or a
+// shipping question with a destination goes through the regular conversation.
+export function webShortcutReply(message: string, advisorUrl: string): ShopAssistantReply | null {
+  switch (slugify(message)) {
+    case "catalogo":
+    case "ver-catalogo":
+    case "ver-catalogos":
+    case "ver-todos-los-productos":
+      return {
+        text: "Explora todos los productos de la tienda o abre los catálogos por categoría. Para cotizar, vuelve al chat y dime el código del producto y cuántas unidades necesitas.",
+        quickActions: [
+          { label: "Ver todos los productos", href: "https://tiendavirtualsuper.com/?view=all#catalogo" },
+          { label: "Catálogos por categoría", href: catalogPortalUrl },
+        ],
+        meta: { intent: "web-catalog" },
+      };
+    case "metodo-de-envio":
+    case "metodos-de-envio":
+    case "formas-de-envio":
+      return {
+        text: "Hacemos delivery en Lima y envíos a todo el Perú. Para confirmar la cobertura y el costo antes de pagar, envíale tu distrito o ciudad a un asesor.",
+        quickActions: [{ label: "Consultar envío en Messenger", href: advisorUrl }],
+        meta: { intent: "web-shipping" },
+      };
+    case "hablar-con-un-asesor":
+    case "hablar-con-una-asesora":
+    case "hablar-con-una-asesor":
+    case "hablar-con-asesor":
+      return {
+        text: "Toca el botón para escribirle a un asesor por Messenger. Si ya elegiste un producto, indícale el código y cuántas unidades necesitas.",
+        quickActions: [{ label: "Abrir Messenger", href: advisorUrl }],
+        meta: { intent: "web-advisor" },
+      };
+    default:
+      return null;
+  }
+}

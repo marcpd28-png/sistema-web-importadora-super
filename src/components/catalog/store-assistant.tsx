@@ -2,8 +2,8 @@
 import { trackStoreEvent } from "@/lib/store-analytics-client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, MessageCircle, Minus, Plus, RotateCcw, Square, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUp, ArrowUpRight, Check, MessageCircle, Minus, Plus, RotateCcw, ShoppingCart, Square, X } from "lucide-react";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-assistant-types";
 import styles from "./store-assistant.module.css";
@@ -17,12 +17,16 @@ type Message = ShopAssistantReply & { id: string; role: "user" | "assistant" };
 const newId = () => crypto.randomUUID();
 const safeHref = (href: string) => /^(https?:\/\/|\/(?!\/))/.test(href) ? href : null;
 
-export function MessageText({ text }: { text: string }) {
+export function MessageText({ text, children }: { text: string; children?: ReactNode }) {
   return <p>{text.split(/(https?:\/\/[^\s<>]+)/g).map((part, i) => /^https?:\/\//.test(part)
-    ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part)}</p>;
+    ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part)}{children}</p>;
 }
 
-export function ProductActions({ product }: { product: ShopAssistantProductCard }) {
+export function ProductActions({ product, carousel = false, children }: {
+  product: ShopAssistantProductCard;
+  carousel?: boolean;
+  children?: (quantity: number) => ReactNode;
+}) {
   const addItem = useCartStore(s => s.addItem);
   const inCart = useCartStore(s => s.items.find(item => item.key === `${product.id}:unit`)?.quantity || 0);
   const [added, setAdded] = useState(0);
@@ -55,21 +59,26 @@ export function ProductActions({ product }: { product: ShopAssistantProductCard 
       setAdded(Math.max(0, after - before));
     } finally { busy.current = false; setAdding(false); }
   }
-  return <div className={styles.productActions}>
-    <Link href={`/producto/${encodeURIComponent(product.slug)}`}>Ver producto</Link>
+  return <>{children?.(quantity)}<div className={carousel ? styles.carouselActions : styles.productActions}>
+    {!carousel && <Link href={`/producto/${encodeURIComponent(product.slug)}`}>Ver producto</Link>}
     {product.stockUnits > 0 && <>
       <div className={styles.quantityControl} role="group" aria-label={`Cantidad de ${product.name}`}>
         <button type="button" aria-label={`Reducir cantidad de ${product.code}`} disabled={adding || !remaining || quantity <= 1} onClick={() => setSelectedQuantity(quantity - 1)}><Minus size={14} /></button>
-        <input type="number" aria-label={`Cantidad de ${product.code}`} min={1} max={Math.max(1, remaining)} step={1} value={quantity} disabled={adding || !remaining}
+        <input type="number" inputMode="numeric" aria-label={`Cantidad de ${product.code}`} min={1} max={Math.max(1, remaining)} step={1} value={quantity} disabled={adding || !remaining}
           onChange={event => setSelectedQuantity(Math.max(1, Math.min(remaining, Math.floor(Number(event.target.value)) || 1)))} />
         <button type="button" aria-label={`Aumentar cantidad de ${product.code}`} disabled={adding || quantity >= remaining} onClick={() => setSelectedQuantity(quantity + 1)}><Plus size={14} /></button>
       </div>
-      <button type="button" onClick={() => void add()} disabled={adding || !remaining}>
-        <Plus size={13} />{!remaining ? "Stock completo en tu carrito" : `Agregar ${quantity} al carrito`}
+      <button type="button" onClick={() => void add()} disabled={adding || !remaining || (carousel && !product.imageUrl)}>
+        {carousel
+          ? !product.imageUrl ? "Sin foto" : !remaining ? "Máximo" : <><ShoppingCart size={17} /> Agregar</>
+          : <><Plus size={13} />{!remaining ? "Stock completo en tu carrito" : `Agregar ${quantity} al carrito`}</>}
       </button>
-      <span className={styles.cartFeedback} role="status">{added > 0 && <><Check size={13} /> Agregaste {added}. </>}{inCart > 0 && `En tu carrito: ${inCart} unidades.`}</span>
+      <span className={styles.cartFeedback} role="status">{carousel
+        ? inCart > 0 && <><Check size={15} /> {inCart} en tu pedido</>
+        : <>{added > 0 && <><Check size={13} /> Agregaste {added}. </>}{inCart > 0 && `En tu carrito: ${inCart} unidades.`}</>}</span>
     </>}
-  </div>;
+    {carousel && <Link href={`/producto/${encodeURIComponent(product.slug)}`}><ArrowUpRight size={18} /> Ver producto</Link>}
+  </div></>;
 }
 
 export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt, initialProductCode, initialCategorySlug, onInitialPromptHandled }: StoreAssistantPanelProps) {
