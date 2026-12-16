@@ -1,6 +1,6 @@
 import { requestedBoomboxGeneration, isJblBoomboxVariant } from "./jbl-boombox";
 import { buildProductTypeClarification, hasPendingProductTypeClarification, narrowProductsToKnownUse, productContextMatchesMessage, resolveProductSearchContext } from "./product-clarification";
-import { inferShownProductReference, resolveShownProductReference, type ReferenceInput, type ReferenceProduct, type ReferenceDecision } from "./product-reference";
+import { inferShownProductReference, isProductPriceQuestion, resolveShownProductReference, type ReferenceInput, type ReferenceProduct, type ReferenceDecision } from "./product-reference";
 import {
   inferCatalogSearchIntentFromDatabase,
   matchesProductQuery,
@@ -1420,6 +1420,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
       };
     }
     let shownContextProducts: AssistantProductRecord[] | null = null;
+    let resolvedShownCode: string | null = null;
     const pendingType = hasPendingProductTypeClarification(input.recentMessages);
     if (pendingType) input = { ...input, productContextCode: null };
     // A remembered card is only relevant while the customer is still asking
@@ -1436,7 +1437,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
       const candidates = shown.filter((product): product is AssistantProductRecord => Boolean(product));
       const reference = await resolveShownProductReference(input, candidates, repository.inferProductReference);
       if (reference?.status === "matched" && reference.code) {
-        input = { ...input, productContextCode: reference.code };
+        resolvedShownCode = reference.code;
       } else if (reference?.status === "ambiguous") {
         const searchClarification = candidates.map(({ code, name }) => ({ code, name }));
         return {
@@ -1446,8 +1447,11 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
         };
       } else if (!/\b(mas|otro|otra|otros|otras|similar|alternativa)\b/.test(normalizeAssistantText(input.message))) {
         const matching = candidates.filter(product => productContextMatchesMessage(input.message, product));
-        if (matching.length === 1) input = { ...input, productContextCode: matching[0].code };
-        else if (matching.length > 1) shownContextProducts = matching;
+        if (matching.length === 1) {
+          if (isProductPriceQuestion(input.message) && matchesProductQuery(matching[0], extractSearchTerms(input.message))) {
+            resolvedShownCode = matching[0].code;
+          } else input = { ...input, productContextCode: matching[0].code };
+        } else if (matching.length > 1) shownContextProducts = matching;
       }
     }
     const trimmedMessage = input.message.trim();
@@ -1573,7 +1577,9 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
     const wantsContinuation = /(mas|más|otra|otro|otras|otros|ver mas|ver más|muestrame mas|muestrame más)/.test(
       normalized,
     );
-    const code = extractProductCode(trimmedMessage) ??
+    // A reference resolved from delivered cards can include a name or a typo.
+    // Only the older, unverified conversation context needs the follow-up filter.
+    const code = extractProductCode(trimmedMessage) ?? resolvedShownCode ??
       (isProductContextFollowUp(trimmedMessage) ? input.productContextCode : null) ??
       null;
     const budget = extractBudget(trimmedMessage);

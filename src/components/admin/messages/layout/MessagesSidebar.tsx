@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Inbox, FileCode2, Users, Activity, Settings, Bug, MessageCircleMore, Send, Sparkles } from "lucide-react";
+import { Inbox, FileCode2, Users, Activity, Settings, Bug, MessageCircleMore, Send, Sparkles, ListChecks } from "lucide-react";
 
 export function MessagesSidebar() {
   const pathname = usePathname();
@@ -16,6 +16,7 @@ export function MessagesSidebar() {
     { name: "Contactos", href: "/admin/mensajes/contactos", icon: Users, exact: false },
     { name: "Asistente web", href: "/admin/mensajes/asistente", icon: Sparkles, exact: false },
     { name: "Actividad", href: "/admin/mensajes/actividad", icon: Activity, exact: false },
+    { name: "Correcciones", href: "/admin/mensajes/correcciones", icon: ListChecks, exact: false },
     { name: "Simulador", href: "/admin/mensajes/simulador", icon: Bug, exact: false },
     { name: "Configuración", href: "/admin/mensajes/configuracion", icon: Settings, exact: false },
   ];

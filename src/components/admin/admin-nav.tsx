@@ -10,6 +10,7 @@ import {
   FileText,
   FolderTree,
   ImagePlus,
+  ListChecks,
   MessageCircle,
   MessageSquareHeart,
   PackagePlus,
@@ -38,7 +39,7 @@ type AdminNavLink = {
   icon: typeof ChartNoAxesCombined;
   kind?: "link" | "action";
   badgeKey?: keyof AdminNavBadges;
-  unreadKey?: "total" | "whatsapp";
+  unreadKey?: "total" | "corrections";
   requiresMessagingAccess?: boolean;
   exact?: boolean;
 };
@@ -82,8 +83,9 @@ const sections: AdminNavSection[] = [
     title: "Clientes y Atención",
     links: [
       { href: "/admin/users", label: "Usuarios", icon: UsersRound },
-      { href: "/admin/mensajes/whatsapp", label: "Mensajes WhatsApp", icon: MessageCircle, unreadKey: "whatsapp", requiresMessagingAccess: true },
+      { href: "/admin/mensajes/messenger", label: "Messenger", icon: MessageCircle, requiresMessagingAccess: true },
       { href: "/admin/mensajes", label: "Centro Mensajes", icon: MessageCircle, unreadKey: "total", requiresMessagingAccess: true, exact: true },
+      { href: "/admin/mensajes/correcciones", label: "Correcciones", icon: ListChecks, unreadKey: "corrections", requiresMessagingAccess: true },
       { href: "/admin/opiniones", label: "Opiniones", icon: MessageSquareHeart },
       { href: "/admin/reclamos", label: "Libro Reclam.", icon: ShieldAlert, badgeKey: "newComplaintsCount" },
     ],
@@ -241,7 +243,7 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
                     )}
                     href={link.href}
                     aria-current={isActive ? "page" : undefined}
-                    aria-label={link.unreadKey && badgeCount ? `${link.label}, ${badgeCount} sin leer` : link.label}
+                    aria-label={link.unreadKey && badgeCount ? `${link.label}, ${badgeCount} ${link.unreadKey === "corrections" ? "por revisar" : "sin leer"}` : link.label}
                     onFocus={event => { handlePrefetch(link.href); showTooltip(event.currentTarget, link.label); }}
                     onMouseEnter={event => { handlePrefetch(link.href); showTooltip(event.currentTarget, link.label); }}
                     onMouseLeave={() => setTooltip(null)}

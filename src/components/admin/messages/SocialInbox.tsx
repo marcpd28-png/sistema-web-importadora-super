@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { dedupeSocialMessages, socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
 import { ArrowLeft, RefreshCw, MessageCircle } from "lucide-react";
 import { DeliveryReceipt } from "./DeliveryReceipt";
@@ -32,7 +33,6 @@ async function readInbox<T>(inboxReads: ReturnType<typeof createInboxSingleFligh
 export function SocialInbox({
   apiBase = "/api/admin/social",
   advisors = [],
-  authorizationUrl,
   canManageBot = true,
   canManageConnection = true,
   channel,
@@ -427,7 +427,9 @@ export function SocialInbox({
       </aside>
       <section className="messages-main" aria-label="Mensajes">
         {!selected ? <div className="empty-state"><MessageCircle size={64} /><h2>Centro de Mensajes</h2><p>Selecciona una conversación de {title} para responder.</p></div> : <>
-          <div className="chat-header"><button className="icon-btn chat-header-back" aria-label="Volver a conversaciones" disabled={sending || uploading || reactivatingBot} onClick={() => { selectedId.current = null; setSelected(null); }}><ArrowLeft size={20} /></button><div className="chat-header-info"><div className="chat-header-avatar"><DynamicAvatar name={selected.name} /></div><div><h3 className="chat-header-name">{selected.name}</h3><div className="chat-header-meta">{title} · {selected.botEnabled ? "Super Bot activo" : "Atención humana"}</div></div></div></div>
+          <div className="chat-header"><button className="icon-btn chat-header-back" aria-label="Volver a conversaciones" disabled={sending || uploading || reactivatingBot} onClick={() => { selectedId.current = null; setSelected(null); }}><ArrowLeft size={20} /></button><div className="chat-header-info"><div className="chat-header-avatar"><DynamicAvatar name={selected.name} /></div><div><h3 className="chat-header-name">{selected.name}</h3><div className="chat-header-meta">{title} · {selected.botEnabled ? "Super Bot activo" : "Atención humana"}</div></div></div>
+            {canManageBot && <Link prefetch={false} className="btn btn-outline" href={`/admin/mensajes/correcciones?channel=${channel}&conversationId=${encodeURIComponent(selected.id)}`}>Correcciones</Link>}
+          </div>
           <div className="chat-messages" aria-live="polite" onScroll={e => { const el = e.currentTarget; followBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100; }}>
             {messageLoading && <p>Cargando mensajes…</p>}
             {messageCursor && <button className="messages-load-older" onClick={() => { followBottom.current = false; void loadMessages(selected.id, messageCursor).catch(e => setError(e.message)); }}>Ver mensajes anteriores</button>}

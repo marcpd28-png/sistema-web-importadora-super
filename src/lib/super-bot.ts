@@ -23,8 +23,10 @@ import {
   type SuperBotLiveReplyInput,
 } from "./super-bot-live-ai";
 import {
+  attachmentFallbackText,
   matchSimulatorProductImage,
   simulatorImageMatchFallbackText,
+  unreadableImagePriceText,
   type SimulatorImageMatch,
 } from "./super-bot-simulator-image-match";
 import { PUBLIC_MESSENGER_URL } from "./utils";
@@ -449,7 +451,7 @@ function pendingAdvisorReply(intent: "attachment-human-assistance" | "human-assi
     // Unclear attachments can be clarified. An explicit request for a person
     // is acknowledged first, then the bridge pauses and assigns the chat.
     text: attachment
-      ? "📩 Recibí tu archivo o imagen. Puedo ayudarte a ubicarlo; si deseas, indícame el nombre, modelo o qué detalle necesitas confirmar."
+      ? attachmentFallbackText
       : "👤 Claro, te derivo a un asesor para que continúe con tu consulta.",
     meta: { intent, usedOllama: false, ...(!attachment ? { handoffAfterReply: true } : {}) },
   };
@@ -597,7 +599,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     }
 
     if (input.hasAttachments && isProductPriceQuestion(input.message)) {
-      return { text: "Recibí tu adjunto, pero no pude leer la imagen para confirmar el precio. ¿Puedes reenviar la foto o indicarme el modelo?", meta: { intent: "image-match-unavailable" } };
+      return { text: unreadableImagePriceText, meta: { intent: "image-match-unavailable" } };
     }
 
     if (input.hasAttachments && isAttachmentOnlyMessage(input.message)) {

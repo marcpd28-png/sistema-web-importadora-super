@@ -450,7 +450,7 @@ export function parseSocialResponse<T>(raw: string): T {
   return JSON.parse(result) as T;
 }
 
-export async function socialRequest<T>(path: string, body?: unknown, requestId?: string): Promise<T> {
+export async function socialRequest<T>(path: string, body?: unknown, requestId?: string, signal?: AbortSignal): Promise<T> {
   const token = process.env.SOCIAL_INBOX_API_TOKEN;
   if (!token) throw new SocialInboxError("La conexión de mensajería necesita configuración.", 503);
   let response: Response;
@@ -460,7 +460,7 @@ export async function socialRequest<T>(path: string, body?: unknown, requestId?:
     response = await fetch(`${apiUrl}/v1${path}`, {
       method: body === undefined ? "GET" : "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(requestId ? { "Idempotency-Key": requestId } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(20000),
+      body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store", signal: signal ?? AbortSignal.timeout(20000),
     });
   } catch { throw new SocialInboxError(body === undefined ? "No se pudo consultar el canal. Actualiza la bandeja." : "No se pudo confirmar la operación. Revisa la conversación antes de volver a enviar.", 504); }
   if (!response.ok) {
@@ -499,9 +499,9 @@ export async function socialConnectionStatus(channel: SocialChannel) {
   return { authorizedAccounts, connectedAccounts };
 }
 
-export async function socialConversation(id: string, channel: SocialChannel) {
+export async function socialConversation(id: string, channel: SocialChannel, signal?: AbortSignal) {
   if (!/^\d+$/.test(id)) throw new SocialInboxError("Conversación no válida.", 400);
-  const { data: conversation } = await socialRequest<{ data: SocialConversation }>(`/conversations/${id}`);
+  const { data: conversation } = await socialRequest<{ data: SocialConversation }>(`/conversations/${id}`, undefined, undefined, signal);
   const inbox = channelInbox(conversation, channel);
   return { conversation, inbox };
 }

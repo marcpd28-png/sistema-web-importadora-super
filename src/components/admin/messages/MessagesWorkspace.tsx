@@ -477,7 +477,7 @@ export function MessagesWorkspace({
       }
     }, MESSAGE_POLL_MS);
 
-    return () => { pollingCancelled = true; window.clearInterval(interval); };
+    return () => { controller.abort(); window.clearInterval(interval); };
   }, [activeId, confirmRead, conversationApiBase, messageFilters, scrollToBottom]);
 
   const handleFiltersChange = useCallback((nextFilters: Partial<ConversationFilters>) => {

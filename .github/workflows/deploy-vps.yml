@@ -27,6 +27,7 @@ jobs:
       - run: node --import tsx --test src/lib/catalog-family-regression.test.ts
       - run: npm run test:assistant
       - run: node --import tsx --test src/lib/social-attachment-index.test.ts src/lib/social-inbox-history.test.ts
+      - run: node --import tsx --test src/lib/bot-corrections/*.test.ts
       - run: npm run test:catalog-sync
       - run: npm run build
       - name: Render a PDF with the packaged production fonts
@@ -107,6 +108,13 @@ jobs:
           rm -rf -- "$release/.next/cache/webpack"
           test "$(active_release)" = "$previous"
 
+          # The corrections migration is additive. Back up and verify it while
+          # the previous server is still accepting requests.
+          if [[ ! -f "$previous/prisma/migrations/20261216190000_super_bot_corrections/migration.sql" ]]; then
+            node --env-file=.env scripts/prepare-corrections-release.mjs "$release_root/.backups"
+            test "$(active_release)" = "$previous"
+          fi
+
           start_release() {
             pm2 start /usr/bin/npm --name importadora --cwd "$1" -- start
           }
@@ -128,8 +136,27 @@ jobs:
           done
           test "$healthy" = true
           test "$(active_release)" = "$release"
+          test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/admin/bot-corrections)" = 403
+          test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/admin/mensajes/correcciones)" = 307
+          echo "Corrections routes and active release verified."
           pm2 save
           trap - ERR
+
+          # Read-only integration checks. A provider outage is not a reason to
+          # undo a healthy application deployment.
+          node --env-file=.env --import tsx <<'CHECK'
+          const { socialConnectionStatus } = require("./src/lib/social-inbox.ts");
+          const { listCorrections } = require("./src/lib/bot-corrections/service.ts");
+          const { prisma } = require("./src/lib/prisma.ts");
+          (async () => {
+            await listCorrections("PENDING", 0);
+            console.log("Corrections list query verified.");
+            for (const channel of ["messenger", "tiktok"]) {
+              const status = await socialConnectionStatus(channel).catch(() => null);
+              console.log(channel, status?.connectedAccounts ? "connection verified" : "connection not verified");
+            }
+          })().catch(() => { process.exitCode = 1; }).finally(() => prisma.$disconnect());
+          CHECK
 
           # Remove only CI-created releases, never manually named releases.
           mapfile -t old_releases < <(find "$release_root" -maxdepth 1 -mindepth 1 -type d -name 'github-*' -printf '%T@ %p\n' | sort -nr | tail -n +$((keep + 1)) | cut -d' ' -f2-)

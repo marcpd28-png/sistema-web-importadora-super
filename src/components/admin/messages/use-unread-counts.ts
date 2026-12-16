@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 export const unreadChanged = "messaging:unread-changed";
 
 export function useUnreadCounts(enabled = true) {
-  const [counts, setCounts] = useState({ total: 0, whatsapp: 0 });
+  const [counts, setCounts] = useState({ total: 0, whatsapp: 0, corrections: 0 });
   useEffect(() => {
     if (!enabled) return;
     let controller: AbortController | undefined;

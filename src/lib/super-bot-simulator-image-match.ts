@@ -74,6 +74,9 @@ export type SimulatorImageMatch = {
   reason: "invalid_image" | "not_configured" | "provider_rejected" | "invalid_response" | "low_confidence" | "no_candidates" | "ambiguous" | "missing_reference" | null;
 };
 
+export const attachmentFallbackText = "📩 Recibí tu archivo o imagen. Puedo ayudarte a ubicarlo. Si deseas, indícame el nombre, modelo o qué detalle necesitas confirmar.";
+export const unreadableImagePriceText = "Recibí tu adjunto, pero no pude leer la imagen para confirmar el precio. ¿Puedes reenviar la foto o indicarme el modelo?";
+
 export function simulatorImageMatchFallbackText(status: SimulatorImageMatch["status"]) {
   return status === "unavailable"
     ? "No pude analizar la imagen ahora. Envía otra foto más clara o cuéntame el tipo, color o tamaño."

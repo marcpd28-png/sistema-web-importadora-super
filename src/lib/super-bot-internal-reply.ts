@@ -25,6 +25,7 @@ import {
   type SuperBotRateLimiter,
 } from "@/lib/super-bot-security";
 import { SUPER_BOT_IMAGE_DATA_URL_MAX_LENGTH } from "@/lib/super-bot-simulator-image-match";
+import { confirmedCorrectionCode, reviewPhotoFailure } from "./bot-corrections/service";
 
 // A trusted Messenger adapter may provide one validated image as a data URL.
 // Keep a small allowance for the surrounding JSON while retaining a firm
@@ -59,6 +60,9 @@ const inputSchema = z.object({
   hasAttachments: z.boolean().optional(),
   /** Data URL created only by a trusted channel adapter after private-media validation. */
   imageDataUrl: z.string().trim().max(SUPER_BOT_IMAGE_DATA_URL_MAX_LENGTH).optional(),
+  // Stable message references already supplied by the ChatbotX bridge.
+  // Ignore malformed optional hints without blocking the existing reply.
+  imageMessageIds: z.array(z.string().min(1).max(512)).max(50).optional().catch(undefined),
 }).superRefine((value, context) => {
   if (value.message || value.hasAttachments || (value.attachmentCount ?? 0) > 0) return;
   context.addIssue({ code: "custom", message: "A message or attachment is required." });
@@ -117,6 +121,7 @@ const durableSuperBotTelemetry: SuperBotTelemetry = {
 };
 
 export type SuperBotReplyHandlerDependencies = {
+  reviewPhoto?: typeof reviewPhotoFailure;
   answer?: (input: CommercialInput) => Promise<ShopAssistantReply>;
   getAutomationState?: () => Promise<SuperBotAutomationState>;
   getConfiguredKey?: () => string | null;
@@ -282,6 +287,7 @@ function conversationReference(input: SuperBotReplyInput, secret: string) {
  */
 export function createSuperBotReplyHandler(dependencies: SuperBotReplyHandlerDependencies = {}) {
   const answer = dependencies.answer ?? answerSuperBot;
+  const reviewPhoto = dependencies.reviewPhoto ?? reviewPhotoFailure;
   const getAutomationState = dependencies.getAutomationState ?? getSuperBotAutomationState;
   const getConfiguredKey = dependencies.getConfiguredKey ?? getConfiguredSuperBotInternalApiKey;
   const getEventHashKey = dependencies.getEventHashKey ?? getConfiguredSuperBotEventHashKey;
@@ -404,7 +410,20 @@ export function createSuperBotReplyHandler(dependencies: SuperBotReplyHandlerDep
       const result = await eventStore.execute(
         scopedEventId,
         fingerprint,
-        () => answer(asSuperBotInput(input)),
+        async () => {
+          const commercial = asSuperBotInput(input);
+          if (!commercial.hasAttachments && !commercial.imageDataUrl && !commercial.productContextCode &&
+              (input.channel === "messenger" || input.channel === "tiktok")) {
+            const code = await confirmedCorrectionCode(input.channel, input.message, input.recentMessages?.at(-1)).catch(() => null);
+            if (code) return answer({ message: "precio", productContextCode: code, hasAttachments: false });
+          }
+          const reply = await answer(commercial);
+          const failed = reply.meta?.intent === "image-match-unmatched" ||
+            (reply.meta?.intent === "attachment-human-assistance" && input.imageMessageIds?.length) ||
+            (reply.meta?.intent === "image-match-unavailable" && !reply.contextProductCode);
+          if (!failed || !input.conversationId || (input.channel !== "messenger" && input.channel !== "tiktok")) return reply;
+          return reviewPhoto({ ...input, channel: input.channel, conversationId: input.conversationId }, reply);
+        },
       );
       const productsCount = result.value.products?.length ?? 0;
       // A catalog lookup can take long enough for an operator to pause the

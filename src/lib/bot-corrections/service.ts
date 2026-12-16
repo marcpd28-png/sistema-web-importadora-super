@@ -1,0 +1,196 @@
+import { createHash } from "node:crypto";
+import { Prisma, type SuperBotCorrection } from "@prisma/client";
+import { prisma } from "../prisma";
+import { normalizeProductQuery } from "../catalog-query";
+import { parseSocialChannel, SocialInboxError, type SocialChannel } from "../social-inbox";
+import type { ShopAssistantReply } from "../shop-assistant-types";
+import {
+  attachmentFallbackText, parseSimulatorImageDataUrl, simulatorImageMatchFallbackText,
+  SIMULATOR_IMAGE_MAX_BYTES, unreadableImagePriceText,
+} from "../super-bot-simulator-image-match";
+import { fetchFilesystemAttachment } from "../social-storage";
+import { failureType, historicalFailures, incidentId, readConversation } from "./history";
+import { confirmation, photoKey, proposeCorrection } from "./proposal";
+
+type PhotoRequest = {
+  channel: SocialChannel;
+  conversationId: string;
+  imageMessageIds?: string[];
+  imageDataUrl?: string;
+  attachmentCount?: number;
+};
+
+function imageDigest(input: PhotoRequest) {
+  if (!input.imageDataUrl || input.attachmentCount !== 1 || input.imageMessageIds?.length !== 1) return null;
+  const image = parseSimulatorImageDataUrl(input.imageDataUrl);
+  return image ? createHash("sha256").update(image.bytes).digest("hex") : null;
+}
+
+function originalText(type: string) {
+  if (type === "attachment") return attachmentFallbackText;
+  if (type === "unreadable") return unreadableImagePriceText;
+  return simulatorImageMatchFallbackText(type === "unavailable" ? "unavailable" : "unmatched");
+}
+
+function loadCatalogIdentities() {
+  return prisma.product.findMany({ select: {
+    id: true, code: true, name: true, brand: true, category: true, externalCode: true,
+    isVisible: true, stockUnits: true, unitPrice: true,
+  } });
+}
+
+async function activeRule(activeKey: string) {
+  return prisma.superBotCorrection.findUnique({ where: { activeKey, status: "ACCEPTED" } });
+}
+
+// Only the trusted bridge can supply the previous outgoing turn. Never parse a
+// SKU out of customer prose or take an affirmative reply as an order.
+export async function confirmedCorrectionCode(channel: SocialChannel, message: string, last?: { role: string; text: string }) {
+  if (last?.role !== "assistant" || !last.text.startsWith("¿Te refieres a ") ||
+      !/^(?:si|si ese|si esa|ese mismo|esa misma|correcto|exacto)$/.test(normalizeProductQuery(message))) return null;
+  const rule = await prisma.superBotCorrection.findFirst({
+    where: { channel, status: "ACCEPTED", preview: last.text, productId: { not: null } },
+    select: { productId: true, productCode: true },
+  });
+  if (!rule?.productId) return null;
+  const current = await prisma.product.findUnique({
+    where: { id: rule.productId }, select: { id: true, code: true, name: true, isVisible: true, unitPrice: true },
+  });
+  return current?.isVisible && Number(current.unitPrice) > 0 && current.code === rule.productCode &&
+    confirmation([current]) === last.text ? current.code : null;
+}
+
+// Run only on an actual photo fallback, inside the existing idempotent event.
+// No raw messages or attachment URLs go into the learning table or the model.
+export async function reviewPhotoFailure(input: PhotoRequest, original: ShopAssistantReply): Promise<ShopAssistantReply> {
+  const type = failureType(original.text);
+  if (!type || !/^\d{1,80}$/.test(input.conversationId)) return original;
+  const { channel, conversationId } = input;
+  const refs = input.imageMessageIds?.map(source => incidentId(channel, conversationId, source)) ?? [];
+  const imageHash = imageDigest(input);
+  const record = (id: string) => prisma.superBotCorrection.createMany({
+    data: [{ id, channel, conversationId, original: type, imageHash }], skipDuplicates: true,
+  });
+  try {
+    const { messages, botEnabled } = await readConversation(channel, conversationId, 5_000);
+    const latest = messages.findLast(m => m.role === "user");
+    const photo = refs.length
+      ? messages.findLast(m => m.role === "user" && m.image && refs.includes(m.id))
+      : latest?.image ? latest : null;
+    if (!photo || !botEnabled) return original;
+    const [rows, learned] = await Promise.all([
+      loadCatalogIdentities(), imageHash ? activeRule(photoKey(channel, imageHash)) : null,
+    ]);
+    const proposal = proposeCorrection({ id: photo.id, channel, imageHash }, messages, rows, learned);
+    if (proposal && messages.at(-1)?.id === photo.id && refs.length <= 1 && (input.attachmentCount ?? 1) <= 1) {
+      const active = await activeRule(proposal.key);
+      // A double check also fences revocation during a slow catalog lookup.
+      if (active && active.preview === proposal.preview && active.id !== photo.id) {
+        return { text: proposal.preview, prelude: original.prelude, meta: { intent: "image-clarification", usedOllama: false } };
+      }
+    }
+    await record(photo.id);
+  } catch {
+    // An unavailable review dependency cannot break the commercial reply.
+    // If the adapter identified a single event, leave it for a full retry.
+    if (refs.length === 1 && type !== "attachment") await record(refs[0]).catch(() => undefined);
+    console.warn("[SUPER_BOT_CORRECTION] No se completó la revisión automática.");
+  }
+  return original;
+}
+
+export async function scanConversation(channel: SocialChannel, conversationId: string) {
+  const { messages } = await readConversation(channel, conversationId);
+  const incidents = historicalFailures(messages);
+  if (incidents.length) {
+    await prisma.superBotCorrection.createMany({
+      data: incidents.map(row => ({ ...row, channel, conversationId })), skipDuplicates: true,
+    });
+  }
+  return { count: messages.length, found: incidents.length };
+}
+
+export async function listCorrections(status: string, offset: number, channel?: string, conversationId?: string) {
+  const items = await prisma.superBotCorrection.findMany({
+    where: { status, channel, conversationId },
+    select: { id: true, channel: true, createdAt: true, status: true, rule: true, preview: true, reviewedAt: true, original: true },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: offset, take: 21,
+  });
+  return { items: items.slice(0, 20).map(row => ({ ...row, original: originalText(row.original) })), more: items.length > 20 };
+}
+
+async function caseProposal(item: SuperBotCorrection) {
+  const { messages, originalUrl } = await readConversation(parseSocialChannel(item.channel), item.conversationId, 30_000, item.id);
+  const rows = await loadCatalogIdentities();
+  let proposal = proposeCorrection(item, messages, rows);
+  if (proposal?.canRecoverImage && originalUrl) {
+    const imageHash = await historicalDigest(originalUrl);
+    if (imageHash) proposal = proposeCorrection({ ...item, imageHash }, messages, rows);
+  }
+  if (!proposal) throw new SocialInboxError("Ya no se encuentra la imagen original en este chat.", 409);
+  return proposal;
+}
+
+// Only the private ChatbotX original can be compared to the bytes delivered
+// by the channel. Never follow a customer link or use a thumbnail as evidence.
+async function historicalDigest(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.origin !== "http://filesystem:9000" || !url.pathname.startsWith("/chatbotx/public/ws/") ||
+        url.username || url.password || url.hash || /\\|(?:^|\/)\.\.?(?:\/|$)/.test(decodeURIComponent(url.pathname))) return null;
+    const response = await fetchFilesystemAttachment(url, null, AbortSignal.timeout(6_000));
+    const reader = response.body?.getReader();
+    if (!reader) return null;
+    try {
+      const size = Number(response.headers.get("content-length"));
+      if (response.status !== 200 || size > SIMULATOR_IMAGE_MAX_BYTES) return null;
+      const hash = createHash("sha256");
+      let length = 0;
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        length += part.value.length;
+        if (length > SIMULATOR_IMAGE_MAX_BYTES) return null;
+        hash.update(part.value);
+      }
+      return length && (!size || length === size) ? hash.digest("hex") : null;
+    } finally { await reader.cancel().catch(() => undefined); }
+  } catch { return null; }
+}
+
+async function pending(id: string) {
+  const row = await prisma.superBotCorrection.findUnique({ where: { id, status: "PENDING" } });
+  if (!row) throw new SocialInboxError("El caso ya se revisó o no está disponible.", 409);
+  return row;
+}
+
+export async function previewCorrection(id: string) {
+  const proposal = await caseProposal(await pending(id));
+  const { evidence, count, reason, rule, preview, revision } = proposal;
+  return { evidence, count, reason, rule, preview, revision, alreadyActive: Boolean(await activeRule(proposal.key)) };
+}
+
+export async function decideCorrection(id: string, action: "accept" | "reject" | "revoke", userId: string, revision?: string) {
+  let change: Prisma.SuperBotCorrectionUpdateManyMutationInput;
+  if (action === "accept") {
+    // Never accept client-supplied products, match keys or response text.
+    const proposal = await caseProposal(await pending(id));
+    if (revision !== proposal.revision) throw new SocialInboxError("Cambió el chat o el catálogo. Vuelve a analizarlo antes de aceptar.", 409);
+    const { key, rule, preview, productId, productCode } = proposal;
+    change = { status: "ACCEPTED", activeKey: key, rule, preview, productId, productCode };
+  } else {
+    change = { status: action === "reject" ? "REJECTED" : "REVOKED", activeKey: null };
+  }
+  try {
+    const result = await prisma.superBotCorrection.updateMany({
+      where: { id, status: action === "revoke" ? "ACCEPTED" : "PENDING" },
+      data: { ...change, reviewedAt: new Date(), reviewedBy: userId },
+    });
+    if (result.count !== 1) throw new SocialInboxError("Otra persona ya cambió esta decisión. Actualiza la lista.", 409);
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      throw new SocialInboxError("Esta regla ya está activa.", 409);
+    }
+    throw error;
+  }
+}

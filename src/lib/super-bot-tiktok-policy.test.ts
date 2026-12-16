@@ -23,7 +23,12 @@ test("the TikTok PDF policy reaches the complete catalogue generator", async () 
   });
 
   const reply = await answer({
-    message: "catálogo de ventiladores",
+    // The first turn now offers the PDF. Its size policy applies on confirmation.
+    message: "sí",
+    recentMessages: [
+      { role: "user", text: "catálogo de ventiladores" },
+      { role: "assistant", text: "¿Deseas que te envíe el catálogo completo en PDF?" },
+    ],
     catalogPdfMaxBytes: 5 * 1024 * 1024,
   });
 

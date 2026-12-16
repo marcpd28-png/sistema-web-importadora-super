@@ -591,6 +591,28 @@ model SuperBotEvent {
   @@index([channel, createdAt(sort: Desc)])
 }
 
+/// An image incident is anchored to a single channel message. No chat text,
+/// image bytes, private URLs or arbitrary reply instructions are retained.
+model SuperBotCorrection {
+  id             String   @id
+  channel        String
+  conversationId String
+  original       String
+  imageHash      String?
+  status         String   @default("PENDING")
+  activeKey      String?  @unique
+  rule           String?
+  preview        String?
+  productId      String?
+  productCode    String?
+  reviewedBy     String?
+  reviewedAt     DateTime?
+  createdAt      DateTime @default(now())
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([channel, conversationId])
+}
+
 model SalesTrendSnapshot {
   id          String      @id @default(cuid())
   period      TrendPeriod
