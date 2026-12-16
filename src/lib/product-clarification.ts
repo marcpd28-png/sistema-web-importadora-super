@@ -96,6 +96,14 @@ export function buildProductTypeClarification(query: string, products: ProductId
   if (groups.length < 2) return null;
   const queryTerms = terms(query).filter(t => !/^\d+$/.test(t));
   if (!queryTerms.length) return null;
+  // The ERP uses two synonymous shelves for headphones. A material or
+  // noise-cancellation feature is not a competing compatibility target.
+  if (queryTerms.some(term => sameTerm(term, "audifono")) &&
+      groups.every(group => group.products.every(product =>
+        sameTerm(normalizeProductQuery(product.category ?? ""), "audifono")) &&
+        (group.key.startsWith("category:") || group.label.startsWith("de ") || group.label === "para chat"))) {
+    return null;
+  }
   // The same product family can appear on several store shelves. On an
   // explicit catalogue request, offer the whole family if every title
   // identifies it and the products specify no competing uses.

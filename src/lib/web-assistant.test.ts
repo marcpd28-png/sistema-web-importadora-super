@@ -3,7 +3,7 @@ import test from "node:test";
 import { answerWebAssistant } from "./web-assistant";
 import { emptyState, parseReference, rememberReply, restoreConversation, type StoredTurn } from "./web-assistant-context";
 import { suggestedSearch, type WebIntent } from "./web-assistant-intent";
-import { mapAssistantProduct, type AssistantProductRecord } from "./shop-assistant";
+import { createShopAssistantService, mapAssistantProduct, type AssistantProductRecord } from "./shop-assistant";
 import type { ShopAssistantReply } from "./shop-assistant-types";
 import type { SuperBotInput } from "./super-bot";
 import { finalizeStoreReply } from "./store-reply-policy";
@@ -44,6 +44,21 @@ function chat(count = 3) {
   };
   return { send, calls, records, rows, stages, intents, next };
 }
+
+test("muestra el carrusel de audífonos sin preguntar por sinónimos, materiales o cancelación de ruido", async () => {
+  const models = ["Audífono Bluetooth vincha", "Auricular Bluetooth", "Bluetooth gamer de metal",
+    "Bluetooth con cancelación de ruido", "Audífono Bluetooth para chat"].map((name, index) => ({
+      ...product(index + 1), name, category: index === 1 ? "Auriculares" : "Audífonos",
+    }));
+  const answer = createShopAssistantService({
+    getBaseData: async () => ({ settings: { businessName: "Super", currencySymbol: "S/", supportHours: "", messengerUrl: "https://m.me/test" }, categories: [] }),
+    findProductByCode: async () => null,
+    searchVisibleProducts: async () => models,
+    getFeaturedProducts: async () => [], getCategoryProducts: async () => [], getRelatedProducts: async () => [],
+  });
+  const reply = await answer({ message: "Hola, busco audífonos Bluetooth. ¿Qué modelos tienen?", maxProductCards: 12 });
+  assert.deepEqual(reply.products?.map(p => p.code), models.map(p => p.code));
+});
 
 test("encuentra códigos publicados con colores, espacios o ceros y cotiza la variante exacta", async () => {
   const c = chat(1);
