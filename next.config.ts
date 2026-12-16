@@ -1,6 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // TypeScript is verified in the GitHub Actions validation job. The small VPS
+  // only builds the already-validated release, where a second type check would
+  // exhaust its memory before PM2 can switch versions.
+  typescript: {
+    ignoreBuildErrors: process.env.NEXT_SKIP_TYPECHECK === "1",
+  },
   allowedDevOrigins: ["127.0.0.1", "192.168.1.59"],
   experimental: {
     cpus: 1,
