@@ -14,8 +14,11 @@ export async function socialInboxEventStream(request: NextRequest, rawChannel: s
   try {
     if ((origin && new URL(origin).host !== request.headers.get("host")) || request.headers.get("sec-fetch-site") === "cross-site") return new Response(null, { status: 403 });
   } catch { return new Response(null, { status: 403 }); }
+  const identity = adminOnly && session.role === "ADMIN" && rawChannel === "messenger" && process.env.SOCIAL_INBOX_MESSENGER_ADMIN
+    ? { messengerAdminId: session.userId }
+    : session.email;
   let channel: ReturnType<typeof parseSocialChannel>, member: Awaited<ReturnType<typeof resolveRealtimeMember>>;
-  try { channel = parseSocialChannel(rawChannel); member = await resolveRealtimeMember(session.email); }
+  try { channel = parseSocialChannel(rawChannel); member = await resolveRealtimeMember(identity); }
   catch { return Response.json({ error: "Actualización automática temporalmente no disponible." }, { status: 503 }); }
   const expiresAt = (decodeJwt(request.cookies.get("importadora_session")!.value).exp || 0) * 1000;
   const encoder = new TextEncoder();
@@ -61,7 +64,7 @@ export async function socialInboxEventStream(request: NextRequest, rawChannel: s
       };
       request.signal.addEventListener("abort", cleanup, { once: true });
       if (request.signal.aborted) { cleanup(); return; }
-      try { unsubscribe = subscribeInboxRealtime(session.email, member, { event: event => pump.push(event), status: ready => emit({ type: "status", ready }) }); }
+      try { unsubscribe = subscribeInboxRealtime(identity, member, { event: event => pump.push(event), status: ready => emit({ type: "status", ready }) }); }
       catch { cleanup(); return; }
       heartbeat = setInterval(() => {
         if (heartbeatBusy) return;

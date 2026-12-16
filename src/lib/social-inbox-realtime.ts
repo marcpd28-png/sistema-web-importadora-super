@@ -12,13 +12,30 @@ type State = { hubs: Map<string, Hub>; reads: ReturnType<typeof createInboxSingl
 const shared = globalThis as typeof globalThis & { superInboxRealtime?: State };
 const state = shared.superInboxRealtime ??= { hubs: new Map(), reads: createInboxSingleFlight() };
 
-export async function resolveRealtimeMember(email: string): Promise<Member> {
+type RealtimeIdentity = string | { messengerAdminId: string };
+type RealtimeLink = { memberId: string; userId: string };
+
+function realtimeLink(identity: RealtimeIdentity): RealtimeLink | undefined {
+  if (typeof identity !== "string") {
+    // The web admin and the workspace owner have separate logins. Use the
+    // server's chat subscription only for the explicitly configured web ID.
+    const link = JSON.parse(process.env.SOCIAL_INBOX_MESSENGER_ADMIN || "null") as (RealtimeLink & { webUserId: string }) | null;
+    return link && identity.messengerAdminId && link.webUserId === identity.messengerAdminId ? link : undefined;
+  }
+  const email = identity.toLowerCase();
   const mapping = JSON.parse(process.env.SOCIAL_INBOX_REALTIME_MEMBERS || "{}") as Record<string, { memberId: string; userId: string }>;
-  const mapped = Object.hasOwn(mapping, email.toLowerCase()) ? mapping[email.toLowerCase()] : undefined;
+  return Object.hasOwn(mapping, email) ? mapping[email] : undefined;
+}
+
+export async function resolveRealtimeMember(identity: RealtimeIdentity): Promise<Member> {
+  const mapped = realtimeLink(identity);
   if (!mapped || !/^\d+$/.test(mapped.memberId) || !/^\d+$/.test(mapped.userId) || !process.env.SOCIAL_INBOX_REALTIME_SECRET || !process.env.SOCIAL_INBOX_WORKSPACE_ID || typeof WebSocket === "undefined") throw new Error("Realtime unavailable");
   // Check live membership on every new stream and upstream reconnect.
   const member = await socialRequest<Member>(`/members/${mapped.memberId}`);
-  if (member.userId !== mapped.userId || member.workspaceId !== process.env.SOCIAL_INBOX_WORKSPACE_ID || !["owner", "agent"].includes(member.role)) throw new Error("Realtime unavailable");
+  const allowed = typeof identity === "string" ? ["owner", "agent"].includes(member.role) : member.role === "owner";
+  if (!allowed || member.id !== mapped.memberId || member.userId !== mapped.userId || member.workspaceId !== process.env.SOCIAL_INBOX_WORKSPACE_ID) {
+    throw new Error("Realtime unavailable");
+  }
   return member;
 }
 
@@ -37,7 +54,7 @@ export async function reconcileRealtimeQueue(ids: readonly string[]) {
 }
 
 /** One upstream connection per actual connected member, shared between their tabs. */
-export function subscribeInboxRealtime(email: string, member: Member, listener: Listener) {
+export function subscribeInboxRealtime(identity: RealtimeIdentity, member: Member, listener: Listener) {
   const key = member.workspaceId + ":" + member.userId;
   let hub = state.hubs.get(key);
   if (!hub) {
@@ -49,7 +66,7 @@ export function subscribeInboxRealtime(email: string, member: Member, listener: 
     const connect = async () => {
       if (stopped) return;
       try {
-        const current = await resolveRealtimeMember(email);
+        const current = await resolveRealtimeMember(identity);
         if (stopped || current.userId !== member.userId || current.workspaceId !== member.workspaceId) return;
         const token = await new SignJWT({ purpose: "member-connect", userId: member.userId }).setProtectedHeader({ alg: "HS256" }).setAudience("workspace:" + member.workspaceId).setIssuedAt().setExpirationTime("60s").sign(new TextEncoder().encode(process.env.SOCIAL_INBOX_REALTIME_SECRET!));
         if (stopped) return;

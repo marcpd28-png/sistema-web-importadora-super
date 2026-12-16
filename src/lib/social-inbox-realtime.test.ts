@@ -51,3 +51,40 @@ test("socket autenticado se comparte, reconecta, filtra datos y cierra al salir 
     for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key]; Object.assign(process.env, previous);
   }
 });
+
+test("Messenger administrativo exige el usuario web configurado y el titular vigente del mismo espacio", async () => {
+  const previous = { ...process.env };
+  const owner = { id: "9", userId: "8", workspaceId: "7", role: "owner" };
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify(owner));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const port = (server.address() as { port: number }).port;
+    Object.assign(process.env, {
+      SOCIAL_INBOX_API_TOKEN: "test", SOCIAL_INBOX_REALTIME_SECRET: "test",
+      SOCIAL_INBOX_INTERNAL_API_URL: `http://127.0.0.1:${port}`,
+      SOCIAL_INBOX_WORKSPACE_ID: "7", SOCIAL_INBOX_REALTIME_MEMBERS: "{}",
+      SOCIAL_INBOX_MESSENGER_ADMIN: JSON.stringify({ webUserId: "admin-id", memberId: "9", userId: "8" }),
+    });
+    const admin = { messengerAdminId: "admin-id" };
+    assert.deepEqual(await resolveRealtimeMember(admin), owner);
+    await assert.rejects(resolveRealtimeMember({ messengerAdminId: "other" }));
+    await assert.rejects(resolveRealtimeMember("admin@example.test"));
+    for (const key of ["id", "userId", "workspaceId", "role"] as const) {
+      const original = owner[key];
+      owner[key] = key === "role" ? "agent" : "10";
+      await assert.rejects(resolveRealtimeMember(admin));
+      owner[key] = original;
+    }
+    delete process.env.SOCIAL_INBOX_MESSENGER_ADMIN;
+    await assert.rejects(resolveRealtimeMember(admin));
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key];
+    Object.assign(process.env, previous);
+  }
+});

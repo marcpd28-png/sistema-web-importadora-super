@@ -9,6 +9,17 @@ test("notificaciones eliminan contenido privado y descartan escritura/formatos d
   assert.equal(parseInboxInvalidation('{"eventType":"typing","data":{}}'), null);
   assert.equal(parseInboxInvalidation("invalid"), null);
 });
+test("la respuesta de una asesora actualiza el chat sin exponer el texto en el aviso", () => {
+  const frame = JSON.stringify({
+    eventType: "messageCreated",
+    data: { conversationId: "123", messageType: "outgoing", senderType: "user", text: "Solo en el historial" },
+  });
+  const notice = parseInboxInvalidation(frame);
+  assert.ok(notice);
+  assert.deepEqual(notice, { ids: ["123"], all: false });
+  assert.deepEqual(filterInboxInvalidation(notice, ["123"]), notice);
+  assert.equal(filterInboxInvalidation(notice, ["456"]), null);
+});
 test("cada asesora solo recibe identificadores permitidos y no se cachea la asignación", () => {
   const event = { ids: ["1", "2"], all: false };
   assert.deepEqual(filterInboxInvalidation(event, ["1"]), { ids: ["1"], all: false });
