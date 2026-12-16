@@ -11,6 +11,10 @@ type Turn = { role: "user" | "assistant"; text: string; image?: boolean };
 const like = /^(?:👍[\u{1F3FB}-\u{1F3FF}]?\uFE0F?\s*)+$/u;
 const price = /^(?:(?:y |el |su |cual es el )?(?:precio|precios|costo|valor)|(?:a )?cuanto (?:cuesta|esta|sale|vale))(?: por favor)?$/;
 
+export function isThumbsUp(text: string) {
+  return like.test(text.trim());
+}
+
 export function ambiguousPet(text: string) {
   const normalized = normalizeProductQuery(text);
   if (!/\bmascotas? inteligentes?\b/.test(normalized)) return false;
@@ -50,7 +54,7 @@ export async function petDecision(
   isLikeImage: () => Promise<boolean>,
 ) {
   const attachment = input.hasAttachments || Boolean(input.imageDataUrl);
-  const reaction = like.test(input.message.trim());
+  const reaction = isThumbsUp(input.message);
   const request = ambiguousPet(input.message);
   const followUp = price.test(normalizeProductQuery(input.message)) && !input.productContextCode;
   if (!attachment && !reaction && !request && !followUp) return null;

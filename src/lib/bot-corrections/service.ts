@@ -13,6 +13,7 @@ import { failureType, historicalFailures, incidentId, readConversation } from ".
 import { confirmation, photoKey, proposeCorrection } from "./proposal";
 import { MESSENGER_LIKE, PET_KEY, PET_QUESTION, petDecision, recentPetRequest, type MessengerTurn } from "./messenger-pet";
 import { FAN_CODE, FAN_KEY, FAN_RULE, fanDecision, fanProposal } from "./messenger-fan";
+import { ICE_CODE, ICE_KEY, ICE_RULE, extendHistory, iceDecision, iceProposal, iceSelection } from "./messenger-order";
 
 type PhotoRequest = {
   channel: SocialChannel;
@@ -59,8 +60,8 @@ async function messengerImageHash(input: MessengerTurn) {
   return originalUrl ? historicalDigest(originalUrl) : null;
 }
 
-function currentFan() {
-  return prisma.product.findUnique({ where: { code: FAN_CODE }, select: {
+function currentItem(code: string) {
+  return prisma.product.findUnique({ where: { code }, select: {
     id: true, code: true, name: true, isVisible: true, stockUnits: true,
     unitPrice: true, wholesalePrice: true, wholesaleMinQty: true,
   } });
@@ -68,6 +69,18 @@ function currentFan() {
 
 export async function messengerDecision(input: MessengerTurn) {
   const hash = await messengerImageHash(input);
+  // An explicit selection takes precedence over the generic thumbs-up reply.
+  const followUp = await iceDecision(input, hash, async () => {
+    const rule = await activeRule(ICE_KEY);
+    if (rule?.channel !== "messenger" || rule.rule !== ICE_RULE || !rule.productId || rule.productCode !== ICE_CODE) return null;
+    return { productId: rule.productId, row: await currentItem(ICE_CODE) };
+  }, async history => {
+    if (!input.conversationId || !/^\d+$/.test(input.conversationId)) return history;
+    const target = input.imageMessageIds?.[0] && incidentId("messenger", input.conversationId, input.imageMessageIds[0]);
+    const full = await readConversation("messenger", input.conversationId, 4000, target);
+    return extendHistory(history, full.messages, target);
+  }).catch(() => null);
+  if (followUp) return followUp;
   const reaction = await petDecision(input, async () => {
     const rule = await activeRule(PET_KEY);
     return rule?.channel === "messenger" && rule.preview === PET_QUESTION && !rule.productId;
@@ -77,7 +90,7 @@ export async function messengerDecision(input: MessengerTurn) {
     const rule = await activeRule(FAN_KEY);
     if (rule?.channel !== "messenger" || rule.rule !== FAN_RULE || !rule.imageHash ||
         !rule.productId || rule.productCode !== FAN_CODE || (hash && hash !== rule.imageHash)) return null;
-    const row = await currentFan();
+    const row = await currentItem(FAN_CODE);
     return row ? { row, productId: rule.productId, imageHash: rule.imageHash } : null;
   });
 }
@@ -166,17 +179,27 @@ async function caseProposal(item: SuperBotCorrection, reviewed?: ReviewedFan) {
   const { messages, originalUrl } = await readConversation(parseSocialChannel(item.channel), item.conversationId, 30_000, item.id);
   if (reviewed) {
     const hash = item.channel === "messenger" && originalUrl ? await historicalDigest(originalUrl) : null;
-    const fan = hash && hash !== MESSENGER_LIKE && hash === reviewed.taurusImageHash ? await currentFan() : null;
+    const fan = hash && hash !== MESSENGER_LIKE && hash === reviewed.taurusImageHash ? await currentItem(FAN_CODE) : null;
     const proposal = fan && hash && fanProposal(item.id, messages, hash, fan);
     if (!proposal) throw new SocialInboxError("Vuelve a verificar la foto, la conversación y el modelo alternativo.", 409);
     return proposal;
   }
+  const prior = messages.slice(0, messages.findIndex(turn => turn.id === item.id));
+  const ice = item.channel === "messenger" && iceSelection(prior);
+  let imageHash = item.imageHash;
+  if (!imageHash && originalUrl && item.channel === "messenger" && (ice || recentPetRequest(prior))) {
+    imageHash = await historicalDigest(originalUrl);
+  }
+  if (ice && imageHash === MESSENGER_LIKE) {
+    const machine = await currentItem(ICE_CODE);
+    const order = machine && iceProposal(item.id, messages, machine);
+    if (order) return order;
+    throw new SocialInboxError("No se pudo verificar la cantidad, el envío o el stock de la máquina de hielo.", 409);
+  }
   const rows = await loadCatalogIdentities();
-  let proposal = proposeCorrection(item, messages, rows);
-  const checkLike = item.channel === "messenger" && !item.imageHash &&
-    recentPetRequest(messages.slice(0, messages.findIndex(turn => turn.id === item.id)));
-  if ((proposal?.canRecoverImage || checkLike) && originalUrl) {
-    const imageHash = await historicalDigest(originalUrl);
+  let proposal = proposeCorrection({ ...item, imageHash }, messages, rows);
+  if (proposal?.canRecoverImage && originalUrl) {
+    imageHash = await historicalDigest(originalUrl);
     if (imageHash) proposal = proposeCorrection({ ...item, imageHash }, messages, rows);
   }
   if (!proposal) throw new SocialInboxError("Ya no se encuentra la imagen original en este chat.", 409);
