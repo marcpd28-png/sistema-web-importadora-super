@@ -1,4 +1,5 @@
 import { isProductPriceQuestion } from "./product-reference";
+import { PET_QUESTION } from "./bot-corrections/messenger-pet";
 import { answerShopAssistant, normalizeAssistantText } from "./shop-assistant";
 import {
   CatalogPdfImageCoverageError,
@@ -32,6 +33,8 @@ import {
 import { PUBLIC_MESSENGER_URL } from "./utils";
 
 export type SuperBotInput = {
+  /** Set only by the authenticated adapter after checking the active rule. */
+  messengerCorrection?: "clarify" | "remind" | "acknowledge";
   message: string;
   productContextCode?: string | null;
   contextCategorySlug?: string | null;
@@ -577,6 +580,12 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
 
   return async function answerSuperBot(input: SuperBotInput): Promise<ShopAssistantReply> {
     if (isHumanAssistanceRequest(input.message)) return pendingAdvisorReply("human-assistance");
+    if (input.messengerCorrection) {
+      const text = input.messengerCorrection === "acknowledge" ? "¡Gracias! 😊"
+        : input.messengerCorrection === "remind" ? "Para revisar el precio, ¿buscas el robot de compañía o el dispensador de alimento?"
+        : PET_QUESTION;
+      return finalizeReply(input, { text, meta: { intent: "product_type_clarification", usedOllama: false } });
+    }
     if (/^(?:es )?(?:un )?foco camara$/.test(normalizeProductQuery(input.message))) {
       // The customer has named the type, even when the preceding photo was ambiguous.
       const reply = await getShopAssistantReply({ message: "foco camara" });

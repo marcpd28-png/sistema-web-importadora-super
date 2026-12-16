@@ -11,6 +11,7 @@ import {
 import { fetchFilesystemAttachment } from "../social-storage";
 import { failureType, historicalFailures, incidentId, readConversation } from "./history";
 import { confirmation, photoKey, proposeCorrection } from "./proposal";
+import { MESSENGER_LIKE, PET_KEY, PET_QUESTION, petDecision, recentPetRequest, type MessengerTurn } from "./messenger-pet";
 
 type PhotoRequest = {
   channel: SocialChannel;
@@ -41,6 +42,24 @@ function loadCatalogIdentities() {
 
 async function activeRule(activeKey: string) {
   return prisma.superBotCorrection.findUnique({ where: { activeKey, status: "ACCEPTED" } });
+}
+
+export async function messengerPetDecision(input: MessengerTurn) {
+  return petDecision(input, async () => {
+    const rule = await activeRule(PET_KEY);
+    return rule?.channel === "messenger" && rule.preview === PET_QUESTION && !rule.productId;
+  }, async () => {
+    if (input.imageDataUrl) {
+      const image = parseSimulatorImageDataUrl(input.imageDataUrl);
+      return Boolean(image && createHash("sha256").update(image.bytes).digest("hex") === MESSENGER_LIKE);
+    }
+    // Some bridge versions provide only a message reference. Resolve that
+    // exact incoming file in the same inbox, never the latest unrelated photo.
+    if (!input.conversationId || !/^\d+$/.test(input.conversationId) || input.imageMessageIds?.length !== 1) return false;
+    const target = incidentId("messenger", input.conversationId, input.imageMessageIds[0]);
+    const { originalUrl } = await readConversation("messenger", input.conversationId, 4000, target);
+    return Boolean(originalUrl && await historicalDigest(originalUrl) === MESSENGER_LIKE);
+  });
 }
 
 // Only the trusted bridge can supply the previous outgoing turn. Never parse a
@@ -123,7 +142,9 @@ async function caseProposal(item: SuperBotCorrection) {
   const { messages, originalUrl } = await readConversation(parseSocialChannel(item.channel), item.conversationId, 30_000, item.id);
   const rows = await loadCatalogIdentities();
   let proposal = proposeCorrection(item, messages, rows);
-  if (proposal?.canRecoverImage && originalUrl) {
+  const checkLike = item.channel === "messenger" && !item.imageHash &&
+    recentPetRequest(messages.slice(0, messages.findIndex(turn => turn.id === item.id)));
+  if ((proposal?.canRecoverImage || checkLike) && originalUrl) {
     const imageHash = await historicalDigest(originalUrl);
     if (imageHash) proposal = proposeCorrection({ ...item, imageHash }, messages, rows);
   }

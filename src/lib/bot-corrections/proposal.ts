@@ -2,6 +2,7 @@ import { matchesProductQuery, normalizeProductQuery, productQueryTerms, productT
 import { isSaleableProduct } from "../product-availability";
 import { fingerprintSuperBotEvent as digest } from "../super-bot-security";
 import { failureType, type Turn } from "./history";
+import { ambiguousPet, MESSENGER_LIKE, PET_KEY, PET_QUESTION, PET_RULE, recentPetRequest } from "./messenger-pet";
 
 type Candidate = Pick<CatalogIdentity, "id" | "code" | "name">;
 type Clue = { turn: Turn; products: Candidate[]; terms: string[]; question?: Turn };
@@ -11,7 +12,7 @@ export type LearnedPhoto = { productId: string | null; productCode: string | nul
 const generic = new Set("foto imagen adjunto mando envio aqui asi ese esa esos esas estos estas este mostrado muestra ves ve ver mira sabes cual cuanto cuesta sale valor codigo referencia precio mayor menor porfa gracias ok tipo era".split(" "));
 const contradiction = /\b(?:no|tampoco|descarta|equivocado|diferente|cambiar|cambio|otro|otra|olvida)\b/;
 
-function catalogIndex(rows: CatalogIdentity[]) {
+function catalogIndex(rows: CatalogIdentity[], messenger: boolean) {
   const codes = new Map<string, CatalogIdentity[]>();
   const words = new Map<string, Set<CatalogIdentity>>();
   for (const row of rows) {
@@ -42,7 +43,7 @@ function catalogIndex(rows: CatalogIdentity[]) {
     }
 
     const blocked = { turn, products: [], terms: [] };
-    if (contradiction.test(text)) return blocked;
+    if (contradiction.test(text) || (messenger && ambiguousPet(text))) return blocked;
     const terms = productQueryTerms(text.replace(/\b\d+ (?:unidades?|uds?|piezas?)\b/g, "")).filter(term => !generic.has(term));
     if (!matches.size) {
       if (!terms.length || !terms.some(term => /[a-z]/.test(term))) return null;
@@ -82,7 +83,18 @@ export function proposeCorrection(
   const index = messages.findIndex(turn => turn.id === incident.id && turn.role === "user" && turn.image);
   if (index < 0) return null;
   const photo = messages[index];
-  const lookup = catalogIndex(rows);
+  if (incident.channel === "messenger" && incident.imageHash === MESSENGER_LIKE) {
+    const request = recentPetRequest(messages.slice(0, index));
+    if (!request) return null;
+    return {
+      key: PET_KEY, rule: PET_RULE, preview: PET_QUESTION,
+      reason: "El archivo es el Me gusta de Messenger. El cliente no confirmó un dispensador.",
+      evidence: messages.slice(messages.indexOf(request), index + 1).filter(turn => turn.role === "user"),
+      productId: null, productCode: null, count: messages.length, canRecoverImage: false,
+      revision: digest([incident.id, PET_KEY, messages.map(m => [m.id, m.at, m.text, m.image])]),
+    };
+  }
+  const lookup = catalogIndex(rows, incident.channel === "messenger");
   let before: Clue | null = null;
   let later: Clue | null = null;
   // Never bind a nearby conversation about a different photo to this one.

@@ -25,7 +25,7 @@ import {
   type SuperBotRateLimiter,
 } from "@/lib/super-bot-security";
 import { SUPER_BOT_IMAGE_DATA_URL_MAX_LENGTH } from "@/lib/super-bot-simulator-image-match";
-import { confirmedCorrectionCode, reviewPhotoFailure } from "./bot-corrections/service";
+import { confirmedCorrectionCode, messengerPetDecision, reviewPhotoFailure } from "./bot-corrections/service";
 
 // A trusted Messenger adapter may provide one validated image as a data URL.
 // Keep a small allowance for the surrounding JSON while retaining a firm
@@ -88,6 +88,7 @@ const inputSchema = z.object({
 
 type SuperBotReplyInput = z.infer<typeof inputSchema>;
 type CommercialInput = Pick<SuperBotReplyInput, "message" | "productContextCode" | "contextCategorySlug" | "recentMessages" | "shownProductCodes" | "isFirstContact"> & {
+  messengerCorrection?: "clarify" | "remind" | "acknowledge";
   hasAttachments: boolean;
   imageDataUrl?: string;
   /** Policy derived from the trusted transport, never supplied by a client. */
@@ -121,6 +122,7 @@ const durableSuperBotTelemetry: SuperBotTelemetry = {
 };
 
 export type SuperBotReplyHandlerDependencies = {
+  messengerDecision?: typeof messengerPetDecision;
   reviewPhoto?: typeof reviewPhotoFailure;
   answer?: (input: CommercialInput) => Promise<ShopAssistantReply>;
   getAutomationState?: () => Promise<SuperBotAutomationState>;
@@ -412,6 +414,15 @@ export function createSuperBotReplyHandler(dependencies: SuperBotReplyHandlerDep
         fingerprint,
         async () => {
           const commercial = asSuperBotInput(input);
+          if (input.channel === "messenger") {
+            const decision = await (dependencies.messengerDecision ?? messengerPetDecision)({
+              ...input, hasAttachments: commercial.hasAttachments,
+            }).catch(() => null);
+            if (decision) return answer({
+              ...commercial, imageDataUrl: undefined, hasAttachments: false,
+              messengerCorrection: decision === "strip" ? undefined : decision,
+            });
+          }
           if (!commercial.hasAttachments && !commercial.imageDataUrl && !commercial.productContextCode &&
               (input.channel === "messenger" || input.channel === "tiktok")) {
             const code = await confirmedCorrectionCode(input.channel, input.message, input.recentMessages?.at(-1)).catch(() => null);
