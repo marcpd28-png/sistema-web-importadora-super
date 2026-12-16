@@ -31,12 +31,13 @@ import {
   type SimulatorImageMatch,
 } from "./super-bot-simulator-image-match";
 import { PUBLIC_MESSENGER_URL } from "./utils";
+import type { FanReply } from "./bot-corrections/messenger-fan";
 import { DEFAULT_STORE_HOURS, isStoreHoursQuestion, storeHoursAnswer } from "./store-hours";
 import { catalogPortalUrl as CATALOG_PORTAL_URL } from "./web-assistant-shortcuts";
 
 export type SuperBotInput = {
   /** Set only by the authenticated adapter after checking the active rule. */
-  messengerCorrection?: "clarify" | "remind" | "acknowledge";
+  messengerCorrection?: "clarify" | "remind" | "acknowledge" | FanReply;
   message: string;
   productContextCode?: string | null;
   contextCategorySlug?: string | null;
@@ -581,6 +582,18 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
 
   return async function answerSuperBot(input: SuperBotInput): Promise<ShopAssistantReply> {
     if (isHumanAssistanceRequest(input.message)) return pendingAdvisorReply("human-assistance");
+    if (typeof input.messengerCorrection === "object") {
+      const { text, photoCode } = input.messengerCorrection;
+      const meta = { intent: "exact-model", usedOllama: false };
+      if (!photoCode) return finalizeReply(input, { text, meta });
+      // Only a request for the alternative's picture can select its card.
+      const details = await getShopAssistantReply({ message: photoCode, productContextCode: photoCode });
+      const card = details.products?.find(p => p.code === photoCode && p.stockUnits > 0 &&
+        p.unitPriceValue > 0 && (p.outboundImageUrl || p.imageUrl));
+      return finalizeReply(input, card
+        ? { text, products: [card], contextProductCode: photoCode, meta }
+        : { text: "Por ahora no pude recuperar la foto de esa alternativa. ¿Quieres que la revise un asesor?", meta });
+    }
     if (input.messengerCorrection) {
       const text = input.messengerCorrection === "acknowledge" ? "¡Gracias! 😊"
         : input.messengerCorrection === "remind" ? "Para revisar el precio, ¿buscas el robot de compañía o el dispensador de alimento?"

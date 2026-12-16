@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getSuperBotAutomationState, type SuperBotAutomationState } from "@/lib/super-bot-automation";
 import { disableSocialBot } from "@/lib/social-inbox";
-import { answerSuperBot } from "@/lib/super-bot";
+import { answerSuperBot, type SuperBotInput } from "@/lib/super-bot";
 import type { ShopAssistantReply } from "@/lib/shop-assistant-types";
 import {
   markSuperBotEventFailed,
@@ -25,7 +25,7 @@ import {
   type SuperBotRateLimiter,
 } from "@/lib/super-bot-security";
 import { SUPER_BOT_IMAGE_DATA_URL_MAX_LENGTH } from "@/lib/super-bot-simulator-image-match";
-import { confirmedCorrectionCode, messengerPetDecision, reviewPhotoFailure } from "./bot-corrections/service";
+import { confirmedCorrectionCode, messengerDecision, reviewPhotoFailure } from "./bot-corrections/service";
 
 // A trusted Messenger adapter may provide one validated image as a data URL.
 // Keep a small allowance for the surrounding JSON while retaining a firm
@@ -88,7 +88,7 @@ const inputSchema = z.object({
 
 type SuperBotReplyInput = z.infer<typeof inputSchema>;
 type CommercialInput = Pick<SuperBotReplyInput, "message" | "productContextCode" | "contextCategorySlug" | "recentMessages" | "shownProductCodes" | "isFirstContact"> & {
-  messengerCorrection?: "clarify" | "remind" | "acknowledge";
+  messengerCorrection?: SuperBotInput["messengerCorrection"];
   hasAttachments: boolean;
   imageDataUrl?: string;
   /** Policy derived from the trusted transport, never supplied by a client. */
@@ -122,7 +122,7 @@ const durableSuperBotTelemetry: SuperBotTelemetry = {
 };
 
 export type SuperBotReplyHandlerDependencies = {
-  messengerDecision?: typeof messengerPetDecision;
+  messengerDecision?: typeof messengerDecision;
   reviewPhoto?: typeof reviewPhotoFailure;
   answer?: (input: CommercialInput) => Promise<ShopAssistantReply>;
   getAutomationState?: () => Promise<SuperBotAutomationState>;
@@ -415,7 +415,7 @@ export function createSuperBotReplyHandler(dependencies: SuperBotReplyHandlerDep
         async () => {
           const commercial = asSuperBotInput(input);
           if (input.channel === "messenger") {
-            const decision = await (dependencies.messengerDecision ?? messengerPetDecision)({
+            const decision = await (dependencies.messengerDecision ?? messengerDecision)({
               ...input, hasAttachments: commercial.hasAttachments,
             }).catch(() => null);
             if (decision) return answer({

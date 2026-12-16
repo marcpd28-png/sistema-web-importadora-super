@@ -12,6 +12,7 @@ import { fetchFilesystemAttachment } from "../social-storage";
 import { failureType, historicalFailures, incidentId, readConversation } from "./history";
 import { confirmation, photoKey, proposeCorrection } from "./proposal";
 import { MESSENGER_LIKE, PET_KEY, PET_QUESTION, petDecision, recentPetRequest, type MessengerTurn } from "./messenger-pet";
+import { FAN_CODE, FAN_KEY, FAN_RULE, fanDecision, fanProposal } from "./messenger-fan";
 
 type PhotoRequest = {
   channel: SocialChannel;
@@ -44,21 +45,40 @@ async function activeRule(activeKey: string) {
   return prisma.superBotCorrection.findUnique({ where: { activeKey, status: "ACCEPTED" } });
 }
 
-export async function messengerPetDecision(input: MessengerTurn) {
-  return petDecision(input, async () => {
+async function messengerImageHash(input: MessengerTurn) {
+  if (input.attachmentCount !== 1 || (input.imageMessageIds?.length ?? 0) > 1) return null;
+  if (input.imageDataUrl) {
+    const image = parseSimulatorImageDataUrl(input.imageDataUrl);
+    return image ? createHash("sha256").update(image.bytes).digest("hex") : null;
+  }
+  // Some bridge versions provide only a message reference. Resolve that
+  // exact incoming file in the same inbox, never the latest unrelated photo.
+  if (!input.conversationId || !/^\d+$/.test(input.conversationId) || input.imageMessageIds?.length !== 1) return null;
+  const target = incidentId("messenger", input.conversationId, input.imageMessageIds[0]);
+  const { originalUrl } = await readConversation("messenger", input.conversationId, 4000, target);
+  return originalUrl ? historicalDigest(originalUrl) : null;
+}
+
+function currentFan() {
+  return prisma.product.findUnique({ where: { code: FAN_CODE }, select: {
+    id: true, code: true, name: true, isVisible: true, stockUnits: true,
+    unitPrice: true, wholesalePrice: true, wholesaleMinQty: true,
+  } });
+}
+
+export async function messengerDecision(input: MessengerTurn) {
+  const hash = await messengerImageHash(input);
+  const reaction = await petDecision(input, async () => {
     const rule = await activeRule(PET_KEY);
     return rule?.channel === "messenger" && rule.preview === PET_QUESTION && !rule.productId;
-  }, async () => {
-    if (input.imageDataUrl) {
-      const image = parseSimulatorImageDataUrl(input.imageDataUrl);
-      return Boolean(image && createHash("sha256").update(image.bytes).digest("hex") === MESSENGER_LIKE);
-    }
-    // Some bridge versions provide only a message reference. Resolve that
-    // exact incoming file in the same inbox, never the latest unrelated photo.
-    if (!input.conversationId || !/^\d+$/.test(input.conversationId) || input.imageMessageIds?.length !== 1) return false;
-    const target = incidentId("messenger", input.conversationId, input.imageMessageIds[0]);
-    const { originalUrl } = await readConversation("messenger", input.conversationId, 4000, target);
-    return Boolean(originalUrl && await historicalDigest(originalUrl) === MESSENGER_LIKE);
+  }, async () => hash === MESSENGER_LIKE);
+  if (reaction || hash === MESSENGER_LIKE) return reaction;
+  return fanDecision(input, hash, async () => {
+    const rule = await activeRule(FAN_KEY);
+    if (rule?.channel !== "messenger" || rule.rule !== FAN_RULE || !rule.imageHash ||
+        !rule.productId || rule.productCode !== FAN_CODE || (hash && hash !== rule.imageHash)) return null;
+    const row = await currentFan();
+    return row ? { row, productId: rule.productId, imageHash: rule.imageHash } : null;
   });
 }
 
@@ -138,8 +158,19 @@ export async function listCorrections(status: string, offset: number, channel?: 
   return { items: items.slice(0, 20).map(row => ({ ...row, original: originalText(row.original) })), more: items.length > 20 };
 }
 
-async function caseProposal(item: SuperBotCorrection) {
+// An operator who has inspected the original may propose an alternative.
+// This parameter is server-only and is never read from the admin request.
+type ReviewedFan = { taurusImageHash: string };
+
+async function caseProposal(item: SuperBotCorrection, reviewed?: ReviewedFan) {
   const { messages, originalUrl } = await readConversation(parseSocialChannel(item.channel), item.conversationId, 30_000, item.id);
+  if (reviewed) {
+    const hash = item.channel === "messenger" && originalUrl ? await historicalDigest(originalUrl) : null;
+    const fan = hash && hash !== MESSENGER_LIKE && hash === reviewed.taurusImageHash ? await currentFan() : null;
+    const proposal = fan && hash && fanProposal(item.id, messages, hash, fan);
+    if (!proposal) throw new SocialInboxError("Vuelve a verificar la foto, la conversación y el modelo alternativo.", 409);
+    return proposal;
+  }
   const rows = await loadCatalogIdentities();
   let proposal = proposeCorrection(item, messages, rows);
   const checkLike = item.channel === "messenger" && !item.imageHash &&
@@ -185,20 +216,21 @@ async function pending(id: string) {
   return row;
 }
 
-export async function previewCorrection(id: string) {
-  const proposal = await caseProposal(await pending(id));
+export async function previewCorrection(id: string, reviewed?: ReviewedFan) {
+  const proposal = await caseProposal(await pending(id), reviewed);
   const { evidence, count, reason, rule, preview, revision } = proposal;
   return { evidence, count, reason, rule, preview, revision, alreadyActive: Boolean(await activeRule(proposal.key)) };
 }
 
-export async function decideCorrection(id: string, action: "accept" | "reject" | "revoke", userId: string, revision?: string) {
+export async function decideCorrection(id: string, action: "accept" | "reject" | "revoke", userId: string, revision?: string, reviewed?: ReviewedFan) {
   let change: Prisma.SuperBotCorrectionUpdateManyMutationInput;
   if (action === "accept") {
     // Never accept client-supplied products, match keys or response text.
-    const proposal = await caseProposal(await pending(id));
+    const proposal = await caseProposal(await pending(id), reviewed);
     if (revision !== proposal.revision) throw new SocialInboxError("Cambió el chat o el catálogo. Vuelve a analizarlo antes de aceptar.", 409);
     const { key, rule, preview, productId, productCode } = proposal;
-    change = { status: "ACCEPTED", activeKey: key, rule, preview, productId, productCode };
+    change = { status: "ACCEPTED", activeKey: key, rule, preview, productId, productCode,
+      ...(reviewed && key === FAN_KEY ? { imageHash: reviewed.taurusImageHash } : {}) };
   } else {
     change = { status: action === "reject" ? "REJECTED" : "REVOKED", activeKey: null };
   }
