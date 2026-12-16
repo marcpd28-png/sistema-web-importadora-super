@@ -1,6 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 
 type CreateShopAssistantLogInput = {
   sessionId?: string | null;
@@ -13,6 +14,7 @@ type CreateShopAssistantLogInput = {
   ollamaLatencyMs?: number | null;
   productsCount?: number;
   productIds?: string[];
+  replyPayload?: Record<string, unknown> | null;
   error?: string | null;
 };
 
@@ -30,6 +32,7 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput)
         ollamaLatencyMs: input.ollamaLatencyMs ?? null,
         productsCount: input.productsCount ?? 0,
         productIds: input.productIds?.join(",") ?? null,
+        replyPayload: input.replyPayload ? input.replyPayload as Prisma.InputJsonValue : undefined,
         error: input.error ?? null,
       },
     });

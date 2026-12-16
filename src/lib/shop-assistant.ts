@@ -61,6 +61,8 @@ const STOPWORDS = new Set([
   "cuesta",
   "de",
   "del",
+  "disponible",
+  "disponibles",
   "el",
   "en",
   "es",
@@ -73,6 +75,8 @@ const STOPWORDS = new Set([
   "me",
   "mejor",
   "mi",
+  "modelo",
+  "modelos",
   "muestrame",
   "muéstrame",
   "necesito",
@@ -106,6 +110,8 @@ const STOPWORDS = new Set([
   "tienes",
   "estoy",
   "tu",
+  "todos",
+  "todas",
   "un",
   "una",
   "unas",
@@ -1381,6 +1387,8 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
     recentMessages?: Array<{ role: "assistant" | "user"; text: string }>;
     /** Product cards the trusted channel already delivered visually. */
     shownProductCodes?: string[];
+    /** Web storefronts can show a wider, scrollable product collection. */
+    maxProductCards?: number;
   }): Promise<ShopAssistantReply> {
     const generation = requestedBoomboxGeneration(input.message, input.recentMessages);
     if (generation && repository.findBoomboxVariants) {
@@ -1445,7 +1453,10 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
     const trimmedMessage = input.message.trim();
     const normalized = normalizeAssistantText(trimmedMessage);
     const baseData = await repository.getBaseData();
-    const maxProducts = productCardLimit(baseData.settings);
+    const requestedWebCardLimit = Number(input.maxProductCards);
+    const maxProducts = Number.isFinite(requestedWebCardLimit)
+      ? Math.max(1, Math.min(12, Math.floor(requestedWebCardLimit)))
+      : productCardLimit(baseData.settings);
     const recentCustomerConversation = (input.recentMessages ?? [])
       .filter((item) => item.role === "user")
       .map((item) => normalizeAssistantText(item.text))
@@ -2224,6 +2235,7 @@ export async function answerShopAssistant(input: {
   contextCategorySlug?: string | null;
   recentMessages?: Array<{ role: "assistant" | "user"; text: string }>;
   shownProductCodes?: string[];
+  maxProductCards?: number;
 }): Promise<ShopAssistantReply> {
   const reply = await answerWithRealRepository(input);
   if (reply.text.trim() || reply.products?.length || input.productContextCode) return reply;

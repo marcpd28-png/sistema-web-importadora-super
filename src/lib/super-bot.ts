@@ -43,6 +43,8 @@ export type SuperBotInput = {
   imageDataUrl?: string;
   /** Internal channel policy; never sourced from customer input. */
   catalogPdfMaxBytes?: number;
+  /** Storefront-only visual capacity. External channel adapters stay compact. */
+  maxProductCards?: number;
 };
 
 function contactAction(href: string) {
@@ -124,8 +126,13 @@ function catalogProductCount(reply: ShopAssistantReply) {
 /** A catalogue by product/category is a guided store search first: customers
  * see three real examples, get every matching live item, and may then request
  * a PDF only when there is a collection larger than those examples. */
-function catalogDiscoveryReply(request: CatalogRequest, reply: ShopAssistantReply, exactMatchUnavailable = false): ShopAssistantReply {
-  const products = (reply.products ?? []).slice(0, MAX_CATALOG_REFERENCE_PRODUCTS);
+function catalogDiscoveryReply(
+  request: CatalogRequest,
+  reply: ShopAssistantReply,
+  exactMatchUnavailable = false,
+  cardLimit = MAX_CATALOG_REFERENCE_PRODUCTS,
+): ShopAssistantReply {
+  const products = (reply.products ?? []).slice(0, cardLimit);
   const total = catalogProductCount(reply);
   const hasManyRelatedProducts = total !== null
     ? total > MAX_CATALOG_REFERENCE_PRODUCTS
@@ -691,7 +698,12 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
         }
       }
       if (discovery.meta?.intent === "product-unavailable") return finalizeReply(input, discovery);
-      const preview = catalogDiscoveryReply(catalogRequest, discovery, exactMatchUnavailable);
+      const preview = catalogDiscoveryReply(
+        catalogRequest,
+        discovery,
+        exactMatchUnavailable,
+        input.maxProductCards ?? MAX_CATALOG_REFERENCE_PRODUCTS,
+      );
       if (catalogRequest.slug === "robots-ia" && preview.products?.length) {
         const prices = preview.products.map(product => `${product.name} — ${product.unitPrice}`).join("\n");
         try {

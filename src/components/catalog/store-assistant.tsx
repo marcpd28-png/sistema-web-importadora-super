@@ -17,12 +17,12 @@ type Message = ShopAssistantReply & { id: string; role: "user" | "assistant" };
 const newId = () => crypto.randomUUID();
 const safeHref = (href: string) => /^(https?:\/\/|\/(?!\/))/.test(href) ? href : null;
 
-function MessageText({ text }: { text: string }) {
+export function MessageText({ text }: { text: string }) {
   return <p>{text.split(/(https?:\/\/[^\s<>]+)/g).map((part, i) => /^https?:\/\//.test(part)
     ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part)}</p>;
 }
 
-function ProductActions({ product }: { product: ShopAssistantProductCard }) {
+export function ProductActions({ product }: { product: ShopAssistantProductCard }) {
   const addItem = useCartStore(s => s.addItem);
   const inCart = useCartStore(s => s.items.find(item => item.key === `${product.id}:unit`)?.quantity || 0);
   const [added, setAdded] = useState(0);
@@ -56,7 +56,7 @@ function ProductActions({ product }: { product: ShopAssistantProductCard }) {
     } finally { busy.current = false; setAdding(false); }
   }
   return <div className={styles.productActions}>
-    <Link href={`/producto/${encodeURIComponent(product.slug)}`}>Ver {product.code}</Link>
+    <Link href={`/producto/${encodeURIComponent(product.slug)}`}>Ver producto</Link>
     {product.stockUnits > 0 && <>
       <div className={styles.quantityControl} role="group" aria-label={`Cantidad de ${product.name}`}>
         <button type="button" aria-label={`Reducir cantidad de ${product.code}`} disabled={adding || !remaining || quantity <= 1} onClick={() => setSelectedQuantity(quantity - 1)}><Minus size={14} /></button>

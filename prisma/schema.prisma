@@ -556,6 +556,10 @@ model ShopAssistantLog {
   ollamaLatencyMs Int?
   productsCount   Int      @default(0)
   productIds      String?
+  /// Rehydrates the customer-facing visual response when they reopen the
+  /// assistant from a trusted link. It contains only the verified reply
+  /// payload, never credentials or payment details.
+  replyPayload    Json?
   error           String?
   createdAt       DateTime @default(now())
 
