@@ -5,6 +5,7 @@ import Link from "next/link";
 import { dedupeSocialMessages, socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
 import { ArrowLeft, RefreshCw, MessageCircle } from "lucide-react";
 import { DeliveryReceipt } from "./DeliveryReceipt";
+import { MessageAuthor } from "./MessageAuthor";
 import { SocialImageAttachment } from "./SocialImageAttachment";
 import { MessageInput } from "./MessageInput";
 import { DynamicAvatar } from "./ConversationItem";
@@ -268,7 +269,7 @@ export function SocialInbox({
     const pendingId = `pending:${requestId}`;
     const optimisticMessage: SocialMessage = {
       id: pendingId, text: text.trim() || "Archivo adjunto", createdAt: new Date().toISOString(),
-      contactInboxId: "", messageType: "outgoing", deletedAt: null, sendError: null,
+      contactInboxId: "", messageType: "outgoing", authorName: "Tú", deletedAt: null, sendError: null,
     };
     const replacePendingMessage = (message: SocialMessage) => {
       if (selectedId.current !== id) return;
@@ -457,6 +458,9 @@ const SocialMessageBubble = memo(function SocialMessageBubble({ message, recent 
   const created = Date.parse(message.createdAt);
   return (
     <article className={`message-bubble ${message.messageType === "outgoing" ? "message-agent" : "message-customer"} ${message.sendError ? "message-failed" : ""}`}>
+      {message.messageType === "outgoing" && !message.systemEvent && (
+        <MessageAuthor name={message.authorName} pending={message.id.startsWith("pending:") || Boolean(message.sendError)} />
+      )}
       <div className="message-content">
         <p className={styles.messageText}>{message.deletedAt ? "Mensaje eliminado" : message.text}</p>
         {message.attachments?.map(file => <SocialAttachment key={file.id} file={file} recent={recent} />)}

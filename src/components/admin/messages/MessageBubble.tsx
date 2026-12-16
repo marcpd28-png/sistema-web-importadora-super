@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { chatAuthor } from "@/lib/message-author";
+import { MessageAuthor } from "./MessageAuthor";
 import { DeliveryReceipt } from "./DeliveryReceipt";
 import { Expand, X, ChevronDown, Reply } from "lucide-react";
 import { readMessageReply } from "@/lib/message-reply";
@@ -43,7 +45,7 @@ export function MessageBubble({ message, onRetry, onReply }: Props) {
   const failureReason = isFailed && message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata) ? String((message.metadata as Record<string, unknown>).error || "No se pudo enviar el mensaje.") : null;
   const mediaSource = getMediaSource(message);
   const bubbleClass = isAgent ? "message-agent" : isBot ? "message-bot" : "message-customer";
-  const senderName = isCustomer ? "Cliente" : isBot ? "Bot" : "Asesor";
+  const author = chatAuthor(message.senderType, message.metadata);
   const dateObj = new Date(message.createdAt);
   const timeStr = dateObj.toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit", hour12: true });
   const isTextLike = message.messageType === "TEXT" || message.messageType === "UNKNOWN";
@@ -55,7 +57,9 @@ export function MessageBubble({ message, onRetry, onReply }: Props) {
       <button type="button" className="message-options-toggle" aria-label="Opciones del mensaje" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><ChevronDown size={16} /></button>
       {menuOpen ? <button className="message-reply-option" type="button" onClick={() => { onReply?.(message); setMenuOpen(false); }}><Reply size={16} /> Responder</button> : null}
     </div> : null}
-    <div className="message-sender">{senderName} {isBot ? <span className="message-bot-badge">🤖 Super Bot</span> : null}</div>
+    {isCustomer ? <div className="message-sender">Cliente</div> : (
+      <MessageAuthor name={author} pending={isSending || isFailed || ["queued", "cancelled", "uncertain"].includes(message.status || "")} />
+    )}
     {reply ? <div className="message-quoted-reply"><strong>{reply.senderType === "CUSTOMER" ? "Cliente" : "Asesor"}</strong><span>{reply.content}</span></div> : null}
     <div className="message-content">
       {isTextLike ? <span>{message.content}</span> : null}

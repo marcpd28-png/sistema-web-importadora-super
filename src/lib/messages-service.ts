@@ -670,6 +670,7 @@ const sendMessageSchema = z.object({
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 
 export type SendInternalMessageOptions = {
+  agentName?: string;
   /** An advisor route supplies this to close a transfer/send race. */
   expectedAssigneeId?: string;
 };
@@ -700,7 +701,7 @@ export async function sendInternalMessage(
     throw new MessageTransportError("Este canal ya no tiene un transporte de envío conectado.");
   }
 
-  return sendTelegramMessage(conversation, parsed, agentId, options.expectedAssigneeId);
+  return sendTelegramMessage(conversation, parsed, agentId, options.expectedAssigneeId, options.agentName);
 }
 
 const updateConversationSchema = z.object({

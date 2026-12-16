@@ -3,6 +3,7 @@ import WebSocket from "ws";
 import { socialRequest, type SocialConversation } from "./social-inbox";
 import { syncQueueConversations, type QueueSource } from "./social-advisor-queue";
 import { createInboxSingleFlight } from "./inbox-single-flight";
+import { saveSocialAuthor } from "./social-message-authors";
 import { parseInboxInvalidation, type InboxInvalidation } from "./inbox-realtime-events";
 
 type Member = { id: string; userId: string; workspaceId: string; role: string; permissions?: { contacts?: boolean; superAdmin?: boolean } };
@@ -84,9 +85,14 @@ export function subscribeInboxRealtime(identity: RealtimeIdentity, member: Membe
             alive = false; if (currentSocket.readyState === WebSocket.OPEN) currentSocket.ping();
           }, 15000);
         };
-        currentSocket.onmessage = event => {
+        currentSocket.onmessage = async event => {
           if (stopped || socket !== currentSocket || typeof event.data !== "string") return;
-          const value = parseInboxInvalidation(event.data);
+          const writes: Promise<string>[] = [];
+          const value = parseInboxInvalidation(event.data, (conversationId, messageId) => {
+            writes.push(saveSocialAuthor("messenger", conversationId, messageId, "Super Bot"));
+          });
+          if (writes.length) await Promise.all(writes);
+          if (stopped || socket !== currentSocket) return;
           if (value) for (const target of listeners) target.event(value);
         };
         currentSocket.onerror = () => { if (socket === currentSocket) status(false); };

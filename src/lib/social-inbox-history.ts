@@ -1,7 +1,8 @@
 import { socialAttachmentIndex, socialAttachmentScope } from "./social-attachment-index";
 import { createInboxSingleFlight } from "./inbox-single-flight";
+import { withSocialAuthors } from "./social-message-authors";
 import {
-  dedupeSocialMessages, safeSocialMessage, socialConversation, socialInboxApiUrl,
+  dedupeSocialMessages, providerBotName, safeSocialMessage, socialConversation, socialInboxApiUrl,
   socialRequest, SocialInboxError, type SocialChannel, type SocialMessage, type SocialPage,
 } from "./social-inbox";
 
@@ -23,12 +24,17 @@ export function socialConversationHistory(channel: SocialChannel, id: string, cu
       socialRequest<SocialPage<SocialMessage>>(`/conversations/${id}/messages?${query}`),
     ]);
     socialAttachmentIndex.remember(socialAttachmentScope(channel), id, inbox.id, page.data, mediaObservedAt, cursor);
-    const channelMessages = page.data.filter(message => message.contactInboxId === inbox.id);
+    // Keep original attachment fingerprints until echoes are merged. Never
+    // accept a display name supplied by the provider as a staff signature.
+    const channelMessages = page.data.filter(message => message.contactInboxId === inbox.id)
+      .map(message => ({ ...message, authorName: providerBotName(message) }));
+    const attributed = await withSocialAuthors(channel, id, channelMessages);
     const readThrough = Date.parse(inbox.contactLastReadAt || "");
     return {
       ...page,
-      data: dedupeSocialMessages(channelMessages).map(message => {
+      data: dedupeSocialMessages(attributed).map(message => {
         const safe = safeSocialMessage(message, { channel, conversationId: id });
+        if (!safe.systemEvent && message.authorName) safe.authorName = message.authorName;
         if (safe.messageType === "outgoing" && safe.sourceId && !safe.deletedAt && !safe.sendError && !safe.systemEvent) {
           safe.receipt = Date.parse(safe.createdAt) <= readThrough ? "read" : "sent";
         }

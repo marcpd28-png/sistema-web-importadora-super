@@ -2,6 +2,7 @@ import type { Conversation, Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { telegramCommand, TelegramBridgeError, telegramReplyWindow } from "./telegram-bridge";
 import { telegramMessageKey } from "./telegram-events";
+import { staffName } from "./message-author";
 import { buildPublicUrl } from "./site-url";
 import type { SendMessageInput } from "./messages-service";
 import { ConversationAssignmentError } from "./conversation-assignment";
@@ -12,6 +13,7 @@ export async function sendTelegramMessage(
   input: SendMessageInput,
   agentId: string,
   expectedAssigneeId?: string,
+  agentName?: string,
 ) {
   const id = `tgout:${input.requestId}`;
   const previous = await prisma.chatMessage.findUnique({ where: { id } });
@@ -28,7 +30,7 @@ export async function sendTelegramMessage(
   const reply = input.replyToMessageId ? await prisma.chatMessage.findFirst({ where: { id: input.replyToMessageId, conversationId: conversation.id } }) : null;
   const replyId = (reply?.metadata as Record<string, unknown> | null)?.telegramMessageId;
   if (input.replyToMessageId && typeof replyId !== "number") throw new TelegramBridgeError("El mensaje elegido no está disponible para responder.", 400);
-  const metadata: Prisma.InputJsonObject = { provider: "telegram", requestId: input.requestId,
+  const metadata: Prisma.InputJsonObject = { provider: "telegram", requestId: input.requestId, authorName: staffName(agentName),
     ...(reply ? { replyTo: { id: reply.id, content: reply.content, senderType: reply.senderType } } : {}) };
   // Only show Super Bot as paused after the bridge has actually applied the pause.
   const paused = await controlTelegram(conversation, false);

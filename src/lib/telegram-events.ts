@@ -64,7 +64,9 @@ export async function receiveTelegramEvent(input: unknown) {
       if (local && !existing) {
         await tx.chatMessage.update({ where: { id: local.id }, data: { externalMessageId, status: "sent", metadata: { ...(local.metadata as Prisma.InputJsonObject || {}), ...metadata } } });
       } else if (existing && event.kind === "edit") {
-        await tx.chatMessage.update({ where: { id: existing.id }, data: { content: event.content, mediaUrl, messageType: event.type, metadata: { ...metadata, edited: true } } });
+        const previous = existing.metadata as Record<string, unknown> | null;
+        const author = existing.senderType === "AGENT" && typeof previous?.authorName === "string" ? { authorName: previous.authorName } : {};
+        await tx.chatMessage.update({ where: { id: existing.id }, data: { content: event.content, mediaUrl, messageType: event.type, metadata: { ...metadata, ...author, edited: true } } });
       } else if (!existing && event.kind === "message") {
         await tx.chatMessage.create({ data: { conversationId: conversation.id, externalMessageId,
           senderType: event.sender, direction: event.sender === "CUSTOMER" ? "INBOUND" : "OUTBOUND", messageType: event.type,

@@ -52,9 +52,13 @@ test("reply round trip and bridge echo create only one outgoing message", async 
   const result = await receiveTelegramEvent(inbound());
   const requestId = randomUUID();
   const input = { content: "Respuesta sintética", type: "TEXT" as const, requestId };
-  const reply = await sendInternalMessage(result.conversationId!, input, agentId);
+  const reply = await sendInternalMessage(result.conversationId!, input, agentId, { agentName: "Candy" });
   assert.equal(reply.status, "sent");
-  assert.equal((await sendInternalMessage(result.conversationId!, input, agentId)).id, reply.id);
+  assert.equal((reply.metadata as { authorName: string }).authorName, "Candy");
+  await receiveTelegramEvent(inbound({ kind: "edit", messageId: 101, sender: "AGENT", content: "Edición" }));
+  const replay = await sendInternalMessage(result.conversationId!, input, agentId, { agentName: "Otra asesora" });
+  assert.equal(replay.id, reply.id);
+  assert.equal((replay.metadata as { authorName: string }).authorName, "Candy");
   assert.equal(calls, 1); assert.equal(await prisma.chatMessage.count(), 2);
   assert.equal((await prisma.conversation.findUniqueOrThrow({ where: { id: result.conversationId } })).botEnabled, false);
 });

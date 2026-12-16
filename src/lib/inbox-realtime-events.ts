@@ -1,9 +1,11 @@
+import { isBridgeReply } from "./message-author";
+
 export type InboxInvalidation = { ids: string[]; all: boolean };
 const eventTypes = new Set(["messageCreated", "messageDeleted", "messageUpdated", "messageContentUpdated", "messageIdAssigned", "messageFailed", "conversationUpdated", "conversationAssigned", "conversationCreated"]);
 const id = (value: unknown): value is string => typeof value === "string" && /^\d{1,30}$/.test(value);
 
 /** Discard message bodies, names, attachments and unknown/ephemeral events. */
-export function parseInboxInvalidation(raw: string): InboxInvalidation | null {
+export function parseInboxInvalidation(raw: string, onBotReply?: (conversationId: string, messageId: string) => void): InboxInvalidation | null {
   if (raw.length > 1024 * 1024) return null;
   let value: unknown;
   try { value = JSON.parse(raw); } catch { return null; }
@@ -16,6 +18,11 @@ export function parseInboxInvalidation(raw: string): InboxInvalidation | null {
     relevant = true;
     const data = event.data;
     if (!data || typeof data !== "object") { all = true; continue; }
+    // ChatbotX echoes the bridge token on creation but can omit it in history.
+    if (event.eventType === "messageCreated" && data.messageType === "outgoing" &&
+        id(data.id) && id(data.conversationId) && isBridgeReply(data.senderType, data.clientId)) {
+      onBotReply?.(data.conversationId, data.id);
+    }
     const candidates: unknown[] = [data.conversationId, ...(Array.isArray(data.conversationIds) ? data.conversationIds : [])];
     const valid = candidates.filter(id).slice(0, 200);
     if (!valid.length) all = true;

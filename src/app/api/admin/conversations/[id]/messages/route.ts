@@ -81,7 +81,7 @@ export async function POST(
       id,
       body,
       session.userId,
-      session.role === "ASESOR" ? { expectedAssigneeId: session.userId } : undefined,
+      { agentName: session.name, expectedAssigneeId: session.role === "ASESOR" ? session.userId : undefined },
     );
 
     return NextResponse.json(message);
