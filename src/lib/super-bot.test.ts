@@ -2,6 +2,87 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createSuperBotService } from "./super-bot";
+import { generateSuperBotSimulatorReply } from "./super-bot-simulator-ai";
+import { answerWebAssistant } from "./web-assistant";
+
+const schedule = "De lunes a sábado de 8:00 a. m. a 7:00 p. m. y los domingos de 8:00 a. m. a 8:00 p. m.";
+const oldSchedule = "Nuestro horario es de lunes a sábado, de 8:00 a. m. a 7:00 p. m.";
+const sundayQuestion = "Se abre los domingo también a qué hora";
+
+test("el horario completo figura en la bienvenida, la consulta general y el seguimiento del domingo", async () => {
+  let rewrites = 0;
+  const answer = createSuperBotService({
+    getSupportHours: async () => schedule,
+    getMessengerUrl: async () => "https://m.me/test",
+    answerShopAssistant: async () => assert.fail("El horario no necesita buscar productos"),
+    composeLiveReply: async () => { rewrites++; return { text: oldSchedule }; },
+  });
+  for (const message of ["Hola", "catálogo", "¿Cuál es su horario?"]) {
+    const reply = await answer({ message, isFirstContact: true });
+    assert.ok(reply.text.toLowerCase().includes(schedule.toLowerCase()), reply.text);
+    assert.equal(reply.prelude, undefined);
+  }
+  for (const message of ["Horarios", "¿A qué hora cierran el sábado?", "¿Hasta qué hora atienden hoy?", "¿Abren los lunes?", "¿Qué hora atienden?", "¿Abren todos los días?"]) {
+    const reply = await answer({ message });
+    assert.equal(reply.meta?.intent, "hours");
+    assert.ok(reply.text.toLowerCase().includes(schedule.toLowerCase()), reply.text);
+  }
+  for (const message of [sundayQuestion, "¿Atienden los domingos?", "y los domingo?", "domingo", "los domingos están abiertos"]) {
+    const reply = await answer({ message, recentMessages: [{ role: "assistant", text: oldSchedule }] });
+    assert.equal(reply.meta?.intent, "hours");
+    assert.match(reply.text, /^Los domingos atendemos de 8:00 a\. m\. a 8:00 p\. m\. De lunes a sábado atendemos de 8:00 a\. m\. a 7:00 p\. m\.$/);
+  }
+  assert.equal(rewrites, 0);
+});
+
+test("si no se puede leer la configuración, el respaldo también incluye el domingo", async () => {
+  const answer = createSuperBotService({
+    getSupportHours: async () => { throw new Error("Consulta no disponible"); },
+    getMessengerUrl: async () => "https://m.me/test",
+  });
+  const reply = await answer({ message: "¿Cuál es el horario de la tienda?", isFirstContact: true });
+  assert.equal(reply.text, "¡Hola! Soy Super Bot de Importaciones Super. Atendemos " + schedule.toLowerCase());
+});
+
+test("el simulador y la web conservan el horario aunque el historial esté desactualizado", async () => {
+  const answer = createSuperBotService({
+    getSupportHours: async () => schedule,
+    getMessengerUrl: async () => "https://m.me/test",
+    answerShopAssistant: async () => ({ text: oldSchedule }),
+    composeLiveReply: async () => ({ text: oldSchedule }),
+  });
+  const input = { message: sundayQuestion, recentMessages: [{ role: "assistant" as const, text: oldSchedule }] };
+  let calls = 0;
+  const draft = await generateSuperBotSimulatorReply(input, {
+    enabled: true, apiKey: "test", getVerifiedReply: answer,
+    fetchImpl: async () => { calls++; throw new Error("No reescribir el horario"); },
+  });
+  const { reply } = await answerWebAssistant(input, [], {
+    answer, infer: async () => { calls++; return null; },
+    products: async () => assert.fail("No buscar productos"),
+  });
+  assert.match(draft.text, /domingos atendemos de 8:00 a\. m\. a 8:00 p\. m\./);
+  assert.equal(reply.text, draft.text);
+  assert.equal(calls, 0);
+});
+
+test("respeta cambios guardados y distingue el horario de ventas de garantía, entregas y compras", async () => {
+  let hours = schedule;
+  const answer = createSuperBotService({
+    getSupportHours: async () => hours,
+    getMessengerUrl: async () => "https://m.me/test",
+    answerShopAssistant: async () => ({ text: "Otra consulta" }),
+    composeLiveReply: async input => input.verifiedReply,
+  });
+  assert.ok((await answer({ message: "horario" })).text.includes(schedule.toLowerCase()));
+  hours = "Horario especial de prueba";
+  assert.ok((await answer({ message: "¿Y el domingo?" })).text.includes(hours));
+  assert.ok((await answer({ message: "Hola", isFirstContact: true })).text.includes(hours));
+  assert.match((await answer({ message: "Horario de garantías" })).text, /lunes a viernes, de 9:00 a\. m\. a 5:00 p\. m\./i);
+  for (const message of ["¿Hacen envíos los domingos?", "¿A qué hora llega mi pedido?", "Quiero un parlante para el domingo"]) {
+    assert.equal((await answer({ message })).text, "Otra consulta");
+  }
+});
 
 const generatedCatalog = {
   absoluteUrl: "https://tiendavirtualsuper.com/uploads/catalogs/catalogo-parlantes-0123456789abcdef.pdf",

@@ -6,7 +6,7 @@ import { BrandLogo } from "@/components/brand/brand-logo";
 import type { StoreSettingsView } from "@/lib/store";
 import { PUBLIC_MESSENGER_URL } from "@/lib/utils";
 
-export function StoreFooter({ messengerUrl = PUBLIC_MESSENGER_URL }: { messengerUrl?: StoreSettingsView["messengerUrl"] }) {
+export function StoreFooter({ messengerUrl = PUBLIC_MESSENGER_URL, supportHours }: Pick<StoreSettingsView, "supportHours"> & { messengerUrl?: StoreSettingsView["messengerUrl"] }) {
   const currentYear = new Date().getFullYear();
 
   return (
@@ -204,7 +204,7 @@ export function StoreFooter({ messengerUrl = PUBLIC_MESSENGER_URL }: { messenger
           </div>
           <div className="store-footer-info-item" title="Horario de Atención">
             <Clock3 size={14} className="store-footer-icon" />
-            <span>Lun-Sáb: 8am - 8pm | Dom: 9am - 8pm</span>
+            <span>{supportHours}</span>
           </div>
           <div className="store-footer-info-item" title="Correo de Soporte">
             <Mail size={14} className="store-footer-icon" />

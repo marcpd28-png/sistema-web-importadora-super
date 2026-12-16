@@ -16,6 +16,7 @@ import { prisma } from "@/lib/prisma";
 import { getPreferredProductImageUrl } from "@/lib/product-media";
 import { getTelegramProductImageUrl } from "@/lib/telegram-product-image";
 import { buildRealProductPhotoWhere } from "@/lib/store-shared";
+import { DEFAULT_STORE_HOURS } from "./store-hours";
 import { formatCurrency, PUBLIC_MESSENGER_URL } from "@/lib/utils";
 import type {
   ShopAssistantChannelAction,
@@ -1234,7 +1235,7 @@ function createRealRepository(): ShopAssistantRepository {
         settings: {
           businessName: settings?.businessName ?? "Importaciones Super",
           currencySymbol: settings?.currencySymbol ?? "S/",
-          supportHours: settings?.supportHours ?? "Lun a sáb 8:00 am - 7:00 pm",
+          supportHours: settings?.supportHours ?? DEFAULT_STORE_HOURS,
           messengerUrl: settings?.messengerUrl ?? PUBLIC_MESSENGER_URL,
           botProductCardLimit: settings?.botProductCardLimit ?? MAX_PRODUCTS,
           botMoreOptionsEnabled: settings?.botMoreOptionsEnabled ?? true,
@@ -1781,7 +1782,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
       return {
         text:
           `Puedes armar el carrito, revisar si ya aplica el precio mayorista y luego registrar tu cotización o enviar pedido desde la tienda. ` +
-          `Horario configurado: ${baseData.settings.supportHours}. ` +
+          `Horario de atención: ${baseData.settings.supportHours.replace(/\.$/, "")}. ` +
           "Si necesitas confirmar entrega o pago, un asesor puede continuar por Messenger.",
         quickActions: buildQuickActions([
           { label: "Ir al catálogo", href: "/?focus=search", accent: true },

@@ -31,6 +31,7 @@ import {
   type SimulatorImageMatch,
 } from "./super-bot-simulator-image-match";
 import { PUBLIC_MESSENGER_URL } from "./utils";
+import { DEFAULT_STORE_HOURS, isStoreHoursQuestion, storeHoursAnswer } from "./store-hours";
 import { catalogPortalUrl as CATALOG_PORTAL_URL } from "./web-assistant-shortcuts";
 
 export type SuperBotInput = {
@@ -60,7 +61,8 @@ function contactAction(href: string) {
 const VIRTUAL_STORE_URL = "https://tiendavirtualsuper.com/";
 const MAX_CATALOG_REFERENCE_PRODUCTS = 3;
 
-const INITIAL_WELCOME_TEXT = `👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER.
+function initialWelcomeText(hours: string) {
+  return `👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER.
 
 📚 CATÁLOGOS POR MAYOR Y UNIDAD
 Descarga nuestros 14 catálogos PDF:
@@ -78,9 +80,10 @@ Descarga nuestros 14 catálogos PDF:
 👉 https://www.tiktok.com/@super_importaciones
 
 📍 Av. Abancay 752, Cercado de Lima.
-🕗 Lunes a domingo: 8 a. m. a 8 p. m.
+🕗 ${hours}
 
 😊 ¿Qué producto buscas y cuántas unidades necesitas?`;
+}
 
 export function isCatalogLinkRequest(message: string) {
   return isCatalogRequest(message);
@@ -94,6 +97,7 @@ type SuperBotDependencies = {
   /** Compatibility injection for callers/tests still producing one file. */
   generateCatalogPdf?: (request: CatalogRequest) => Promise<GeneratedCatalogPdf>;
   getMessengerUrl?: () => Promise<string>;
+  getSupportHours?: () => Promise<string | null>;
   matchProductImage?: (imageDataUrl: string, context?: Pick<SuperBotInput, "message" | "recentMessages">) => Promise<SimulatorImageMatch>;
 };
 
@@ -107,8 +111,10 @@ function catalogLinkReply(): ShopAssistantReply {
   };
 }
 
-function initialWelcomeReply(): ShopAssistantReply {
-  return { text: INITIAL_WELCOME_TEXT, meta: { intent: "initial-welcome", usedOllama: false } };
+async function readSupportHours() {
+  if (!process.env.DATABASE_URL) return null;
+  const settings = await prisma.storeSettings.findUnique({ where: { id: 1 }, select: { supportHours: true } });
+  return settings?.supportHours ?? null;
 }
 
 function catalogStoreSearchUrl(terms: string[]) {
@@ -393,14 +399,6 @@ function serviceReply(message: string, messengerUrl: string): ShopAssistantReply
     };
   }
 
-  if (hasAnyIntent(text, ["horario", "hora atienden", "a que hora", "abren", "cierran"])) {
-    return {
-      text: "Atendemos todos los días de 8:00 a. m. a 8:00 p. m., incluidos domingos.",
-      quickActions: [contactAction(messengerUrl)],
-      meta: { intent: "hours", usedOllama: false },
-    };
-  }
-
   if (hasAnyIntent(text, ["ubicacion", "direccion", "donde estan", "donde queda", "como llego", "mapa"])) {
     return {
       text: "Nuestra tienda está en Av. Abancay 752, Cercado de Lima. Ubicación: https://www.google.com/maps/search/?api=1&query=Avenida+Abancay+752%2C+Centro+de+Lima",
@@ -522,16 +520,19 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
       }
       : generateCatalogPdfBundle);
   const getMessengerUrl = dependencies.getMessengerUrl ?? getConfiguredMessengerUrl;
+  const getSupportHours = dependencies.getSupportHours ?? readSupportHours;
+  const hours = async () => (await getSupportHours().catch(() => null))?.trim() || DEFAULT_STORE_HOURS;
   const matchProductImage = dependencies.matchProductImage
     ?? ((imageDataUrl: string, context?: Pick<SuperBotInput, "message" | "recentMessages">) => matchSimulatorProductImage(imageDataUrl, { enabled: isSuperBotLiveAiEnabled(), context }));
 
   const finalizeReply = async (input: SuperBotInput, verifiedReply: ShopAssistantReply) => {
-    const addFirstContactWelcome = (reply: ShopAssistantReply): ShopAssistantReply => {
+    const addFirstContactWelcome = async (reply: ShopAssistantReply): Promise<ShopAssistantReply> => {
       if (!input.isFirstContact || reply.meta?.intent === "initial-welcome") return reply;
+      const welcome = initialWelcomeText(await hours());
       // A generic catalogue opening is already completely covered by the
       // approved first-contact message, so do not repeat its links.
-      if (reply.meta?.intent === "catalog-link") return { ...reply, text: INITIAL_WELCOME_TEXT };
-      return { ...reply, prelude: INITIAL_WELCOME_TEXT };
+      if (reply.meta?.intent === "catalog-link") return { ...reply, text: welcome };
+      return { ...reply, prelude: welcome };
     };
     // Clarification is a decision, not wording for a model to turn back into
     // an assumed selection. No images, prices, or catalogue prompt precede it.
@@ -616,7 +617,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     }
 
     if (input.isFirstContact && isSimpleGreeting(input.message)) {
-      return initialWelcomeReply();
+      return { text: initialWelcomeText(await hours()), meta: { intent: "initial-welcome", usedOllama: false } };
     }
 
     // Warranty always refers to the item the customer is discussing. It is a
@@ -626,6 +627,19 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
 
     if (isWarrantyDurationFollowUp(input)) {
       return finalizeReply(input, warrantyDurationFollowUpReply());
+    }
+
+    // Resolve hours before product discovery. The saved schedule takes priority
+    // over both old conversation history and generated wording.
+    const text = normalizeAssistantText(input.message);
+    if (isStoreHoursQuestion(text)) {
+      const [schedule, messengerUrl] = await Promise.all([hours(), getMessengerUrl().catch(() => PUBLIC_MESSENGER_URL)]);
+      const greeting = input.isFirstContact ? "¡Hola! Soy Super Bot de Importaciones Super. " : "";
+      return {
+        text: greeting + storeHoursAnswer(text, schedule),
+        quickActions: [contactAction(messengerUrl)],
+        meta: { intent: "hours", usedOllama: false },
+      };
     }
 
     const continuation = continuationGreetingReply(input);
@@ -653,7 +667,6 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     // A specific request always has priority over a generic catalogue link.
     // It returns a manifest-checked complete bundle; the bridge delivers each
     // part idempotently and never selects just the first document.
-    const text = normalizeAssistantText(input.message);
     // A named model and a price question take priority over the companion-robot family.
     const eilikPrice = /\b(?:eilik|elik|eilike)\b/.test(text) && /\b(?:precio|cuanto|cuesta|vale|costo)\b/.test(text)
       && !/\b(?:catalogo|robots|modelos|accesorios?|base|cargador|funda|repuesto)\b/.test(text);

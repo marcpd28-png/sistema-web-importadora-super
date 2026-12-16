@@ -10,6 +10,7 @@ import { correctedWebMessage, interpretWebIntent, suggestedSearch, type IntentRe
 import { buildMessengerReferral } from "./messenger-url";
 import { webShortcutReply } from "./web-assistant-shortcuts";
 import { buildSellableProductWhere } from "./store-shared";
+import { isStoreHoursQuestion } from "./store-hours";
 
 type Dependencies = {
   answer: (input: SuperBotInput) => Promise<ShopAssistantReply>;
@@ -79,6 +80,7 @@ export async function answerWebAssistant(input: SuperBotInput & { messengerUrl?:
   const respond = (reply: ShopAssistantReply) => ({ reply, memory });
   const shortcut = webShortcutReply(message, buildMessengerReferral(input.messengerUrl, "asistente-web").href);
   if (shortcut) return respond(shortcut);
+  if (isStoreHoursQuestion(text)) return respond(await dep.answer({ message, recentMessages: history }));
   const requested = webCodeRequest(input.message);
   if (requested && !/^x\d+$/i.test(input.message.trim())) {
     const { records, currency } = await dep.products([requested.code]);

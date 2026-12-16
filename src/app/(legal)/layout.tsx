@@ -1,7 +1,9 @@
 import { PublicStoreHeader } from "@/components/catalog/public-store-header";
 import { StoreFooter } from "@/components/catalog/store-footer";
+import { getStoreSettings } from "@/lib/store-shared";
 
 export default async function LegalLayout({ children }: { children: React.ReactNode }) {
+  const { supportHours } = await getStoreSettings();
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
       <PublicStoreHeader />
@@ -20,7 +22,7 @@ export default async function LegalLayout({ children }: { children: React.ReactN
           {children}
         </article>
       </main>
-      <StoreFooter />
+      <StoreFooter supportHours={supportHours} />
     </div>
   );
 }
