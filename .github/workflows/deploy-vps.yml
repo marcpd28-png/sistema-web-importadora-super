@@ -110,7 +110,7 @@ jobs:
 
           # The corrections migration is additive. Back up and verify it while
           # the previous server is still accepting requests.
-          if [[ ! -f "$previous/prisma/migrations/20261216190000_super_bot_corrections/migration.sql" ]]; then
+          if [[ ! -f "$previous/prisma/migrations/20261217010000_bot_rules_segments/migration.sql" ]]; then
             node --env-file=.env scripts/prepare-corrections-release.mjs "$release_root/.backups"
             test "$(active_release)" = "$previous"
           fi

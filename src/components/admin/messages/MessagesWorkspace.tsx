@@ -7,6 +7,7 @@ import { ConversationList, type ConversationFilters } from "./ConversationList";
 import { CustomerPanel } from "./CustomerPanel";
 import { MessageBubble } from "./MessageBubble";
 import { MessageInput } from "./MessageInput";
+import { TagButton } from "./BotStudio";
 import type { ChatMessage, Conversation, MessageType } from "@/types/messages";
 import { createMessageReply, readMessageReply, type MessageReply } from "@/lib/message-reply";
 import { mergeChatMessages } from "@/lib/message-client-dedupe";
@@ -886,10 +887,12 @@ export function MessagesWorkspace({
               {loadingMessages && activeMessages.length === 0 ? (
                 <div className="messages-list-loader">Cargando mensajes...</div>
               ) : (
-                activeMessages.map((message) => (
+                activeMessages.map((message, index) => (
                   <MessageBubble
                     key={message.id}
                     message={message}
+                    teach={viewer.isMessagingOwner && activeConversation.channel==="TELEGRAM" && message.direction==="OUTBOUND" && !!message.content && message.status!=="deleted"
+                      ? {channel:"telegram",question:activeMessages.slice(0,index).findLast(t=>t.senderType==="CUSTOMER"&& !!t.content)?.content??"", reply:message.content} : undefined}
                     onReply={readOnly ? undefined : (message) => setReplyTo(createMessageReply(message))}
                     onRetry={readOnly ? undefined : (failed) => {
                       void handleSendMessage(failed.content, failed.mediaUrl ?? undefined, failed.messageType, readMessageReply(failed.metadata))
@@ -908,7 +911,10 @@ export function MessagesWorkspace({
               <div ref={messagesEndRef} />
             </div>
 
-            <div className="chat-count">{activeMessages.length} de {messageTotal} mensajes cargados</div>
+            <div className="chat-count">{activeMessages.length} de {messageTotal} mensajes cargados
+              {viewer.isMessagingOwner && activeConversation.channel==="TELEGRAM" && activeConversation.telegramConnectionId && activeConversation.telegramChatId &&
+                <TagButton key={activeConversation.id} target={{channel:"telegram",conversationId:activeConversation.id}}/>}
+            </div>
             {activeConversation.channel === "TELEGRAM" ? (
               <p role="status" style={{ margin: '4px 16px', fontSize: 12, color: 'var(--text-muted)' }}>
                 {activeConversation.telegramLastInboundAt && clockNow - new Date(activeConversation.telegramLastInboundAt).getTime() < 86400000

@@ -11,7 +11,7 @@ import {
 import { fetchFilesystemAttachment } from "../social-storage";
 import { failureType, historicalFailures, incidentId, readConversation } from "./history";
 import { confirmation, photoKey, proposeCorrection } from "./proposal";
-import { MESSENGER_LIKE, PET_KEY, PET_QUESTION, petDecision, recentPetRequest, type MessengerTurn } from "./messenger-pet";
+import { LIKE_KEY, MESSENGER_LIKE, PET_KEY, PET_QUESTION, normalizeSticker, petDecision, recentPetRequest, type MessengerTurn } from "./messenger-pet";
 import { FAN_CODE, FAN_KEY, FAN_RULE, fanDecision, fanProposal } from "./messenger-fan";
 import { ICE_CODE, ICE_KEY, ICE_RULE, extendHistory, iceDecision, iceProposal, iceSelection } from "./messenger-order";
 
@@ -68,7 +68,7 @@ function currentItem(code: string) {
 }
 
 export async function messengerDecision(input: MessengerTurn) {
-  const hash = await messengerImageHash(input);
+  const hash = normalizeSticker(await messengerImageHash(input));
   // An explicit selection takes precedence over the generic thumbs-up reply.
   const followUp = await iceDecision(input, hash, async () => {
     const rule = await activeRule(ICE_KEY);
@@ -85,7 +85,11 @@ export async function messengerDecision(input: MessengerTurn) {
     const rule = await activeRule(PET_KEY);
     return rule?.channel === "messenger" && rule.preview === PET_QUESTION && !rule.productId;
   }, async () => hash === MESSENGER_LIKE);
-  if (reaction || hash === MESSENGER_LIKE) return reaction;
+  if (reaction) return reaction;
+  if (hash === MESSENGER_LIKE) {
+    if (!await activeRule(LIKE_KEY)) return null;
+    return input.message ? "strip" as const : "acknowledge" as const;
+  }
   return fanDecision(input, hash, async () => {
     const rule = await activeRule(FAN_KEY);
     if (rule?.channel !== "messenger" || rule.rule !== FAN_RULE || !rule.imageHash ||
@@ -187,14 +191,17 @@ async function caseProposal(item: SuperBotCorrection, reviewed?: ReviewedFan) {
   const prior = messages.slice(0, messages.findIndex(turn => turn.id === item.id));
   const ice = item.channel === "messenger" && iceSelection(prior);
   let imageHash = item.imageHash;
-  if (!imageHash && originalUrl && item.channel === "messenger" && (ice || recentPetRequest(prior))) {
-    imageHash = await historicalDigest(originalUrl);
+  if (item.channel === "messenger") {
+    if (!imageHash && originalUrl && (item.original === "unmatched" || ice || recentPetRequest(prior))) {
+      imageHash = await historicalDigest(originalUrl);
+    }
+    imageHash = normalizeSticker(imageHash);
   }
   if (ice && imageHash === MESSENGER_LIKE) {
     const machine = await currentItem(ICE_CODE);
     const order = machine && iceProposal(item.id, messages, machine);
     if (order) return order;
-    throw new SocialInboxError("No se pudo verificar la cantidad, el envío o el stock de la máquina de hielo.", 409);
+    // A sticker without a complete selection can still be reviewed below.
   }
   const rows = await loadCatalogIdentities();
   let proposal = proposeCorrection({ ...item, imageHash }, messages, rows);
@@ -258,11 +265,16 @@ export async function decideCorrection(id: string, action: "accept" | "reject" |
     change = { status: action === "reject" ? "REJECTED" : "REVOKED", activeKey: null };
   }
   try {
-    const result = await prisma.superBotCorrection.updateMany({
-      where: { id, status: action === "revoke" ? "ACCEPTED" : "PENDING" },
-      data: { ...change, reviewedAt: new Date(), reviewedBy: userId },
+    await prisma.$transaction(async tx => {
+      const result = await tx.superBotCorrection.updateMany({
+        where: { id, status: action === "revoke" ? "ACCEPTED" : "PENDING" },
+        data: { ...change, reviewedAt: new Date(), reviewedBy: userId },
+      });
+      if (result.count !== 1) throw new SocialInboxError("Otra persona ya cambió esta decisión. Actualiza la lista.", 409);
+      if (action === "revoke") await tx.botReplyRule.updateMany({
+        where: { correctionId:id, enabled:true }, data:{enabled:false, revision:{increment:1}, updatedBy:userId},
+      });
     });
-    if (result.count !== 1) throw new SocialInboxError("Otra persona ya cambió esta decisión. Actualiza la lista.", 409);
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       throw new SocialInboxError("Esta regla ya está activa.", 409);

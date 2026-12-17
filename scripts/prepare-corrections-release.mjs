@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-const migration = "20261216190000_super_bot_corrections";
+const migration = "20261217010000_bot_rules_segments";
 const db = new PrismaClient();
 class ReleaseError extends Error {}
 const requireCheck = (ok, message) => {
@@ -66,8 +66,9 @@ async function prepare() {
   if (pending.length) {
     console.log("Only pending migration:", migration);
     const [info] = await db.$queryRaw`SELECT current_setting('server_version_num')::int / 10000 AS major,
-      to_regclass('"SuperBotCorrection"') IS NULL AS free`;
-    requireCheck(info.free, "Unexpected pre-existing corrections table.");
+      (to_regclass('"BotReplyRule"') IS NULL AND to_regclass('"BotSegment"') IS NULL
+        AND to_regclass('"BotSegmentMember"') IS NULL) AS free`;
+    requireCheck(info.free, "Unexpected pre-existing automation table.");
     backup(process.argv[2], info.major);
     const deploy = spawnSync("node_modules/.bin/prisma", ["migrate", "deploy"], { stdio: "pipe" });
     requireCheck(deploy.status === 0, "Prisma deploy failed. Check migration state on the VPS.");
@@ -87,13 +88,21 @@ async function prepare() {
       requireCheck(row.status === "PENDING", "Invalid initial status.");
       await tx.superBotCorrection.update({ where: { id }, data: { status: "ACCEPTED", activeKey: id } });
       await tx.superBotCorrection.update({ where: { id }, data: { status: "REVOKED", activeKey: null } });
+      const group = await tx.botSegment.create({ data: { id, name: id } });
+      await tx.botSegmentMember.create({ data: { segmentId: group.id, channel: "messenger", conversationId: "0" } });
+      const rule = await tx.botReplyRule.create({
+        data: { id, name: id, segmentId: group.id, correctionId: id, channel: "messenger",
+          keywords: [id], mode: "exact", text: id, updatedBy: id },
+      });
+      requireCheck(!rule.enabled && rule.revision === 1, "Invalid draft defaults.");
       throw rollback;
     });
   } catch (error) {
     if (error !== rollback) throw error;
   }
   requireCheck(!await db.superBotCorrection.findUnique({ where: { id } }), "Rollback failed.");
-  console.log("Prisma up to date. Corrections indexes and rolled-back write test verified.");
+  requireCheck(!await db.botReplyRule.findUnique({ where: { id } }), "Automation rollback failed.");
+  console.log("Prisma up to date. Corrections and automation tables verified with rolled-back writes.");
 }
 
 try {

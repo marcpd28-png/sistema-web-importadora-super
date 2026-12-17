@@ -438,7 +438,7 @@ function serviceReply(message: string, messengerUrl: string): ShopAssistantReply
   return null;
 }
 
-function isHumanAssistanceRequest(message: string) {
+export function isHumanAssistanceRequest(message: string) {
   const text = normalizeAssistantText(message);
   const person = "(?:asesor[ae]?|humano|persona|representante|vendedor[ae]?)";
   if (new RegExp(`\\bno (?:quiero|necesito|deseo|busco)\\b[^.!?;]{0,60}\\b${person}\\b`).test(text)) return false;

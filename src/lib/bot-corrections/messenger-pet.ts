@@ -6,6 +6,11 @@ export const MESSENGER_LIKE = "0cf9cfb7c2a609bde478b7b026e01cbc2daddc50ef6456804
 export const PET_QUESTION = "😊 ¿Te refieres a una mascota robot inteligente como Eilik, EMO o Loona, o buscas un dispensador automático de alimento para tu mascota? Así puedo mostrarte los modelos disponibles con sus fotos y precios.";
 export const PET_RULE = "En Messenger, tratar el 👍 como una reacción. Ante «mascota inteligente», conservar la consulta de precio y distinguir entre robot de compañía y dispensador antes de elegir un producto.";
 export const PET_KEY = digest(["messenger-pet-v1", MESSENGER_LIKE, PET_RULE, PET_QUESTION]);
+export const LIKE_KEY = digest(["messenger-ack-v1"]);
+export function normalizeSticker(hash: string | null) {
+  // Messenger's 100px Like, verified against the original, alongside the 72px version.
+  return hash === "1be3618a7de6021b18265e96496c92cd5fb2b635abe39588a070c2f153031857" ? MESSENGER_LIKE : hash;
+}
 
 type Turn = { role: "user" | "assistant"; text: string; image?: boolean };
 const like = /^(?:👍[\u{1F3FB}-\u{1F3FF}]?\uFE0F?\s*)+$/u;

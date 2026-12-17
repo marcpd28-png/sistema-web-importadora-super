@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { TeachButton } from "./BotStudio";
 import { Check, ListChecks, RefreshCw, Search, X } from "lucide-react";
 import type { previewCorrection } from "@/lib/bot-corrections/service";
 import { SocialImageAttachment } from "./SocialImageAttachment";
@@ -84,6 +85,9 @@ function CaseReview({ item, onDone }: { item: Item; onDone: (notice: string) => 
     <div className={styles.line}>
       {pending && <>
         <button className={styles.primary} type="button" disabled={busy || !proposal || Boolean(error) || proposal.alreadyActive} onClick={() => void decide("accept")}><Check size={17} /> Aceptar corrección</button>
+        <TeachButton label="Escribir mi respuesta" seed={{channel:item.channel,correctionId:item.id,
+          question:proposal?.evidence.findLast(m=>m.role==="user" && !!m.text)?.text,
+          reply:proposal?.preview??"",image:true}}/>
         <button type="button" disabled={busy} onClick={() => void decide("reject")}><X size={17} /> {proposal?.alreadyActive ? "Descartar duplicado" : "Rechazar"}</button>
       </>}
       {item.status === "ACCEPTED" && <button type="button" disabled={busy} onClick={() => void decide("revoke")}>Desactivar regla</button>}
@@ -126,7 +130,7 @@ export function CorrectionWorkspace({ chat }: { chat?: Chat }) {
 
   return <div className={styles.workspace}>
     <header>
-      <h1><ListChecks size={24} /> Correcciones de Super Bot</h1>
+      <div className={styles.line}><h1><ListChecks size={24} /> Correcciones de Super Bot</h1><Link href="/admin/mensajes/automatizaciones">Respuestas automáticas y segmentos</Link></div>
       <p>Solo las reglas que aceptes se usarán en futuros chats del mismo canal. No se envían mensajes desde esta pantalla.</p>
       {chat && <div className={styles.line}>
         <button className={styles.primary} type="button" disabled={scanning} onClick={() => void scan()}><Search size={16} />{scanning ? "Analizando…" : "Analizar este chat completo"}</button>

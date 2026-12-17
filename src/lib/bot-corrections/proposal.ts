@@ -2,7 +2,7 @@ import { matchesProductQuery, normalizeProductQuery, productQueryTerms, productT
 import { isSaleableProduct } from "../product-availability";
 import { fingerprintSuperBotEvent as digest } from "../super-bot-security";
 import { failureType, type Turn } from "./history";
-import { ambiguousPet, MESSENGER_LIKE, PET_KEY, PET_QUESTION, PET_RULE, recentPetRequest } from "./messenger-pet";
+import { ambiguousPet, LIKE_KEY, MESSENGER_LIKE, PET_KEY, PET_QUESTION, PET_RULE, recentPetRequest } from "./messenger-pet";
 
 type Candidate = Pick<CatalogIdentity, "id" | "code" | "name">;
 type Clue = { turn: Turn; products: Candidate[]; terms: string[]; question?: Turn };
@@ -85,7 +85,13 @@ export function proposeCorrection(
   const photo = messages[index];
   if (incident.channel === "messenger" && incident.imageHash === MESSENGER_LIKE) {
     const request = recentPetRequest(messages.slice(0, index));
-    if (!request) return null;
+    if (!request) return {
+      key: LIKE_KEY, rule:"Tratar un Me gusta de Messenger como reacción y conservar el texto que lo acompaña.",
+      preview:"¡Gracias! 😊", reason:"El adjunto es un 👍. Para retomar una consulta específica, crea una respuesta con las palabras del cliente.",
+      evidence: messages.slice(Math.max(0,index-5), index+1), productId:null, productCode:null,
+      count:messages.length, canRecoverImage:false,
+      revision:digest([incident.id, LIKE_KEY, messages.map(m=>[m.id,m.at,m.text,m.image])]),
+    };
     return {
       key: PET_KEY, rule: PET_RULE, preview: PET_QUESTION,
       reason: "El archivo es el Me gusta de Messenger. El cliente no confirmó un dispensador.",

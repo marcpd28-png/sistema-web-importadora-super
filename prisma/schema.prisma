@@ -613,6 +613,54 @@ model SuperBotCorrection {
   @@index([channel, conversationId])
 }
 
+model BotSegment {
+  id          String @id @default(cuid())
+  name        String @unique
+  description String @default("")
+  keywords    String[] @default([])
+  channel     String @default("all")
+  automatic   Boolean @default(false)
+  revision    Int @default(1)
+  members     BotSegmentMember[]
+  rules       BotReplyRule[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model BotSegmentMember {
+  segmentId      String
+  channel        String
+  conversationId String
+  segment        BotSegment @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+  source         String @default("manual")
+  createdAt      DateTime @default(now())
+
+  @@id([segmentId, channel, conversationId])
+  @@index([channel, conversationId])
+}
+
+model BotReplyRule {
+  id             String @id @default(cuid())
+  name           String
+  channel        String
+  mode           String
+  keywords       String[] @default([])
+  text           String
+  productCode    String?
+  segmentId      String?
+  segment        BotSegment? @relation(fields: [segmentId], references: [id], onDelete: Restrict)
+  correctionId   String? @unique
+  priority       Int @default(50)
+  allowImage     Boolean @default(false)
+  enabled        Boolean @default(false)
+  revision       Int @default(1)
+  updatedBy      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([enabled, channel, priority])
+}
+
 model SalesTrendSnapshot {
   id          String      @id @default(cuid())
   period      TrendPeriod

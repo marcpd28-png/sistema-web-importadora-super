@@ -5,7 +5,8 @@ import { readMessageReply } from "@/lib/message-reply";
 import type { ChatMessage } from "@/types/messages";
 import { DocumentAttachment } from "./DocumentAttachment";
 
-interface Props { message: ChatMessage; onRetry?: (message: ChatMessage) => void; onReply?: (message: ChatMessage) => void; }
+import { TeachButton } from "./BotStudio";
+interface Props { message: ChatMessage; teach?:{channel:string;question:string;reply:string}; onRetry?: (message: ChatMessage) => void; onReply?: (message: ChatMessage) => void; }
 
 function getMediaSource(message: ChatMessage) {
   return message.mediaUrl && (() => {
@@ -30,7 +31,7 @@ function MediaAttachment({ message, onOpen }: { message: ChatMessage; onOpen: ()
   return <DocumentAttachment key={src} src={src} originalUrl={message.mediaUrl || src} caption={message.content} metadata={message.metadata} />;
 }
 
-export function MessageBubble({ message, onRetry, onReply }: Props) {
+export function MessageBubble({ message, onRetry, onReply, teach }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const reply = readMessageReply(message.metadata);
   const canReply = Boolean(onReply && message.status !== "deleted" && message.senderType === "CUSTOMER" && message.externalMessageId?.startsWith("tg:"));
@@ -64,6 +65,7 @@ export function MessageBubble({ message, onRetry, onReply }: Props) {
       {["VIDEO", "AUDIO", "DOCUMENT"].includes(message.messageType) ? <MediaAttachment message={message} onOpen={() => setIsMediaOpen(true)} /> : null}
     </div>
     <span className="message-time">{timeStr}{message.direction === "OUTBOUND" && <DeliveryReceipt status={message.status} />}</span>
+    {teach&&<TeachButton seed={teach}/>}
     {(isAgent || isBot) && message.status === "accepted" ? <span className="message-delivery-status">Aceptado; entrega no confirmada.</span> : null}
     {message.status === "queued" ? <span className="message-sending-status">En cola; todavía no enviado.</span> : null}
     {message.status === "cancelled" ? <span className="message-delivery-status">Cancelado; no se envió.</span> : null}

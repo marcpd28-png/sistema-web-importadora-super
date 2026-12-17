@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Zap } from "lucide-react";
 import { Inbox, FileCode2, Users, Activity, Settings, Bug, MessageCircleMore, Send, Sparkles, ListChecks } from "lucide-react";
 
 export function MessagesSidebar() {
@@ -12,6 +13,7 @@ export function MessagesSidebar() {
     { name: "Telegram", href: "/admin/mensajes/telegram", icon: Send, exact: true },
     { name: "Messenger", href: "/admin/mensajes/messenger", icon: MessageCircleMore, exact: true },
     { name: "TikTok", href: "/admin/mensajes/tiktok", icon: MessageCircleMore, exact: true },
+    { name: "Automatizaciones", href: "/admin/mensajes/automatizaciones", icon: Zap, exact: false },
     { name: "Plantillas", href: "/admin/mensajes/plantillas", icon: FileCode2, exact: false },
     { name: "Contactos", href: "/admin/mensajes/contactos", icon: Users, exact: false },
     { name: "Asistente web", href: "/admin/mensajes/asistente", icon: Sparkles, exact: false },

@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { getSuperBotAutomationState, type SuperBotAutomationState } from "@/lib/super-bot-automation";
 import { disableSocialBot } from "@/lib/social-inbox";
-import { answerSuperBot, type SuperBotInput } from "@/lib/super-bot";
+import { answerSuperBot, isHumanAssistanceRequest, type SuperBotInput } from "@/lib/super-bot";
+import { automaticReply } from "./bot-studio/replies";
 import type { ShopAssistantReply } from "@/lib/shop-assistant-types";
 import {
   markSuperBotEventFailed,
@@ -122,6 +123,7 @@ const durableSuperBotTelemetry: SuperBotTelemetry = {
 };
 
 export type SuperBotReplyHandlerDependencies = {
+  automaticReply?: typeof automaticReply;
   messengerDecision?: typeof messengerDecision;
   reviewPhoto?: typeof reviewPhotoFailure;
   answer?: (input: CommercialInput) => Promise<ShopAssistantReply>;
@@ -414,6 +416,12 @@ export function createSuperBotReplyHandler(dependencies: SuperBotReplyHandlerDep
         fingerprint,
         async () => {
           const commercial = asSuperBotInput(input);
+          if (input.channel && input.channel !== "web" && input.conversationId && !isHumanAssistanceRequest(input.message)) {
+            const respond = dependencies.automaticReply ?? automaticReply;
+            const automated = await respond({ ...input, channel: input.channel, conversationId: input.conversationId })
+              .catch(() => null);
+            if (automated) return automated;
+          }
           if (input.channel === "messenger") {
             const decision = await (dependencies.messengerDecision ?? messengerDecision)({
               ...input, hasAttachments: commercial.hasAttachments,
