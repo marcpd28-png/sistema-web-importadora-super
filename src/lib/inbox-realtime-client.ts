@@ -1,25 +1,31 @@
 import { mergeInboxInvalidations, type InboxInvalidation } from "./inbox-realtime-events";
 
 /** Coalesce bursts, but retain an event received during an unfinished refresh. */
-export function createInboxEventPump(run: (event: InboxInvalidation) => Promise<void>, delayMs = 200) {
+export function createInboxEventPump(run: (event: InboxInvalidation) => Promise<void>, delayMs = 200, minIntervalMs = 0) {
   let pending: InboxInvalidation | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let busy = false, stopped = false;
+  let lastStart = -Infinity;
+  const schedule = () => {
+    const wait = Math.max(delayMs, minIntervalMs - (Date.now() - lastStart));
+    timer = setTimeout(() => void flush(), wait);
+  };
   const flush = async () => {
     timer = undefined;
     if (busy || stopped || !pending) return;
+    lastStart = Date.now();
     const event = pending; pending = null; busy = true;
     try { await run(event); } catch { /* Normal polling remains the recovery path. */ }
     finally {
       busy = false;
-      if (pending && !stopped) timer = setTimeout(() => void flush(), delayMs);
+      if (pending && !stopped) schedule();
     }
   };
   return {
     push(event: InboxInvalidation) {
       if (stopped) return;
       pending = pending ? mergeInboxInvalidations(pending, event) : event;
-      if (!timer && !busy) timer = setTimeout(() => void flush(), delayMs);
+      if (!timer && !busy) schedule();
     },
     stop() { stopped = true; pending = null; clearTimeout(timer); },
   };

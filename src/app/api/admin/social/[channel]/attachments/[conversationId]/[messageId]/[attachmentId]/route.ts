@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
 import { socialAttachmentScope } from "@/lib/social-attachment-index";
 import { findSocialAttachment } from "@/lib/social-inbox-history";
-import { socialImagePreview } from "@/lib/social-image-preview";
+import { inboxPreviewResponse } from "@/lib/inbox-preview-response";
 import { requireSocialQueueAccess } from "@/lib/social-advisor-queue";
 import { fetchFilesystemAttachment } from "@/lib/social-storage";
 import { NextRequest, NextResponse } from "next/server";
@@ -158,21 +157,11 @@ async function serve(request: NextRequest, context: Context, headOnly: boolean) 
     if (!file) throw new SocialInboxError("Adjunto no disponible.", 404);
 
     if (request.nextUrl.searchParams.get("preview") === "1") {
-      const previewKey = createHash("sha256").update(JSON.stringify([scope, conversationId, messageId, file])).digest("hex");
-      const previewFile = file;
-      const preview = await socialImagePreview(previewKey, () => fetchAttachment(previewFile, null));
-      const headers = new Headers({
-        "Content-Type": preview.contentType,
-        // Revalidate on every request so cached bytes never bypass session/queue checks.
-        "Cache-Control": "private, no-cache",
-        "Vary": "Cookie",
-        "ETag": preview.etag,
-        "X-Content-Type-Options": "nosniff",
-        "Content-Disposition": "inline",
-      });
-      if (request.headers.get("if-none-match") === preview.etag) return new NextResponse(null, { status: 304, headers });
-      headers.set("Content-Length", String(preview.bytes.length));
-      return new NextResponse(headOnly ? null : new Uint8Array(preview.bytes), { headers });
+      return await inboxPreviewResponse(request, [scope, conversationId, messageId, file],
+        () => fetchAttachment(file, null), async () => {
+          await requireSocialQueueAccess(session, channel, conversationId);
+          return true;
+        });
     }
 
     const upstream = await fetchAttachment(file, requestedRange(request));

@@ -1,5 +1,7 @@
 import { notifyWebChat, requireWebSession, sendWebMessage } from "./web-chat";
 import { z } from "zod";
+import type { ConversationLastMessage } from "@/types/messages";
+import { historyPageResponse } from "./history-page-response";
 import { Channel, ConversationState, MessageType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { normalizePhoneNumber } from "@/lib/utils";
@@ -335,18 +337,6 @@ export async function getConversations(
       include: {
         contact: true,
         assignedUser: { select: { id: true, name: true, email: true } },
-        messages: {
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          take: 1,
-          select: {
-            id: true,
-            content: true,
-            direction: true,
-            messageType: true,
-            senderType: true,
-            createdAt: true,
-          },
-        },
       },
       orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }],
       skip,
@@ -361,20 +351,37 @@ export async function getConversations(
     ? fetchedConversations.slice(0, limit)
     : fetchedConversations;
 
-  // One grouped query per page. Outgoing echoes must never renew the reply window.
-  const ids = conversations.filter(row => row.channel === "WHATSAPP").map(row => row.id);
-  const inbound = ids.length ? await prisma.chatMessage.groupBy({
-    by: ["conversationId"],
-    where: { conversationId: { in: ids }, direction: "INBOUND", senderType: "CUSTOMER" },
-    _max: { createdAt: true },
-  }) : [];
-  const latest = new Map(inbound.map(row => [row.conversationId, row._max.createdAt]));
+  // Prisma's batched relation take: 1 can read every message in every chat
+  // before slicing in memory. Use the existing (conversationId, createdAt, id)
+  // index for a single top row per authorized conversation instead.
+  type Preview = ConversationLastMessage & { conversationId: string; lastInbound: Date | null };
+  const previews = conversations.length ? await prisma.$queryRaw<Preview[]>(Prisma.sql`
+    SELECT m."conversationId", m.id, m.content, m.direction::text, m."messageType"::text,
+           m."senderType"::text, m."createdAt",
+           CASE WHEN c.channel = 'WHATSAPP' THEN (
+             SELECT i."createdAt" FROM "ChatMessage" i WHERE i."conversationId" = c.id
+               AND i.direction = 'INBOUND' AND i."senderType" = 'CUSTOMER'
+             ORDER BY i."createdAt" DESC, i.id DESC LIMIT 1
+           ) END AS "lastInbound"
+    FROM "Conversation" c
+    CROSS JOIN LATERAL (
+      SELECT id, "conversationId", content, direction, "messageType", "senderType", "createdAt"
+      FROM "ChatMessage" WHERE "conversationId" = c.id
+      ORDER BY "createdAt" DESC, id DESC LIMIT 1
+    ) m
+    WHERE c.id IN (${Prisma.join(conversations.map(row => row.id))})
+    ${scope.advisorId ? Prisma.sql`AND (c."assignedUserId" = ${scope.advisorId}
+      OR (c."assignedUserId" IS NULL AND (c.channel <> 'WEB'
+        OR (c.status = 'REQUIERE_ASESOR' AND starts_with(c.id, 'web_')))))` : Prisma.empty}
+  `) : [];
+  const latest = new Map(previews.map(({ conversationId, lastInbound, ...lastMessage }) =>
+    [conversationId, { lastInbound, lastMessage }]));
 
   return {
-    items: conversations.map(({ messages, ...conversation }) => ({
+    items: conversations.map(conversation => ({
       ...conversation,
-      lastMessage: messages[0] ?? null,
-      ...(conversation.channel === "WHATSAPP" ? { whatsappLastInboundAt: latest.get(conversation.id) ?? null } : {}),
+      lastMessage: latest.get(conversation.id)?.lastMessage ?? null,
+      ...(conversation.channel === "WHATSAPP" ? { whatsappLastInboundAt: latest.get(conversation.id)?.lastInbound ?? null } : {}),
     })),
     total: total ?? undefined,
     page,
@@ -398,7 +405,7 @@ export async function getConversation(id: string) {
  * this check close to the message service so every advisor-facing endpoint
  * can apply the same scope even when a conversation ID is guessed directly.
  */
-export async function isAdvisorConversationAccessible(id: string, advisorId: string) {
+export async function isAdvisorConversationAccessible(id: string, advisorId: string, channel?: Channel) {
   const conversation = await prisma.conversation.findUnique({
     where: { id },
     select: { channel: true, status: true, assignedUserId: true, contact: { select: { externalId: true } } },
@@ -406,6 +413,7 @@ export async function isAdvisorConversationAccessible(id: string, advisorId: str
 
   return Boolean(
     conversation &&
+      (!channel || conversation.channel === channel) &&
       conversation.channel !== "TELEGRAM" &&
       !conversation.contact.externalId?.startsWith("SIMULATOR:") &&
       (conversation.channel !== "WEB" || conversation.assignedUserId === advisorId ||
@@ -631,7 +639,7 @@ export async function transferConversations(
   return result;
 }
 
-export async function getConversationMessages(input: GetConversationMessagesInput) {
+export async function getConversationMessages(input: GetConversationMessagesInput, knownPage: string | null) {
   const parsed = getConversationMessagesSchema.parse(input);
   const {
     conversationId,
@@ -678,28 +686,24 @@ export async function getConversationMessages(input: GetConversationMessagesInpu
 
   const order: Prisma.SortOrder = after ? "asc" : "desc";
 
-  const [total, rows] = await Promise.all([
-    prisma.chatMessage.count({ where: baseWhere }),
-    prisma.chatMessage.findMany({
-      where,
-      orderBy: [{ createdAt: order }, { id: order }],
-      take: limit + 1,
-    }),
-  ]);
+  const rows = await prisma.chatMessage.findMany({
+    where,
+    orderBy: [{ createdAt: order }, { id: order }],
+    take: limit + 1,
+  });
 
   const hasMore = rows.length > limit;
   const pageRows = rows.slice(0, limit);
   const items = after ? pageRows : pageRows.reverse();
 
-  return {
+  return historyPageResponse({
     items,
-    total,
     hasMore: after ? false : hasMore,
     nextBeforeId: items[0]?.id ?? null,
     latestId: items[items.length - 1]?.id ?? null,
     nextBefore: items[0]?.createdAt.toISOString() ?? null,
     latestAt: items[items.length - 1]?.createdAt.toISOString() ?? null,
-  };
+  }, async () => !cursorDate && !hasMore ? items.length : prisma.chatMessage.count({ where: baseWhere }), knownPage);
 }
 
 const sendMessageSchema = z.object({

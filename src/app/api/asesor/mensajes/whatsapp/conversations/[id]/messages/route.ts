@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getMessageCenterSession } from "@/lib/auth";
 import {
-  getConversation,
   getConversationMessages,
   getConversationMessagesSchema,
   isAdvisorConversationAccessible,
@@ -21,8 +20,7 @@ export async function GET(
 
   try {
     const { id } = await params;
-    const conversation = await getConversation(id);
-    if (!conversation || conversation.channel !== "WHATSAPP" || !(await isAdvisorConversationAccessible(id, session.userId))) {
+    if (!(await isAdvisorConversationAccessible(id, session.userId, "WHATSAPP"))) {
       return NextResponse.json({ error: "Conversación no encontrada." }, { status: 404 });
     }
 
@@ -42,7 +40,7 @@ export async function GET(
       limit: searchParams.get("limit") || undefined,
     });
 
-    return NextResponse.json(await getConversationMessages(query));
+    return await getConversationMessages(query, request.headers.get("X-History-Version"));
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: "Parámetros inválidos.", details: error.issues }, { status: 400 });

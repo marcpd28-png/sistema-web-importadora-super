@@ -8,6 +8,8 @@ import { mergeSocialHistory, precedingQuestions } from "@/lib/inbox-history-clie
 import { ArrowLeft, RefreshCw, MessageCircle } from "lucide-react";
 import { DeliveryReceipt } from "./DeliveryReceipt";
 import { SocialImageAttachment } from "./SocialImageAttachment";
+import { ChatTimeline } from "./ChatTimeline";
+import { HISTORY_WINDOW_SIZE } from "@/lib/history-window";
 import { MessageInput } from "./MessageInput";
 import { DynamicAvatar } from "./ConversationItem";
 import { DocumentAttachment } from "./DocumentAttachment";
@@ -86,9 +88,9 @@ export function SocialInbox({
   const listVersion = useRef(0);
   const sessionEnded = useRef(false);
   const loadedMore = useRef(false);
-  const bottom = useRef<HTMLDivElement>(null);
+  const timeline = useRef<ChatTimeline<SocialMessage>>(null);
+  const [olderRequest, setOlderRequest] = useState<string | null>(null);
   const messageCache = useRef(new Map<string, SocialMessage[]>());
-  const followBottom = useRef(true);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(!initialPage);
   const [uploading, setUploading] = useState(false);
@@ -105,7 +107,6 @@ export function SocialInbox({
   const pendingSendCount = useRef(0);
   const typingLease = useRef<{ active: boolean; conversationId: string | null; lastRenewedAt: number }>({ active: false, conversationId: null, lastRenewedAt: 0 });
   useEffect(() => { const timer = setTimeout(() => setKeyword(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
-  useEffect(() => { if (followBottom.current) bottom.current?.scrollIntoView({ block: "end" }); }, [messages]);
   useEffect(() => {
     const logout = () => { sessionEnded.current = true; listVersion.current++; listQuery.current = null; clearInboxDrafts(); drafts.clear(); messageCache.current.clear(); messageVersion.current++; selectedId.current = null; setSelected(null); setMessages([]); setConversations([]); };
     window.addEventListener("super:inbox-logout", logout);
@@ -118,7 +119,7 @@ export function SocialInbox({
         if(active) { setAuthorizedAccounts(status.authorizedAccounts); setConnectedAccounts(status.connectedAccounts); }
       } catch { return false; /* Connection status must not block the list. */ }
     };
-    const poller = createInboxPoller({ run: check, intervalMs: 60000, enabled: () => !document.hidden && !sessionEnded.current });
+    const poller = createInboxPoller({ spreadMs: 1200, run: check, intervalMs: 60000, enabled: () => !document.hidden && !sessionEnded.current });
     return () => { active = false; poller.stop(); };
   },[base, get]);
   const refresh = useCallback(async (fresh = false) => {
@@ -151,7 +152,7 @@ export function SocialInbox({
   }, [refresh]);
   useEffect(() => {
     const intervalMs = realtimeReady ? 60000 : 15000;
-    const poller = createInboxPoller({ run: refresh, intervalMs, initialDelayMs: intervalMs, enabled: () => !document.hidden && !sessionEnded.current });
+    const poller = createInboxPoller({ spreadMs: 1200, run: refresh, intervalMs, initialDelayMs: intervalMs, enabled: () => !document.hidden && !sessionEnded.current });
     window.addEventListener("focus", poller.wake);
     document.addEventListener("visibilitychange", poller.wake);
     return () => { poller.stop(); window.removeEventListener("focus", poller.wake); document.removeEventListener("visibilitychange", poller.wake); };
@@ -241,14 +242,14 @@ export function SocialInbox({
     };
   }, [refresh, loadMessages, inboxReads, base]);
   useEffect(() => {
-    const pump = createInboxEventPump(event => realtimeAction.current(event));
+    const pump = createInboxEventPump(event => realtimeAction.current(event), 200, 1000);
     const close = connectInboxEvents(`${base}/events`, event => pump.push(event), setRealtimeReady);
     return () => { close(); pump.stop(); };
   }, [base]);
   const activeConversationId = selected?.id;
   useEffect(() => {
     if (!activeConversationId) return;
-    const poller = createInboxPoller({
+    const poller = createInboxPoller({ spreadMs: 1200,
       run: () => loadMessages(activeConversationId), intervalMs: realtimeReady ? 60000 : 10000, initialDelayMs: realtimeReady ? 60000 : 10000,
       enabled: () => !document.hidden && !sessionEnded.current && !sendLock.current,
       onError: error => setError(error instanceof Error ? error.message : "No se pudo actualizar el historial."),
@@ -263,7 +264,7 @@ export function SocialInbox({
     pagedBack.current = false;
     const version = ++messageVersion.current;
     const cached = messageCache.current.get(conversation.id) || [];
-    selectedId.current = conversation.id; setSelected(conversation); setMessages(cached); setMessageCursor(null); followBottom.current = true; setUncertain(false); setReactivatingBot(false); setMessageLoading(cached.length === 0); setError("");
+    selectedId.current = conversation.id; setSelected(conversation); setMessages(cached); setMessageCursor(null); setOlderRequest(null); setUncertain(false); setReactivatingBot(false); setMessageLoading(cached.length === 0); setError("");
     try { await loadMessages(conversation.id); } catch (e) { setError((e as Error).message); }
     finally { if (selectedId.current === conversation.id && messageVersion.current === version) setMessageLoading(false); }
   }
@@ -298,7 +299,7 @@ export function SocialInbox({
       });
     };
 
-    followBottom.current = true;
+    timeline.current?.showLatest();
     setError("");
     if (selectedId.current === id) setMessages(current => [...current, optimisticMessage]);
     pendingSendCount.current += 1;
@@ -454,16 +455,22 @@ export function SocialInbox({
               <Link prefetch={false} className="btn btn-outline" href={`/admin/mensajes/correcciones?channel=${channel}&conversationId=${encodeURIComponent(selected.id)}`}>Correcciones</Link>
             </div>}
           </div>
-          <div className="chat-messages" aria-live="polite" onScroll={e => { const el = e.currentTarget; followBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100; }}>
-            {messageLoading && <p>Cargando mensajes…</p>}
-            {messageCursor && <button className="messages-load-older" onClick={() => { followBottom.current = false; void loadMessages(selected.id, messageCursor).catch(e => setError(e.message)); }}>Ver mensajes anteriores</button>}
-            {messages.map((message, index) => (
+          <ChatTimeline key={`history:${selected.id}`} ref={timeline} live rows={messages}
+            empty={messageLoading && <p>Cargando mensajes…</p>}
+            loadingOlder={olderRequest === selected.id}
+            onOlder={messageCursor ? () => {
+              const id = selected.id;
+              setOlderRequest(id);
+              void loadMessages(id, messageCursor).catch(e => {
+                if (selectedId.current === id) setError(e.message);
+              }).finally(() => setOlderRequest(current => current === id ? null : current));
+            } : undefined}
+            renderMessage={(message, index) => (
               <SocialMessageBubble key={message.id} message={message} recent={index >= messages.length - 6}
                 channel={channel} conversationId={selected.id} admin={canManageBot} question={questions[index]} />
-            ))}
-            <div ref={bottom} />
-          </div>
-          <div className="chat-count">{messages.length} mensajes cargados · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
+            )} />
+          <div className="chat-count">{messages.length} mensajes cargados
+            {messages.length > HISTORY_WINDOW_SIZE && <button className="messages-latest" type="button" onClick={() => timeline.current?.showLatest()}>Ir al último</button>} · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
           {!selected.botEnabled && canManageBot && <div className={styles.notice} role="status"><strong>Atención humana activa.</strong> {canManageBot ? <><span>La atención humana no lo reactiva automáticamente. </span><button className="btn btn-outline" type="button" disabled={!configured || sending || uploading || messageLoading || uncertain || reactivatingBot} onClick={() => void reactivateSuperBot()}>{reactivatingBot ? "Reactivando…" : "Reactivar Super Bot"}</button></> : null}</div>}
           {uncertain && <p className={styles.notice}>Comprueba el envío antes de repetirlo. <button className="btn btn-outline" onClick={async () => { try { await loadMessages(selected.id); setUncertain(false); setError(""); } catch (e) { setError((e as Error).message); } }}>Revisar conversación</button></p>}
           <MessageInput key={`composer:${selected.id}`} initialDraft={drafts.get(`${channel}:${selected.id}`).text} initialAttachment={drafts.get(`${channel}:${selected.id}`).attachment} onDraftChange={text => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), text })} onAttachmentChange={attachment => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), attachment })} disabled={sending || uploading || uncertain || reactivatingBot} onSendMessage={send} onUploadFile={upload} onDraftActivity={canManageBot ? handleDraftActivity : undefined} releaseDraftOnSend={channel !== "tiktok"} maxFileSizeMB={5} maxLength={1000} attachmentsEnabled={channel === "messenger"} accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" />
@@ -505,6 +512,6 @@ function SocialAttachment({ file, recent }: { file: NonNullable<SocialMessage["a
   const type = socialAttachmentKind(file);
   if (type === "image") return <SocialImageAttachment key={file.url} url={file.url} name={file.name} recent={recent} className={styles.image} />;
   if (type === "audio") return <audio className={styles.media} controls preload="none" src={file.url} />;
-  if (type === "video") return <video className={styles.media} controls preload="metadata" src={file.url} />;
+  if (type === "video") return <video className={styles.media} controls preload="none" src={file.url} />;
   return <DocumentAttachment src={file.url} originalUrl={file.url} metadata={{ filename: file.name }} />;
 }

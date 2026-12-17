@@ -1,12 +1,13 @@
 /** Poll after completion, backing off failures without queuing overlapping work. */
 export function createInboxPoller({
-  run, intervalMs, enabled = () => true, onError = () => {}, initialDelayMs = 0,
+  run, intervalMs, enabled = () => true, onError = () => {}, initialDelayMs = 0, spreadMs = 0,
 }: {
   run: () => Promise<boolean | void>;
   intervalMs: number;
   enabled?: () => boolean;
   onError?: (error: unknown) => void;
   initialDelayMs?: number;
+  spreadMs?: number;
 }) {
   let stopped = false;
   let busy = false;
@@ -16,7 +17,9 @@ export function createInboxPoller({
   let timer: ReturnType<typeof setTimeout>;
   const schedule = (delay: number) => {
     clearTimeout(timer);
-    if (!stopped) timer = setTimeout(() => void tick(), delay);
+    // Stagger background refreshes after a shared start or recovery.
+    const spread = delay > 0 ? Math.round(Math.random() * spreadMs) : 0;
+    if (!stopped) timer = setTimeout(() => void tick(), delay + spread);
   };
   const tick = async () => {
     if (stopped || busy) return;

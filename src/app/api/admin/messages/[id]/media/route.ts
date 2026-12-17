@@ -3,6 +3,7 @@ import { getMessageCenterSession } from "@/lib/auth";
 import { isAdvisorConversationAccessible } from "@/lib/messages-service";
 import { prisma } from "@/lib/prisma";
 import { telegramBridgeHeaders, telegramBridgeUrl } from "@/lib/telegram-bridge";
+import { inboxPreviewResponse } from "@/lib/inbox-preview-response";
 import { ycloudMediaKind } from "@/lib/ycloud-media";
 
 export const runtime = "nodejs";
@@ -27,10 +28,21 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!message || (session.role === "ASESOR" && !(await isAdvisorConversationAccessible(message.conversation.id, session.userId)))) {
       return NextResponse.json({ error: "Archivo no disponible" }, { status: 404 });
     }
-    if (message?.conversation.channel === "TELEGRAM") {
+    const preview = request.nextUrl.searchParams.get("preview") === "1";
+    if (preview && message.messageType !== "IMAGE") {
+      return NextResponse.json({ error: "Vista previa no disponible" }, { status: 404 });
+    }
+    const canStillRead = async () => session.role !== "ASESOR" || isAdvisorConversationAccessible(message.conversation.id, session.userId);
+    if (message.conversation.channel === "TELEGRAM") {
       const fileId = (message.metadata as Record<string, unknown> | null)?.telegramFileId;
       if (typeof fileId !== "string") return NextResponse.json({ error: "Archivo no disponible" }, { status: 404 });
       const headers = new Headers(telegramBridgeHeaders());
+      if (preview) {
+        return await inboxPreviewResponse(request, ["telegram", id, fileId], () =>
+          fetch(telegramBridgeUrl(`media?fileId=${encodeURIComponent(fileId)}`), {
+            headers, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15_000),
+          }), canStillRead);
+      }
       const range = request.headers.get("range");
       if (range && /^bytes=\d*-\d*$/.test(range)) headers.set("Range", range);
       // Limit the wait for headers, not the duration of a large catalog download.
@@ -57,6 +69,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const headers = new Headers({ "Accept-Encoding": "identity" });
     // CDN links contain their own, scoped signature. Never disclose the API key to them.
     if (mediaKind === "api" && apiKey) headers.set("X-API-Key", apiKey);
+    if (preview) {
+      return await inboxPreviewResponse(request, ["whatsapp", id, message.mediaUrl], () =>
+        fetch(message.mediaUrl!, { headers, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15_000) }),
+        canStillRead);
+    }
     const range = request.headers.get("range");
     if (range && /^bytes=\d*-\d*$/.test(range)) headers.set("Range", range);
     const response = await fetch(message.mediaUrl!, {

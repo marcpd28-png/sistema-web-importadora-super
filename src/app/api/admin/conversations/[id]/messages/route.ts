@@ -45,9 +45,7 @@ export async function GET(
       limit: searchParams.get("limit") || undefined,
     });
 
-    const messages = await getConversationMessages(query);
-
-    return NextResponse.json(messages);
+    return await getConversationMessages(query, request.headers.get("X-History-Version"));
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: "Invalid request parameters", details: error.issues }, { status: 400 });
