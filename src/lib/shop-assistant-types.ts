@@ -66,6 +66,7 @@ export type ShopAssistantProductCard = {
 };
 
 export type ShopAssistantReply = {
+  chatCode?: string;
   /** Verified matches before slicing a catalogue down to its preview cards. */
   catalogMatchCount?: number;
   text: string;

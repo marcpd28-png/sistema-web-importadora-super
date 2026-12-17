@@ -6,6 +6,7 @@ import type { ChatMessage } from "@/types/messages";
 import { DocumentAttachment } from "./DocumentAttachment";
 
 import { TeachButton } from "./BotStudio";
+import { WebProducts } from "./WebProducts";
 interface Props { message: ChatMessage; teach?:{channel:string;question:string;reply:string}; onRetry?: (message: ChatMessage) => void; onReply?: (message: ChatMessage) => void; }
 
 function getMediaSource(message: ChatMessage) {
@@ -60,6 +61,7 @@ export function MessageBubble({ message, onRetry, onReply, teach }: Props) {
     {reply ? <div className="message-quoted-reply"><strong>{reply.senderType === "CUSTOMER" ? "Cliente" : "Asesor"}</strong><span>{reply.content}</span></div> : null}
     <div className="message-content">
       {isTextLike ? <span>{message.content}</span> : null}
+      {isBot && message.externalMessageId?.startsWith("shop:") && <WebProducts metadata={message.metadata} />}
       {message.messageType === "IMAGE" && mediaSource ? <div className="message-media-attachment"><button aria-label="Ampliar imagen" className="message-image-preview" onClick={() => setIsMediaOpen(true)} type="button"><img alt={message.content || "Imagen enviada"} src={mediaSource} /><span aria-hidden="true"><Expand size={16} /></span></button>{message.content ? <span>{message.content}</span> : null}</div> : null}
       {message.messageType === "IMAGE" && !mediaSource ? <span className="message-media-unavailable">Imagen sin URL disponible</span> : null}
       {["VIDEO", "AUDIO", "DOCUMENT"].includes(message.messageType) ? <MediaAttachment message={message} onOpen={() => setIsMediaOpen(true)} /> : null}

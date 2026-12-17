@@ -10,7 +10,7 @@ import {
 test("la cola del asesor incluye chats libres y propios, nunca chats de otro asesor", () => {
   assert.deepEqual(advisorConversationScope("kimberly"), {
     OR: [
-      { assignedUserId: null },
+      { assignedUserId: null, channel: { not: "WEB" } },
       { assignedUserId: "kimberly" },
     ],
   });

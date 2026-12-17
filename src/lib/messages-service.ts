@@ -197,7 +197,7 @@ function buildMessageFilter(input: MessageDateFilterInput & { q?: string }) {
 }
 
 function buildContactSearch(search: string) {
-  const normalizedPhone = normalizeMessagePhone(search);
+  const normalizedPhone = /^[+\d\s()-]+$/.test(search) ? normalizeMessagePhone(search) : null;
   const conditions: Prisma.ChatContactWhereInput[] = [
     { name: { contains: search, mode: "insensitive" } },
     { phone: { contains: search } },
@@ -206,7 +206,7 @@ function buildContactSearch(search: string) {
   if (normalizedPhone) {
     conditions.push(
       { phoneNormalized: { contains: normalizedPhone } },
-      { externalId: { contains: normalizedPhone } },
+      { channel: { not: "WEB" }, externalId: { contains: normalizedPhone } },
     );
   }
 
@@ -220,7 +220,7 @@ function buildPhoneSearch(phone: string) {
   if (normalizedPhone) {
     conditions.push(
       { phoneNormalized: { contains: normalizedPhone } },
-      { externalId: { contains: normalizedPhone } },
+      { channel: { not: "WEB" }, externalId: { contains: normalizedPhone } },
     );
   }
 
@@ -332,7 +332,7 @@ export async function getConversations(
         contact: true,
         assignedUser: { select: { id: true, name: true, email: true } },
         messages: {
-          orderBy: { createdAt: "desc" },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: 1,
           select: {
             id: true,
@@ -344,7 +344,7 @@ export async function getConversations(
           },
         },
       },
-      orderBy: { lastMessageAt: "desc" },
+      orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }],
       skip,
       take: includeTotal ? limit : limit + 1,
     }),
@@ -387,12 +387,13 @@ export async function getConversation(id: string) {
 export async function isAdvisorConversationAccessible(id: string, advisorId: string) {
   const conversation = await prisma.conversation.findUnique({
     where: { id },
-    select: { assignedUserId: true, contact: { select: { externalId: true } } },
+    select: { channel: true, assignedUserId: true, contact: { select: { externalId: true } } },
   });
 
   return Boolean(
     conversation &&
       !conversation.contact.externalId?.startsWith("SIMULATOR:") &&
+      (conversation.channel !== "WEB" || conversation.assignedUserId === advisorId) &&
       isConversationAssignedToAdvisor(conversation.assignedUserId, advisorId),
   );
 }
@@ -426,6 +427,7 @@ export async function claimConversation(
 ) {
   const existing = requireCustomerConversation(await assignmentConversation(id));
   if (existing.assignedUserId === advisorId) return existing;
+  if (existing.channel === "WEB" && !canReassign) throw new ConversationAssignmentError("Chat web sin asignar a este asesor.");
   if (existing.assignedUserId && !canReassign) {
     throw new ConversationAssignmentError("Otro asesor acaba de tomar esta conversación.", 409);
   }

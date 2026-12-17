@@ -6,7 +6,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode 
 import {
   ArrowLeft, ArrowUpRight, BookOpen, Check, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
   EllipsisVertical, Headset, Maximize2, Minus, Package, Plus, RotateCcw, SendHorizontal,
-  ShoppingCart, Smile, Store, Trash2, Truck, X, Zap,
+  ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-assistant-types";
@@ -23,7 +23,7 @@ type ChatMessage = ShopAssistantReply & {
   status?: "pending" | "failed";
 };
 type AssistantWorkspaceProps = { businessName: string; currencySymbol: string };
-type Overlay = "order" | "menu" | "prompts" | ShopAssistantProductCard;
+type Overlay = "order" | "menu" | "prompts" | "contact" | ShopAssistantProductCard;
 
 const promptIcons = [BookOpen, Truck, Headset];
 const messageTime = new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -255,6 +255,8 @@ function Composer({ busy, send, showPrompts }: {
 export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [chatCode, setChatCode] = useState("");
+  const [contactError, setContactError] = useState("");
   const [loading, setLoading] = useState(false);
   const [startedAt, setStartedAt] = useState("");
   const [note, setNote] = useState("");
@@ -281,8 +283,10 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
         const response = await fetch(`/api/shop-assistant/history?sessionId=${encodeURIComponent(id)}`, {
           cache: "no-store", signal: history.signal,
         });
-        const payload = await response.json() as { messages?: ChatMessage[] };
+        const payload = await response.json() as { messages?: ChatMessage[]; chatCode?: string };
+        if (history.signal.aborted) return;
         if (response.ok && Array.isArray(payload.messages)) {
+          setChatCode(payload.chatCode ?? "");
           restored = payload.messages.filter(message => message && typeof message.text === "string")
             .map(message => ({ ...message, createdAt: message.createdAt || new Date().toISOString() }));
         }
@@ -365,9 +369,50 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
     }
     if (controller.signal.aborted) return;
     active.current = null;
+    if (reply.chatCode) setChatCode(reply.chatCode);
     const answer: ChatMessage = { ...reply, id: newId(), role: "assistant", createdAt: new Date().toISOString() };
     setMessages([...messages, { ...userMessage, status: failed ? "failed" : undefined }, answer]);
     setLoading(false);
+  }
+
+  function showContact() {
+    setContactError("");
+    setOverlay("contact");
+  }
+
+  async function saveContact(form: HTMLFormElement) {
+    if (!sessionId || active.current) return;
+    const values = new FormData(form);
+    const controller = new AbortController();
+    active.current = controller;
+    setContactError("");
+    setLoading(true);
+    try {
+      const response = await fetch("/api/shop-assistant/contact", {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
+        body: JSON.stringify({ sessionId, contact: { name: values.get("name"), phone: values.get("phone") } }),
+      });
+      const result = await response.json();
+      if (controller.signal.aborted) return;
+      if (!response.ok) {
+        setContactError(result.error || "Revisa tus datos.");
+        return;
+      }
+      const createdAt = new Date().toISOString();
+      setChatCode(result.chatCode);
+      setMessages(current => [...current,
+        { id: newId(), role: "user", createdAt, text: result.userMessage },
+        { id: newId(), role: "assistant", createdAt, text: result.text, meta: { intent: "web-contact" } },
+      ]);
+      setOverlay(null);
+    } catch {
+      if (!controller.signal.aborted) setContactError("No pudimos guardar los datos. Revisa tu conexión.");
+    } finally {
+      if (active.current === controller) {
+        active.current = null;
+        setLoading(false);
+      }
+    }
   }
 
   function reset() {
@@ -378,6 +423,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
     setStartedAt(new Date().toISOString());
     setOverlay(null);
     setSessionId(next);
+    setChatCode("");
     setMessages([]);
     setLoading(false);
     setNote("");
@@ -446,7 +492,13 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
     </section>
   );
 
-  function closeOverlay() { setOverlay(null); }
+  const hasContact = messages.some(item => item.meta?.intent === "web-contact");
+  const contactButton = (
+    <button className={styles.contactButton} type="button" onClick={showContact} disabled={busy}>
+      <UserRound size={17} /> {hasContact ? "Actualizar mis datos" : "Compartir mis datos"} <small>Opcional</small>
+    </button>
+  );
+  function closeOverlay() { if (overlay !== "contact" || !loading) setOverlay(null); }
 
   return (
     <main className={styles.page} ref={page}>
@@ -455,7 +507,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
           <Link href="/" className={styles.back} aria-label="Volver a la tienda"><ArrowLeft size={24} /><span className={styles.avatar} /></Link>
           <div className={styles.identity}>
             <h1>{businessName}</h1>
-            <span>{loading ? "escribiendo…" : "Asistente virtual"}</span>
+            <span>{loading ? "escribiendo…" : chatCode ? "Chat " + chatCode : "Asistente virtual"}</span>
           </div>
           <button type="button" className={styles.cart} onClick={() => setOverlay("order")} aria-label={`Mi pedido, ${count} ${count === 1 ? "unidad" : "unidades"}`}>
             <ShoppingCart size={23} />
@@ -469,13 +521,14 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
             <div className={styles.day}>{dayLabel(new Date(startedAt))}</div>
             <Bubble message={{ id: "welcome", role: "assistant", createdAt: startedAt,
               text: "¡Hola! 👋 Soy Super Bot, tu asistente de compras. ¿Qué estás buscando hoy?" }} />
-            {!messages.length && promptButtons}
+            {!messages.length && <>{promptButtons}{contactButton}</>}
           </>}
           {messages.map((message, i) => (
             <Fragment key={message.id}>
               {new Date(message.createdAt).toDateString() !== new Date(messages[i - 1]?.createdAt || startedAt).toDateString()
                 && <div className={styles.day}>{dayLabel(new Date(message.createdAt))}</div>}
               <Bubble message={message} />
+              {message.meta?.intent === "web-contact" && i === messages.length - 1 && promptButtons}
               {message.role === "assistant" && message.quickActions?.some(action => action.href.startsWith("https://")) && (
                 <div className={styles.prompts}>
                   {message.quickActions.filter(action => action.href.startsWith("https://")).map(action => (
@@ -488,6 +541,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
               {message.role === "assistant" && message.products?.length ? (
                 <ProductCarousel products={message.products} currencySymbol={currencySymbol} onPreview={setOverlay} />
               ) : null}
+              {message.meta?.intent === "web-advisor" && !hasContact && contactButton}
             </Fragment>
           ))}
           {busy && <div className={styles.thinking} role="status" aria-label={loading ? "Consultando catálogo" : "Cargando conversación"}><i /><i /><i /></div>}
@@ -502,8 +556,25 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
       <aside className={styles.sidebar}>{overlay !== "order" && order}</aside>
 
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
+        <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
         <button type="button" onClick={reset} disabled={!sessionId}><RotateCcw size={19} /> Nueva consulta</button>
         <Link href="/"><Store size={19} /> Ir a la tienda</Link>
+      </Modal>}
+      {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay}>
+        <h2><UserRound size={22} /> Mis datos de contacto</h2>
+        <form className={styles.contactForm} onSubmit={event => { event.preventDefault(); void saveContact(event.currentTarget); }}>
+          <p>El equipo de la tienda usará estos datos para reconocer tu chat y atender tu consulta. Puedes seguir comprando sin compartirlos.</p>
+          <label>Nombre o apodo
+            <input name="name" autoComplete="given-name" required minLength={2} maxLength={80} placeholder="Tu nombre" />
+          </label>
+          <label>Celular o WhatsApp (opcional)
+            <input name="phone" type="tel" autoComplete="tel" maxLength={30} placeholder="Ej. 987 654 321" />
+          </label>
+          {hasContact && <p>Estos datos reemplazarán los anteriores. Si dejas el celular vacío, se quitará de tu ficha.</p>}
+          {contactError && <p role="alert">{contactError}</p>}
+          <button type="submit" disabled={busy}>{loading ? "Guardando…" : hasContact ? "Actualizar mis datos" : "Compartir con la tienda"}</button>
+          <button type="button" disabled={busy} onClick={closeOverlay}>Volver al chat</button>
+        </form>
       </Modal>}
       {overlay === "order" && <Modal title="Mi pedido" variant="sheet" close={closeOverlay}>{order}</Modal>}
       {overlay === "prompts" && <Modal title="Consultas rápidas" variant="sheet" close={closeOverlay}>

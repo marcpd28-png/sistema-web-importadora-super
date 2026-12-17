@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { webIdentity } from "@/lib/web-inbox";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,7 @@ export async function GET(request: Request) {
   });
 
   return Response.json({
+    chatCode: webIdentity(parsed.data.sessionId, "").code,
     messages: rows.reverse().flatMap((row) => [
       { id: `${row.id}:user`, role: "user", text: row.userMessage, createdAt: row.createdAt },
       row.finalReply

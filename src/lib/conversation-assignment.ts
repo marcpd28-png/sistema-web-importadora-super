@@ -23,7 +23,9 @@ export function isAdvisorSupportedChannel(channel: Channel) {
 export function advisorConversationScope(advisorId: string): Prisma.ConversationWhereInput {
   return {
     OR: [
-      { assignedUserId: null },
+      // The shop's history was admin-only. Advisors can read a web thread
+      // only after it has been explicitly assigned to them.
+      { assignedUserId: null, channel: { not: "WEB" } },
       { assignedUserId: advisorId },
     ],
   };

@@ -105,6 +105,9 @@ export function ConversationItem({ conversation, isActive, isSelected = false, o
   const OwnerIcon = botEnabled ? Bot : UserRound;
   const ownerLabel = botEnabled ? "Bot" : conversation.assignedUser?.name || "Sin asignar";
   const needsResponse = conversation.lastMessage?.direction === "INBOUND";
+  const webCode = channel === "WEB" ? contact.name.match(/WEB-[A-F0-9]{10}$/)?.[0] : undefined;
+  const displayName = webCode && contact.name === "Visitante " + webCode
+    ? "Visitante web" : contact.name.replace(/ · WEB-[A-F0-9]{10}$/, "");
 
   return (
     <div className={`conversation-item ${isActive ? "active" : ""} ${isSelected ? "selected" : ""}`}>
@@ -124,7 +127,7 @@ export function ConversationItem({ conversation, isActive, isSelected = false, o
           /* eslint-disable-next-line @next/next/no-img-element */
           <img alt={contact.name} className="conversation-avatar-img" src={contact.avatar} />
         ) : (
-          <DynamicAvatar name={contact.name} />
+            <DynamicAvatar name={displayName} />
         )}
         <div className="conversation-channel-icon">
           <ChannelIcon size={12} />
@@ -133,8 +136,8 @@ export function ConversationItem({ conversation, isActive, isSelected = false, o
 
       <div className="conversation-info">
         <div className="conversation-header">
-          <span className="conversation-name">
-            {contact.name}
+          <span className="conversation-name" title={contact.name}>
+            {displayName}
             {needsResponse ? (
               <span
                 aria-label="Pendiente de respuesta"
@@ -146,7 +149,7 @@ export function ConversationItem({ conversation, isActive, isSelected = false, o
           <span className="conversation-time">{formatConversationTime(lastMessageAt)}</span>
         </div>
 
-        <div className="conversation-phone">{contact.phone || contact.phoneNormalized || "Sin teléfono"}</div>
+        <div className="conversation-phone">{channel === "WEB" ? (webCode || "Chat web") + " · " : ""}{contact.phone || contact.phoneNormalized || "Sin teléfono"}</div>
 
         <div className="conversation-preview">
           <span className="conversation-last-msg">{getPreview(conversation)}</span>

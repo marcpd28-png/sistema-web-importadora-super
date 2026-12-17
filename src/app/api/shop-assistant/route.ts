@@ -4,6 +4,7 @@ import { rememberReply } from "@/lib/web-assistant-context";
 import { getConfiguredMessengerUrl } from "@/lib/messenger-url";
 import { finalizeStoreReply } from "@/lib/store-reply-policy";
 import { createShopAssistantLog } from "@/lib/shop-assistant-log";
+import { webIdentity } from "@/lib/web-inbox";
 
 const schema = z.object({
   message: z.string().trim().min(1).max(1200),
@@ -39,7 +40,9 @@ export async function POST(request: Request) {
       productIds: finalReply.products?.map((product) => product.id),
       replyPayload: { ...finalReply, webState },
     });
-    return Response.json(finalReply, { headers: { "Cache-Control": "no-store" } });
+    const session = input.data.context?.sessionId;
+    return Response.json({ ...finalReply, chatCode: session ? webIdentity(session, "").code : undefined },
+      { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("[WEB_ASSISTANT_ERROR]", error instanceof Error ? error.name : "unknown");
     return Response.json({ error: "No se pudo consultar el catálogo. Vuelve a intentarlo." },

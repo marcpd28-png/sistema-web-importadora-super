@@ -22,6 +22,7 @@ export type ConversationFilters = {
 type AdvisorTarget = { id: string; name: string };
 
 interface Props {
+  showWebFilter?: boolean;
   activeId?: string;
   advisorTargets?: AdvisorTarget[];
   canBulkTransfer?: boolean;
@@ -62,6 +63,7 @@ function getActiveFilter(filters: ConversationFilters) {
 }
 
 export function ConversationList({
+  showWebFilter,
   activeId,
   advisorTargets = [],
   canBulkTransfer = false,
@@ -122,7 +124,8 @@ export function ConversationList({
             <input
               className="messages-search"
               onChange={(event) => onFiltersChange({ search: event.target.value })}
-              placeholder="Buscar cliente"
+              placeholder="Nombre, celular o código"
+              aria-label="Buscar por nombre, celular o código de chat"
               type="search"
               value={filters.search}
             />
@@ -134,10 +137,13 @@ export function ConversationList({
 
         <section className="messages-filter-dock" aria-label="Vistas de conversaciones">
           <div className="messages-filter-dock-heading">
-            <span className="messages-filter-dock-title">
-              <SlidersHorizontal aria-hidden="true" size={14} />
-              Vistas
-            </span>
+            {showWebFilter ? (
+              <button type="button" className={`messages-filter-btn ${filters.channel === "WEB" ? "active" : ""}`}
+                aria-pressed={filters.channel === "WEB"}
+                onClick={() => onFiltersChange({ channel: filters.channel === "WEB" ? "" : "WEB", status: "", unreadOnly: false })}>
+                Chat web {filters.channel === "WEB" && <X size={13} aria-hidden="true" />}
+              </button>
+            ) : <span className="messages-filter-dock-title">{filters.channel === "WEB" ? "Chat web" : "Vistas"}</span>}
             <button
               aria-controls={filtersId}
               aria-expanded={filtersOpen}

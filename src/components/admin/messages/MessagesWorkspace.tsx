@@ -263,6 +263,8 @@ export function MessagesWorkspace({
   }>({ active: false, conversationId: null, lastRenewedAt: 0 });
 
   const activeConversation = conversations.find((conversation) => conversation.id === activeId);
+  const webChat = activeConversation?.channel === "WEB";
+  const historyOnly = readOnly || webChat;
   const confirmRead = useCallback(async (id: string) => {
     if (document.visibilityState !== "visible") return;
     const response = await fetch(`/api/admin/conversations/${id}`, {
@@ -602,7 +604,8 @@ export function MessagesWorkspace({
 
   const handleSelectConversation = async (id: string) => {
     if (assignmentBusy || id === activeId) return;
-    if (!readOnly && !viewer.isMessagingOwner && !(await claimConversation(id))) return;
+    const webHistory = conversations.find(item => item.id === id)?.channel === "WEB";
+    if (!readOnly && !webHistory && !viewer.isMessagingOwner && !(await claimConversation(id))) return;
 
     setActiveId(id);
     setReplyTo(null);
@@ -839,6 +842,7 @@ export function MessagesWorkspace({
         </div>
       ) : null}
       <ConversationList
+        showWebFilter={!initialChannel}
         activeId={activeId}
         advisorTargets={advisorTargets}
         canBulkTransfer={viewer.isMessagingOwner || !readOnly}
@@ -867,7 +871,7 @@ export function MessagesWorkspace({
               assignmentBusy={assignmentBusy}
               canManageBot={canManageBot}
               conversation={activeConversation}
-              readOnly={readOnly}
+              readOnly={historyOnly}
               onBack={handleBackToConversations}
               onCloseConversation={handleCloseConversation}
               onTakeConversation={handleTakeConversation}
@@ -893,8 +897,8 @@ export function MessagesWorkspace({
                     message={message}
                     teach={viewer.isMessagingOwner && activeConversation.channel==="TELEGRAM" && message.direction==="OUTBOUND" && !!message.content && message.status!=="deleted"
                       ? {channel:"telegram",question:activeMessages.slice(0,index).findLast(t=>t.senderType==="CUSTOMER"&& !!t.content)?.content??"", reply:message.content} : undefined}
-                    onReply={readOnly ? undefined : (message) => setReplyTo(createMessageReply(message))}
-                    onRetry={readOnly ? undefined : (failed) => {
+                    onReply={historyOnly ? undefined : (message) => setReplyTo(createMessageReply(message))}
+                    onRetry={historyOnly ? undefined : (failed) => {
                       void handleSendMessage(failed.content, failed.mediaUrl ?? undefined, failed.messageType, readMessageReply(failed.metadata))
                         .catch((error: Error) => setWorkspaceError(error.message));
                     }}
@@ -922,9 +926,9 @@ export function MessagesWorkspace({
                   : 'Telegram: espera un nuevo mensaje del cliente para responder; la ventana de 24 horas terminó.'}
               </p>
             ) : null}
-            {readOnly ? (
+            {historyOnly ? (
               <p className="messages-channel-notice" role="status">
-                Esta conversación solo está disponible para consulta.
+                {webChat ? "Historial del chat web · Solo lectura. Los datos que comparte el visitante están sin verificar." : "Esta conversación solo está disponible para consulta."}
               </p>
             ) : (
               <MessageInput
@@ -945,8 +949,8 @@ export function MessagesWorkspace({
         <div className="messages-main messages-empty-main">
           <div className="empty-state">
             <MessageCircle size={64} />
-            <h2>Centro de Mensajes</h2>
-            <p>Selecciona una conversación para comenzar a chatear</p>
+            <h2>{filters.channel === "WEB" ? "Chats de la tienda" : "Centro de Mensajes"}</h2>
+            <p>{filters.channel === "WEB" ? "Selecciona un chat para ver el historial, los productos y las cotizaciones." : "Selecciona una conversación para ver sus mensajes."}</p>
           </div>
         </div>
       )}

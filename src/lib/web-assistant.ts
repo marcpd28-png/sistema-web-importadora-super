@@ -41,7 +41,8 @@ const defaults: Dependencies = {
 export async function readWebTurns(sessionId?: string): Promise<StoredTurn[]> {
   if (!sessionId) return [];
   const rows = await prisma.shopAssistantLog.findMany({
-    where: { sessionId }, select: { userMessage: true, finalReply: true, replyPayload: true },
+    where: { sessionId, OR: [{ intent: null }, { intent: { not: "web-contact" } }] },
+    select: { userMessage: true, finalReply: true, replyPayload: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 12,
   });
   return rows.reverse();
