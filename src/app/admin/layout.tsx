@@ -1,3 +1,4 @@
+import { UnreadCountsProvider } from "@/components/admin/messages/use-unread-counts";
 import type { Metadata } from "next";
 import { ShieldCheck } from "lucide-react";
 import { canManageMessaging, requireAdmin } from "@/lib/auth";
@@ -36,39 +37,41 @@ export default async function AdminLayout({
   const badges = await getAdminNavBadges();
 
   return (
-    <main className="admin-shell">
-      <a className="admin-skip-link" href="#admin-main-content">
-        Ir al contenido principal
-      </a>
-      <AdminSidebar canAccessMessaging={canAccessMessaging}>
-          <div className="admin-sidebar-brand">
-            <div className="brand-logo-container">
-              <BrandLogo href="/admin" priority size="sm" />
-            </div>
-            <div className="admin-sidebar-controls">
-              <SidebarToggle />
-              <div className="admin-sidebar-utilities">
-                <DarkModeToggle />
-                <LogoutButton />
+    <UnreadCountsProvider key={session.userId} enabled={canAccessMessaging}>
+      <main className="admin-shell">
+        <a className="admin-skip-link" href="#admin-main-content">
+          Ir al contenido principal
+        </a>
+        <AdminSidebar canAccessMessaging={canAccessMessaging}>
+            <div className="admin-sidebar-brand">
+              <div className="brand-logo-container">
+                <BrandLogo href="/admin" priority size="sm" />
+              </div>
+              <div className="admin-sidebar-controls">
+                <SidebarToggle />
+                <div className="admin-sidebar-utilities">
+                  <DarkModeToggle />
+                  <LogoutButton />
+                </div>
               </div>
             </div>
-          </div>
-          <div className="admin-profile-card">
-            <span className="admin-profile-badge">
-              <ShieldCheck size={18} />
-            </span>
-            <div className="admin-profile-body">
-              <div className="stack-xs">
-                <p className="eyebrow">Control center</p>
-                <h2>{session.name}</h2>
+            <div className="admin-profile-card">
+              <span className="admin-profile-badge">
+                <ShieldCheck size={18} />
+              </span>
+              <div className="admin-profile-body">
+                <div className="stack-xs">
+                  <p className="eyebrow">Control center</p>
+                  <h2>{session.name}</h2>
+                </div>
               </div>
             </div>
-          </div>
 
-          <AdminNav badges={badges} canAccessMessaging={canAccessMessaging} />
-      </AdminSidebar>
+            <AdminNav badges={badges} canAccessMessaging={canAccessMessaging} />
+        </AdminSidebar>
 
-      <section className="admin-content" id="admin-main-content" tabIndex={-1}>{children}</section>
-    </main>
+        <section className="admin-content" id="admin-main-content" tabIndex={-1}>{children}</section>
+      </main>
+    </UnreadCountsProvider>
   );
 }

@@ -3,6 +3,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { Activity, Bot, CheckCircle2, CirclePause, Clock3, MessageCircleMore, TriangleAlert, XCircle } from "lucide-react";
 import { prisma } from "@/lib/prisma";
+import { messageChannelLabel } from "@/lib/message-channel-label";
 import { getSuperBotOperationsSummary } from "@/lib/super-bot-telemetry";
 
 export const dynamic = "force-dynamic";
@@ -96,7 +97,7 @@ export default async function ActividadPage() {
                       </time>
                     </div>
                     <p style={{ margin: "6px 0 0", color: "var(--text-muted)", fontSize: 13 }}>
-                      Canal: {event.channel} · {event.intent ? `Intención: ${event.intent}` : "Sin intención catalogada"} · {event.productsCount} producto{event.productsCount === 1 ? "" : "s"}
+                      Canal: {messageChannelLabel(event.channel)} · {event.intent ? `Intención: ${event.intent}` : "Sin intención catalogada"} · {event.productsCount} producto{event.productsCount === 1 ? "" : "s"}
                       {event.latencyMs !== null ? ` · ${event.latencyMs} ms` : ""}
                     </p>
                     {event.conversationRef && <p style={{ margin: "5px 0 0", color: "var(--text-muted)", fontSize: 12 }}>Referencia de conversación: {event.conversationRef.slice(0, 12)}</p>}
@@ -130,7 +131,7 @@ export default async function ActividadPage() {
                     <strong>{message.conversation.contact.name}</strong>
                     <time style={{ color: "var(--text-muted)", fontSize: 12 }} dateTime={message.createdAt.toISOString()}>{format(message.createdAt, "dd MMM, HH:mm:ss", { locale: es })}</time>
                   </div>
-                  <p style={{ margin: "6px 0 0", color: "var(--text-muted)", fontSize: 12 }}>Canal: {message.conversation.channel}</p>
+                  <p style={{ margin: "6px 0 0", color: "var(--text-muted)", fontSize: 12 }}>Canal: {messageChannelLabel(message.conversation.channel)}</p>
                   <p style={{ margin: "7px 0 0", whiteSpace: "pre-wrap" }}>{message.content || "Respuesta con archivo adjunto"}</p>
                 </div>
               </article>

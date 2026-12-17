@@ -1,11 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 export const unreadChanged = "messaging:unread-changed";
 
-export function useUnreadCounts(enabled = true) {
-  const [counts, setCounts] = useState({ total: 0, whatsapp: 0, corrections: 0 });
+const emptyCounts = { total: 0, whatsapp: 0, web: 0, corrections: 0 };
+const UnreadCounts = createContext(emptyCounts);
+
+export function useUnreadCounts() {
+  return useContext(UnreadCounts);
+}
+
+// The panel menu and its channel switcher share a single refresh cycle.
+export function UnreadCountsProvider({ children, enabled = true }: { children: ReactNode; enabled?: boolean }) {
+  const [counts, setCounts] = useState(emptyCounts);
   useEffect(() => {
     if (!enabled) return;
     let controller: AbortController | undefined;
@@ -34,5 +42,5 @@ export function useUnreadCounts(enabled = true) {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [enabled]);
-  return counts;
+  return <UnreadCounts.Provider value={enabled ? counts : emptyCounts}>{children}</UnreadCounts.Provider>;
 }

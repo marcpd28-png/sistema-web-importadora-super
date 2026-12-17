@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 import { getAdminViewportBounds } from "@/lib/admin-viewport";
 import { useAdminMobile } from "./use-admin-mobile";
 import { useUnreadCounts } from "./messages/use-unread-counts";
+import { messageChannelLinks } from "./messages/channel-navigation";
 
 type AdminNavLink = {
   href?: string;
@@ -39,7 +40,7 @@ type AdminNavLink = {
   icon: typeof ChartNoAxesCombined;
   kind?: "link" | "action";
   badgeKey?: keyof AdminNavBadges;
-  unreadKey?: "total" | "whatsapp" | "corrections";
+  unreadKey?: keyof ReturnType<typeof useUnreadCounts>;
   requiresMessagingAccess?: boolean;
   exact?: boolean;
 };
@@ -83,8 +84,7 @@ const sections: AdminNavSection[] = [
     title: "Clientes y Atención",
     links: [
       { href: "/admin/users", label: "Usuarios", icon: UsersRound },
-      { href: "/admin/mensajes/whatsapp", label: "WhatsApp", icon: MessageCircle, unreadKey: "whatsapp", requiresMessagingAccess: true },
-      { href: "/admin/mensajes/messenger", label: "Messenger", icon: MessageCircle, requiresMessagingAccess: true },
+      ...messageChannelLinks("admin").map(channel => ({ ...channel, requiresMessagingAccess: true })),
       { href: "/admin/mensajes", label: "Centro Mensajes", icon: MessageCircle, unreadKey: "total", requiresMessagingAccess: true, exact: true },
       { href: "/admin/mensajes/correcciones", label: "Correcciones", icon: ListChecks, unreadKey: "corrections", requiresMessagingAccess: true },
       { href: "/admin/opiniones", label: "Opiniones", icon: MessageSquareHeart },
@@ -109,7 +109,7 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
   const pathname = usePathname();
   const router = useRouter();
   const mobile = useAdminMobile();
-  const unread = useUnreadCounts(canAccessMessaging);
+  const unread = useUnreadCounts();
   const [search, setSearch] = useState("");
   const [mobileSection, setMobileSection] = useState<string | null>(null);
   const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();

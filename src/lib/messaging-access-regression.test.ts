@@ -126,13 +126,35 @@ test("la interfaz reserva el centro de mensajes para perfiles con acceso adminis
   assert.match(mobileDock, /requiresMessagingAccess/);
 });
 
+test("los dos paneles ofrecen los mismos cuatro canales con una bandeja web propia", async () => {
+  const { messageChannelLinks } = await import("../components/admin/messages/channel-navigation");
+  for (const panel of ["admin", "asesor"] as const) {
+    const channels = messageChannelLinks(panel);
+    assert.deepEqual(channels.map(({ label, href, unreadKey }) => [label, href, unreadKey]), [
+      ["WhatsApp", `/${panel}/mensajes/whatsapp`, "whatsapp"],
+      ["Chat Web", `/${panel}/mensajes/web`, "web"],
+      ["Messenger", `/${panel}/mensajes/messenger`, undefined],
+      ["TikTok", `/${panel}/mensajes/tiktok`, undefined],
+    ]);
+    for (const { href } of channels) assert.ok(existsSync(new URL(`../app${href}/page.tsx`, import.meta.url)), href);
+    const webPage = readFileSync(new URL(`../app/${panel}/mensajes/web/page.tsx`, import.meta.url), "utf8");
+    assert.match(webPage, /initialChannel="WEB"/);
+    assert.match(webPage, panel === "admin" ? /requireMessagingOwner\(\)/ : /requireAdvisor\(\)/);
+  }
+  const assistant = readFileSync(new URL("../app/admin/mensajes/asistente/page.tsx", import.meta.url), "utf8");
+  assert.match(assistant, /redirect\("\/admin\/mensajes\/web"\)/);
+});
+
 test("WhatsApp oficial sustituye a Telegram en los menús y conserva el control de acceso", () => {
   for (const file of ["../components/admin/admin-nav.tsx", "../components/admin/messages/layout/MessagesSidebar.tsx",
-    "../components/admin/admin-sidebar.tsx", "../components/advisor/advisor-message-channel-nav.tsx"]) {
+    "../components/advisor/advisor-message-channel-nav.tsx"]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
-    assert.match(source, /\/mensajes\/whatsapp/);
-    assert.doesNotMatch(source, /Telegram/);
+    assert.match(source, /messageChannelLinks\("(admin|asesor)"\)/);
+    assert.doesNotMatch(source, /telegram/i);
   }
+  const dock = readFileSync(new URL("../components/admin/admin-sidebar.tsx", import.meta.url), "utf8");
+  assert.match(dock, /\/mensajes\/whatsapp/);
+  assert.doesNotMatch(dock, /telegram/i);
   const legacy = readFileSync(new URL("../app/admin/mensajes/telegram/page.tsx", import.meta.url), "utf8");
   assert.match(legacy, /redirect\("\/admin\/mensajes\/whatsapp"\)/);
   for (const file of ["../app/admin/mensajes/whatsapp/page.tsx", "../app/asesor/mensajes/page.tsx"]) {

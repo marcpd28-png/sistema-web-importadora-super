@@ -4,6 +4,7 @@ import { getAssignableAdvisors } from "@/lib/messages-service";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
+export const metadata = { title: "Chat Web" };
 
 export default async function AdvisorWebInboxPage() {
   const session = await requireAdvisor();
@@ -14,7 +15,7 @@ export default async function AdvisorWebInboxPage() {
       <header className="messages-page-header">
         <div>
           <p className="eyebrow">Atención comercial</p>
-          <h1>Chat web</h1>
+          <h1>Chat Web</h1>
           <p>Solicitudes de la tienda y conversaciones asignadas a ti.</p>
         </div>
         <span className="messages-live-indicator"><i aria-hidden="true" />Actualización activa</span>

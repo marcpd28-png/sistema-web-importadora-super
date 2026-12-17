@@ -22,5 +22,6 @@ export async function GET() {
     corrections,
     total: rows.reduce((sum, row) => sum + (row._sum.unreadCount ?? 0), 0),
     whatsapp: rows.find(row => row.channel === "WHATSAPP")?._sum.unreadCount ?? 0,
+    web: rows.find(row => row.channel === "WEB")?._sum.unreadCount ?? 0,
   }, { headers: { "Cache-Control": "private, no-store" } });
 }

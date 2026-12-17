@@ -19,7 +19,7 @@ export function AdvisorNav() {
     <nav aria-label="Navegación de asesor" className={styles.nav}>
       {links.map(({ href, label, icon: Icon }) => {
         const active = pathname === href || pathname.startsWith(`${href}/`);
-        const count = href === "/asesor/mensajes" ? unread.total : href === "/asesor/mensajes/whatsapp" ? unread.whatsapp : 0;
+        const count = href === "/asesor/mensajes" ? unread.total : 0;
         return (
           <Link aria-current={active ? "page" : undefined} className={styles.link} data-active={active} href={href} key={href}>
             <span className={styles.icon}><Icon aria-hidden="true" size={20} /></span>

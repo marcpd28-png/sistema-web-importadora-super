@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import type { Conversation } from "@/types/messages";
+import { messageChannelLabel } from "@/lib/message-channel-label";
 import { ProductContextCard } from "./ProductContextCard";
 
 interface Props {
@@ -8,17 +9,10 @@ interface Props {
 
 export function CustomerPanel({ conversation }: Props) {
   const { contact, channel, status, assignedUser, productContext } = conversation;
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(() =>
+    typeof window === "undefined" ? "" : localStorage.getItem(`customer_note_${contact.id}`) ?? ""
+  );
   const [isSaving, setIsSaving] = useState(false);
-
-  useEffect(() => {
-    const savedNote = localStorage.getItem(`customer_note_${contact.id}`);
-    if (savedNote) {
-      setNote(savedNote);
-    } else {
-      setNote("");
-    }
-  }, [contact.id]);
 
   const handleSaveNote = () => {
     setIsSaving(true);
@@ -41,7 +35,7 @@ export function CustomerPanel({ conversation }: Props) {
         </div>
         <div className="info-row">
           <span className="info-label">Canal:</span>
-          <span className="info-value" style={{ textTransform: 'capitalize' }}>{channel.toLowerCase()}</span>
+          <span className="info-value">{messageChannelLabel(channel)}</span>
         </div>
         <div className="info-row">
           <span className="info-label">Estado:</span>

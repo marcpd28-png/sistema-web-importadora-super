@@ -978,13 +978,13 @@ export function MessagesWorkspace({
             )}
           </div>
 
-          <CustomerPanel conversation={activeConversation} />
+          <CustomerPanel key={activeConversation.contact.id} conversation={activeConversation} />
         </>
       ) : (
         <div className="messages-main messages-empty-main">
           <div className="empty-state">
             <MessageCircle size={64} />
-            <h2>{filters.channel === "WEB" ? "Chats de la tienda" : filters.channel === "WHATSAPP" ? "WhatsApp oficial" : "Centro de Mensajes"}</h2>
+            <h2>{filters.channel === "WEB" ? "Chat Web" : filters.channel === "WHATSAPP" ? "WhatsApp oficial" : "Centro de Mensajes"}</h2>
             <p>{filters.channel === "WEB" ? "Selecciona una conversación y pulsa «Tomar chat» para responder desde aquí." : "Selecciona una conversación para ver sus mensajes."}</p>
           </div>
         </div>

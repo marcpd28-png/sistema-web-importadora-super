@@ -141,9 +141,9 @@ export function ConversationList({
               <button type="button" className={`messages-filter-btn ${filters.channel === "WEB" ? "active" : ""}`}
                 aria-pressed={filters.channel === "WEB"}
                 onClick={() => onFiltersChange({ channel: filters.channel === "WEB" ? "" : "WEB", status: "", unreadOnly: false })}>
-                Chat web {filters.channel === "WEB" && <X size={13} aria-hidden="true" />}
+                Chat Web {filters.channel === "WEB" && <X size={13} aria-hidden="true" />}
               </button>
-            ) : <span className="messages-filter-dock-title">{filters.channel === "WEB" ? "Chat web" : filters.channel === "WHATSAPP" ? "WhatsApp oficial" : "Vistas"}</span>}
+            ) : <span className="messages-filter-dock-title">{filters.channel === "WEB" ? "Chat Web" : filters.channel === "WHATSAPP" ? "WhatsApp oficial" : "Vistas"}</span>}
             <button
               aria-controls={filtersId}
               aria-expanded={filtersOpen}

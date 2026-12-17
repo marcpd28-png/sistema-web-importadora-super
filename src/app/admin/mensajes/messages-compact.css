@@ -138,6 +138,28 @@
   .messages-date-row { flex-direction: row; }
   .messages-app-navigation { flex-direction: row; padding: 6px; }
   .messages-app-navigation-title { display: none; }
+  .messages-app-sidebar-nav { gap: 2px; }
+  .messages-app-sidebar-link {
+    position: relative;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    min-width: 58px;
+    padding: 5px 6px;
+    white-space: nowrap;
+  }
+  .messages-app-sidebar-link span { font-size: 12px; }
+  .messages-app-sidebar-link .admin-nav-badge {
+    position: absolute;
+    top: 1px;
+    right: 2px;
+    display: inline-flex;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 10px;
+    box-shadow: none;
+  }
   .chat-header { padding: 8px; }
   .chat-input-container { padding: 8px; }
 }
