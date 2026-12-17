@@ -1024,6 +1024,16 @@ model Conversation {
   @@index([assignedUserId])
 }
 
+/// Final WhatsApp service usage. A provider message can have many delivery receipts.
+model WhatsAppDelivery {
+  id          String   @id
+  sender      String   @db.VarChar(20)
+  deliveredAt DateTime
+  pricing     String   @db.VarChar(16)
+
+  @@index([sender, deliveredAt])
+}
+
 model TelegramInboxEvent {
   id        String   @id @db.VarChar(120)
   createdAt DateTime @default(now())

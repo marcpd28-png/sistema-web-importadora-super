@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { prisma } from "./prisma";
+import { whatsAppUsage } from "./ycloud-usage";
 import { POST } from "../app/api/webhook/ycloud/route";
 import {
   claimConversation, getConversations, getConversationsSchema,
@@ -29,12 +30,15 @@ test("YCloud en PostgreSQL temporal, permisos, ecos, multimedia, reintentos y ve
   process.env.YCLOUD_WEBHOOK_SECRET = secret;
   process.env.YCLOUD_WHATSAPP_FROM = sender;
   process.env.YCLOUD_API_KEY = "test-only";
+  await prisma.whatsAppDelivery.deleteMany({ where: { sender } });
+  process.env.YCLOUD_SERVICE_BASELINE = "";
   const uid = randomUUID();
   const fetchOriginal = global.fetch;
   const ids: string[] = [];
   const customers = [customer, "+15550003333"];
   t.after(async () => {
     global.fetch = fetchOriginal;
+    await prisma.whatsAppDelivery.deleteMany({ where: { sender } });
     await prisma.chatContact.deleteMany({ where: { channel: "WHATSAPP", externalId: { in: customers } } });
     await prisma.user.deleteMany({ where: { id: { in: ids } } });
     await prisma.$disconnect();
@@ -65,7 +69,7 @@ test("YCloud en PostgreSQL temporal, permisos, ecos, multimedia, reintentos y ve
   assert.ok(!(await list(b)).items.some(c => c.id === id));
   const outbound = (status: string, ref?: string) => webhook({ type: "whatsapp.message.updated",
     whatsappMessage: { from: sender, to: customer, type: "text", text: { body: "Respuesta" },
-      status, id: ref ? "local" : "console", wamid: ref ? "wamid.out" : "wamid.remote", externalId: ref } });
+      status, pricingCategory: "service", pricingType: "free_customer_service", id: ref ? "local" : "console", wamid: ref ? "wamid.out" : "wamid.remote", externalId: ref } });
   let calls = 0;
   global.fetch = async (url, options) => {
     calls++;
@@ -84,7 +88,9 @@ test("YCloud en PostgreSQL temporal, permisos, ecos, multimedia, reintentos y ve
   assert.equal((await send(a)).status, "read");
   await outbound("delivered");
   await outbound("sent");
-  assert.equal((await prisma.chatMessage.findUniqueOrThrow({ where: { externalMessageId: "wamid.remote" } })).status, "delivered");
+  await outbound("read");
+  assert.equal((await whatsAppUsage())?.remaining, 998);
+  assert.equal((await prisma.chatMessage.findUniqueOrThrow({ where: { externalMessageId: "wamid.remote" } })).status, "read");
   assert.equal(await prisma.chatMessage.count({ where: { conversationId: id } }), 3);
   await transferConversation(id, b, { id: a, isMessagingOwner: false });
   await assert.rejects(send(a));

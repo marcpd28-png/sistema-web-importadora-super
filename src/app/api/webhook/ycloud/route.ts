@@ -1,5 +1,7 @@
 import { decodeYCloudEvent, record, saveYCloudEvent, verifyYCloudSignature } from "@/lib/ycloud-events";
 
+import { saveServiceReceipt } from "@/lib/ycloud-usage";
+
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
@@ -37,8 +39,10 @@ export async function POST(request: Request) {
     return Response.json({ error: "Evento inválido" }, { status: 400 });
   }
   const event = decodeYCloudEvent(payload, from);
-  if (!event) return Response.json({ received: true, processed: false });
   try {
+    // YCloud may send a price-only receipt without a contact or a message body.
+    const counted = await saveServiceReceipt(payload, from);
+    if (!event) return Response.json({ received: true, processed: counted });
     const result = await saveYCloudEvent(event);
     return Response.json({ received: true, processed: true, ...result });
   } catch (error) {

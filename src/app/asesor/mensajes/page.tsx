@@ -1,3 +1,4 @@
+import { WhatsAppUsage } from "@/components/admin/messages/WhatsAppUsage";
 import { MessagesWorkspace } from "@/components/admin/messages/MessagesWorkspace";
 import { canUseMessageCenter, requireAdvisor } from "@/lib/auth";
 import { getAssignableAdvisors } from "@/lib/messages-service";
@@ -12,14 +13,7 @@ export default async function AdvisorInboxPage() {
 
   return (
     <div className="messages-inbox-page">
-      <header className="messages-page-header">
-        <div>
-          <p className="eyebrow">Atención comercial</p>
-          <h1>WhatsApp</h1>
-          <p>Mensajes del número oficial de Super Importaciones.</p>
-        </div>
-        <span className="messages-live-indicator"><i aria-hidden="true" />Actualización activa</span>
-      </header>
+      <WhatsAppUsage />
       <div className="messages-inbox-workspace"><MessagesWorkspace
         initialChannel="WHATSAPP"
         conversationApiBase="/api/asesor/mensajes/whatsapp/conversations"
