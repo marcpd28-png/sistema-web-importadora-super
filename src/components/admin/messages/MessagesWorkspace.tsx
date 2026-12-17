@@ -270,6 +270,7 @@ export function MessagesWorkspace({
   const webChat = activeConversation?.channel === "WEB";
   const historyOnly = readOnly || webChat;
   const whatsapp = activeConversation?.channel === "WHATSAPP";
+  const lastTurn = activeMessages.at(-1);
   const whatsappExpired = whatsapp && (!activeConversation.whatsappLastInboundAt ||
     clockNow - new Date(activeConversation.whatsappLastInboundAt).getTime() >= 86_400_000);
   const confirmRead = useCallback(async (id: string) => {
@@ -957,6 +958,11 @@ export function MessagesWorkspace({
             ) : (
               <MessageInput
                 key={activeId}
+                whatsappDraft={whatsapp && !whatsappExpired && lastTurn?.conversationId === activeConversation.id
+                  && lastTurn.direction === "INBOUND" && lastTurn.senderType === "CUSTOMER"
+                  && lastTurn.messageType === "TEXT" && lastTurn.status !== "deleted"
+                  && (viewer.isMessagingOwner || activeConversation.assignedUserId === viewer.id)
+                  ? { conversationId: activeConversation.id, messageId: lastTurn.id } : undefined}
                 maxLength={whatsapp ? 4096 : undefined}
                 disabled={assignmentBusy || whatsappExpired || (activeConversation.channel === "TELEGRAM" && (!activeConversation.telegramLastInboundAt || clockNow - new Date(activeConversation.telegramLastInboundAt).getTime() >= 86400000))}
                 onDraftActivity={handleDraftActivity}

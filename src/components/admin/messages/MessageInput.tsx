@@ -3,8 +3,10 @@ import type { KeyboardEvent, ChangeEvent, ClipboardEvent } from "react";
 import { Paperclip, Send, Loader2, X } from "lucide-react";
 import type { MessageReply } from "@/lib/message-reply";
 import { AudioRecorder } from "./AudioRecorder";
+import { WhatsAppDraft } from "./WhatsAppDraft";
 
 interface Props {
+  whatsappDraft?: { conversationId: string; messageId: string };
   initialDraft?: string;
   onDraftChange?: (text: string) => void;
   initialAttachment?: File | null;
@@ -27,7 +29,7 @@ interface Props {
   releaseDraftOnSend?: boolean;
 }
 
-export function MessageInput({ initialDraft = "", onDraftChange, initialAttachment = null, onAttachmentChange, onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
+export function MessageInput({ whatsappDraft, initialDraft = "", onDraftChange, initialAttachment = null, onAttachmentChange, onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const draftActivityRef = useRef(onDraftActivity);
   useEffect(() => { if (replyTo) textareaRef.current?.focus(); }, [replyTo]);
@@ -188,6 +190,14 @@ export function MessageInput({ initialDraft = "", onDraftChange, initialAttachme
 
   return (
     <div className="chat-input-container">
+      {whatsappDraft && !message && !attachment && !disabled && !isUploading && !isRecording
+        && (!replyTo || replyTo.id === whatsappDraft.messageId) && (
+        <WhatsAppDraft key={whatsappDraft.messageId} {...whatsappDraft} onUse={text => {
+          setMessage(text);
+          onDraftChange?.(text);
+          textareaRef.current?.focus();
+        }} />
+      )}
       {replyTo ? <div className="chat-reply-preview" role="status"><div className="message-quoted-reply"><strong>Respondiendo al cliente</strong><span>{replyTo.content}</span></div><button type="button" className="icon-btn" aria-label="Cancelar respuesta" onClick={onCancelReply}><X size={18} /></button></div> : null}
       {attachment ? (
         <div className="chat-input-attachment" role="group" aria-label="Archivo listo para enviar">

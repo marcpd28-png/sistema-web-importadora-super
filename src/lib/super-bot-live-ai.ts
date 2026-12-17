@@ -50,6 +50,8 @@ export type SuperBotLiveRecentMessage = {
 
 export type SuperBotLiveReplyInput = {
   message: string;
+  /** Adviser drafts go into a plain-text composer with no automatic attachments. */
+  textOnlyDraft?: boolean;
   recentMessages?: SuperBotLiveRecentMessage[];
   /** Trusted channel state. The model never decides whether to introduce itself. */
   isFirstContact?: boolean;
@@ -185,7 +187,7 @@ function withControlledGreeting(text: string, isFirstContact: boolean | undefine
   return `¡Hola! Soy Super Bot de Importaciones Super. ${text}`.slice(0, 360);
 }
 
-function buildInstructions() {
+function buildInstructions(textOnlyDraft = false) {
   return [
     "Eres el redactor de respuestas de atención para Importaciones Super.",
     "Devuelve solamente el JSON solicitado.",
@@ -195,7 +197,9 @@ function buildInstructions() {
     "Usa exclusivamente verifiedStoreFacts como fuente comercial.",
     "Antes de recomendar o cotizar, distingue el tipo o uso del producto. Si verifiedStoreFacts requiere aclaración, conserva una sola pregunta breve y sus opciones verificadas; nunca selecciones un producto ni inventes tipos. Si el mensaje, el historial o el producto verificado ya resuelven ese dato, responde sin volver a preguntarlo. Diferencias de tamaño, color o modelo dentro del mismo uso no requieren preguntar otra vez el tipo.",
     "No inventes, confirmes ni cambies productos, precios, stock, especificaciones, descuentos, políticas, pedidos, pagos, enlaces, archivos o documentos.",
-    "No incluyas URL, nombre de archivo ni enlace en text. Los enlaces, las imágenes y el PDF se adjuntan únicamente por el servidor.",
+    textOnlyDraft
+      ? "Prepara un borrador de WhatsApp para una asesora. Solo se enviará el texto. No prometas adjuntos, enlaces ni tarjetas. Responde con el nombre, modelo y precio verificado cuando corresponda. Si faltan datos, pide una sola aclaración. No incluyas URL."
+      : "No incluyas URL, nombre de archivo ni enlace en text. Los enlaces, las imágenes y el PDF se adjuntan únicamente por el servidor.",
     "Si hay productos verificados, productCodes debe contener los códigos exactos de las tarjetas recibidas; si no hay productos, debe ser una lista vacía.",
     "Cuando falte un dato, dilo de forma breve o deriva a un asesor; no completes datos por intuición.",
   ].join(" ");
@@ -235,7 +239,7 @@ export async function composeLiveSuperBotReply(
       body: JSON.stringify({
         model,
         ...superBotResponseOptions,
-        instructions: buildInstructions(),
+        instructions: buildInstructions(input.textOnlyDraft),
         input: buildPrompt(input),
         text: {
           format: {
