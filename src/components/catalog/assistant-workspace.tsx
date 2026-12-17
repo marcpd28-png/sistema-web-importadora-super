@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-assistant-types";
+import { AssistantCatalog } from "./assistant-catalog";
 import { useWebChat } from "./use-web-chat";
 import { webSession } from "@/lib/web-assistant-session";
 import { webPrompts } from "@/lib/web-assistant-shortcuts";
@@ -25,7 +26,7 @@ type ChatMessage = ShopAssistantReply & {
   status?: "pending" | "failed";
 };
 type AssistantWorkspaceProps = { businessName: string; currencySymbol: string };
-type Overlay = "order" | "menu" | "prompts" | "contact" | ShopAssistantProductCard;
+type Overlay = "catalog" | "order" | "menu" | "prompts" | "contact" | ShopAssistantProductCard;
 
 const promptIcons = [BookOpen, Truck, Headset];
 const messageTime = new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -267,6 +268,9 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
   const [delivery, setDelivery] = useState<"pickup" | "delivery">("pickup");
   const [shared, setShared] = useState(false);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const [lastReadAgent, setLastReadAgent] = useState<string>();
+  const lastAgent = timeline.findLast(item => item.agent)?.id;
+  function openCatalog() { setLastReadAgent(lastAgent); setOverlay("catalog"); }
   const active = useRef<AbortController | null>(null);
   const chatBody = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLElement>(null);
@@ -446,7 +450,11 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
       {webPrompts.map((prompt, index) => {
         const Icon = promptIcons[index];
         return (
-          <button key={prompt} type="button" disabled={busy} onClick={() => { setOverlay(null); void send(prompt); }}>
+          <button key={prompt} type="button" disabled={busy} onClick={() => {
+            if (index === 0) openCatalog();
+            else setOverlay(null);
+            void send(prompt);
+          }}>
             <Icon size={19} /> {prompt}
           </button>
         );
@@ -461,7 +469,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
         <div className={styles.empty}>
           <Package size={36} />
           <strong>Tu pedido está vacío</strong>
-          <p>Agrega productos desde la conversación para verlos aquí.</p>
+          <button type="button" onClick={openCatalog}><BookOpen size={18} /> Comprar por categoría</button>
         </div>
       ) : <>
         {items.map(item => (
@@ -514,11 +522,14 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
     <main className={styles.page} ref={page}>
       <section className={styles.chat} aria-label="Conversación con el asistente">
         <header className={styles.topbar}>
-          <Link href="/" className={styles.back} aria-label="Volver a la tienda"><ArrowLeft size={24} /><span className={styles.avatar} /></Link>
-          <div className={styles.identity}>
-            <h1>{businessName}</h1>
-            <span role="status">{label || (loading ? "escribiendo…" : chatCode ? "Chat " + chatCode : "Asistente virtual")}</span>
-          </div>
+          <Link href="/" className={styles.back} aria-label="Volver a la tienda"><ArrowLeft size={24} /></Link>
+          <button className={styles.brand} type="button" aria-label={businessName + " · Abrir catálogo"} onClick={openCatalog}>
+            <span className={styles.avatar} />
+            <span className={styles.identity}>
+              <strong>{businessName}</strong>
+              <span role="status">{label || (loading ? "escribiendo…" : chatCode ? "Chat " + chatCode : "Asistente virtual")}</span>
+            </span>
+          </button>
           <button type="button" className={styles.cart} onClick={() => setOverlay("order")} aria-label={`Mi pedido, ${count} ${count === 1 ? "unidad" : "unidades"}`}>
             <ShoppingCart size={23} />
             {count > 0 && <b>{count}</b>}
@@ -541,6 +552,9 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
               {message.meta?.intent === "web-contact" && i === timeline.length - 1 && !label && promptButtons}
               {message.role === "assistant" && message.quickActions?.some(action => action.href.startsWith("https://")) && (
                 <div className={styles.prompts}>
+                  {message.meta?.intent === "web-catalog" && <button type="button" onClick={openCatalog}>
+                    <ShoppingCart size={18} /> Comprar por categoría
+                  </button>}
                   {message.quickActions.filter(action => action.href.startsWith("https://")).map(action => (
                     <a key={action.href} href={action.href} target="_blank" rel="noreferrer">
                       <ArrowUpRight size={19} /> {action.label}
@@ -565,7 +579,12 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
 
       <aside className={styles.sidebar}>{overlay !== "order" && order}</aside>
 
+      <AssistantCatalog key={sessionId} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
+        newReply={lastAgent !== lastReadAgent}
+        finish={() => { setShared(false); setOverlay("order"); }} />
+
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
+        <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
         <button type="button" onClick={reset} disabled={!sessionId}><RotateCcw size={19} /> Nueva consulta</button>
         <Link href="/"><Store size={19} /> Ir a la tienda</Link>

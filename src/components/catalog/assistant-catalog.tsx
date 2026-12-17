@@ -1,0 +1,244 @@
+"use client";
+
+import Image from "next/image";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Check, ChevronRight, MessageCircle, Minus, Package, Plus, Search, ShoppingBag, ShoppingCart, X } from "lucide-react";
+import type { CatalogProduct } from "@/lib/store-types";
+import { catalogKey, catalogLine, groupWebProducts, type WebProduct } from "@/lib/web-catalog";
+import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
+import styles from "./assistant-catalog.module.css";
+
+const pageSize = 24;
+const format = new Intl.NumberFormat("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function Photo({ product }: { product: WebProduct }) {
+  const [broken, setBroken] = useState(false);
+  return product.image && !broken
+    ? <Image fill unoptimized src={product.image} alt="" onError={() => setBroken(true)} />
+    : <Package size={32} aria-hidden="true" />;
+}
+
+async function validateSelection(selected: WebProduct[]) {
+  const result = new Map<string, CatalogProduct>();
+  for (let i = 0; i < selected.length; i += 100) {
+    const response = await fetch("/api/catalog-live", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ codes: selected.slice(i, i + 100).map(p => p.code) }),
+    });
+    if (!response.ok) throw new Error("catalog");
+    const { products }: { products: CatalogProduct[] } = await response.json();
+    for (const product of products) result.set(product.code, product);
+  }
+  return result;
+}
+
+export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
+  open: boolean; close: () => void; finish: () => void; symbol: string; newReply: boolean;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const [products, setProducts] = useState<WebProduct[]>([]);
+  const [request, setRequest] = useState(0);
+  const [loadError, setLoadError] = useState(false);
+  const [category, setCategory] = useState("");
+  const [query, setQuery] = useState("");
+  const [limit, setLimit] = useState(pageSize);
+  const [amounts, setAmounts] = useState<Record<string, number>>({});
+  const [review, setReview] = useState(false);
+  const [photo, setPhoto] = useState<WebProduct>();
+  const [notice, setNotice] = useState("");
+  const [saving, setSaving] = useState(false);
+  const cart = useCartStore(state => state.items);
+  const groups = useMemo(() => groupWebProducts(products), [products]);
+  const selected = products.filter(p => amounts[p.id] > 0);
+  const money = (n: number) => symbol + " " + format.format(n);
+  const terms = query.trim().split(/\s+/).map(catalogKey).filter(Boolean);
+  const matches = (value: string) => terms.every(term => catalogKey(value).includes(term));
+  const categoryList = groups.filter(g => matches(g.name));
+  const hits = (category ? groups.find(g => g.name === category)?.items || [] : products)
+    .filter(p => matches(p.name + " " + p.code + " " + p.category));
+  const visible = review ? selected : hits;
+  const showCategories = !photo && !category && !review;
+  const showProducts = !photo && (review || category || terms.length > 0);
+  const lines = selected.map(p => catalogLine(p, cart, amounts[p.id]));
+  const count = lines.reduce((sum, l) => sum + l.quantity, 0);
+  const total = lines.reduce((sum, l) => sum + l.subtotal, 0);
+
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    if (open) el.showModal();
+    return () => el.close();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    void fetch("/api/shop-assistant/catalog", { signal: controller.signal, cache: request ? "reload" : "default" })
+      .then(async response => {
+        if (!response.ok) throw new Error("catalog");
+        const data: { products: WebProduct[] } = await response.json();
+        if (controller.signal.aborted) return;
+        setProducts(data.products);
+        setAmounts(previous => {
+          const next: Record<string, number> = {};
+          for (const p of data.products) {
+            if (previous[p.id]) next[p.id] = catalogLine(p, useCartStore.getState().items, previous[p.id]).quantity;
+          }
+          return next;
+        });
+        setLoadError(!data.products.length);
+      }).catch(() => { if (!controller.signal.aborted) setLoadError(true); });
+    return () => controller.abort();
+  }, [open, request]);
+
+  useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0; }, [category, review, query, open]);
+
+  function exit() {
+    if (saving) return;
+    setQuery(""); setCategory(""); setPhoto(undefined); setReview(false); setLimit(pageSize);
+    close();
+  }
+
+  function back() {
+    if (saving) return;
+    if (photo) { setPhoto(undefined); return; }
+    if (review) { setReview(false); return; }
+    if (!category && !query) return exit();
+    setCategory(""); setQuery(""); setLimit(pageSize);
+  }
+
+  function adjust(p: WebProduct, quantity: number) {
+    if (saving) return;
+    const line = catalogLine(p, cart, quantity);
+    setAmounts(old => ({ ...old, [p.id]: line.quantity }));
+    if (review && !line.quantity && selected.length === 1) setReview(false);
+    setNotice("");
+  }
+
+  async function confirm() {
+    if (saving || !selected.length) return;
+    setSaving(true);
+    setNotice("");
+    try {
+      if (!isCartStoreHydrated()) await rehydrateCartStore();
+      const live = await validateSelection(selected);
+      const current = useCartStore.getState();
+      const next = { ...amounts };
+      const updated = products.map(p => {
+        if (!amounts[p.id]) return p;
+        const item = live.get(p.code);
+        const fresh = item && item.id === p.id && item.hasPhoto && item.isVisible ? {
+          ...p, stock: item.stockUnits, price: item.unitPrice, wholesale: item.wholesalePrice, min: item.wholesaleMinQty,
+        } : { ...p, stock: 0 };
+        next[p.id] = catalogLine(fresh, current.items, amounts[p.id]).quantity;
+        return fresh;
+      });
+      if (updated.some((p, i) => amounts[p.id] && (next[p.id] !== amounts[p.id] || products[i].price !== p.price ||
+          products[i].wholesale !== p.wholesale || products[i].min !== p.min))) {
+        setAmounts(next);
+        setProducts(updated);
+        if (!Object.values(next).some(Boolean)) setReview(false);
+        setNotice("Cambiaron los precios o el stock. Revisa la selección actualizada antes de agregarla.");
+        return;
+      }
+      for (const p of selected) current.addItem(live.get(p.code)!, "unit", next[p.id]);
+      setAmounts({});
+      setCategory(""); setQuery(""); setReview(false); setLimit(pageSize);
+      finish();
+    } catch {
+      setNotice("No se pudo confirmar el stock. Tu selección sigue aquí, vuelve a intentarlo.");
+    } finally { setSaving(false); }
+  }
+
+  const title = photo ? "Vista del producto" : review ? "Tu selección" : category || "Catálogo";
+  return (
+    <dialog ref={dialog} className={styles.catalog} aria-label="Catálogo de la tienda"
+      onCancel={event => { event.preventDefault(); back(); }}
+      onClick={event => { if (event.target === event.currentTarget) exit(); }}>
+      {open && <div className={styles.frame}>
+        <header className={styles.header}>
+          <button type="button" onClick={back} disabled={saving} aria-label="Volver"><ArrowLeft /></button>
+          <div><h2>{title}</h2><small>{photo ? photo.code : review ? "Confirma las cantidades" :
+            category ? hits.length + " productos" : groups.length + " categorías · " + products.length + " productos"}</small></div>
+          <button type="button" onClick={exit} aria-label="Cerrar catálogo" disabled={saving}><X /></button>
+        </header>
+        {newReply && <button className={styles.alert} type="button" onClick={exit}>
+          <MessageCircle size={17} /> Ver respuesta del asesor <ChevronRight size={16} />
+        </button>}
+        {!review && !photo && <div className={styles.search}>
+          <Search size={20} />
+          <input type="search" aria-label="Buscar en el catálogo" value={query} placeholder={category ? "Nombre o código" : "Categoría, producto o código"}
+            onChange={e => { setQuery(e.target.value); setLimit(pageSize); }} />
+        </div>}
+        {notice && <p role="alert" className={styles.notice}>{notice}</p>}
+        {photo && <div className={styles.zoom}>
+          <div><Photo key={photo.id} product={photo} /></div>
+          <h3>{photo.name}</h3>
+          <button type="button" onClick={back}>Volver a la selección</button>
+        </div>}
+        <div ref={body} className={styles.body} hidden={Boolean(photo)}>
+          {loadError ? <div className={styles.empty}>No hay productos disponibles ahora.
+            <button type="button" onClick={() => { setLoadError(false); setRequest(v => v + 1); }}>Volver a cargar</button></div>
+            : !products.length ? <p className={styles.empty} role="status">Cargando catálogo…</p> : <>
+            {showCategories && categoryList.length > 0 && <>
+              <h3>{terms.length ? "Categorías" : "Elige una categoría"}</h3>
+              <div className={styles.grid}>
+                {categoryList.map(({ name, items }) => {
+                  const qty = items.reduce((sum, p) => sum + (amounts[p.id] || 0), 0);
+                  return <button key={name} className={styles.category} type="button"
+                    onClick={() => { setCategory(name); setQuery(""); setLimit(pageSize); }}>
+                    <span className={styles.cover}><Photo product={items[0]} /></span>
+                    {qty > 0 && <span className={styles.badge}><Check size={13} /> {qty}</span>}
+                    <strong>{name}</strong>
+                    <span className={styles.caption}>{items.length} {items.length === 1 ? "producto" : "productos"} <ChevronRight size={16} /></span>
+                  </button>;
+                })}
+              </div>
+            </>}
+            {showProducts && <>
+              {showCategories && hits.length > 0 && <h3>Productos encontrados ({hits.length})</h3>}
+              {review && <button className={styles.more} type="button" onClick={() => { setReview(false); setCategory(""); setQuery(""); }}>
+                <Plus size={18} /> Elegir más productos
+              </button>}
+              {!visible.length && <p className={styles.empty}>No encontramos productos. Prueba con otro nombre o código.</p>}
+              {(review ? visible : visible.slice(0, limit)).map(p => {
+                const line = catalogLine(p, cart, amounts[p.id] || 0);
+                return <article className={styles.item} key={p.id} data-selected={line.quantity > 0}>
+                  <button type="button" className={styles.thumb} aria-label={"Ampliar " + p.name} onClick={() => setPhoto(p)}><Photo product={p} /></button>
+                  <div className={styles.info}>
+                    <small>{p.code}{line.units > 0 && " · " + line.units + " en el carrito"}</small>
+                    <h4>{p.name}</h4>
+                    <b>{money(line.price)} <small>c/u</small></b>
+                    {p.wholesale !== null && p.wholesale < p.price && <span className={styles.tier}>{line.wholesale ? "✓ Precio mayorista" : "Desde " + p.min + " a " + money(p.wholesale) + " c/u"}</span>}
+                    {line.quantity ? <div className={styles.row}>
+                      <div className={styles.step}>
+                        <button type="button" aria-label={"Restar " + p.code} disabled={saving} onClick={() => adjust(p, line.quantity - 1)}><Minus size={17} /></button>
+                        <strong>{line.quantity}</strong>
+                        <button type="button" aria-label={"Sumar " + p.code} disabled={saving || line.quantity >= line.max}
+                          onClick={() => adjust(p, line.quantity + 1)}><Plus size={17} /></button>
+                      </div>
+                      <strong>{money(line.subtotal)}</strong>
+                    </div> : <button type="button" className={styles.choose} disabled={saving || !line.max}
+                      onClick={() => adjust(p, 1)} aria-label={"Seleccionar " + p.code}>
+                      {line.max ? <><Plus size={18} /> Seleccionar</> : p.stock ? "Máximo en carrito" : "Agotado"}
+                    </button>}
+                  </div>
+                </article>;
+              })}
+              {!review && visible.length > limit && <button type="button" className={styles.more} onClick={() => setLimit(n => n + pageSize)}>
+                Ver más productos ({visible.length - limit})
+              </button>}
+            </>}
+          </>}
+        </div>
+        {!photo && !!selected.length && <footer className={styles.footer}>
+          <div aria-live="polite"><span>{count} {count === 1 ? "unidad" : "unidades"}</span><strong>{money(total)}</strong></div>
+          <button type="button" disabled={saving} onClick={() => review ? void confirm() : setReview(true)}>
+            {review ? <ShoppingCart size={18} /> : <ShoppingBag size={18} />}
+            {saving ? "Verificando…" : review ? "Agregar al carrito" : "Revisar selección"}
+          </button>
+        </footer>}
+      </div>}
+    </dialog>
+  );
+}
