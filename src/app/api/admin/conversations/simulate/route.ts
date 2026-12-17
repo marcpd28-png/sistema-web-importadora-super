@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getMessagingOwnerSession } from "@/lib/auth";
+import { simulatorSuperBotModel } from "@/lib/super-bot-model";
 import { prisma } from "@/lib/prisma";
 import { processIncomingMessage } from "@/lib/messages-service";
 import { mapAssistantProduct } from "@/lib/shop-assistant";
@@ -128,7 +129,7 @@ async function createSimulationReply(
           ? simulatorImageProductQuoteCopy(imageMatch.product)
           : "Identifiqué este producto, pero actualmente no está disponible. ¿Quieres que busque una alternativa?",
         provider: "openai",
-        model: process.env.SUPER_BOT_MODEL?.trim() || "gpt-6.1-sol",
+        model: simulatorSuperBotModel(),
         fallbackReason: null,
         imageMatch: true,
       };

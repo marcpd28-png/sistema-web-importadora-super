@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { liveSuperBotModel, superBotResponseOptions } from "./super-bot-model";
 
 import type { ShopAssistantProductCard, ShopAssistantReply } from "./shop-assistant-types";
 
@@ -7,7 +8,7 @@ import type { ShopAssistantProductCard, ShopAssistantReply } from "./shop-assist
  * remains the source of truth, while the model may only shorten its wording
  * and choose product cards that already came from that responder.
  */
-export const DEFAULT_SUPER_BOT_LIVE_MODEL = "gpt-6.1-sol";
+export { DEFAULT_SUPER_BOT_MODEL as DEFAULT_SUPER_BOT_LIVE_MODEL } from "./super-bot-model";
 
 const DEFAULT_TIMEOUT_MS = 8_000;
 const MAX_RECENT_MESSAGES = 12;
@@ -220,7 +221,7 @@ export async function composeLiveSuperBotReply(
   );
   if (!hasVerifiedContent) return input.verifiedReply;
 
-  const model = dependencies.model?.trim() || process.env.SUPER_BOT_LIVE_MODEL?.trim() || DEFAULT_SUPER_BOT_LIVE_MODEL;
+  const model = liveSuperBotModel(dependencies.model);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), configuredTimeout(dependencies.timeoutMs));
 
@@ -233,9 +234,7 @@ export async function composeLiveSuperBotReply(
       },
       body: JSON.stringify({
         model,
-        store: false,
-        reasoning: { effort: "low" },
-        max_output_tokens: 220,
+        ...superBotResponseOptions,
         instructions: buildInstructions(),
         input: buildPrompt(input),
         text: {

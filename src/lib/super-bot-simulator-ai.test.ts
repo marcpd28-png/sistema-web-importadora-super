@@ -106,7 +106,7 @@ test("keeps a quantity quote verbatim and does not offer an unsolicited cart lin
   assert.equal(result.text, "Para 3 unidades: S/ 199.00 c/u. Total estimado: S/ 597.00.");
 });
 
-test("uses gpt-6.1-sol through Responses with a verified catalog context", async () => {
+test("uses GPT-6.3 Astra through Responses with a verified catalog context", async () => {
   let requestUrl = "";
   let requestInit: RequestInit | undefined;
   const result = await generateSuperBotSimulatorReply(
@@ -132,9 +132,9 @@ test("uses gpt-6.1-sol through Responses with a verified catalog context", async
   assert.equal(new Headers(requestInit?.headers).get("Authorization"), "Bearer test-key");
 
   const body = JSON.parse(String(requestInit?.body)) as Record<string, unknown>;
-  assert.equal(body.model, "gpt-6.1-sol");
+  assert.equal(body.model, "gpt-6.3-astra");
   assert.equal(body.store, false);
-  assert.deepEqual(body.reasoning, { effort: "low" });
+  assert.deepEqual(body.reasoning, { effort: "medium" });
   assert.equal("temperature" in body, false);
   assert.equal("top_p" in body, false);
   const responseFormat = (body.text as { format: { type: string; schema: { properties: Record<string, unknown> } } }).format;

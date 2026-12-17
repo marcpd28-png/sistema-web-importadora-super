@@ -23,6 +23,7 @@ import {
   isSuperBotLiveAiEnabled,
   type SuperBotLiveReplyInput,
 } from "./super-bot-live-ai";
+import { liveSuperBotModel } from "./super-bot-model";
 import {
   attachmentFallbackText,
   matchSimulatorProductImage,
@@ -524,7 +525,8 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
   const getSupportHours = dependencies.getSupportHours ?? readSupportHours;
   const hours = async () => (await getSupportHours().catch(() => null))?.trim() || DEFAULT_STORE_HOURS;
   const matchProductImage = dependencies.matchProductImage
-    ?? ((imageDataUrl: string, context?: Pick<SuperBotInput, "message" | "recentMessages">) => matchSimulatorProductImage(imageDataUrl, { enabled: isSuperBotLiveAiEnabled(), context }));
+    ?? ((imageDataUrl: string, context?: Pick<SuperBotInput, "message" | "recentMessages">) =>
+      matchSimulatorProductImage(imageDataUrl, { enabled: isSuperBotLiveAiEnabled(), model: liveSuperBotModel(), context }));
 
   const finalizeReply = async (input: SuperBotInput, verifiedReply: ShopAssistantReply) => {
     const addFirstContactWelcome = async (reply: ShopAssistantReply): Promise<ShopAssistantReply> => {

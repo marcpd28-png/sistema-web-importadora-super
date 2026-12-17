@@ -55,6 +55,8 @@ test("solo acepta el ID que el modelo escogió dentro de candidatos del catálog
   assert.equal(requests.length, 2);
   for (const request of requests) {
     const body = JSON.parse(String(request.body));
+    assert.equal(body.model, "gpt-6.3-astra");
+    assert.deepEqual(body.reasoning, { effort: "medium" });
     assert.equal(body.store, false);
     assert.match(JSON.stringify(body.input), /input_image/);
   }

@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { answerSuperBot } from "./super-bot";
+import { simulatorSuperBotModel, superBotResponseOptions } from "./super-bot-model";
 import type { ShopAssistantDocument, ShopAssistantProductCard, ShopAssistantReply } from "./shop-assistant-types";
 
-export const DEFAULT_SUPER_BOT_SIMULATOR_MODEL = "gpt-6.1-sol";
+export { DEFAULT_SUPER_BOT_MODEL as DEFAULT_SUPER_BOT_SIMULATOR_MODEL } from "./super-bot-model";
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 const MAX_RECENT_MESSAGES = 6;
@@ -217,7 +218,7 @@ export async function generateSuperBotSimulatorReply(
   }
 
   const enabled = dependencies.enabled ?? isSuperBotSimulatorAIEnabled();
-  const model = dependencies.model ?? (process.env.SUPER_BOT_MODEL?.trim() || DEFAULT_SUPER_BOT_SIMULATOR_MODEL);
+  const model = simulatorSuperBotModel(dependencies.model);
   const hasVerifiedAnswer = Boolean(
     verifiedReply.text.trim()
     || verifiedReply.products?.length
@@ -244,9 +245,7 @@ export async function generateSuperBotSimulatorReply(
       },
       body: JSON.stringify({
         model,
-        store: false,
-        reasoning: { effort: "low" },
-        max_output_tokens: 320,
+        ...superBotResponseOptions,
         instructions: [
           "Eres Super Bot en un simulador administrativo aislado de Importaciones Super.",
           SPANISH_ONLY_CUSTOMER_REPLY_POLICY,

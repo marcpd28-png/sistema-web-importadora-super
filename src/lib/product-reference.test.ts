@@ -79,6 +79,8 @@ test("reference inference handles structured API output and does not pass prices
     enabled: true, apiKey: "test",
     fetchImpl: async (_url, init) => {
       const request = JSON.parse(String(init?.body));
+      assert.equal(request.model, "gpt-6.3-astra");
+      assert.deepEqual(request.reasoning, { effort: "medium" });
       assert.equal(request.store, false);
       assert.equal(request.input.includes("2499"), false);
       return Response.json({ status: "completed", output: [{ content: [{ type: "output_text", text: JSON.stringify({ status: "matched", code: "N1452", confidence: .99 }) }] }] });

@@ -165,7 +165,7 @@ test("uses Responses with verified facts while preserving the verified product p
   const body = JSON.parse(String(requestInit?.body)) as Record<string, unknown>;
   assert.equal(body.model, "test-model");
   assert.equal(body.store, false);
-  assert.deepEqual(body.reasoning, { effort: "low" });
+  assert.deepEqual(body.reasoning, { effort: "medium" });
   const format = (body.text as { format: { type: string; schema: { properties: Record<string, unknown> } } }).format;
   assert.equal(format.type, "json_schema");
   assert.deepEqual(format.schema.properties.productCodes, {
@@ -199,8 +199,27 @@ test("uses the default model and does not add an introduction outside first cont
   );
 
   assert.equal(body?.model, DEFAULT_SUPER_BOT_LIVE_MODEL);
+  assert.equal(body?.model, "gpt-6.3-astra");
+  assert.deepEqual(body?.reasoning, { effort: "medium" });
+  assert.equal(body?.max_output_tokens, 1_536);
   assert.equal(result.text, "Te muestro las opciones disponibles.");
   assert.deepEqual(result.products?.map((product) => product.code), ["PAR-001", "PAR-002", "PAR-003", "PAR-004"]);
+});
+
+test("an incomplete reasoning response keeps the verified reply without a second model call", async () => {
+  let calls = 0;
+  const result = await composeLiveSuperBotReply({ message: "¿Y el segundo?", verifiedReply }, {
+    enabled: true, apiKey: "test-key",
+    fetchImpl: async () => {
+      calls++;
+      return Response.json({
+        status: "incomplete", incomplete_details: { reason: "max_output_tokens" },
+        output_text: JSON.stringify({ language: "es-PE", text: "Borrador parcial", productCodes: [] }),
+      });
+    },
+  });
+  assert.equal(calls, 1);
+  assert.equal(result, verifiedReply);
 });
 
 test("falls back unchanged when the model selects an unknown product or emits a URL", async () => {
