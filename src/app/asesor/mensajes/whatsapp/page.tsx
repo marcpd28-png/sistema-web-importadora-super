@@ -1,3 +1,3 @@
-import { redirect } from "next/navigation";
+export { default } from "../page";
 
-export default function RetiredInboxPage() { redirect("/asesor/mensajes/messenger"); }
+export const dynamic = "force-dynamic";

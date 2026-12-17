@@ -269,6 +269,9 @@ export function MessagesWorkspace({
   const activeConversation = conversations.find((conversation) => conversation.id === activeId);
   const webChat = activeConversation?.channel === "WEB";
   const historyOnly = readOnly || webChat;
+  const whatsapp = activeConversation?.channel === "WHATSAPP";
+  const whatsappExpired = whatsapp && (!activeConversation.whatsappLastInboundAt ||
+    clockNow - new Date(activeConversation.whatsappLastInboundAt).getTime() >= 86_400_000);
   const confirmRead = useCallback(async (id: string) => {
     if (document.visibilityState !== "visible") return;
     const response = await fetch(`/api/admin/conversations/${id}`, {
@@ -881,7 +884,7 @@ export function MessagesWorkspace({
             <ChatHeader
               advisorTargets={advisorTargets}
               assignmentBusy={assignmentBusy}
-              canManageBot={canManageBot}
+              canManageBot={canManageBot && !whatsapp}
               conversation={activeConversation}
               readOnly={historyOnly}
               onBack={handleBackToConversations}
@@ -940,6 +943,13 @@ export function MessagesWorkspace({
                   : 'Telegram: espera un nuevo mensaje del cliente para responder; la ventana de 24 horas terminó.'}
               </p>
             ) : null}
+            {whatsapp && (
+              <p className="messages-channel-notice" role="status">
+                {whatsappExpired
+                  ? "La ventana de WhatsApp está cerrada. Espera un nuevo mensaje del cliente para responder."
+                  : "WhatsApp oficial · Respondes desde el número de Super Importaciones."}
+              </p>
+            )}
             {historyOnly ? (
               <p className="messages-channel-notice" role="status">
                 {webChat ? "Historial del chat web · Solo lectura. Los datos que comparte el visitante están sin verificar." : "Esta conversación solo está disponible para consulta."}
@@ -947,7 +957,8 @@ export function MessagesWorkspace({
             ) : (
               <MessageInput
                 key={activeId}
-                disabled={assignmentBusy || (activeConversation.channel === "TELEGRAM" && (!activeConversation.telegramLastInboundAt || clockNow - new Date(activeConversation.telegramLastInboundAt).getTime() >= 86400000))}
+                maxLength={whatsapp ? 4096 : undefined}
+                disabled={assignmentBusy || whatsappExpired || (activeConversation.channel === "TELEGRAM" && (!activeConversation.telegramLastInboundAt || clockNow - new Date(activeConversation.telegramLastInboundAt).getTime() >= 86400000))}
                 onDraftActivity={handleDraftActivity}
                 onSendMessage={handleSendMessage}
                 replyTo={replyTo}
@@ -963,7 +974,7 @@ export function MessagesWorkspace({
         <div className="messages-main messages-empty-main">
           <div className="empty-state">
             <MessageCircle size={64} />
-            <h2>{filters.channel === "WEB" ? "Chats de la tienda" : "Centro de Mensajes"}</h2>
+            <h2>{filters.channel === "WEB" ? "Chats de la tienda" : filters.channel === "WHATSAPP" ? "WhatsApp oficial" : "Centro de Mensajes"}</h2>
             <p>{filters.channel === "WEB" ? "Selecciona un chat para ver el historial, los productos y las cotizaciones." : "Selecciona una conversación para ver sus mensajes."}</p>
           </div>
         </div>

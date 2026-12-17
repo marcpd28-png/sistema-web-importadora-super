@@ -13,7 +13,7 @@ export class ConversationAssignmentError extends Error {
 
 /** Channels an advisor can work from the shared message center. */
 export function isAdvisorSupportedChannel(channel: Channel) {
-  return channel === "TELEGRAM";
+  return channel === "WHATSAPP";
 }
 
 /**

@@ -71,7 +71,7 @@ function ChannelSelect({
     <label>
       Canal
       <select value={value} disabled={locked} onChange={(e) => onChange(e.target.value)}>
-        {Object.entries(channels).map(([key, label]) => (
+        {Object.entries(channels).filter(([key]) => key !== "telegram" || value === key).map(([key, label]) => (
           <option value={key} key={key}>
             {label}
           </option>

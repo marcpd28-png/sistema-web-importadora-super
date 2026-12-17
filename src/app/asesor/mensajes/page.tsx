@@ -15,12 +15,14 @@ export default async function AdvisorInboxPage() {
       <header className="messages-page-header">
         <div>
           <p className="eyebrow">Atención comercial</p>
-          <h1>Centro de mensajes</h1>
-          <p>Consulta y responde conversaciones de clientes. Los controles de Super Bot y la configuración permanecen protegidos.</p>
+          <h1>WhatsApp</h1>
+          <p>Mensajes del número oficial de Super Importaciones.</p>
         </div>
         <span className="messages-live-indicator"><i aria-hidden="true" />Actualización activa</span>
       </header>
       <div className="messages-inbox-workspace"><MessagesWorkspace
+        initialChannel="WHATSAPP"
+        conversationApiBase="/api/asesor/mensajes/whatsapp/conversations"
         advisorTargets={advisors}
         canManageBot={false}
         uploadEndpoint="/api/asesor/mensajes/uploads"

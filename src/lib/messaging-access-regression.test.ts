@@ -43,7 +43,6 @@ test("Super Bot es el único motor local publicable desde el centro de mensajes"
     "../app/api/admin/automations/[id]/route.ts",
     "../app/api/admin/automations/[id]/publish/route.ts",
     "../app/api/webhook/n8n/execution-status/route.ts",
-    "../app/admin/mensajes/automatizaciones/page.tsx",
     "../lib/automations/n8n-provider.ts",
   ];
 
@@ -53,7 +52,10 @@ test("Super Bot es el único motor local publicable desde el centro de mensajes"
 
   const sidebar = readFileSync(new URL("../components/admin/messages/layout/MessagesSidebar.tsx", import.meta.url), "utf8");
   const schema = readFileSync(new URL("../../prisma/schema.prisma", import.meta.url), "utf8");
-  assert.doesNotMatch(sidebar, /Automatizaciones|n8n/i);
+  const studio = readFileSync(new URL("../app/admin/mensajes/automatizaciones/page.tsx", import.meta.url), "utf8");
+  assert.match(studio, /requireMessagingOwner\(\)/);
+  assert.match(studio, /<BotStudio/);
+  assert.doesNotMatch(studio + sidebar, /n8n/i);
   assert.doesNotMatch(schema, /n8nWebhookUrl|model Automation\b|automationRevision/);
 });
 
@@ -124,12 +126,19 @@ test("la interfaz reserva el centro de mensajes para perfiles con acceso adminis
   assert.match(mobileDock, /requiresMessagingAccess/);
 });
 
-test("el canal retirado no aparece en la navegación y sus rutas redirigen", () => {
-  for (const file of ["../components/admin/admin-nav.tsx", "../components/advisor/advisor-message-channel-nav.tsx"]) {
-    assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), "utf8"), /\/mensajes\/whatsapp/);
+test("WhatsApp oficial sustituye a Telegram en los menús y conserva el control de acceso", () => {
+  for (const file of ["../components/admin/admin-nav.tsx", "../components/admin/messages/layout/MessagesSidebar.tsx",
+    "../components/admin/admin-sidebar.tsx", "../components/advisor/advisor-message-channel-nav.tsx"]) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.match(source, /\/mensajes\/whatsapp/);
+    assert.doesNotMatch(source, /Telegram/);
   }
-  for (const role of ["admin", "asesor"]) {
-    assert.match(readFileSync(new URL(`../app/${role}/mensajes/whatsapp/page.tsx`, import.meta.url), "utf8"), /redirect/);
+  const legacy = readFileSync(new URL("../app/admin/mensajes/telegram/page.tsx", import.meta.url), "utf8");
+  assert.match(legacy, /redirect\("\/admin\/mensajes\/whatsapp"\)/);
+  for (const file of ["../app/admin/mensajes/whatsapp/page.tsx", "../app/asesor/mensajes/page.tsx"]) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    assert.match(source, /initialChannel="WHATSAPP"/);
+    assert.match(source, /requireMessagingOwner|requireAdvisor/);
   }
 });
 test("el layout asesor mantiene serializables las props del componente cliente", () => {

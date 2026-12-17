@@ -15,6 +15,7 @@ type SidebarDestination = {
 const defaultDestinations: SidebarDestination[] = [
   { href: "/admin", label: "Inicio", icon: House },
   { href: "/admin/products", label: "Productos", icon: PackageSearch },
+  { href: "/admin/mensajes/whatsapp", label: "WhatsApp", icon: MessageCircle, requiresMessagingAccess: true },
   { href: "/admin/orders", label: "Pedidos", icon: ShoppingBag },
 ];
 

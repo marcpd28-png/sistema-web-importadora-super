@@ -19,9 +19,9 @@ test("la cola del asesor incluye chats libres y propios, nunca chats de otro ase
   assert.equal(isConversationAssignedToAdvisor("candy", "kimberly"), false);
 });
 
-test("Telegram sigue atendible y el canal retirado no admite asesores", () => {
-  assert.equal(isAdvisorSupportedChannel("WHATSAPP"), false);
-  assert.equal(isAdvisorSupportedChannel("TELEGRAM"), true);
+test("WhatsApp reemplaza a Telegram en la bandeja de asesoras", () => {
+  assert.equal(isAdvisorSupportedChannel("WHATSAPP"), true);
+  assert.equal(isAdvisorSupportedChannel("TELEGRAM"), false);
   assert.equal(isAdvisorSupportedChannel("WEB"), false);
 });
 

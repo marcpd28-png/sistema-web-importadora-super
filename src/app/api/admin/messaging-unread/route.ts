@@ -10,6 +10,7 @@ export async function GET() {
       by: ["channel"],
       where: {
         ...(session.role === "ASESOR" ? advisorConversationScope(session.userId) : {}),
+        channel: { not: "TELEGRAM" },
         unreadCount: { gt: 0 },
         NOT: { contact: { is: { externalId: { startsWith: "SIMULATOR:" } } } },
       },

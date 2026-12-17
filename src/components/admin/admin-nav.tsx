@@ -39,7 +39,7 @@ type AdminNavLink = {
   icon: typeof ChartNoAxesCombined;
   kind?: "link" | "action";
   badgeKey?: keyof AdminNavBadges;
-  unreadKey?: "total" | "corrections";
+  unreadKey?: "total" | "whatsapp" | "corrections";
   requiresMessagingAccess?: boolean;
   exact?: boolean;
 };
@@ -83,6 +83,7 @@ const sections: AdminNavSection[] = [
     title: "Clientes y Atención",
     links: [
       { href: "/admin/users", label: "Usuarios", icon: UsersRound },
+      { href: "/admin/mensajes/whatsapp", label: "WhatsApp", icon: MessageCircle, unreadKey: "whatsapp", requiresMessagingAccess: true },
       { href: "/admin/mensajes/messenger", label: "Messenger", icon: MessageCircle, requiresMessagingAccess: true },
       { href: "/admin/mensajes", label: "Centro Mensajes", icon: MessageCircle, unreadKey: "total", requiresMessagingAccess: true, exact: true },
       { href: "/admin/mensajes/correcciones", label: "Correcciones", icon: ListChecks, unreadKey: "corrections", requiresMessagingAccess: true },

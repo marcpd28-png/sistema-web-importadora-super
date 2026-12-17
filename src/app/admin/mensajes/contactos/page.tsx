@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 
 export default async function ContactosPage() {
   const contacts = await prisma.chatContact.findMany({
+    where: { channel: { not: "TELEGRAM" } },
     orderBy: { updatedAt: 'desc' },
     take: 50,
   });

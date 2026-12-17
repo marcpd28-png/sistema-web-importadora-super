@@ -149,7 +149,7 @@ export function ConversationItem({ conversation, isActive, isSelected = false, o
           <span className="conversation-time">{formatConversationTime(lastMessageAt)}</span>
         </div>
 
-        <div className="conversation-phone">{channel === "WEB" ? (webCode || "Chat web") + " · " : ""}{contact.phone || contact.phoneNormalized || "Sin teléfono"}</div>
+        <div className="conversation-phone">{channel === "WEB" ? (webCode || "Chat web") + " · " : channel === "WHATSAPP" ? "WhatsApp · " : ""}{contact.phone || contact.phoneNormalized || "Sin teléfono"}</div>
 
         <div className="conversation-preview">
           <span className="conversation-last-msg">{getPreview(conversation)}</span>

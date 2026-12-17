@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Zap } from "lucide-react";
-import { Inbox, FileCode2, Users, Activity, Settings, Bug, MessageCircleMore, Send, Sparkles, ListChecks } from "lucide-react";
+import { Inbox, FileCode2, Users, Activity, Settings, Bug, MessageCircleMore, MessageCircle, Sparkles, ListChecks } from "lucide-react";
 
 export function MessagesSidebar() {
   const pathname = usePathname();
 
   const navItems = [
     { name: "Bandeja", href: "/admin/mensajes", icon: Inbox, exact: true },
-    { name: "Telegram", href: "/admin/mensajes/telegram", icon: Send, exact: true },
+    { name: "WhatsApp", href: "/admin/mensajes/whatsapp", icon: MessageCircle, exact: true },
     { name: "Messenger", href: "/admin/mensajes/messenger", icon: MessageCircleMore, exact: true },
     { name: "TikTok", href: "/admin/mensajes/tiktok", icon: MessageCircleMore, exact: true },
     { name: "Automatizaciones", href: "/admin/mensajes/automatizaciones", icon: Zap, exact: false },

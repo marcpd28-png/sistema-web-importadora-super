@@ -44,7 +44,7 @@ export default async function ActividadPage() {
     prisma.chatMessage.findMany({
       where: {
         senderType: "BOT",
-        conversation: { channel: { in: ["WEB", "TELEGRAM"] } },
+        conversation: { channel: { in: ["WEB", "WHATSAPP"] } },
       },
       orderBy: { createdAt: "desc" },
       take: 20,

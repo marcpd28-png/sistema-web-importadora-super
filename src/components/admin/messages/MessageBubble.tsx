@@ -15,7 +15,7 @@ function getMediaSource(message: ChatMessage) {
       const provider = message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata)
         ? (message.metadata as Record<string, unknown>).provider
         : null;
-      return message.mediaUrl.startsWith("telegram-file:") || provider === "ycloud"
+      return message.mediaUrl.startsWith("telegram-file:") || (provider === "ycloud" && !message.mediaUrl.startsWith("/uploads/documents/"))
         ? `/api/admin/messages/${encodeURIComponent(message.id)}/media`
         : message.mediaUrl;
     }
@@ -35,7 +35,7 @@ function MediaAttachment({ message, onOpen }: { message: ChatMessage; onOpen: ()
 export function MessageBubble({ message, onRetry, onReply, teach }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const reply = readMessageReply(message.metadata);
-  const canReply = Boolean(onReply && message.status !== "deleted" && message.senderType === "CUSTOMER" && message.externalMessageId?.startsWith("tg:"));
+  const canReply = Boolean(onReply && message.status !== "deleted" && message.senderType === "CUSTOMER" && (message.externalMessageId?.startsWith("tg:") || message.externalMessageId?.startsWith("wamid.")));
   const [isMediaOpen, setIsMediaOpen] = useState(false);
   const isCustomer = message.senderType === "CUSTOMER";
   const isBot = message.senderType === "BOT";
@@ -45,10 +45,12 @@ export function MessageBubble({ message, onRetry, onReply, teach }: Props) {
   const failureReason = isFailed && message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata) ? String((message.metadata as Record<string, unknown>).error || "No se pudo enviar el mensaje.") : null;
   const mediaSource = getMediaSource(message);
   const bubbleClass = isAgent ? "message-agent" : isBot ? "message-bot" : "message-customer";
-  const senderName = isCustomer ? "Cliente" : isBot ? "Bot" : "Asesor";
+  const author = message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata)
+    ? message.metadata.author : null;
+  const senderName = isCustomer ? "Cliente" : isBot ? "Bot" : typeof author === "string" ? author : "Asesor";
   const dateObj = new Date(message.createdAt);
   const timeStr = dateObj.toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit", hour12: true });
-  const isTextLike = message.messageType === "TEXT" || message.messageType === "UNKNOWN";
+  const isTextLike = ["TEXT", "UNKNOWN", "CONTACT", "LOCATION"].includes(message.messageType);
 
   return <div className={`message-bubble ${bubbleClass} ${isFailed ? "message-failed" : ""}`} onClick={(event) => {
     if (canReply && !(event.target as HTMLElement).closest("button, a, audio, video, [role=dialog]")) setMenuOpen(!menuOpen);

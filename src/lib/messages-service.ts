@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { normalizePhoneNumber } from "@/lib/utils";
 import { triggerPusherEvent } from "@/lib/pusher-server";
 import { sendTelegramMessage, controlTelegram } from "./telegram-messages";
+import { MessageTransportError } from "./message-transport-error";
+import { sendWhatsAppMessage } from "./ycloud-send";
 import {
   advisorConversationScope,
   canTransferConversation,
@@ -252,7 +254,7 @@ export async function getConversations(
   } = input;
 
   const where: Prisma.ConversationWhereInput = {};
-  const and: Prisma.ConversationWhereInput[] = [{ channel: { not: "WHATSAPP" } }];
+  const and: Prisma.ConversationWhereInput[] = [{ channel: { not: "TELEGRAM" } }];
 
   if (!includeSimulated) {
     and.push({
@@ -270,7 +272,8 @@ export async function getConversations(
     and.push(advisorConversationScope(scope.advisorId));
   }
 
-  if (status || !assignedUserId) and.push(conversationInboxStatusFilter(status));
+  if (status) and.push(conversationInboxStatusFilter(status));
+  else if (!assignedUserId) and.push({ OR: [{ channel: "WHATSAPP" }, conversationInboxStatusFilter(status)] });
 
   if (search) {
     and.push({
@@ -357,10 +360,20 @@ export async function getConversations(
     ? fetchedConversations.slice(0, limit)
     : fetchedConversations;
 
+  // One grouped query per page. Outgoing echoes must never renew the reply window.
+  const ids = conversations.filter(row => row.channel === "WHATSAPP").map(row => row.id);
+  const inbound = ids.length ? await prisma.chatMessage.groupBy({
+    by: ["conversationId"],
+    where: { conversationId: { in: ids }, direction: "INBOUND", senderType: "CUSTOMER" },
+    _max: { createdAt: true },
+  }) : [];
+  const latest = new Map(inbound.map(row => [row.conversationId, row._max.createdAt]));
+
   return {
     items: conversations.map(({ messages, ...conversation }) => ({
       ...conversation,
       lastMessage: messages[0] ?? null,
+      ...(conversation.channel === "WHATSAPP" ? { whatsappLastInboundAt: latest.get(conversation.id) ?? null } : {}),
     })),
     total: total ?? undefined,
     page,
@@ -392,6 +405,7 @@ export async function isAdvisorConversationAccessible(id: string, advisorId: str
 
   return Boolean(
     conversation &&
+      conversation.channel !== "TELEGRAM" &&
       !conversation.contact.externalId?.startsWith("SIMULATOR:") &&
       (conversation.channel !== "WEB" || conversation.assignedUserId === advisorId) &&
       isConversationAssignedToAdvisor(conversation.assignedUserId, advisorId),
@@ -676,11 +690,7 @@ export type SendInternalMessageOptions = {
   expectedAssigneeId?: string;
 };
 
-export class MessageTransportError extends Error {
-  constructor(message: string, public readonly statusCode = 409) {
-    super(message);
-  }
-}
+export { MessageTransportError };
 
 export async function sendInternalMessage(
   conversationId: string,
@@ -697,6 +707,9 @@ export async function sendInternalMessage(
   if (!conversation) throw new Error("Conversation not found");
   if (conversation.contact.externalId?.startsWith("SIMULATOR:")) {
     throw new MessageTransportError("No se puede enviar un mensaje real a un contacto de simulación.", 400);
+  }
+  if (conversation.channel === "WHATSAPP") {
+    return sendWhatsAppMessage(conversation, parsed, agentId, options.expectedAssigneeId);
   }
   if (conversation.channel !== "TELEGRAM") {
     throw new MessageTransportError("Este canal ya no tiene un transporte de envío conectado.");
@@ -718,6 +731,9 @@ export async function updateConversation(id: string, input: UpdateConversationIn
   const parsed = updateConversationSchema.parse(input);
   const { markAsRead, ...conversationChanges } = parsed;
   const existing = await prisma.conversation.findUniqueOrThrow({ where: { id } });
+  if (existing.channel === "WHATSAPP" && (parsed.botEnabled || parsed.status === "AUTOMATICO")) {
+    throw new ConversationAssignmentError("WhatsApp está configurado para atención manual.", 409);
+  }
   let telegramRevision: number | undefined;
   if (existing.channel === "TELEGRAM" && (parsed.botEnabled !== undefined || parsed.assignedUserId || parsed.status)) {
     const enabled = parsed.botEnabled ?? (parsed.assignedUserId || parsed.status !== "AUTOMATICO" ? false : existing.botEnabled);
@@ -746,7 +762,7 @@ export async function updateConversation(id: string, input: UpdateConversationIn
 
 export async function processIncomingMessage(input: IncomingMessageInput) {
   const parsed = incomingMessageSchema.parse(input);
-  if (parsed.channel === "WHATSAPP") throw new Error("Este canal fue retirado del Centro de Mensajes.");
+  if (parsed.channel === "WHATSAPP") throw new Error("WhatsApp requiere un evento firmado de YCloud.");
   const timestamp = new Date(parsed.timestamp);
   const isSimulator = parsed.externalContactId.startsWith("SIMULATOR:");
   const normalizedPhone = normalizeMessagePhone(parsed.phone ?? (isSimulator ? "" : parsed.externalContactId));
