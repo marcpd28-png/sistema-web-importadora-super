@@ -22,5 +22,6 @@ test("administrador y asesor comparten la vista Pendientes", () => {
   assert.match(list, /status: "REQUIERE_ASESOR"/);
   assert.match(admin, /<MessagesWorkspace/);
   assert.match(advisor, /<MessagesWorkspace/);
-  assert.match(social, />Pendientes</);
+  // Social channels call the same filter "En atención" in both panels.
+  assert.match(social, /onClick=\{\(\) => selectView\("pending"\)\}[^>]*>En atención<\/button>/);
 });

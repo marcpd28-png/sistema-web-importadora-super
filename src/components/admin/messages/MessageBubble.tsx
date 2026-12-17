@@ -47,6 +47,10 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
   const isFailed = message.status === "failed";
   const failureReason = isFailed && message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata) ? String((message.metadata as Record<string, unknown>).error || "No se pudo enviar el mensaje.") : null;
   const mediaSource = getMediaSource(message);
+  const thumbnail = message.direction === "OUTBOUND" && mediaSource?.startsWith("/uploads/documents/") &&
+    !message.id.startsWith("m-new-") && message.metadata && typeof message.metadata === "object" &&
+    !Array.isArray(message.metadata) && message.metadata.provider === "ycloud"
+    ? `/api/admin/messages/${encodeURIComponent(message.id)}/media` : mediaSource;
   const bubbleClass = isAgent ? "message-agent" : isBot ? "message-bot" : "message-customer";
   const author = message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata)
     ? message.metadata.author : null;
@@ -67,7 +71,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
     <div className="message-content">
       {isTextLike ? <span>{message.content}</span> : null}
       {isBot && message.externalMessageId?.startsWith("shop:") && <WebProducts metadata={message.metadata} />}
-      {message.messageType === "IMAGE" && mediaSource ? <div className="message-media-attachment"><button aria-label="Ampliar imagen" className="message-image-preview" onClick={() => setIsMediaOpen(true)} type="button"><ChatThumbnail key={mediaSource} url={mediaSource} alt={message.content || "Imagen enviada"} recent /><span aria-hidden="true"><Expand size={16} /></span></button>{message.content ? <span>{message.content}</span> : null}</div> : null}
+      {message.messageType === "IMAGE" && thumbnail ? <div className="message-media-attachment"><button aria-label="Ampliar imagen" className="message-image-preview" onClick={() => setIsMediaOpen(true)} type="button"><ChatThumbnail key={thumbnail} url={thumbnail} alt={message.content || "Imagen enviada"} recent /><span aria-hidden="true"><Expand size={16} /></span></button>{message.content ? <span>{message.content}</span> : null}</div> : null}
       {message.messageType === "IMAGE" && !mediaSource ? <span className="message-media-unavailable">Imagen sin URL disponible</span> : null}
       {["VIDEO", "AUDIO", "DOCUMENT"].includes(message.messageType) ? <MediaAttachment message={message} onOpen={() => setIsMediaOpen(true)} /> : null}
     </div>

@@ -23,7 +23,8 @@ test("slow refreshes never overlap and stopping cancels future polls", async () 
   } finally { poller.stop(); }
 });
 
-test("failures back off, recover, and disabled tabs do no work", async () => {
+test("failures back off, recover, and disabled tabs do no work", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 5000 });
   let calls = 0;
   let enabled = false;
   const failures: unknown[] = [];
@@ -33,16 +34,20 @@ test("failures back off, recover, and disabled tabs do no work", async () => {
     return true;
   } });
   try {
-    await wait(30);
+    t.mock.timers.tick(30);
     assert.equal(calls, 0);
     enabled = true;
     poller.wake();
-    await wait(10);
+    t.mock.timers.tick(0);
+    await Promise.resolve();
     assert.equal(calls, 1);
-    await wait(20);
+    t.mock.timers.tick(39);
     assert.equal(calls, 1, "first retry waits twice the normal interval");
-    await wait(25);
+    t.mock.timers.tick(1);
     assert.equal(calls, 2);
+    await Promise.resolve();
+    t.mock.timers.tick(20);
+    assert.equal(calls, 3, "success restores the regular interval");
     assert.equal(failures.length, 1);
   } finally { poller.stop(); }
 });

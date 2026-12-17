@@ -438,7 +438,7 @@ export function SocialInbox({
           <span role="status">{notice}</span>
         </div>}
         <div className="messages-list">
-          {loading ? <p className="messages-list-loader">Cargando…</p> : conversations.length === 0 ? <p className="messages-list-hint">{view === "pending" ? "No hay conversaciones pendientes." : canManageBot ? "No hay conversaciones para esta búsqueda." : "Los chats nuevos asignados aparecerán aquí."}</p> : conversations.map(c => selecting ? <label className="conversation-item" key={c.id}>
+          {loading ? <p className="messages-list-loader">Cargando…</p> : conversations.length === 0 ? <p className="messages-list-hint">{view === "pending" ? "No hay conversaciones en atención." : canManageBot ? "No hay conversaciones para esta búsqueda." : "Los chats nuevos asignados aparecerán aquí."}</p> : conversations.map(c => selecting ? <label className="conversation-item" key={c.id}>
             <input type="checkbox" aria-label={`Seleccionar conversación con ${c.name}`} checked={checked.includes(c.id)}
               disabled={transferring || (!checked.includes(c.id) && checked.length >= 60)}
               onChange={e => setChecked(current => e.target.checked ? [...current, c.id] : current.filter(id => id !== c.id))} />

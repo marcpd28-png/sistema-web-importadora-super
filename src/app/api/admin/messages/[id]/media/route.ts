@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readFile, stat } from "node:fs/promises";
+import path from "node:path";
 import { getMessageCenterSession } from "@/lib/auth";
 import { isAdvisorConversationAccessible } from "@/lib/messages-service";
 import { prisma } from "@/lib/prisma";
@@ -20,6 +22,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       where: { id },
       select: {
         mediaUrl: true,
+        direction: true,
         messageType: true,
         metadata: true,
         conversation: { select: { id: true, channel: true } },
@@ -33,6 +36,15 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: "Vista previa no disponible" }, { status: 404 });
     }
     const canStillRead = async () => session.role !== "ASESOR" || isAdvisorConversationAccessible(message.conversation.id, session.userId);
+    const upload = message.mediaUrl?.match(/^\/uploads\/documents\/([\w-]+\.(?:jpe?g|png|webp|gif))$/i);
+    if (preview && upload && message.direction === "OUTBOUND" && message.conversation.channel === "WHATSAPP") {
+      return await inboxPreviewResponse(request, ["sent", id, upload[1]], async () => {
+        const file = path.join(/* turbopackIgnore: true */ process.cwd(), "public", "uploads", "documents", upload[1]);
+        const info = await stat(file);
+        if (!info.isFile() || info.size > 10 * 1024 * 1024) throw new Error("Invalid image");
+        return new Response(new Uint8Array(await readFile(file)));
+      }, canStillRead);
+    }
     if (message.conversation.channel === "TELEGRAM") {
       const fileId = (message.metadata as Record<string, unknown> | null)?.telegramFileId;
       if (typeof fileId !== "string") return NextResponse.json({ error: "Archivo no disponible" }, { status: 404 });

@@ -28,6 +28,7 @@ jobs:
       - run: npm run test:assistant
       - run: node --import tsx --test src/lib/social-attachment-index.test.ts src/lib/social-inbox-history.test.ts
       - run: node --import tsx --test src/lib/inbox-history-client.test.ts src/lib/inbox-single-flight.test.ts src/lib/inbox-realtime.test.ts src/lib/message-client-dedupe.test.ts
+      - run: node --import tsx --test src/lib/inbox-performance.test.ts src/lib/inbox-poller.test.ts src/lib/social-image-preview.test.ts
       - run: node --import tsx --test src/lib/bot-corrections/*.test.ts
       - run: npm run test:catalog-sync
       - run: npm run build
