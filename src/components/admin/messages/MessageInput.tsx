@@ -57,8 +57,11 @@ export function MessageInput({ whatsappDraft, initialDraft = "", onDraftChange, 
 
   useEffect(() => {
     const url = attachment && (attachment.type.startsWith("image/") || attachment.type.startsWith("audio/")) ? URL.createObjectURL(attachment) : null;
-    setPreviewUrl(url);
-    return () => { if (url) URL.revokeObjectURL(url); };
+    const frame = window.requestAnimationFrame(() => setPreviewUrl(url));
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (url) URL.revokeObjectURL(url);
+    };
   }, [attachment]);
 
   const selectAttachment = (file: File) => {
