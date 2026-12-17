@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-const migration = "20261217010000_bot_rules_segments";
+const migration = "20261217210000_bot_suggestions";
 const db = new PrismaClient();
 class ReleaseError extends Error {}
 const requireCheck = (ok, message) => {
@@ -66,9 +66,9 @@ async function prepare() {
   if (pending.length) {
     console.log("Only pending migration:", migration);
     const [info] = await db.$queryRaw`SELECT current_setting('server_version_num')::int / 10000 AS major,
-      (to_regclass('"BotReplyRule"') IS NULL AND to_regclass('"BotSegment"') IS NULL
-        AND to_regclass('"BotSegmentMember"') IS NULL) AS free`;
-    requireCheck(info.free, "Unexpected pre-existing automation table.");
+      (to_regclass('"BotSuggestion"') IS NULL AND to_regclass('"BotReplyRule"') IS NOT NULL
+        AND to_regclass('"User"') IS NOT NULL) AS ready`;
+    requireCheck(info.ready, "Unexpected schema before the suggestions migration.");
     backup(process.argv[2], info.major);
     const deploy = spawnSync("node_modules/.bin/prisma", ["migrate", "deploy"], { stdio: "pipe" });
     requireCheck(deploy.status === 0, "Prisma deploy failed. Check migration state on the VPS.");
@@ -95,6 +95,14 @@ async function prepare() {
           keywords: [id], mode: "exact", text: id, updatedBy: id },
       });
       requireCheck(!rule.enabled && rule.revision === 1, "Invalid draft defaults.");
+      const proposal = await tx.botSuggestion.create({
+        data: { id, fingerprint: id, channel: "messenger", category: "other", question: id, reply: id },
+      });
+      requireCheck(proposal.status === "PENDING", "Invalid proposal defaults.");
+      await tx.botSuggestion.update({
+        where: { id, status: "PENDING" },
+        data: { status: "DRAFTED", ruleId: rule.id, reviewedBy: id, reviewedAt: new Date() },
+      });
       throw rollback;
     });
   } catch (error) {
@@ -102,7 +110,8 @@ async function prepare() {
   }
   requireCheck(!await db.superBotCorrection.findUnique({ where: { id } }), "Rollback failed.");
   requireCheck(!await db.botReplyRule.findUnique({ where: { id } }), "Automation rollback failed.");
-  console.log("Prisma up to date. Corrections and automation tables verified with rolled-back writes.");
+  requireCheck(!await db.botSuggestion.findUnique({ where: { id } }), "Suggestion rollback failed.");
+  console.log("Prisma up to date. Corrections, automations and suggestions verified with rolled-back writes.");
 }
 
 try {

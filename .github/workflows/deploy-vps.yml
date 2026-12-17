@@ -27,6 +27,7 @@ jobs:
       - run: node --import tsx --test src/lib/catalog-family-regression.test.ts
       - run: npm run test:assistant
       - run: node --import tsx --test src/lib/social-attachment-index.test.ts src/lib/social-inbox-history.test.ts
+      - run: node --import tsx --test src/lib/inbox-history-client.test.ts src/lib/inbox-single-flight.test.ts src/lib/inbox-realtime.test.ts src/lib/message-client-dedupe.test.ts
       - run: node --import tsx --test src/lib/bot-corrections/*.test.ts
       - run: npm run test:catalog-sync
       - run: npm run build
@@ -108,9 +109,9 @@ jobs:
           rm -rf -- "$release/.next/cache/webpack"
           test "$(active_release)" = "$previous"
 
-          # The corrections migration is additive. Back up and verify it while
+          # The suggestions migration is additive. Back up and verify it while
           # the previous server is still accepting requests.
-          if [[ ! -f "$previous/prisma/migrations/20261217010000_bot_rules_segments/migration.sql" ]]; then
+          if [[ ! -f "$previous/prisma/migrations/20261217210000_bot_suggestions/migration.sql" ]]; then
             node --env-file=.env scripts/prepare-corrections-release.mjs "$release_root/.backups"
             test "$(active_release)" = "$previous"
           fi
@@ -137,6 +138,8 @@ jobs:
           test "$healthy" = true
           test "$(active_release)" = "$release"
           test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/admin/bot-corrections)" = 403
+          test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' 'http://127.0.0.1:4000/api/admin/bot-studio?suggestions=1')" = 403
+          test "$(curl -s --max-time 10 -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/asesor/sugerencias)" = 403
           test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/admin/mensajes/correcciones)" = 307
           echo "Corrections routes and active release verified."
           pm2 save
