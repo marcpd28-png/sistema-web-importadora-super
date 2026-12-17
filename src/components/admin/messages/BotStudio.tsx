@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Dialog } from "./BotDialog";
 import Link from "next/link";
 import {
   Check,
@@ -12,7 +13,6 @@ import {
   Sparkles,
   Tags,
   Trash2,
-  X,
   Zap,
 } from "lucide-react";
 import {
@@ -26,9 +26,11 @@ import {
   type Segment,
 } from "@/lib/bot-studio/logic";
 import css from "./BotStudio.module.css";
+import { categories, type Suggestion } from "@/lib/bot-studio/suggestions";
 
-type Seed = { channel: string; question?: string; reply?: string; correctionId?: string; image?: boolean };
+type Seed = { channel: string; question?: string; reply?: string; correctionId?: string; image?: boolean; suggestionId?: string };
 type List = { segments: Segment[]; rules: Rule[]; assigned: string[] };
+type SuggestionQueue = { pending: number; suggestions: Suggestion[] };
 type Member = Target & { source: string };
 type Draft = Omit<Rule, "id" | "enabled"> & { id?: string };
 const root = "/admin/mensajes/automatizaciones";
@@ -55,25 +57,6 @@ async function api<T>(body?: object, query = ""): Promise<T> {
   const result = await response.json();
   if (!response.ok) throw Error(result.error || "No se pudo completar la acción.");
   return result;
-}
-function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const el = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const node = el.current!;
-    node.showModal();
-    return () => node.close();
-  }, []);
-  return (
-    <dialog ref={el} className={css.dialog} aria-label={title} onCancel={onClose}>
-      <header>
-        <h2>{title}</h2>
-        <button type="button" className={css.icon} aria-label="Cerrar" onClick={onClose}>
-          <X size={19} />
-        </button>
-      </header>
-      {children}
-    </dialog>
-  );
 }
 function ChannelSelect({
   value,
@@ -174,7 +157,7 @@ function RuleEditor({
           setResult("Esta frase no activa la respuesta.");
         else setResult(dry.example ?? "No se enviaría. Comprueba el código, el precio y el stock.");
       } else {
-        await api({ action: "save", rule: data });
+        await api({ action: "save", rule: data, suggestionId: seed?.suggestionId });
         setSaved(true);
         refresh?.();
       }
@@ -186,7 +169,7 @@ function RuleEditor({
   }
   return (
     <Dialog
-      title={seed ? "Corregir respuesta" : rule ? "Editar respuesta" : "Nueva respuesta automática"}
+      title={seed?.suggestionId ? "Revisar propuesta" : seed ? "Corregir respuesta" : rule ? "Editar respuesta" : "Nueva respuesta automática"}
       onClose={close}
     >
       {saved ? (
@@ -219,7 +202,7 @@ function RuleEditor({
         >
           {seed && (
             <div className={css.info}>
-              <b>Consulta del cliente</b>
+              <b>{seed.suggestionId ? "Pregunta propuesta por la asesora" : "Consulta del cliente"}</b>
               <p>{seed.question || "Imagen o mensaje sin texto"}</p>
               <small>
                 Usa solo la frase que debe activar la regla. Quita datos personales y evita guardar precios
@@ -240,7 +223,7 @@ function RuleEditor({
             </label>
             <ChannelSelect
               value={value.channel}
-              locked={!!value.correctionId}
+              locked={!!value.correctionId || !!seed?.suggestionId}
               onChange={(channel) => edit({ channel, segmentId: null })}
             />
           </div>
@@ -653,7 +636,21 @@ function Members({ group, close, refresh }: { group: Segment; close: () => void;
 
 export function BotStudio() {
   const [list, setList] = useState<List | null>(null);
-  const [tab, setTab] = useState<"rules" | "segments">("rules");
+  const [tab, setTab] = useState<"rules" | "segments" | "suggestions">("rules");
+  const [queue, setQueue] = useState<SuggestionQueue | null>(null);
+  const queueVersion = useRef(0);
+  const [review, setReview] = useState<Suggestion | null>(null);
+  const [queueError, setQueueError] = useState("");
+  const loadSuggestions = useCallback(() => {
+    const version = ++queueVersion.current;
+    return api<SuggestionQueue>(undefined, "?suggestions=1")
+      .then(result => {
+        if (queueVersion.current !== version) return;
+        setQueue(result);
+        setQueueError("");
+      })
+      .catch(e => { if (queueVersion.current === version) setQueueError(e.message); });
+  }, []);
   const [rule, setRule] = useState<Rule | "new" | null>(null);
   const [group, setGroup] = useState<Segment | "new" | null>(null);
   const [members, setMembers] = useState<Segment | null>(null);
@@ -669,7 +666,17 @@ export function BotStudio() {
   );
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+    void loadSuggestions();
+  }, [refresh, loadSuggestions]);
+  async function rejectSuggestion(id: string) {
+    if (!confirm("¿Descartar esta propuesta sin crear una respuesta?")) return;
+    setBusy(true);
+    try {
+      await api({ action: "rejectSuggestion", id });
+      await loadSuggestions();
+    } catch (e) { setQueueError((e as Error).message); }
+    finally { setBusy(false); }
+  }
   async function change(entry: Rule | Segment, action: "switch" | "removeRule" | "removeSegment") {
     const question =
       action === "switch" && "enabled" in entry
@@ -720,7 +727,7 @@ export function BotStudio() {
         </header>
         <div className={css.tabs}>
           <button
-            aria-pressed={!groups}
+            aria-pressed={tab === "rules"}
             onClick={() => {
               setTab("rules");
               setSearch("");
@@ -739,10 +746,47 @@ export function BotStudio() {
             <Tags size={16} />
             Segmentos · {data.segments.length}
           </button>
+          <button aria-pressed={tab === "suggestions"} onClick={() => {
+            setTab("suggestions");
+            void loadSuggestions();
+          }}>
+            <MessageSquarePlus size={16} />
+            Propuestas de asesoras{queue ? " · " + queue.pending : ""}
+          </button>
           <Link href="/admin/mensajes/correcciones">
             Correcciones <ChevronRight size={15} />
           </Link>
         </div>
+        {tab === "suggestions" ? <>
+          <section className={css.toolbar}>
+            <p>Revisa las propuestas más antiguas primero. Guardar un borrador deja la respuesta desactivada.</p>
+            <button onClick={() => void loadSuggestions()} disabled={busy}>Actualizar</button>
+          </section>
+          {queueError && <p className={css.error} role="alert">{queueError}</p>}
+          {!queue && !queueError && <p role="status">Cargando propuestas…</p>}
+          {queue?.pending === 0 && <section className={css.blank}>
+            <Check size={24} />
+            <h2>Sin propuestas pendientes</h2>
+            <p>Las asesoras pueden sugerir mejoras desde una respuesta del chat.</p>
+          </section>}
+          {queue?.suggestions.map(s => (
+            <article key={s.id} className={css.card}>
+              <div>
+                <div className={css.row}>
+                  <span className={css.badge}>{categories[s.category]}</span>
+                  <small>{channelName(s.channel)} · {s.advisor?.name ?? "Asesora"} · {new Date(s.createdAt).toLocaleDateString("es-PE", {timeZone: "America/Lima"})}</small>
+                </div>
+                <h2>{s.question}</h2>
+                <p className={css.pre}>{s.reply}</p>
+              </div>
+              <div className={css.row}>
+                <button className={css.primary} disabled={busy} onClick={() => setReview(s)}>Revisar y probar</button>
+                <button disabled={busy} onClick={() => void rejectSuggestion(s.id)}>Descartar</button>
+              </div>
+            </article>
+          ))}
+          {queue && queue.pending > queue.suggestions.length && <p>Se muestran las primeras {queue.suggestions.length} de {queue.pending}. Al resolverlas aparecerán las siguientes.</p>}
+        </> : <>
         <section className={css.toolbar}>
           <div className={css.search}>
             <Search size={16} />
@@ -865,7 +909,15 @@ export function BotStudio() {
             siguen su propio flujo.
           </p>
         )}
+        </>}
       </div>
+      {review && <RuleEditor seed={{ channel: review.channel, question: review.question, reply: review.reply, suggestionId: review.id }}
+        close={() => setReview(null)} refresh={() => {
+          void loadSuggestions();
+          void refresh();
+          setSearch("");
+          setTab("rules");
+        }} />}
       {rule && (
         <RuleEditor rule={rule === "new" ? undefined : rule} close={() => setRule(null)} refresh={refresh} />
       )}

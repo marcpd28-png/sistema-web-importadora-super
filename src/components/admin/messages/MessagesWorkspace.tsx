@@ -7,7 +7,8 @@ import { ConversationList, type ConversationFilters } from "./ConversationList";
 import { CustomerPanel } from "./CustomerPanel";
 import { MessageBubble } from "./MessageBubble";
 import { MessageInput } from "./MessageInput";
-import { TagButton } from "./BotStudio";
+import { TagButton } from "./InboxBotActions";
+import { precedingQuestions } from "@/lib/inbox-history-client";
 import type { ChatMessage, Conversation, MessageType } from "@/types/messages";
 import { createMessageReply, readMessageReply, type MessageReply } from "@/lib/message-reply";
 import { mergeChatMessages } from "@/lib/message-client-dedupe";
@@ -237,6 +238,8 @@ export function MessagesWorkspace({
   const [conversationTotal, setConversationTotal] = useState(0);
   const [conversationHasMore, setConversationHasMore] = useState(false);
   const [activeMessages, setActiveMessages] = useState<ChatMessage[]>([]);
+  const questions = useMemo(() => precedingQuestions(activeMessages, m =>
+    m.senderType === "CUSTOMER" && m.status !== "deleted" ? m.content : null), [activeMessages]);
   const [activeId, setActiveId] = useState<string | undefined>();
   const [replyTo, setReplyTo] = useState<MessageReply | null>(null);
   const [messageTotal, setMessageTotal] = useState(0);
@@ -255,6 +258,7 @@ export function MessagesWorkspace({
   const activeMessagesRef = useRef<ChatMessage[]>([]);
   const conversationsRef = useRef<Conversation[]>([]);
   const listController = useRef<AbortController | null>(null);
+  const historyController = useRef<AbortController | null>(null);
   const loadedPages = useRef(1);
   const typingLeaseRef = useRef<{
     active: boolean;
@@ -354,7 +358,7 @@ export function MessagesWorkspace({
     const filtersSnapshot = debouncedFilters;
     listController.current = controller;
     loadedPages.current = 1;
-    let refreshing = false;
+    let refreshing = true;
 
     const loadInitialConversations = async () => {
       setLoadingConversations(true);
@@ -362,6 +366,7 @@ export function MessagesWorkspace({
 
       try {
         const data = await fetchConversationsPage(filtersSnapshot, 1, conversationApiBase, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         setWorkspaceError(null);
         setConversations(data.items);
         setConversationTotal(data.total ?? data.items.length);
@@ -372,6 +377,7 @@ export function MessagesWorkspace({
           setWorkspaceError(error instanceof Error ? error.message : "No se pudieron cargar las conversaciones.");
         }
       } finally {
+        refreshing = false;
         if (!controller.signal.aborted) {
           setLoadingConversations(false);
         }
@@ -410,20 +416,23 @@ export function MessagesWorkspace({
     }
 
     const controller = new AbortController();
+    historyController.current = controller;
     const filtersSnapshot = messageFilters;
+    let busy = true;
 
     const loadInitialMessages = async () => {
       setLoadingMessages(true);
 
       try {
         const data = await fetchMessagesPage(activeId, filtersSnapshot, conversationApiBase, undefined, controller.signal);
+        if (controller.signal.aborted) return;
         setWorkspaceError(null);
         // Apply the same reconciliation used by polling so legacy duplicate
         // rows cannot reappear when a conversation is opened.
-        setActiveMessages(mergeMessages([], data.items));
+        setActiveMessages(current => mergeMessages(current, data.items));
         setMessageTotal(data.total);
         setMessageHasMore(data.hasMore);
-        window.requestAnimationFrame(() => scrollToBottom("auto"));
+        window.requestAnimationFrame(() => { if (!controller.signal.aborted) scrollToBottom("auto"); });
         if (!controller.signal.aborted) await confirmRead(activeId);
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -431,6 +440,7 @@ export function MessagesWorkspace({
           setWorkspaceError(error instanceof Error ? error.message : "No se pudieron cargar los mensajes.");
         }
       } finally {
+        busy = false;
         if (!controller.signal.aborted) {
           setLoadingMessages(false);
         }
@@ -439,17 +449,6 @@ export function MessagesWorkspace({
 
     loadInitialMessages();
 
-    return () => controller.abort();
-  }, [activeId, confirmRead, conversationApiBase, messageFilters, scrollToBottom]);
-
-  useEffect(() => {
-    if (!activeId) {
-      return undefined;
-    }
-
-    const filtersSnapshot = messageFilters;
-    const controller = new AbortController();
-    let busy = false;
     const interval = window.setInterval(async () => {
       if (document.visibilityState !== "visible" || busy) return;
       busy = true;
@@ -467,7 +466,7 @@ export function MessagesWorkspace({
         setMessageTotal(data.total);
 
         if (shouldScroll && newItems.length) {
-          window.requestAnimationFrame(() => scrollToBottom("smooth"));
+          window.requestAnimationFrame(() => { if (!controller.signal.aborted) scrollToBottom("smooth"); });
         }
         if (newItems.some(message => message.direction === "INBOUND") ||
             conversationsRef.current.some(chat => chat.id === activeId && chat.unreadCount > 0)) {
@@ -480,7 +479,11 @@ export function MessagesWorkspace({
       }
     }, MESSAGE_POLL_MS);
 
-    return () => { controller.abort(); window.clearInterval(interval); };
+    return () => {
+      controller.abort();
+      historyController.current = null;
+      window.clearInterval(interval);
+    };
   }, [activeId, confirmRead, conversationApiBase, messageFilters, scrollToBottom]);
 
   const handleFiltersChange = useCallback((nextFilters: Partial<ConversationFilters>) => {
@@ -520,7 +523,8 @@ export function MessagesWorkspace({
   ]);
 
   const handleLoadOlderMessages = useCallback(async () => {
-    if (!activeId || loadingMessages || loadingOlderMessages || !messageHasMore) {
+    const signal = historyController.current?.signal;
+    if (!signal || signal.aborted || !activeId || loadingMessages || loadingOlderMessages || !messageHasMore) {
       return;
     }
 
@@ -539,23 +543,24 @@ export function MessagesWorkspace({
       const data = await fetchMessagesPage(activeId, messageFilters, conversationApiBase, {
         beforeId: oldestMessage.id,
         before: new Date(oldestMessage.createdAt).toISOString(),
-      });
+      }, signal);
+      if (signal.aborted) return;
 
       setActiveMessages((current) => mergeMessages(data.items, current));
       setMessageTotal(data.total);
       setMessageHasMore(data.hasMore);
 
       window.requestAnimationFrame(() => {
-        if (!container) {
+        if (signal.aborted || !container) {
           return;
         }
 
         container.scrollTop = container.scrollHeight - previousHeight + previousTop;
       });
     } catch (error) {
-      console.error("Failed to load older messages", error);
+      if (!signal.aborted) console.error("Failed to load older messages", error);
     } finally {
-      setLoadingOlderMessages(false);
+      if (!signal.aborted) setLoadingOlderMessages(false);
     }
   }, [activeId, conversationApiBase, loadingMessages, loadingOlderMessages, messageFilters, messageHasMore]);
 
@@ -604,10 +609,14 @@ export function MessagesWorkspace({
 
   const handleSelectConversation = async (id: string) => {
     if (assignmentBusy || id === activeId) return;
-    const webHistory = conversations.find(item => item.id === id)?.channel === "WEB";
-    if (!readOnly && !webHistory && !viewer.isMessagingOwner && !(await claimConversation(id))) return;
+    const target = conversations.find(chat => chat.id === id);
+    if (!target) return;
+    // Shared chats still need an atomic claim. History and send routes check current ownership.
+    if (!readOnly && target.channel !== "WEB" && !viewer.isMessagingOwner &&
+        target.assignedUserId !== viewer.id && !(await claimConversation(id))) return;
 
     setActiveId(id);
+    setLoadingOlderMessages(false);
     setReplyTo(null);
     setActiveMessages([]);
     setMessageTotal(0);
@@ -628,6 +637,7 @@ export function MessagesWorkspace({
     }
 
     const now = new Date();
+    const historySignal = historyController.current?.signal;
     setReplyTo(null);
     const replyMetadata = reply ? { replyTo: reply } : {};
     const requestId = crypto.randomUUID();
@@ -682,6 +692,7 @@ export function MessagesWorkspace({
       }
 
       const savedMessage = (await response.json()) as ChatMessage;
+      if (historySignal?.aborted) return;
       setActiveMessages((current) =>
         mergeMessages(
           current.filter((message) => message.id !== tempMessage.id),
@@ -691,6 +702,7 @@ export function MessagesWorkspace({
     } catch (error) {
       const reason = error instanceof Error ? error.message : "No se pudo enviar el mensaje.";
       console.error("Send error", { requestId, reason });
+      if (historySignal?.aborted) throw new Error(reason);
       setActiveMessages((current) =>
         current.map((message) => (message.id === tempMessage.id
           ? { ...message, status: "failed", metadata: { requestId, ...replyMetadata, error: reason } }
@@ -895,8 +907,10 @@ export function MessagesWorkspace({
                   <MessageBubble
                     key={message.id}
                     message={message}
-                    teach={viewer.isMessagingOwner && activeConversation.channel==="TELEGRAM" && message.direction==="OUTBOUND" && !!message.content && message.status!=="deleted"
-                      ? {channel:"telegram",question:activeMessages.slice(0,index).findLast(t=>t.senderType==="CUSTOMER"&& !!t.content)?.content??"", reply:message.content} : undefined}
+                    teach={!historyOnly && activeConversation.channel === "TELEGRAM" && message.direction === "OUTBOUND" && !!message.content &&
+                      !["deleted", "failed", "sending", "cancelled", "queued", "uncertain"].includes(message.status ?? "")
+                      ? { channel: "telegram", conversationId: activeConversation.id, admin: viewer.isMessagingOwner,
+                          question: questions[index], reply: message.content } : undefined}
                     onReply={historyOnly ? undefined : (message) => setReplyTo(createMessageReply(message))}
                     onRetry={historyOnly ? undefined : (failed) => {
                       void handleSendMessage(failed.content, failed.mediaUrl ?? undefined, failed.messageType, readMessageReply(failed.metadata))

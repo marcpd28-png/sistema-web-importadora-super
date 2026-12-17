@@ -213,6 +213,7 @@ model User {
   orders                Order[]               @relation("UserOrders")
   conversations         Conversation[]
   socialAdvisorQueues   SocialAdvisorQueue[]
+  botSuggestions        BotSuggestion[]
   promoCodes            PromoCode[]           @relation("UserPromoCodes")
 }
 
@@ -637,6 +638,24 @@ model BotSegmentMember {
 
   @@id([segmentId, channel, conversationId])
   @@index([channel, conversationId])
+}
+
+model BotSuggestion {
+  id          String   @id @default(cuid())
+  fingerprint String   @unique
+  advisorId   String?
+  advisor     User?    @relation(fields: [advisorId], references: [id], onDelete: SetNull)
+  channel     String
+  category    String
+  question    String
+  reply       String
+  status      String   @default("PENDING")
+  createdAt   DateTime @default(now())
+  reviewedAt  DateTime?
+  reviewedBy  String?
+  ruleId      String?
+
+  @@index([status, createdAt])
 }
 
 model BotReplyRule {

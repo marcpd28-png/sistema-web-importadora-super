@@ -45,7 +45,8 @@ const customer = z
   })
   .strict();
 const cmd = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("save"), rule }).strict(),
+  z.object({ action: z.literal("save"), rule, suggestionId: id.optional() }).strict(),
+  z.object({ action: z.literal("rejectSuggestion"), id }).strict(),
   z.object({ action: z.literal("simulate"), rule }).strict(),
   z.object({ action: z.literal("switch"), ...version, enabled: z.boolean() }).strict(),
   z.object({ action: z.literal("removeRule"), ...version }).strict(),
@@ -90,6 +91,20 @@ export async function GET(request: Request) {
   if (!(await getMessagingOwnerSession())) return json({ error: "No autorizado." }, 403);
   try {
     const query = new URL(request.url).searchParams;
+    if (query.has("suggestions")) {
+      const where = { status: "PENDING" };
+      const [pending, suggestions] = await Promise.all([
+        prisma.botSuggestion.count({ where }),
+        prisma.botSuggestion.findMany({
+          where, take: 30, orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: {
+            id: true, channel: true, category: true, question: true, reply: true,
+            createdAt: true, advisor: { select: { name: true } },
+          },
+        }),
+      ]);
+      return json({ pending, suggestions });
+    }
     if (query.has("members")) {
       const segmentId = id.parse(query.get("members"));
       return json({
@@ -193,6 +208,11 @@ export async function POST(request: Request) {
               update: { source: "manual" },
             });
           }
+          case "rejectSuggestion":
+            return tx.botSuggestion.update({
+              where: { id: input.id, status: "PENDING" },
+              data: { status: "REJECTED", reviewedAt: new Date(), reviewedBy: owner.userId },
+            });
           case "save": {
             const { id, revision, ...data } = input.rule;
             if (data.segmentId)
@@ -204,6 +224,16 @@ export async function POST(request: Request) {
                 where: { id: data.correctionId, channel: data.channel, status: { in: ["PENDING", "REVOKED"] } },
               });
             const changes = { ...data, updatedBy: owner.userId };
+            if (input.suggestionId) {
+              if (id || data.correctionId) throw new Invalid("Crea un borrador nuevo para esta propuesta.");
+              const draft = await tx.botReplyRule.create({ data: { ...changes, enabled: false } });
+              // Concurrent reviews must not produce two drafts or revive a rejected proposal.
+              await tx.botSuggestion.update({
+                where: { id: input.suggestionId, channel: data.channel, status: "PENDING" },
+                data: { status: "DRAFTED", reviewedBy: owner.userId, reviewedAt: new Date(), ruleId: draft.id },
+              });
+              return draft;
+            }
             if (!id) return tx.botReplyRule.create({ data: changes });
             return tx.botReplyRule.update({
               where: { id, revision, enabled: false, AND: { correctionId: data.correctionId } },

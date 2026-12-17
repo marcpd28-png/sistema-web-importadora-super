@@ -1,9 +1,10 @@
 "use client";
 
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { TagButton, TeachButton } from "./BotStudio";
-import { dedupeSocialMessages, socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
+import { TagButton, CoachButton } from "./InboxBotActions";
+import { socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
+import { mergeSocialHistory, precedingQuestions } from "@/lib/inbox-history-client";
 import { ArrowLeft, RefreshCw, MessageCircle } from "lucide-react";
 import { DeliveryReceipt } from "./DeliveryReceipt";
 import { SocialImageAttachment } from "./SocialImageAttachment";
@@ -65,8 +66,11 @@ export function SocialInbox({
   const [conversations, setConversations] = useState<Conversation[]>(initialPage?.data ?? []);
   const [selected, setSelected] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<SocialMessage[]>([]);
+  const questions = useMemo(() => precedingQuestions(messages, m =>
+    m.messageType === "incoming" && !m.deletedAt ? m.text : null), [messages]);
   const [cursor, setCursor] = useState<string | null>(initialPage?.nextCursor ?? null);
   const [messageCursor, setMessageCursor] = useState<string | null>(null);
+  const pagedBack = useRef(false);
   const [search, setSearch] = useState("");
   const [keyword, setKeyword] = useState("");
   const [view, setView] = useState<InboxView>("inbox");
@@ -127,7 +131,12 @@ export function SocialInbox({
       const page = await get<Page<Conversation>>(`${base}?keyword=${encodeURIComponent(keyword)}&view=${view}${assignmentQuery}`, fresh);
       if (sessionEnded.current || listQuery.current !== queryKey || listVersion.current !== version) return true;
       setError("");
-      setConversations(previous => loadedMore.current ? [...new Map([...page.data, ...previous.filter(c => !page.data.some(fresh => fresh.id === c.id))].map(c => [c.id, c])).values()] : page.data);
+      setConversations(previous => {
+        if (!loadedMore.current) return page.data;
+        const latest = new Map(page.data.map(c => [c.id, c]));
+        for (const row of previous) if (!latest.has(row.id)) latest.set(row.id, row);
+        return [...latest.values()];
+      });
       if (!loadedMore.current) setCursor(page.nextCursor);
       return true;
     } catch (e) { if ((e as { status?: number }).status === 403) window.dispatchEvent(new Event("super:inbox-logout")); if (listQuery.current === queryKey && listVersion.current === version) setError((e as Error).message); return false; }
@@ -186,13 +195,14 @@ export function SocialInbox({
     updateTypingLease(selected.id, typing);
   }, [channel, canManageBot, selected, updateTypingLease]);
   useEffect(() => () => releaseTypingLease(), [releaseTypingLease]);
-  const loadMessages = useCallback(async (id: string, older?: string, initial = false, fresh = false) => {
+  const loadMessages = useCallback(async (id: string, older?: string, fresh = false) => {
     const version = messageVersion.current;
     let page: Page<SocialMessage> & { botEnabled: boolean };
     try {
       page = await get<typeof page>(`${base}?conversationId=${id}${older ? `&cursor=${encodeURIComponent(older)}` : ""}${fresh ? "&fresh=1" : ""}`, fresh);
     } catch (error) {
       if (selectedId.current !== id || messageVersion.current !== version) return;
+      if ((error as { status?: number }).status === 403) window.dispatchEvent(new Event("super:inbox-logout"));
       if ([403, 404].includes((error as { status?: number }).status || 0)) {
         messageCache.current.delete(id); drafts.set(`${channel}:${id}`, { text: "", attachment: null });
         selectedId.current = null; setSelected(null); setMessages([]); messageVersion.current++;
@@ -202,30 +212,34 @@ export function SocialInbox({
     }
     if (selectedId.current !== id || messageVersion.current !== version) return;
     setMessageLoading(false);
-    setSelected(current => current?.id === id && current.botEnabled !== page.botEnabled ? { ...current, botEnabled: page.botEnabled } : current);
+    if (!older) setSelected(current => current?.id === id && current.botEnabled !== page.botEnabled ? { ...current, botEnabled: page.botEnabled } : current);
     setMessages(previous => {
-      const visibleMessages = page.data.filter(message => !message.systemEvent);
-      // Messenger returns an API acknowledgement first and later its webhook
-      // echo. They use different row ids but share sourceId, so dedupe after
-      // merging with earlier refreshes as well as within this page.
-      const merged = dedupeSocialMessages([...previous, ...visibleMessages]).sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt));
+      const merged = mergeSocialHistory(previous, page.data);
+      if (merged === previous) return previous;
       messageCache.current.delete(id); messageCache.current.set(id, merged.slice(-120));
       if (messageCache.current.size > 15) messageCache.current.delete(messageCache.current.keys().next().value!);
       return merged;
     });
-    if (older || initial) setMessageCursor(page.nextCursor);
+    if (older) pagedBack.current = true;
+    if (older || !pagedBack.current) setMessageCursor(page.nextCursor);
   }, [base, get, channel, drafts]);
   useEffect(() => {
     realtimeAction.current = async event => {
       const id = selectedId.current;
       const work: Promise<unknown>[] = [refresh(true)];
       if (id && (event.all || event.ids.includes(id)) && !sendLock.current) {
-        messageVersion.current++;
-        work.push(loadMessages(id, undefined, false, true));
+        // Let a slow initial page paint and keep its cursor. The event may
+        // describe a newer message, so still read once after it settles.
+        const version = messageVersion.current;
+        const pending = inboxReads.inFlight(`${base}?conversationId=${id}`);
+        if (pending) await pending.catch(() => undefined);
+        if (selectedId.current === id && messageVersion.current === version && !sendLock.current) {
+          work.push(loadMessages(id, undefined, true).catch(error => setError((error as Error).message)));
+        }
       }
       await Promise.all(work);
     };
-  }, [refresh, loadMessages]);
+  }, [refresh, loadMessages, inboxReads, base]);
   useEffect(() => {
     const pump = createInboxEventPump(event => realtimeAction.current(event));
     const close = connectInboxEvents(`${base}/events`, event => pump.push(event), setRealtimeReady);
@@ -244,11 +258,13 @@ export function SocialInbox({
     return () => { poller.stop(); window.removeEventListener("focus", poller.wake); document.removeEventListener("visibilitychange", poller.wake); };
   }, [activeConversationId, loadMessages, realtimeReady]);
   async function select(conversation: Conversation) {
+    if (conversation.id === selectedId.current && !error) return;
     releaseTypingLease();
+    pagedBack.current = false;
     const version = ++messageVersion.current;
     const cached = messageCache.current.get(conversation.id) || [];
     selectedId.current = conversation.id; setSelected(conversation); setMessages(cached); setMessageCursor(null); followBottom.current = true; setUncertain(false); setReactivatingBot(false); setMessageLoading(cached.length === 0); setError("");
-    try { await loadMessages(conversation.id, undefined, true); } catch (e) { setError((e as Error).message); }
+    try { await loadMessages(conversation.id); } catch (e) { setError((e as Error).message); }
     finally { if (selectedId.current === conversation.id && messageVersion.current === version) setMessageLoading(false); }
   }
   function selectView(nextView: InboxView) {
@@ -305,7 +321,7 @@ export function SocialInbox({
         if (channel === "messenger") setSelected(current => current?.id === id ? { ...current, botEnabled: false } : current);
         // Reconcile in the background. The acknowledgement has already made
         // the reply visible, so this must never hold up the composer.
-        if (selectedId.current === id) void loadMessages(id, undefined, false, true).catch(error => setError((error as Error).message));
+        if (selectedId.current === id) void loadMessages(id, undefined, true).catch(error => setError((error as Error).message));
       } catch (error) {
         const message = error instanceof Error ? error.message : "No se pudo confirmar el envío.";
         replacePendingMessage({ ...optimisticMessage, sendError: message });
@@ -346,7 +362,7 @@ export function SocialInbox({
       messageVersion.current++;
       setSelected(current => current?.id === id ? { ...current, botEnabled: true } : current);
       setConversations(current => current.map(conversation => conversation.id === id ? { ...conversation, botEnabled: true } : conversation));
-      void loadMessages(id, undefined, false, true).catch(error => setError((error as Error).message));
+      void loadMessages(id, undefined, true).catch(error => setError((error as Error).message));
     } catch (error) {
       setError(error instanceof Error ? error.message : "No se pudo reactivar Super Bot.");
     } finally {
@@ -364,6 +380,10 @@ export function SocialInbox({
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudo transferir la selección.");
       setNotice(`Conversaciones transferidas: ${result.count}.`);
+      for (const id of checked) {
+        messageCache.current.delete(id);
+        drafts.set(`${channel}:${id}`, { text: "", attachment: null });
+      }
       setSelecting(false);
       setChecked([]);
       setTargetId("");
@@ -439,8 +459,7 @@ export function SocialInbox({
             {messageCursor && <button className="messages-load-older" onClick={() => { followBottom.current = false; void loadMessages(selected.id, messageCursor).catch(e => setError(e.message)); }}>Ver mensajes anteriores</button>}
             {messages.map((message, index) => (
               <SocialMessageBubble key={message.id} message={message} recent={index >= messages.length - 6}
-                teach={canManageBot && message.messageType==="outgoing" && !!message.text && !message.deletedAt && !message.sendError && !message.systemEvent
-                  ? {channel,question:messages.slice(0,index).findLast(m=>m.messageType==="incoming" && !m.deletedAt && !!m.text)?.text??""} : undefined} />
+                channel={channel} conversationId={selected.id} admin={canManageBot} question={questions[index]} />
             ))}
             <div ref={bottom} />
           </div>
@@ -459,7 +478,9 @@ const messageDate = new Intl.DateTimeFormat("es-PE", {
   year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
 });
 
-const SocialMessageBubble = memo(function SocialMessageBubble({ message, recent, teach }: { message: SocialMessage; recent: boolean; teach?: {channel:SocialChannel;question:string} }) {
+const SocialMessageBubble = memo(function SocialMessageBubble({ message, recent, channel, conversationId, question, admin }: {
+  message: SocialMessage; recent: boolean; channel: SocialChannel; conversationId: string; question: string; admin: boolean;
+}) {
   const created = Date.parse(message.createdAt);
   return (
     <article className={`message-bubble ${message.messageType === "outgoing" ? "message-agent" : "message-customer"} ${message.sendError ? "message-failed" : ""}`}>
@@ -471,7 +492,9 @@ const SocialMessageBubble = memo(function SocialMessageBubble({ message, recent,
         {Number.isFinite(created) ? messageDate.format(created) : new Date(created).toString()}
         <DeliveryReceipt status={message.receipt} />
       </span>
-      {teach&&<TeachButton seed={{...teach,reply:message.text??""}}/>}
+      {message.messageType === "outgoing" && message.text && !message.deletedAt && !message.sendError &&
+        !message.systemEvent && !message.id.startsWith("pending:") &&
+        <CoachButton context={{ channel, conversationId, question, reply: message.text, admin }} />}
       {message.sendError && <small className={styles.sendError}>{message.sendError}</small>}
     </article>
   );

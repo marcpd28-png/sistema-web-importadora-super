@@ -34,6 +34,6 @@ test("la interfaz renueva solo cuando el asesor sigue escribiendo y la libera al
   assert.match(workspace, /updateTypingLease\(activeId, false\)/);
   assert.match(input, /onDraftActivity\?\.\(Boolean\(nextMessage\.trim\(\)\)\)/);
   assert.match(input, /onBlur=\{\(\) => onDraftActivity\?\.\(false\)\}/);
-  assert.match(input, /onDraftActivity\?\.\(false\);\n    if \(attachment\)/);
+  assert.match(input, /onDraftActivity\?\.\(false\);\r?\n    if \(attachment\)/);
   assert.match(input, /draftActivityRef\.current\?\.\(false\)/);
 });

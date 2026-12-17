@@ -54,9 +54,17 @@ export async function GET(request: NextRequest, context: Context) {
       query.set("cursor", cursor);
     }
     if (id) {
+      const started = performance.now();
       await requireSocialQueueAccess(session, channel, id);
+      const authorized = performance.now();
       const page = await socialConversationHistory(channel, id, cursor, request.nextUrl.searchParams.get("fresh") === "1");
-      return NextResponse.json(page, { headers: { "Cache-Control": "no-store" } });
+      const loaded = performance.now();
+      // A slow provider response can outlive an assignment.
+      await requireSocialQueueAccess(session, channel, id);
+      return NextResponse.json(page, { headers: {
+        "Cache-Control": "no-store",
+        "Server-Timing": `access;dur=${(authorized - started + performance.now() - loaded).toFixed(1)}, history;dur=${(loaded - authorized).toFixed(1)}`,
+      } });
     }
 
     const view = request.nextUrl.searchParams.get("view") || "inbox";

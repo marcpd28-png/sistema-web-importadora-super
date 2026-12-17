@@ -5,9 +5,9 @@ import { readMessageReply } from "@/lib/message-reply";
 import type { ChatMessage } from "@/types/messages";
 import { DocumentAttachment } from "./DocumentAttachment";
 
-import { TeachButton } from "./BotStudio";
 import { WebProducts } from "./WebProducts";
-interface Props { message: ChatMessage; teach?:{channel:string;question:string;reply:string}; onRetry?: (message: ChatMessage) => void; onReply?: (message: ChatMessage) => void; }
+import { CoachButton, type CoachingContext } from "./InboxBotActions";
+interface Props { message: ChatMessage; teach?: CoachingContext; onRetry?: (message: ChatMessage) => void; onReply?: (message: ChatMessage) => void; }
 
 function getMediaSource(message: ChatMessage) {
   return message.mediaUrl && (() => {
@@ -67,7 +67,7 @@ export function MessageBubble({ message, onRetry, onReply, teach }: Props) {
       {["VIDEO", "AUDIO", "DOCUMENT"].includes(message.messageType) ? <MediaAttachment message={message} onOpen={() => setIsMediaOpen(true)} /> : null}
     </div>
     <span className="message-time">{timeStr}{message.direction === "OUTBOUND" && <DeliveryReceipt status={message.status} />}</span>
-    {teach&&<TeachButton seed={teach}/>}
+    {teach && <CoachButton context={teach} />}
     {(isAgent || isBot) && message.status === "accepted" ? <span className="message-delivery-status">Aceptado; entrega no confirmada.</span> : null}
     {message.status === "queued" ? <span className="message-sending-status">En cola; todavía no enviado.</span> : null}
     {message.status === "cancelled" ? <span className="message-delivery-status">Cancelado; no se envió.</span> : null}
