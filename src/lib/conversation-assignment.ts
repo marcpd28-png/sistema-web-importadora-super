@@ -13,7 +13,7 @@ export class ConversationAssignmentError extends Error {
 
 /** Channels an advisor can work from the shared message center. */
 export function isAdvisorSupportedChannel(channel: Channel) {
-  return channel === "WHATSAPP";
+  return channel === "WHATSAPP" || channel === "WEB";
 }
 
 /**
@@ -23,9 +23,9 @@ export function isAdvisorSupportedChannel(channel: Channel) {
 export function advisorConversationScope(advisorId: string): Prisma.ConversationWhereInput {
   return {
     OR: [
-      // The shop's history was admin-only. Advisors can read a web thread
-      // only after it has been explicitly assigned to them.
+      // Only explicit web handoffs join the shared queue. Other histories stay private.
       { assignedUserId: null, channel: { not: "WEB" } },
+      { assignedUserId: null, channel: "WEB", status: "REQUIERE_ASESOR", id: { startsWith: "web_" } },
       { assignedUserId: advisorId },
     ],
   };

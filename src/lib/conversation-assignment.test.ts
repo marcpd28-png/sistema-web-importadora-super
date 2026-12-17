@@ -11,6 +11,7 @@ test("la cola del asesor incluye chats libres y propios, nunca chats de otro ase
   assert.deepEqual(advisorConversationScope("kimberly"), {
     OR: [
       { assignedUserId: null, channel: { not: "WEB" } },
+      { assignedUserId: null, channel: "WEB", status: "REQUIERE_ASESOR", id: { startsWith: "web_" } },
       { assignedUserId: "kimberly" },
     ],
   });
@@ -22,7 +23,7 @@ test("la cola del asesor incluye chats libres y propios, nunca chats de otro ase
 test("WhatsApp reemplaza a Telegram en la bandeja de asesoras", () => {
   assert.equal(isAdvisorSupportedChannel("WHATSAPP"), true);
   assert.equal(isAdvisorSupportedChannel("TELEGRAM"), false);
-  assert.equal(isAdvisorSupportedChannel("WEB"), false);
+  assert.equal(isAdvisorSupportedChannel("WEB"), true);
 });
 
 test("solo el dueño actual o Mark pueden transferir una conversación", () => {

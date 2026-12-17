@@ -28,6 +28,11 @@ export function webShortcutReply(message: string, advisorUrl: string): ShopAssis
         quickActions: [{ label: "Consultar envío en Messenger", href: advisorUrl }],
         meta: { intent: "web-shipping" },
       };
+    case "asesor":
+    case "asesora":
+    case "quiero-un-asesor":
+    case "necesito-un-asesor":
+    case "quiero-hablar-con-un-asesor":
     case "hablar-con-un-asesor":
     case "hablar-con-una-asesora":
     case "hablar-con-una-asesor":

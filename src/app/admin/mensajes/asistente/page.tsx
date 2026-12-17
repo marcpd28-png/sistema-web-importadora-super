@@ -23,7 +23,7 @@ export default async function WebAssistantActivityPage() {
         <span className="messages-result-count">{total} consultas · {productReplies} con productos</span>
       </header>
       <div className="messages-inbox-workspace">
-        <MessagesWorkspace initialChannel="WEB" readOnly advisorTargets={advisors}
+        <MessagesWorkspace initialChannel="WEB" advisorTargets={advisors}
           viewer={{ id: session.userId, name: session.name, isMessagingOwner: true }} />
       </div>
     </div>

@@ -2,7 +2,8 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
-import { syncWebTurn, type WebContact } from "./web-inbox";
+import { lockWebChat, notifyWebChat, webMode } from "./web-chat";
+import { webIdentity, syncWebTurn, type WebContact } from "./web-inbox";
 
 type CreateShopAssistantLogInput = {
   sessionId?: string | null;
@@ -10,6 +11,7 @@ type CreateShopAssistantLogInput = {
   baseReply?: string | null;
   finalReply?: string | null;
   intent?: string | null;
+  handoff?: boolean;
   usedOllama?: boolean;
   ollamaModel?: string | null;
   ollamaLatencyMs?: number | null;
@@ -34,8 +36,23 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
     replyPayload: input.replyPayload ? input.replyPayload as Prisma.InputJsonValue : undefined,
     error: input.error ?? null,
   };
-  await prisma.$transaction(async tx => {
-    const row = await tx.shopAssistantLog.create({ data });
+  const id = input.sessionId ? webIdentity(input.sessionId, "").conversationId : null;
+  const result = await prisma.$transaction(async tx => {
+    // Serialize first-contact creation too. Never hold locks during inference.
+    if (id) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+    const state = id ? await lockWebChat(tx, id) : null;
+    const mode = webMode(state);
+    const queue = id && mode === "bot" && (input.handoff || input.intent === "web-advisor" || input.intent === "human-assistance");
+    const row = await tx.shopAssistantLog.create({ data: mode === "bot" ? { ...data, createdAt: new Date() } : {
+      createdAt: new Date(), sessionId: input.sessionId, userMessage: input.userMessage,
+      intent: contact ? "web-contact" : "web-human",
+    } });
     await syncWebTurn(tx, row, { contact });
+    if (id && queue) await tx.conversation.update({
+      where: { id }, data: { status: "REQUIERE_ASESOR", botEnabled: false },
+    });
+    return { answered: Boolean(row.finalReply), queued: Boolean(queue), createdAt: row.createdAt };
   });
+  if (id && result.queued) notifyWebChat(id);
+  return result;
 }

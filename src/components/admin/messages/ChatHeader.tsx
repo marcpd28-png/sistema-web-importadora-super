@@ -115,7 +115,7 @@ export function ChatHeader({
 
       <ConversationStatus conversation={conversation} />
 
-      {!readOnly ? <div className="chat-header-actions">
+      {!readOnly && conversation.channel !== "WEB" ? <div className="chat-header-actions">
         {canManageBot && botEnabled ? (
           <button className="btn btn-outline" disabled={assignmentBusy} onClick={onToggleBot} type="button">
             <StopCircle size={14} /> Pausar Bot

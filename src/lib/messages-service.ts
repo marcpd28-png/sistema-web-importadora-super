@@ -1,3 +1,4 @@
+import { notifyWebChat, requireWebSession, sendWebMessage } from "./web-chat";
 import { z } from "zod";
 import { Channel, ConversationState, MessageType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -273,7 +274,7 @@ export async function getConversations(
   }
 
   if (status) and.push(conversationInboxStatusFilter(status));
-  else if (!assignedUserId) and.push({ OR: [{ channel: "WHATSAPP" }, conversationInboxStatusFilter(status)] });
+  else if (!assignedUserId && channel !== "WEB") and.push({ OR: [{ channel: "WHATSAPP" }, conversationInboxStatusFilter(status)] });
 
   if (search) {
     and.push({
@@ -400,14 +401,15 @@ export async function getConversation(id: string) {
 export async function isAdvisorConversationAccessible(id: string, advisorId: string) {
   const conversation = await prisma.conversation.findUnique({
     where: { id },
-    select: { channel: true, assignedUserId: true, contact: { select: { externalId: true } } },
+    select: { channel: true, status: true, assignedUserId: true, contact: { select: { externalId: true } } },
   });
 
   return Boolean(
     conversation &&
       conversation.channel !== "TELEGRAM" &&
       !conversation.contact.externalId?.startsWith("SIMULATOR:") &&
-      (conversation.channel !== "WEB" || conversation.assignedUserId === advisorId) &&
+      (conversation.channel !== "WEB" || conversation.assignedUserId === advisorId ||
+       (id.startsWith("web_") && conversation.status === "REQUIERE_ASESOR")) &&
       isConversationAssignedToAdvisor(conversation.assignedUserId, advisorId),
   );
 }
@@ -429,10 +431,8 @@ function requireCustomerConversation<T extends { contact: { externalId: string |
 }
 
 /**
- * Atomically assigns an unassigned chat to an advisor. Assignment grants
- * workspace access; it is not a customer-facing intervention, so it must not
- * silence Super Bot. Telegram is paused only when an adviser actually sends
- * a message (or explicitly presses the pause control).
+ * Taking a web chat is an explicit intervention. Other transports retain
+ * their existing control rules.
  */
 export async function claimConversation(
   id: string,
@@ -440,15 +440,20 @@ export async function claimConversation(
   { canReassign = false }: { canReassign?: boolean } = {},
 ) {
   const existing = requireCustomerConversation(await assignmentConversation(id));
-  if (existing.assignedUserId === advisorId) return existing;
-  if (existing.channel === "WEB" && !canReassign) throw new ConversationAssignmentError("Chat web sin asignar a este asesor.");
+  const web = existing.channel === "WEB";
+  if (existing.assignedUserId === advisorId && !(web && existing.botEnabled)) return existing;
+  if (web && !canReassign && existing.assignedUserId !== advisorId && existing.status !== "REQUIERE_ASESOR") {
+    throw new ConversationAssignmentError("Chat web no disponible.");
+  }
   if (existing.assignedUserId && !canReassign) {
     throw new ConversationAssignmentError("Otro asesor acaba de tomar esta conversación.", 409);
   }
 
+  if (web) await requireWebSession(id);
   const claimed = await prisma.conversation.updateMany({
-    where: { id, assignedUserId: existing.assignedUserId },
+    where: { id, assignedUserId: existing.assignedUserId, ...(web ? { status: existing.status } : {}) },
     data: {
+      ...(web ? { botEnabled: false, status: "ATENDIENDO" as const } : {}),
       assignedUserId: advisorId,
       unreadCount: 0,
       lastReadAt: new Date(),
@@ -461,7 +466,19 @@ export async function claimConversation(
     throw new ConversationAssignmentError("Otro asesor acaba de tomar esta conversación.", 409);
   }
 
+  if (web) notifyWebChat(id);
   return requireCustomerConversation(await assignmentConversation(id));
+}
+
+export async function releaseWebChat(id: string, agentId: string) {
+  const result = await prisma.conversation.updateMany({
+    where: { id, channel: "WEB", assignedUserId: agentId, botEnabled: false },
+    data: { assignedUserId: null, botEnabled: true, status: "AUTOMATICO" },
+  });
+  if (!result.count) throw new ConversationAssignmentError("Ya no tienes asignado este chat.", 409);
+  notifyWebChat(id);
+  // The advisor loses access on release. Do not send another owner's data.
+  return { id, assignedUser: null, assignedUserId: null, botEnabled: true, status: "AUTOMATICO" };
 }
 
 export async function getAssignableAdvisors() {
@@ -499,6 +516,7 @@ export async function transferConversation(
   }
   if (existing.assignedUserId === targetAdvisorId) return existing;
 
+  if (existing.channel === "WEB") await requireWebSession(id);
   const transferred = await prisma.conversation.updateMany({
     where: {
       id,
@@ -513,6 +531,7 @@ export async function transferConversation(
     },
     data: {
       assignedUserId: targetAdvisorId,
+      ...(existing.channel === "WEB" ? { botEnabled: false, status: "ATENDIENDO" as const } : {}),
       // The recipient sees the handoff as work awaiting review.
       unreadCount: Math.max(existing.unreadCount, 1),
       lastReadAt: null,
@@ -527,6 +546,7 @@ export async function transferConversation(
     throw new ConversationAssignmentError("Espera que termine el mensaje en envío antes de derivar el chat.", 409);
   }
 
+  if (existing.channel === "WEB") notifyWebChat(id);
   return requireCustomerConversation(await assignmentConversation(id));
 }
 
@@ -554,7 +574,7 @@ export async function transferConversations(
     throw new ConversationAssignmentError("Selecciona un asesor válido.", 409);
   }
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const conversations = await tx.conversation.findMany({
       where: { id: { in: uniqueIds } },
       include: { contact: { select: { externalId: true } } },
@@ -575,6 +595,8 @@ export async function transferConversations(
 
     const changing = conversations.filter((row) => row.assignedUserId !== targetAdvisorId);
     if (!changing.length) return { transferredIds: uniqueIds, advisorId: targetAdvisorId };
+    const webIds = changing.filter(row => row.channel === "WEB").map(row => row.id);
+    for (const id of webIds) await requireWebSession(id, tx);
     const eligibility = changing.map(({ id, assignedUserId }) => ({ id, assignedUserId }));
     const result = await tx.conversation.updateMany({
       where: {
@@ -596,12 +618,17 @@ export async function transferConversations(
       throw new ConversationAssignmentError("Una conversación cambió o tiene un mensaje en envío. Actualiza la bandeja.", 409);
     }
 
+    if (webIds.length) await tx.conversation.updateMany({
+      where: { id: { in: webIds } }, data: { botEnabled: false, status: "ATENDIENDO" },
+    });
     await tx.conversation.updateMany({
       where: { id: { in: changing.map(({ id }) => id) }, unreadCount: 0 },
       data: { unreadCount: 1 },
     });
     return { transferredIds: uniqueIds, advisorId: targetAdvisorId };
   });
+  result.transferredIds.forEach(notifyWebChat);
+  return result;
 }
 
 export async function getConversationMessages(input: GetConversationMessagesInput) {
@@ -708,6 +735,7 @@ export async function sendInternalMessage(
   if (conversation.contact.externalId?.startsWith("SIMULATOR:")) {
     throw new MessageTransportError("No se puede enviar un mensaje real a un contacto de simulación.", 400);
   }
+  if (conversation.channel === "WEB") return sendWebMessage(conversationId, parsed, agentId);
   if (conversation.channel === "WHATSAPP") {
     return sendWhatsAppMessage(conversation, parsed, agentId, options.expectedAssigneeId);
   }
@@ -731,6 +759,9 @@ export async function updateConversation(id: string, input: UpdateConversationIn
   const parsed = updateConversationSchema.parse(input);
   const { markAsRead, ...conversationChanges } = parsed;
   const existing = await prisma.conversation.findUniqueOrThrow({ where: { id } });
+  if (existing.channel === "WEB" && Object.keys(conversationChanges).length) {
+    throw new ConversationAssignmentError("Usa Tomar chat o Devolver al bot para cambiar la atención web.", 409);
+  }
   if (existing.channel === "WHATSAPP" && (parsed.botEnabled || parsed.status === "AUTOMATICO")) {
     throw new ConversationAssignmentError("WhatsApp está configurado para atención manual.", 409);
   }

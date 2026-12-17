@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronDown, MessageCircleMore, Music2, MessageCircle } from "lucide-react";
+import { Globe, ChevronDown, MessageCircleMore, Music2, MessageCircle } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import styles from "./advisor-message-channel-nav.module.css";
 
 const channels = [
   { href: "/asesor/mensajes/whatsapp", label: "WhatsApp", icon: MessageCircle },
+  { href: "/asesor/mensajes/web", label: "Chat web", icon: Globe },
   { href: "/asesor/mensajes/messenger", label: "Messenger", icon: MessageCircleMore },
   { href: "/asesor/mensajes/tiktok", label: "TikTok", icon: Music2 },
 ] as const;

@@ -268,7 +268,8 @@ export function MessagesWorkspace({
 
   const activeConversation = conversations.find((conversation) => conversation.id === activeId);
   const webChat = activeConversation?.channel === "WEB";
-  const historyOnly = readOnly || webChat;
+  const webOwner = webChat && activeConversation.assignedUserId === viewer.id && !activeConversation.botEnabled;
+  const historyOnly = readOnly || (webChat && !webOwner);
   const whatsapp = activeConversation?.channel === "WHATSAPP";
   const lastTurn = activeMessages.at(-1);
   const whatsappExpired = whatsapp && (!activeConversation.whatsappLastInboundAt ||
@@ -405,7 +406,7 @@ export function MessagesWorkspace({
       } finally {
         refreshing = false;
       }
-    }, CONVERSATION_POLL_MS);
+    }, filtersSnapshot.channel === "WEB" ? 3000 : CONVERSATION_POLL_MS);
 
     return () => {
       controller.abort();
@@ -481,14 +482,14 @@ export function MessagesWorkspace({
       } finally {
         busy = false;
       }
-    }, MESSAGE_POLL_MS);
+    }, webChat ? 1500 : MESSAGE_POLL_MS);
 
     return () => {
       controller.abort();
       historyController.current = null;
       window.clearInterval(interval);
     };
-  }, [activeId, confirmRead, conversationApiBase, messageFilters, scrollToBottom]);
+  }, [activeId, confirmRead, conversationApiBase, messageFilters, scrollToBottom, webChat]);
 
   const handleFiltersChange = useCallback((nextFilters: Partial<ConversationFilters>) => {
     setFilters((current) => ({ ...current, ...nextFilters }));
@@ -584,13 +585,13 @@ export function MessagesWorkspace({
     )));
   }, []);
 
-  const claimConversation = useCallback(async (id: string) => {
+  const claimConversation = useCallback(async (id: string, action: "claim" | "release" = "claim") => {
     setAssignmentBusy(true);
     try {
       const response = await fetch(`/api/admin/conversations/${id}/assignment`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "claim" }),
+        body: JSON.stringify({ action }),
       });
       const payload = await response.json().catch(() => null) as Conversation | { error?: string } | null;
       if (!response.ok) {
@@ -755,7 +756,19 @@ export function MessagesWorkspace({
       return;
     }
     const claimed = await claimConversation(activeId);
-    if (claimed) setAssignmentAnnouncement(`Conversación asignada a ${viewer.name}.`);
+    if (claimed) {
+      if (webChat) handleFiltersChange({ status: "", unreadOnly: false, assignedUserId: "" });
+      setAssignmentAnnouncement(`Conversación asignada a ${viewer.name}.`);
+    }
+  };
+
+  const handleReleaseWebChat = async () => {
+    if (!activeId || !webOwner || assignmentBusy) return;
+    if (await claimConversation(activeId, "release")) {
+      if (!viewer.isMessagingOwner) handleBackToConversations();
+      setAssignmentAnnouncement("Super Bot responderá a la próxima consulta.");
+      setRefreshNonce(value => value + 1);
+    }
   };
 
   const handleTransferConversation = async (advisorId: string) => {
@@ -887,7 +900,7 @@ export function MessagesWorkspace({
               assignmentBusy={assignmentBusy}
               canManageBot={canManageBot && !whatsapp}
               conversation={activeConversation}
-              readOnly={historyOnly}
+              readOnly={readOnly}
               onBack={handleBackToConversations}
               onCloseConversation={handleCloseConversation}
               onTakeConversation={handleTakeConversation}
@@ -915,7 +928,7 @@ export function MessagesWorkspace({
                       !["deleted", "failed", "sending", "cancelled", "queued", "uncertain"].includes(message.status ?? "")
                       ? { channel: "telegram", conversationId: activeConversation.id, admin: viewer.isMessagingOwner,
                           question: questions[index], reply: message.content } : undefined}
-                    onReply={historyOnly ? undefined : (message) => setReplyTo(createMessageReply(message))}
+                    onReply={historyOnly || webChat ? undefined : (message) => setReplyTo(createMessageReply(message))}
                     onRetry={historyOnly ? undefined : (failed) => {
                       void handleSendMessage(failed.content, failed.mediaUrl ?? undefined, failed.messageType, readMessageReply(failed.metadata))
                         .catch((error: Error) => setWorkspaceError(error.message));
@@ -951,11 +964,20 @@ export function MessagesWorkspace({
                   : "WhatsApp oficial · Respondes desde el número de Super Importaciones."}
               </p>
             )}
-            {historyOnly ? (
-              <p className="messages-channel-notice" role="status">
-                {webChat ? "Historial del chat web · Solo lectura. Los datos que comparte el visitante están sin verificar." : "Esta conversación solo está disponible para consulta."}
-              </p>
-            ) : (
+            {webChat && !readOnly && (
+              <div className="web-chat-control">
+                <span role="status">{webOwner ? "Tú atiendes · Bot en pausa" :
+                  activeConversation.assignedUser ? "Atiende " + activeConversation.assignedUser.name :
+                  activeConversation.status === "REQUIERE_ASESOR" ? "Esperando asesor" : "Super Bot activo"}</span>
+                <button className={webOwner ? "btn btn-outline" : "btn btn-primary"} type="button"
+                  disabled={assignmentBusy} onClick={webOwner ? handleReleaseWebChat : handleTakeConversation}>
+                  {webOwner ? "Devolver al bot" : "Tomar chat"}
+                </button>
+              </div>
+            )}
+            {readOnly ? (
+              <p className="messages-channel-notice" role="status">Esta conversación solo está disponible para consulta.</p>
+            ) : !historyOnly && (
               <MessageInput
                 key={activeId}
                 whatsappDraft={whatsapp && !whatsappExpired && lastTurn?.conversationId === activeConversation.id
@@ -963,7 +985,8 @@ export function MessagesWorkspace({
                   && lastTurn.messageType === "TEXT" && lastTurn.status !== "deleted"
                   && (viewer.isMessagingOwner || activeConversation.assignedUserId === viewer.id)
                   ? { conversationId: activeConversation.id, messageId: lastTurn.id } : undefined}
-                maxLength={whatsapp ? 4096 : undefined}
+                attachmentsEnabled={!webChat}
+                maxLength={whatsapp || webChat ? 4096 : undefined}
                 disabled={assignmentBusy || whatsappExpired || (activeConversation.channel === "TELEGRAM" && (!activeConversation.telegramLastInboundAt || clockNow - new Date(activeConversation.telegramLastInboundAt).getTime() >= 86400000))}
                 onDraftActivity={handleDraftActivity}
                 onSendMessage={handleSendMessage}
@@ -981,7 +1004,7 @@ export function MessagesWorkspace({
           <div className="empty-state">
             <MessageCircle size={64} />
             <h2>{filters.channel === "WEB" ? "Chats de la tienda" : filters.channel === "WHATSAPP" ? "WhatsApp oficial" : "Centro de Mensajes"}</h2>
-            <p>{filters.channel === "WEB" ? "Selecciona un chat para ver el historial, los productos y las cotizaciones." : "Selecciona una conversación para ver sus mensajes."}</p>
+            <p>{filters.channel === "WEB" ? "Selecciona una conversación y pulsa «Tomar chat» para responder desde aquí." : "Selecciona una conversación para ver sus mensajes."}</p>
           </div>
         </div>
       )}

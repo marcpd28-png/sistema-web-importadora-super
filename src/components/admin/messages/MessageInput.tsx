@@ -268,7 +268,7 @@ export function MessageInput({ whatsappDraft, initialDraft = "", onDraftChange, 
         </div>
       </div>
       <div className="chat-input-help" id="message-input-help">
-        Puedes pegar texto o imágenes con Ctrl+V (⌘+V en Mac). Enter para enviar; Shift + Enter para salto de línea.
+        {attachmentsEnabled ? "Puedes pegar texto o imágenes con Ctrl+V (⌘+V en Mac). " : ""}Enter para enviar y Shift + Enter para cambiar de línea.
       </div>
       {uploadError ? <p className="chat-input-error" role="alert">{uploadError}</p> : null}
     </div>

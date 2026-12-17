@@ -1,0 +1,28 @@
+import { MessagesWorkspace } from "@/components/admin/messages/MessagesWorkspace";
+import { canUseMessageCenter, requireAdvisor } from "@/lib/auth";
+import { getAssignableAdvisors } from "@/lib/messages-service";
+import { redirect } from "next/navigation";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdvisorWebInboxPage() {
+  const session = await requireAdvisor();
+  if (!canUseMessageCenter(session)) redirect("/asesor");
+  const advisors = await getAssignableAdvisors();
+  return (
+    <div className="messages-inbox-page">
+      <header className="messages-page-header">
+        <div>
+          <p className="eyebrow">Atención comercial</p>
+          <h1>Chat web</h1>
+          <p>Solicitudes de la tienda y conversaciones asignadas a ti.</p>
+        </div>
+        <span className="messages-live-indicator"><i aria-hidden="true" />Actualización activa</span>
+      </header>
+      <div className="messages-inbox-workspace">
+        <MessagesWorkspace initialChannel="WEB" advisorTargets={advisors} canManageBot={false}
+          viewer={{ id: session.userId, name: session.name, isMessagingOwner: false }} />
+      </div>
+    </div>
+  );
+}

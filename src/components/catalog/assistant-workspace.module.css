@@ -116,6 +116,7 @@
   overflow-wrap: anywhere;
 }
 .incoming { border-top-left-radius: 0; }
+.agent { display: block; color: #006c61; font-size: .82rem; font-weight: 650; margin-bottom: 2px; }
 .outgoing { margin-left: auto; background: var(--sent); border-top-right-radius: 0; }
 .incoming::before, .outgoing::before {
   content: "";

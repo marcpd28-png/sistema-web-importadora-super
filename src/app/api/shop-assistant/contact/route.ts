@@ -24,11 +24,11 @@ export async function POST(request: Request) {
   const userMessage = "Compartí mis datos de contacto.";
   const text = "¡Gracias! El equipo puede encontrar esta conversación con el código " + code + ".";
   try {
-    await createShopAssistantLog({
+    const saved = await createShopAssistantLog({
       sessionId, userMessage, finalReply: text, intent: "web-contact",
       replyPayload: { text, meta: { intent: "web-contact" } },
     }, contact);
-    return Response.json({ chatCode: code, userMessage, text }, { headers });
+    return Response.json({ chatCode: code, userMessage, text: saved.answered ? text : "", createdAt: saved.createdAt }, { headers });
   } catch {
     return Response.json({ error: "No pudimos guardar tus datos. Inténtalo de nuevo." }, { status: 503, headers });
   }
