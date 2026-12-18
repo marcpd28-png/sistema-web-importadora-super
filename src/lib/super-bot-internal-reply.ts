@@ -55,8 +55,8 @@ const inputSchema = z.object({
   // presence reaches Super Bot, solely to request a human review; it never
   // becomes a commercial fact or model instruction.
   eventId: eventIdSchema.optional(),
-  channel: z.enum(["messenger", "telegram", "tiktok", "web"]).optional(),
-  conversationId: z.string().trim().min(1).max(160).optional(),
+  channel: z.enum(["messenger", "tiktok", "web"]).optional(),
+  conversationId: z.string().trim().min(1).max(160).refine((id) => !/^telegram:/i.test(id)).optional(),
   attachmentCount: z.number().int().min(0).max(10).optional(),
   hasAttachments: z.boolean().optional(),
   /** Data URL created only by a trusted channel adapter after private-media validation. */
@@ -219,7 +219,7 @@ function replyResponse(reply: ShopAssistantReply) {
 
 /** Messenger conversations live in ChatbotX, so the store can make the
  * durable ownership change before returning a no-reply result to its adapter.
- * Telegram and TikTok retain their own bridge-local handoff protocols. */
+ * TikTok uses its own bridge-local handoff protocol. */
 const handoffPendingConversation: SuperBotPendingHandoff = async ({ channel, conversationId, requestKey }) => {
   if (channel !== "messenger" || !conversationId) return;
   await disableSocialBot("messenger", conversationId, `super-bot:${requestKey}`);

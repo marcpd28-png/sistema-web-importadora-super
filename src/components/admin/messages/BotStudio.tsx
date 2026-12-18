@@ -71,7 +71,7 @@ function ChannelSelect({
     <label>
       Canal
       <select value={value} disabled={locked} onChange={(e) => onChange(e.target.value)}>
-        {Object.entries(channels).filter(([key]) => key !== "telegram" || value === key).map(([key, label]) => (
+        {Object.entries(channels).map(([key, label]) => (
           <option value={key} key={key}>
             {label}
           </option>
@@ -623,7 +623,7 @@ function Members({ group, close, refresh }: { group: Segment; close: () => void;
           <div key={m.channel + m.conversationId} className={css.row}>
             <strong>
               {channelName(m.channel)} ·{" "}
-              {m.channel === "telegram" ? m.conversationId.slice(-6) : m.conversationId}
+              {m.conversationId}
             </strong>
             <small>{m.source === "manual" ? "Manual" : "Por palabra"}</small>
             <button onClick={() => void remove(m)}>Retirar</button>

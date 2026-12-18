@@ -19,7 +19,7 @@ export type SuperBotInternalLogEvent = {
   outcome: "configured_error" | "invalid_payload" | "paused" | "rate_limited" | "replayed" | "served" | "unavailable";
   status: number;
   latencyMs: number;
-  channel?: "messenger" | "telegram" | "tiktok" | "web";
+  channel?: "messenger" | "tiktok" | "web";
   hasEventId: boolean;
   intent?: string;
   productsCount?: number;

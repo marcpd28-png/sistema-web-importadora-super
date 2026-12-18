@@ -8,7 +8,6 @@ import {
   sendInternalMessage,
 } from "@/lib/messages-service";
 import { z } from "zod";
-import { TelegramBridgeError } from "@/lib/telegram-bridge";
 import { ConversationAssignmentError } from "@/lib/conversation-assignment";
 
 export const dynamic = "force-dynamic";
@@ -84,7 +83,6 @@ export async function POST(
 
     return NextResponse.json(message);
   } catch (error: unknown) {
-    if (error instanceof TelegramBridgeError) return NextResponse.json({ error: error.message }, { status: error.statusCode });
     if (error instanceof ConversationAssignmentError) return NextResponse.json({ error: error.message }, { status: error.statusCode });
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: "Invalid request payload", details: error.issues }, { status: 400 });

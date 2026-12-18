@@ -36,7 +36,7 @@ test("los segmentos se conservan y las reglas solo funcionan al activarlas", { s
     assert.equal((await automaticReply(query))?.text, id);
     assert.equal(await prisma.botSegmentMember.count({ where: { segmentId: id } }), 1);
     assert.equal((await automaticReply(input))?.text, id);
-    assert.equal(await automaticReply({ ...input, channel: "telegram" }), null);
+    assert.equal(await automaticReply({ ...input, channel: "tiktok" }), null);
     assert.equal(await automaticReply({ ...input, conversationId: randomUUID() }), null);
     await prisma.botReplyRule.update({ where: { id }, data: { enabled: false } });
     assert.equal(await automaticReply(input), null);

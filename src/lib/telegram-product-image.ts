@@ -1,7 +1,7 @@
 import { isGenericProductMediaUrl } from "@/lib/product-media";
 
 /**
- * Public image URLs emitted to the Telegram adapter must always resolve to
+ * Public image URLs emitted to social adapters must always resolve to
  * this exact route. Keeping the product code in the path lets the route look
  * up the product again instead of trusting a URL supplied by a model or an
  * external catalogue.

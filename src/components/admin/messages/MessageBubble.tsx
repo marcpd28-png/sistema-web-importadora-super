@@ -18,7 +18,7 @@ function getMediaSource(message: ChatMessage) {
       const provider = message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata)
         ? (message.metadata as Record<string, unknown>).provider
         : null;
-      return message.mediaUrl.startsWith("telegram-file:") || (provider === "ycloud" && !message.mediaUrl.startsWith("/uploads/documents/"))
+      return (provider === "ycloud" && !message.mediaUrl.startsWith("/uploads/documents/"))
         ? `/api/admin/messages/${encodeURIComponent(message.id)}/media`
         : message.mediaUrl;
     }
@@ -84,7 +84,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
     {message.status === "queued" ? <span className="message-sending-status">En cola; todavía no enviado.</span> : null}
     {message.status === "cancelled" ? <span className="message-delivery-status">Cancelado; no se envió.</span> : null}
     {message.status === "uncertain" ? <span className="message-failure-status">Entrega sin confirmar. Revisa la conversación antes de volver a enviar.</span> : null}
-    {message.status === "deleted" ? <span className="message-delivery-status">Eliminado en Telegram · copia conservada en la tienda.</span> : null}
+    {message.status === "deleted" ? <span className="message-delivery-status">Mensaje eliminado.</span> : null}
     {isSending ? <span className="message-sending-status">Enviando...</span> : null}
     {isFailed ? <span className="message-failure-status">{failureReason}</span> : null}
     {isFailed && onRetry ? <button className="message-retry" onClick={() => onRetry(message)} type="button">Reintentar</button> : null}

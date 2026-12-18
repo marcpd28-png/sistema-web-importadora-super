@@ -7,7 +7,7 @@ import { categories, hasContactDetails } from "@/lib/bot-studio/suggestions";
 import { socialConversation, SocialInboxError } from "@/lib/social-inbox";
 
 const schema = z.object({
-  channel: z.enum(["telegram", "messenger", "tiktok"]),
+  channel: z.enum(["messenger", "tiktok"]),
   conversationId: z.string().regex(/^[\w-]{1,191}$/),
   category: z.enum(Object.keys(categories) as (keyof typeof categories)[]),
   question: z.string().trim().min(3).max(160).refine(value => !!canonical(value)),
@@ -32,7 +32,7 @@ export async function POST(request: Request) {
   const fingerprint = createHash("sha256")
     .update(JSON.stringify([advisorId, channel, conversationId, category, question, reply])).digest("hex");
   try {
-    if (channel !== "telegram" && !/^\d{1,30}$/.test(conversationId)) return failure("Chat no válido.", 400);
+    if (!/^\d{1,30}$/.test(conversationId)) return failure("Chat no válido.", 400);
     // TikTok is shared. Check the actual channel before recording a proposal.
     if (channel === "tiktok") {
       const result = await socialConversation(conversationId, channel, AbortSignal.timeout(8000));
@@ -42,12 +42,6 @@ export async function POST(request: Request) {
       if (channel === "messenger") {
         const rows = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "SocialAdvisorQueue" WHERE "channel"='messenger'
           AND "conversationId"=${conversationId} AND "advisorId"=${advisorId} FOR SHARE`;
-        if (!rows.length) return null;
-      } else if (channel === "telegram") {
-        const rows = await tx.$queryRaw<unknown[]>`SELECT 1 FROM "Conversation" c
-          JOIN "ChatContact" p ON p.id = c."contactId"
-          WHERE c.id = ${conversationId} AND c.channel = 'TELEGRAM' AND c."assignedUserId" = ${advisorId}
-            AND COALESCE(p."externalId", '') NOT LIKE 'SIMULATOR:%' FOR SHARE OF c`;
         if (!rows.length) return null;
       }
       return tx.botSuggestion.createMany({

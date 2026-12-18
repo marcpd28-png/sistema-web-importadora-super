@@ -80,7 +80,7 @@ test("un asesor no puede usar IDs para entrar a conversaciones de simulación", 
 
   const service = readFileSync(new URL("./messages-service.ts", import.meta.url), "utf8");
   const simulationGuard = service.indexOf('conversation.contact.externalId?.startsWith("SIMULATOR:")');
-  const transportDispatch = service.indexOf("return sendTelegramMessage");
+  const transportDispatch = service.indexOf("return sendWhatsAppMessage");
 
   assert.ok(simulationGuard >= 0, "el envío debe rechazar los contactos de simulación");
   assert.ok(transportDispatch >= 0, "el servicio delega únicamente al transporte conectado");
@@ -92,7 +92,7 @@ test("la exclusividad de la bandeja se aplica al listado, lectura y envío", () 
   const detail = readFileSync(new URL("../app/api/admin/conversations/[id]/route.ts", import.meta.url), "utf8");
   const messages = readFileSync(new URL("../app/api/admin/conversations/[id]/messages/route.ts", import.meta.url), "utf8");
   const service = readFileSync(new URL("./messages-service.ts", import.meta.url), "utf8");
-  const telegram = readFileSync(new URL("./telegram-messages.ts", import.meta.url), "utf8");
+  const whatsapp = readFileSync(new URL("./ycloud-send.ts", import.meta.url), "utf8");
 
   assert.match(list, /advisorId:\s*session\.userId/);
   assert.match(service, /advisorConversationScope\(scope\.advisorId\)/);
@@ -100,7 +100,7 @@ test("la exclusividad de la bandeja se aplica al listado, lectura y envío", () 
   assert.match(messages, /isAdvisorConversationAccessible\(id, session\.userId\)/);
   assert.match(messages, /expectedAssigneeId:\s*session\.userId/);
   assert.match(service, /options\.expectedAssigneeId/);
-  assert.match(telegram, /assignedUserId:\s*expectedAssigneeId/);
+  assert.match(whatsapp, /assignedUserId:\s*expectedAssigneeId/);
 });
 
 test("la toma y derivación usan una ruta controlada por el propietario actual", () => {

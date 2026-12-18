@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { getMessagingOwnerSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -14,7 +13,7 @@ const base = {
   id: id.optional(),
   revision: z.number().int().nonnegative(),
   name: z.string().trim().min(1).max(90),
-  channel: z.enum(["all", "messenger", "tiktok", "telegram"]),
+  channel: z.enum(["all", "messenger", "tiktok"]),
   keywords: z
     .array(
       z
@@ -40,7 +39,7 @@ const rule = z
 const segment = z.object({ ...base, description: z.string().trim().max(350), automatic: z.boolean() }).strict();
 const customer = z
   .object({
-    channel: z.enum(["messenger", "telegram", "tiktok"]),
+    channel: z.enum(["messenger", "tiktok"]),
     conversationId: z.string().trim().min(1).max(160),
   })
   .strict();
@@ -73,20 +72,6 @@ function failure(e: unknown) {
   return json({ error: "No se pudo completar la operación. Vuelve a intentarlo." }, 500);
 }
 
-async function customerKey(input: z.infer<typeof customer>) {
-  if (input.channel !== "telegram") return input;
-  const chat = await prisma.conversation.findUniqueOrThrow({
-    where: { id: input.conversationId, channel: "TELEGRAM" },
-    select: { telegramConnectionId: true, telegramChatId: true },
-  });
-  if (!chat.telegramConnectionId || !chat.telegramChatId)
-    throw new Invalid("Selecciona una conversación conectada.");
-  const pair = chat.telegramConnectionId + ":" + chat.telegramChatId;
-  return {
-    ...input,
-    conversationId: "telegram:" + (pair.length <= 151 ? pair : createHash("sha256").update(pair).digest("hex")),
-  };
-}
 export async function GET(request: Request) {
   if (!(await getMessagingOwnerSession())) return json({ error: "No autorizado." }, 403);
   try {
@@ -115,7 +100,7 @@ export async function GET(request: Request) {
         }),
       });
     }
-    const target = query.has("channel") ? await customerKey(customer.parse(Object.fromEntries(query))) : null;
+    const target = query.has("channel") ? customer.parse(Object.fromEntries(query)) : null;
     const [segments, rules, member] = await Promise.all([
       prisma.botSegment.findMany({
         include: { _count: { select: { members: true, rules: true } } },
@@ -147,20 +132,10 @@ export async function POST(request: Request) {
     return json({ error: "Origen no autorizado." }, 403);
   try {
     const input = cmd.parse(await request.json().catch(() => null));
-    if (
-      input.action === "assign" &&
-      (input.assigned || !input.customer.conversationId.startsWith("telegram:"))
-    ) {
-      input.customer = await customerKey(input.customer);
-    }
     if (input.action === "assign" && input.assigned) {
       const { channel, conversationId } = input.customer;
-      if (channel === "telegram") {
-        if (!conversationId.startsWith("telegram:")) throw new Invalid("Selecciona un chat de Telegram.");
-      } else {
-        const result = await socialConversation(conversationId, channel, AbortSignal.timeout(8000));
-        if (result.conversation.id !== conversationId) throw new Invalid("Revisa el chat seleccionado.");
-      }
+      const result = await socialConversation(conversationId, channel, AbortSignal.timeout(8000));
+      if (result.conversation.id !== conversationId) throw new Invalid("Revisa el chat seleccionado.");
     }
     if (input.action === "save" || input.action === "simulate") {
       const r = input.rule;

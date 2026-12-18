@@ -4,7 +4,6 @@ import path from "node:path";
 import { getMessageCenterSession } from "@/lib/auth";
 import { isAdvisorConversationAccessible } from "@/lib/messages-service";
 import { prisma } from "@/lib/prisma";
-import { telegramBridgeHeaders, telegramBridgeUrl } from "@/lib/telegram-bridge";
 import { inboxPreviewResponse } from "@/lib/inbox-preview-response";
 import { ycloudMediaKind } from "@/lib/ycloud-media";
 import { voiceResponse } from "@/lib/web-voice";
@@ -50,31 +49,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         return new Response(new Uint8Array(await readFile(file)));
       }, canStillRead);
     }
-    if (message.conversation.channel === "TELEGRAM") {
-      const fileId = (message.metadata as Record<string, unknown> | null)?.telegramFileId;
-      if (typeof fileId !== "string") return NextResponse.json({ error: "Archivo no disponible" }, { status: 404 });
-      const headers = new Headers(telegramBridgeHeaders());
-      if (preview) {
-        return await inboxPreviewResponse(request, ["telegram", id, fileId], () =>
-          fetch(telegramBridgeUrl(`media?fileId=${encodeURIComponent(fileId)}`), {
-            headers, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15_000),
-          }), canStillRead);
-      }
-      const range = request.headers.get("range");
-      if (range && /^bytes=\d*-\d*$/.test(range)) headers.set("Range", range);
-      // Limit the wait for headers, not the duration of a large catalog download.
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 60000);
-      let response: Response;
-      try {
-        response = await fetch(telegramBridgeUrl(`media?fileId=${encodeURIComponent(fileId)}`), { headers, redirect: "error", cache: "no-store", signal: controller.signal });
-      } finally { clearTimeout(timeout); }
-      if (!response.ok) return NextResponse.json({ error: "Telegram no pudo entregar el archivo" }, { status: 502 });
-      const output = new Headers({ "Content-Type": response.headers.get("content-type") || "application/octet-stream", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": message.messageType === "DOCUMENT" ? "attachment" : "inline" });
-      for (const key of ["content-length", "content-range", "accept-ranges"]) { const value = response.headers.get(key); if (value) output.set(key, value); }
-      return new NextResponse(response.body, { headers: output, status: response.status });
-    }
-
     const mediaKind = ycloudMediaKind(message?.mediaUrl ?? null);
     if (!message || message.conversation.channel !== "WHATSAPP" || !mediaKind) {
       return NextResponse.json({ error: "Archivo no disponible" }, { status: 404 });

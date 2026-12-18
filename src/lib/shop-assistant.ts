@@ -292,7 +292,7 @@ function getAssistantProductImage(product: AssistantProductRecord) {
   if (preferredUrl) {
     return {
       imageUrl: preferredUrl,
-      // Telegram gets an own-origin JPEG derivative. The route resolves this
+      // Messenger and TikTok use this local JPEG. The route resolves this
       // exact product again and reads only its local catalogue mirror.
       telegramImageUrl: getTelegramProductImageUrl(product.code, {
         localImageUrl: product.localImageUrl,

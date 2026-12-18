@@ -87,15 +87,35 @@ test("an event identifier requires its stable provider scope", async () => {
   assert.deepEqual(await response.json(), { error: "Invalid request payload" });
 });
 
+test("Telegram is rejected before storing an event or generating an answer", async () => {
+  let answered = false;
+  let reserved = false;
+  const post = handler({
+    answer: async () => { answered = true; return reply; },
+    telemetry: {
+      ...noOpTelemetry,
+      reserve: async () => { reserved = true; return { kind: "untracked", id: null }; },
+    },
+  });
+  const response = await post(request({
+    channel: "telegram", conversationId: "business:customer", eventId: "previous", message: "hola",
+  }));
+  assert.equal(response.status, 400);
+  const legacy = await post(request({ conversationId: "telegram:business:customer", message: "hola" }));
+  assert.equal(legacy.status, 400);
+  assert.equal(answered, false);
+  assert.equal(reserved, false);
+});
+
 test("a trusted first-contact marker reaches the commercial responder", async () => {
   const captured: Record<string, unknown> = {};
   const post = handler({ capturedInput: captured });
 
   const response = await post(request({
     message: "hola, busco un parlante",
-    eventId: "telegram-first-turn",
-    channel: "telegram",
-    conversationId: "telegram:business:customer",
+    eventId: "tiktok-first-turn",
+    channel: "tiktok",
+    conversationId: "tiktok:business:customer",
     isFirstContact: true,
     recentMessages: [{ role: "user", text: "hola" }],
   }));
@@ -111,9 +131,9 @@ test("a trusted adapter can pass the visual cards already delivered", async () =
 
   const response = await post(request({
     message: "tienes otras opciones",
-    eventId: "telegram-next-page",
-    channel: "telegram",
-    conversationId: "telegram:business:customer",
+    eventId: "tiktok-next-page",
+    channel: "tiktok",
+    conversationId: "tiktok:business:customer",
     shownProductCodes: ["JBL-1", "JBL-2", "JBL-3"],
   }));
 

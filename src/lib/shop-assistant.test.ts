@@ -283,7 +283,7 @@ test("resuelve precio por código aunque el código venga con espacios", async (
   assert.ok(reply.products?.[0].code === "AGA-100");
 });
 
-test("emite una derivada propia de Telegram solo para una foto local verificada", async () => {
+test("conserva el JPEG local compartido por Messenger y TikTok", async () => {
   const o864: AssistantProductRecord = {
     ...products[0],
     id: "o864-telegram-image",

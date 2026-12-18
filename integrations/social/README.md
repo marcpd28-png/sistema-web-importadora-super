@@ -102,7 +102,7 @@ Messenger exige responder dentro de las 24 horas del último mensaje entrante (d
 node --import tsx --test \
   src/lib/super-bot-internal-reply.test.ts \
   src/lib/social-inbox.test.ts \
-  src/lib/telegram-bridge.test.ts
+  src/lib/retired-telegram.test.ts
 ```
 
 Las pruebas usan respuestas simuladas, no envían mensajes a clientes. Antes de activar producción, valida con una conversación de prueba consentida: un `200` normal, una entrega repetida con el mismo `eventId`, un `202` sin envío, un `409` pausado sin envío, un adjunto sin texto y la reactivación manual posterior a una atención humana. La creación del token de servicio no autoriza automáticamente ninguna cuenta de Facebook/TikTok.

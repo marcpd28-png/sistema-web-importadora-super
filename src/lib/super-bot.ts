@@ -301,7 +301,7 @@ function catalogPdfReply(
   return {
     text: `${text}`,
     // Keep the first document for legacy channels, but `documents` is the
-    // complete contract used by Telegram and every modern adapter.
+    // complete contract used by all live adapters.
     document: firstDocument,
     documents,
     quickActions: [
@@ -506,7 +506,7 @@ function isAttachmentOnlyMessage(message: string) {
  * The only customer-response core. It reads commercial facts from the
  * verified catalog first and has no knowledge of phone numbers, provider
  * APIs, delivery queues, or channel-specific credentials. Web, Messenger and
- * Telegram adapters can therefore use the exact same decision path.
+ * other adapters can therefore use the exact same decision path.
  */
 export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
   const getShopAssistantReply = dependencies.answerShopAssistant ?? answerShopAssistant;

@@ -27,7 +27,7 @@ test("frases completas, sin distinguir tildes ni coincidencias dentro de palabra
 test("prioriza segmentos y canal, protege adjuntos y separa primera visita", () => {
   assert.equal(candidates([basic, group], input, new Set())[0], basic);
   assert.equal(candidates([basic, group], input, new Set(["demo"]))[0], group);
-  assert.equal(candidates([group], { ...input, channel: "telegram" }, new Set(["demo"])).length, 0);
+  assert.equal(candidates([group], { ...input, channel: "tiktok" }, new Set(["demo"])).length, 0);
   assert.equal(candidates([basic], { ...input, hasAttachments: true }, new Set()).length, 0);
   const all = { ...basic, priority: 90, allowImage: true };
   assert.equal(candidates([group, all], input, new Set(["demo"]))[0], all);

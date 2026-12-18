@@ -6,7 +6,6 @@ import { Channel, ConversationState, MessageType, Prisma } from "@prisma/client"
 import { prisma } from "@/lib/prisma";
 import { normalizePhoneNumber } from "@/lib/utils";
 import { triggerPusherEvent } from "@/lib/pusher-server";
-import { sendTelegramMessage, controlTelegram } from "./telegram-messages";
 import { MessageTransportError } from "./message-transport-error";
 import { sendWhatsAppMessage } from "./ycloud-send";
 import {
@@ -743,11 +742,7 @@ export async function sendInternalMessage(
   if (conversation.channel === "WHATSAPP") {
     return sendWhatsAppMessage(conversation, parsed, agentId, options.expectedAssigneeId);
   }
-  if (conversation.channel !== "TELEGRAM") {
-    throw new MessageTransportError("Este canal ya no tiene un transporte de envío conectado.");
-  }
-
-  return sendTelegramMessage(conversation, parsed, agentId, options.expectedAssigneeId);
+  throw new MessageTransportError("Este canal ya no tiene un transporte de envío conectado.");
 }
 
 const updateConversationSchema = z.object({
@@ -769,10 +764,8 @@ export async function updateConversation(id: string, input: UpdateConversationIn
   if (existing.channel === "WHATSAPP" && (parsed.botEnabled || parsed.status === "AUTOMATICO")) {
     throw new ConversationAssignmentError("WhatsApp está configurado para atención manual.", 409);
   }
-  let telegramRevision: number | undefined;
-  if (existing.channel === "TELEGRAM" && (parsed.botEnabled !== undefined || parsed.assignedUserId || parsed.status)) {
-    const enabled = parsed.botEnabled ?? (parsed.assignedUserId || parsed.status !== "AUTOMATICO" ? false : existing.botEnabled);
-    telegramRevision = (await controlTelegram(existing, enabled)).revision;
+  if (existing.channel === "TELEGRAM") {
+    throw new ConversationAssignmentError("Canal desconectado.", 404);
   }
 
   // Activar Super Bot devuelve la conversación al control automático. Esto evita
@@ -785,7 +778,6 @@ export async function updateConversation(id: string, input: UpdateConversationIn
     where: { id },
     data: {
       ...data,
-      ...(telegramRevision !== undefined ? { telegramRevision } : {}),
       ...(markAsRead ? { unreadCount: 0, lastReadAt: new Date() } : {}),
     },
     include: {

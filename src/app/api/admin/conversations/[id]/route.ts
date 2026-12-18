@@ -7,7 +7,6 @@ import {
 } from "@/lib/messages-service";
 import { z } from "zod";
 import { ConversationAssignmentError } from "@/lib/conversation-assignment";
-import { TelegramBridgeError } from "@/lib/telegram-bridge";
 
 export const dynamic = "force-dynamic";
 
@@ -76,7 +75,6 @@ export async function PATCH(
     return NextResponse.json(conversation);
   } catch (error) {
     if (error instanceof ConversationAssignmentError) return NextResponse.json({ error: error.message }, { status: error.statusCode });
-    if (error instanceof TelegramBridgeError) return NextResponse.json({ error: error.message }, { status: error.statusCode });
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: "Invalid request payload", details: error.issues }, { status: 400 });
     }

@@ -81,7 +81,7 @@ export function ChatHeader({
         <div>
           <h3 className="chat-header-name" title={contact.name}>{contact.name}</h3>
           <div className="chat-header-meta">
-            <span>{conversation.channel === "TELEGRAM" ? "Telegram · Super Importaciones" : conversation.channel === "WEB"
+            <span>{conversation.channel === "WEB"
               ? "Chat Web · " + (contact.phone ? contact.phone + " (sin verificar)" : "Sin teléfono")
               : "WhatsApp · " + (contact.phone || contact.phoneNormalized || "Sin teléfono")}</span>
           </div>

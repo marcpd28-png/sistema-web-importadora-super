@@ -2,7 +2,6 @@ export const channels = {
   all: "Todos los canales",
   messenger: "Messenger",
   tiktok: "TikTok",
-  telegram: "Telegram",
 };
 export const modes = {
   exact: "Frase exacta",

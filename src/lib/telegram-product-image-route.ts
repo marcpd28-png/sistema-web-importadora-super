@@ -41,7 +41,7 @@ function defaultProductImageRoot() {
 
 function notFound() {
   // Do not distinguish a missing product, a malformed catalogue image, or a
-  // missing local mirror. Telegram can then continue with the text reply.
+  // missing local mirror. Social adapters can then continue with the text reply.
   return new Response("Not found", { status: 404 });
 }
 
@@ -75,7 +75,7 @@ async function renderTelegramJpeg(source: Buffer) {
 }
 
 /**
- * Creates the public derivative handler used exclusively by Telegram. A
+ * Creates the public derivative handler used by Messenger and TikTok. A
  * caller can never name a filesystem path or an upstream URL: it can only
  * name a visible product code, which is resolved back to that product's own
  * local catalogue image.
