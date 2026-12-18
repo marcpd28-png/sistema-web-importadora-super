@@ -123,7 +123,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
           onClick={() => setHidden(true)}><X size={16} /></button>
       </div>
       {value.text && value.evidence?.products.some(checkPrice) && <div role="status" className={styles.priceAlert}>
-        El catálogo muestra S/ 1 en alguna ficha. Verifica ese precio antes de enviar.
+        Hay fichas con precio de S/ 1 o menos. Verifica ese precio antes de enviar.
       </div>}
       {value.text && <div className={styles.body}>
         {models ? <ModelCards products={models} /> : showPhoto ? <CatalogPhotoReply text={value.text} photo={photo} compact onUnavailable={() => setFailedPhoto(photo)} />

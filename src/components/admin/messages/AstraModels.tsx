@@ -36,7 +36,7 @@ export function sameModels(a: Item[], b?: Item[]) {
     p.price === b[i].price && p.stock === b[i].stock && p.photo === b[i].photo && p.caption === b[i].caption);
 }
 
-export const checkPrice = (item: Item) => /^S\/\.?\s*1(?:[.,]00)?$/.test(item.price);
+export const checkPrice = (item: Item) => /^S\/\.?\s*(?:1(?:[.,]00)?|0[.,]\d{1,2})$/.test(item.price);
 
 export function ModelCards({ products, captions, edit, disabled, included, toggle }: {
   included?: boolean[]; toggle?: (index: number) => void;
@@ -47,7 +47,7 @@ export function ModelCards({ products, captions, edit, disabled, included, toggl
     {products.map((p, i) => <li className={p.summary ? styles.summary : undefined} key={p.summary ? "summary" : p.code + ":" + (p.photo ?? "")}>
       {toggle && included && <label className={styles.include}><input type="checkbox" checked={included[i]} disabled={disabled}
         onChange={() => toggle(i)} /> Incluir {p.code}</label>}
-      {checkPrice(p) && <strong className={styles.priceAlert}>Revisar precio de S/ 1</strong>}
+      {checkPrice(p) && <strong className={styles.priceAlert}>Revisar precio de {p.price}</strong>}
       {p.summary ? (!toggle && <strong>Respuesta sugerida</strong>) : p.photo && catalogPhotoCode(p.photo) === p.code && !unavailable.includes(p.photo)
         ? <a href={p.photo} target="_blank" rel="noopener noreferrer" title={"Ampliar foto de " + p.code}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -135,7 +135,7 @@ export function ReviewModels({ list, disabled, send, close, newMessage }: {
       <span>{sent ? sent + " de " + selected.length + " enviados" : selected.filter(i => products[i].photo).length + " fotos seleccionadas"}</span>
       <button type="button" className={styles.close} aria-label="Cerrar revisión" disabled={busy} onClick={close}><X size={16} /></button>
     </div>
-    {products.some(checkPrice) && <div role="status">Verifica las fichas con precio de S/ 1 antes de enviarlas.</div>}
+    {products.some(checkPrice) && <div role="status">Verifica las fichas con precio de S/ 1 o menos antes de enviarlas.</div>}
     <ModelCards products={products} captions={captions} disabled={blocked} included={included}
       toggle={i => setIncluded(items => items.map((on, index) => i === index ? !on : on))}
       edit={(index, text) => setCaptions(current => current.map((value, i) => index === i ? text : value))} />

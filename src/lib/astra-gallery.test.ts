@@ -151,16 +151,16 @@ test("new departments come from the catalogue and an accessory never establishes
 });
 
 test("a one-sol catalogue price stays visible for review without advertising it as a category minimum", async () => {
-  const items = [fan("(V 1)", "Ventilador de mesa", 1), fan("V2", "Ventilador de mano", 15)];
+  const items = [fan("(V 1)", "Ventilador de mesa", 1), fan("V2", "Ventilador de mano", 15), fan("V3", "Mini ventilador", 0.07)];
   const result = await prepareDraft({ message: "ventiladores", channel: "WEB", recentMessages: [] }, {
     findFacts: async () => (await productGallery("ventiladores", async () => items, async rows => {
       const cards = await live(rows);
-      return [{ ...cards[0], catalogPhotos: [], telegramImageUrl: null }, cards[1]];
+      return [{ ...cards[0], catalogPhotos: [], telegramImageUrl: null }, cards[1], cards[2]];
     }))!,
     compose: async () => assert.fail(),
   }, defaults);
   assert.equal(result.status, 200);
-  assert.doesNotMatch(result.text, /desde S\/ 1\b/);
+  assert.doesNotMatch(result.text, /S\/ (?:1\b|0\.07)/);
   assert.equal(result.evidence.products[0].price, "S/ 1.00");
   assert.equal(result.evidence.products[0].photo, null);
   assert.ok(result.evidence.products[1].photo);

@@ -30,9 +30,9 @@ export function gallerySummary(cards: Card[], policy: Policy) {
   const jbl = speakers && titles.every(t => /\bjbl\b/.test(t));
   const qualifier = jbl ? "JBL" : sameBrand ? brand : "";
   const subject = [type || "opciones", qualifier && !words(type).includes(words(qualifier)) ? qualifier : ""].filter(Boolean).join(" ");
-  // Several imported items carry S/ 1, including high-value equipment.
+  // Several imported items carry S/ 1 or less, including high-value equipment.
   // Retain the original price on its own card for review, not as a minimum.
-  const checkPrice = sorted.some(c => c.unitPriceValue === 1);
+  const checkPrice = sorted.some(c => c.unitPriceValue <= 1);
   const lead = (policy.tone === "direct" ? "" : "¡Sí! " + (policy.emoji ? "😊 " : "")) +
     "Tenemos " + subject + (checkPrice ? " disponibles." :
       (first.unitPriceValue === sorted.at(-1)!.unitPriceValue ? " a " : " desde ") + price(first) + ".");
@@ -53,7 +53,7 @@ export function gallerySummary(cards: Card[], policy: Policy) {
   const brands = groups(c => clean(c.brand));
   const lines = checkPrice ? [] : fanGroups.length >= 2 ? fanGroups : brands.length ? brands : (!type ? groups(c => clean(c.category)) : []);
   if (!lines.length) {
-    for (const card of sorted.filter(c => c.unitPriceValue !== 1).slice(0, 4)) {
+    for (const card of sorted.filter(c => c.unitPriceValue > 1).slice(0, 4)) {
       const name = getPublicProductName(card.name).replace(/^\([^)]*\)\s*/, "").replace(/\s+/g, " ").trim();
       const short = name.length > 62 ? name.slice(0, 59).trimEnd() + "…" : name;
       lines.push(short + " · " + price(card));
