@@ -1140,6 +1140,17 @@ model MessageTemplate {
 }
 
 
+/// Immutable by provider message. Queue assignments can change after a reply.
+model SocialMessageAuthor {
+  workspaceId    String
+  channel        String
+  conversationId String
+  messageId      String
+  authorName     String
+
+  @@id([workspaceId, channel, conversationId, messageId])
+}
+
 model SocialAdvisorQueueState {
   channel       String    @id
   lastAdvisorId String?

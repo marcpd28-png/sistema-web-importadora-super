@@ -15,6 +15,7 @@ import { MessageInput } from "./MessageInput";
 import type { ChatMessage, Conversation, MessageType } from "@/types/messages";
 import { createMessageReply, readMessageReply, type MessageReply } from "@/lib/message-reply";
 import { mergeChatMessages } from "@/lib/message-client-dedupe";
+import { staffName } from "@/lib/message-author";
 import { unreadChanged } from "./use-unread-counts";
 
 const CONVERSATION_PAGE_SIZE = 30;
@@ -569,7 +570,7 @@ export function MessagesWorkspace({
     const now = new Date();
     const historySignal = historyController.current?.signal;
     setReplyTo(null);
-    const replyMetadata = reply ? { replyTo: reply } : {};
+    const replyMetadata = { authorName: staffName(viewer.name), ...(reply ? { replyTo: reply } : {}) };
     const requestId = crypto.randomUUID();
     const messageType = asMessageType(type);
     const tempMessage: ChatMessage = {

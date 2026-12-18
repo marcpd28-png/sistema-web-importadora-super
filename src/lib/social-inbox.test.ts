@@ -364,11 +364,13 @@ test("A provider echo or repeated request cannot create two visible social repli
       return Response.json({ data: { id: "987", contactInboxes: [{ id: "1", inboxId: "456", channel: "messenger", lastIncomingMessageAt: new Date().toISOString() }] } });
     };
     const [first, second] = await Promise.all([
-      sendSocialReply("messenger", "987", "respuesta única", "4becff14-7b1a-499a-bfcf-0f009c001337"),
-      sendSocialReply("messenger", "987", "respuesta única", "2b2c1177-fc85-4a43-b0c9-b68538a8c34b"),
+      sendSocialReply("messenger", "987", "respuesta única", "4becff14-7b1a-499a-bfcf-0f009c001337", undefined, async () => "Candy"),
+      sendSocialReply("messenger", "987", "respuesta única", "2b2c1177-fc85-4a43-b0c9-b68538a8c34b", undefined, async () => "Geydy"),
     ]);
     assert.equal(first.id, "same-message");
     assert.equal(second.id, "same-message");
+    assert.equal(first.authorName, "Candy");
+    assert.equal(second.authorName, "Candy");
     assert.equal(sendCount, 1);
 
     const messages = dedupeSocialMessages([

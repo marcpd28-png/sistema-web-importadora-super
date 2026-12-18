@@ -1,5 +1,7 @@
 import { memo, useState } from "react";
 import { ChatThumbnail } from "./SocialImageAttachment";
+import { chatAuthor } from "@/lib/message-author";
+import { MessageAuthor } from "./MessageAuthor";
 import { DeliveryReceipt } from "./DeliveryReceipt";
 import { Expand, X, ChevronDown, Reply } from "lucide-react";
 import { readMessageReply } from "@/lib/message-reply";
@@ -55,9 +57,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
     !Array.isArray(message.metadata) && message.metadata.provider === "ycloud"
     ? `/api/admin/messages/${encodeURIComponent(message.id)}/media` : mediaSource;
   const bubbleClass = isAgent ? "message-agent" : isBot ? "message-bot" : "message-customer";
-  const author = message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata)
-    ? message.metadata.author : null;
-  const senderName = isCustomer ? "Cliente" : isBot ? "Bot" : typeof author === "string" ? author : "Asesor";
+  const author = chatAuthor(message.senderType, message.metadata);
   const dateObj = new Date(message.createdAt);
   const timeStr = Number.isFinite(dateObj.getTime()) ? messageTime.format(dateObj) : "";
   const isTextLike = ["TEXT", "UNKNOWN", "CONTACT", "LOCATION"].includes(message.messageType);
@@ -69,7 +69,9 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
       <button type="button" className="message-options-toggle" aria-label="Opciones del mensaje" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><ChevronDown size={16} /></button>
       {menuOpen ? <button className="message-reply-option" type="button" onClick={() => { onReply?.(message); setMenuOpen(false); }}><Reply size={16} /> Responder</button> : null}
     </div> : null}
-    <div className="message-sender">{senderName} {isBot ? <span className="message-bot-badge">🤖 Super Bot</span> : null}</div>
+    {isCustomer ? <div className="message-sender">Cliente</div> : (
+      <MessageAuthor name={author} pending={isSending || isFailed || ["queued", "cancelled", "uncertain"].includes(message.status || "")} />
+    )}
     {reply ? <div className="message-quoted-reply"><strong>{reply.senderType === "CUSTOMER" ? "Cliente" : "Asesor"}</strong><span>{reply.content}</span></div> : null}
     <div className="message-content">
       {order ? <WebOrderReceipt order={order} /> : isTextLike ? <span>{message.content}</span> : null}

@@ -80,6 +80,7 @@ export async function POST(
       body,
       session.userId,
       {
+        agentName: session.name,
         ...(session.role === "ASESOR" ? { expectedAssigneeId: session.userId } : {}),
         onWebMessageSent: messageId => {
           after(() => pushAdvisorMessage(id, messageId).catch(() => console.warn("web_message_push_unavailable")));

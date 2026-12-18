@@ -76,7 +76,7 @@ export async function requireWebSession(id: string, db: Prisma.TransactionClient
 
 export async function sendWebMessage(id: string, input: {
   requestId: string; content: string; type: string; mediaUrl?: string; replyToMessageId?: string;
-}, agentId: string, onSent?: (messageId: string) => void) {
+}, agentId: string, onSent?: (messageId: string) => void, authorName?: string) {
   const code = input.type === "IMAGE" ? catalogPhotoCode(input.mediaUrl) : null;
   if ((!code && (input.type !== "TEXT" || input.mediaUrl)) || input.replyToMessageId || input.content.length > 4096) {
     throw new MessageTransportError("El chat web admite texto de hasta 4096 caracteres y fotos del catálogo.", 400);
@@ -112,7 +112,7 @@ export async function sendWebMessage(id: string, input: {
       conversationId: id, externalMessageId, direction: "OUTBOUND", senderType: "AGENT",
       ...(code ? { messageType: "IMAGE" as const, mediaUrl: input.mediaUrl } : {}),
       content: input.content, status: "sent", createdAt: new Date(),
-      metadata: { agentId, requestId: input.requestId },
+      metadata: { agentId, requestId: input.requestId, ...(authorName ? { authorName } : {}) },
     } });
     await tx.conversation.update({
       where: { id }, data: { lastMessageAt: saved.createdAt, status: "ATENDIENDO" },

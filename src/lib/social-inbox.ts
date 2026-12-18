@@ -1,3 +1,5 @@
+import { isBridgeReply } from "./message-author";
+
 export type SocialChannel = "messenger" | "tiktok";
 export type SocialSystemEvent = "provider_handover";
 export type SocialAttachment = {
@@ -16,6 +18,8 @@ export type SocialMessage = {
   id: string; text: string | null; createdAt: string; contactInboxId: string;
   messageType: string; deletedAt: string | null; sendError: string | null;
   sourceId?: string | null; senderType?: string | null; systemEvent?: SocialSystemEvent | null;
+  clientId?: string | null;
+  authorName?: string;
   receipt?: "read" | "sent";
   attachments?: SocialAttachment[];
 };
@@ -398,6 +402,7 @@ function echoGroup(message: SocialMessage) {
 
 function isUnidentifiedProviderEcho(first: SocialMessage, second: SocialMessage) {
   // The caller has already matched the inbox, outgoing text and attachments.
+  if (first.authorName && second.authorName && first.authorName !== second.authorName) return false;
   if (messagePriority(first) === messagePriority(second)) return false;
   const firstAt = Date.parse(first.createdAt);
   const secondAt = Date.parse(second.createdAt);
@@ -412,14 +417,27 @@ function isUnidentifiedProviderEcho(first: SocialMessage, second: SocialMessage)
   return elapsed <= SOCIAL_ECHO_DISTINCT_SOURCE_MAX_MS;
 }
 
+function mergeSocialEcho(current: SocialMessage, next: SocialMessage) {
+  const preferred = messagePriority(next) >= messagePriority(current) ? next : current;
+  const authorName = current.authorName || next.authorName;
+  return authorName && !preferred.authorName && preferred.messageType === "outgoing"
+    ? { ...preferred, authorName } : preferred;
+}
+
 export function dedupeSocialMessages(messages: SocialMessage[]) {
-  const unique = new Map<string, SocialMessage>();
+  // The same API record may acquire its sourceId between the POST and GET.
+  const byId = new Map<string, SocialMessage>();
   for (const message of messages) {
+    const previous = byId.get(message.id);
+    byId.set(message.id, previous ? mergeSocialEcho(previous, message) : message);
+  }
+  const unique = new Map<string, SocialMessage>();
+  for (const message of byId.values()) {
     // The provider can return the API acknowledgement and its webhook echo as
     // distinct rows. They carry the same sourceId and represent one delivery.
     const key = message.sourceId ? `source:${message.sourceId}` : `message:${message.id}`;
     const current = unique.get(key);
-    if (!current || messagePriority(message) >= messagePriority(current)) unique.set(key, message);
+    unique.set(key, current ? mergeSocialEcho(current, message) : message);
   }
 
   const visible: SocialMessage[] = [];
@@ -439,9 +457,7 @@ export function dedupeSocialMessages(messages: SocialMessage[]) {
 
     // The webhook copy includes the provider's final representation, so keep
     // it over the provisional API acknowledgement.
-    if (messagePriority(message) >= messagePriority(visible[echoIndex])) {
-      visible[echoIndex] = message;
-    }
+    visible[echoIndex] = mergeSocialEcho(visible[echoIndex], message);
   }
   return visible;
 }
@@ -661,6 +677,12 @@ function browserAttachmentUrl(messageId: string, file: SocialAttachment, context
   return socialAttachmentProxyPath(context.channel, context.conversationId, messageId, file.id);
 }
 
+export function providerBotName(message: SocialMessage) {
+  if (message.messageType === "outgoing" && (message.senderType === "bot" || isBridgeReply(message.senderType, message.clientId))) {
+    return "Super Bot";
+  }
+}
+
 export function safeSocialMessage(message: SocialMessage, context?: SocialAttachmentContext): SocialMessage {
   const systemEvent = socialSystemEvent(message);
   return { id: message.id, text: message.deletedAt || systemEvent ? null : message.text, createdAt: message.createdAt,
@@ -668,6 +690,7 @@ export function safeSocialMessage(message: SocialMessage, context?: SocialAttach
     // Keep these provider identifiers so the browser can merge an API
     // acknowledgement with its later Messenger echo across separate refreshes.
     sourceId: message.sourceId || null, senderType: message.senderType || null,
+    authorName: systemEvent ? undefined : providerBotName(message),
     systemEvent,
     deletedAt: message.deletedAt, sendError: message.sendError
       ? /\b2018300\b/.test(message.sendError)
@@ -772,7 +795,7 @@ async function sendSocialReplyOnce(channel: SocialChannel, conversationId: strin
   return safeSocialMessage(message, { channel, conversationId });
 }
 
-export function sendSocialReply(channel: SocialChannel, conversationId: string, text: string, requestId: string, mediaFileId?: string) {
+export function sendSocialReply(channel: SocialChannel, conversationId: string, text: string, requestId: string, mediaFileId?: string, saveAuthor?: (messageId: string) => Promise<string>) {
   const key = socialReplyKey(channel, conversationId, text, mediaFileId);
   const now = Date.now();
   for (const [cachedKey, cached] of recentSocialReplies) {
@@ -782,7 +805,9 @@ export function sendSocialReply(channel: SocialChannel, conversationId: string, 
   if (existing && existing.expiresAt > now) return existing.result;
   if (existing) recentSocialReplies.delete(key);
 
-  const result = sendSocialReplyOnce(channel, conversationId, text, requestId, mediaFileId);
+  // Capture the first caller inside the shared send, before a concurrent duplicate can claim it.
+  const result = sendSocialReplyOnce(channel, conversationId, text, requestId, mediaFileId)
+    .then(async message => saveAuthor ? { ...message, authorName: await saveAuthor(message.id) } : message);
   const entry = { expiresAt: now + SOCIAL_REPLY_PENDING_MS, result };
   recentSocialReplies.set(key, entry);
   void result.then(

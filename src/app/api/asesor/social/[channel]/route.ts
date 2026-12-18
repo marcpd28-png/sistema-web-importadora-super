@@ -14,6 +14,7 @@ import {
 } from "@/lib/social-inbox";
 import { z } from "zod";
 import { socialConversationHistory } from "@/lib/social-inbox-history";
+import { saveSocialAuthor } from "@/lib/social-message-authors";
 
 export const dynamic = "force-dynamic";
 
@@ -114,8 +115,10 @@ export async function POST(request: NextRequest, context: Context) {
     const parsed = sendSchema.safeParse(await request.json());
     if (!parsed.success) return NextResponse.json({ error: "Escribe hasta 1000 caracteres o adjunta un archivo." }, { status: 400 });
     await requireSocialQueueAccess(session, channel, parsed.data.conversationId);
-    const message = await sendSocialReply(channel, parsed.data.conversationId, parsed.data.text, parsed.data.requestId, parsed.data.mediaFileId);
-    if (channel === "messenger") await markQueueHumanReply(parsed.data.conversationId, message);
+    const { conversationId, text, requestId, mediaFileId } = parsed.data;
+    const message = await sendSocialReply(channel, conversationId, text, requestId, mediaFileId,
+      messageId => saveSocialAuthor(channel, conversationId, messageId, session.name));
+    if (channel === "messenger") await markQueueHumanReply(conversationId, message);
     return NextResponse.json({ message });
   } catch (error) {
     return failure(error);
