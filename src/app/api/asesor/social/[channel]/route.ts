@@ -68,7 +68,9 @@ export async function GET(request: NextRequest, context: Context) {
     }
 
     const view = request.nextUrl.searchParams.get("view") || "inbox";
-    if (view !== "inbox" && view !== "pending") throw new SocialInboxError("Vista de conversaciones no válida.", 400);
+    if (view !== "inbox" && view !== "pending" && !(channel === "messenger" && view === "unanswered")) {
+      throw new SocialInboxError("Vista de conversaciones no válida.", 400);
+    }
     if (channel === "messenger") return NextResponse.json(await listAdvisorQueue(session.userId, view, request.nextUrl.searchParams.get("keyword")?.slice(0,100) || "", cursor), { headers: { "Cache-Control": "no-store" } });
     query.set("channel", channel);
     query.set("botCategory", "all");

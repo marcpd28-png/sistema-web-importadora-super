@@ -52,9 +52,57 @@
 .mobileInbox :global(.messages-workspace-alert) { overflow-wrap: anywhere; }
 .mobileInbox :global(.messages-view-tabs) { display:grid; grid-template-columns: 1fr 1fr; gap:8px; }
 .mobileInbox :global(.messages-view-tab) { min-height:44px; padding:8px 12px; white-space:normal; }
+.mobileInbox .replyFilter { grid-column: 1 / -1; gap: 6px; color: var(--foreground); font-weight: 700; }
+.replyCount {
+  padding: 2px 7px;
+  min-width: 24px;
+  border-radius: 99px;
+  background: #fde7ad;
+  color: #803b06;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.replyAdvisors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  max-height: 144px;
+  overflow-y: auto;
+}
+.replyAdvisors button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 9px;
+  min-height: 36px;
+  background: var(--surface-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.replyAdvisors button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.replyAdvisors button strong { font-size: 14px; font-variant-numeric: tabular-nums; }
+.replyAdvisors button:hover { border-color: var(--primary); }
+.mobileInbox .replyFilter[aria-pressed="true"], .replyAdvisors button[aria-pressed="true"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: white;
+}
 .mobileInbox :global(.messages-search) { font-size:16px; min-height:44px; }
 .mobileInbox :global(.messages-list) { overscroll-behavior:contain; }
+/* Let the filters scroll away when the dock or keyboard leaves little room. */
+@media(max-height:740px) {
+  .mobileInbox :global(.messages-sidebar):has(.replyFilter) { overflow-y: auto; overscroll-behavior: contain; }
+  .mobileInbox :global(.messages-sidebar):has(.replyFilter) > * { flex: none; }
+  .mobileInbox :global(.messages-sidebar):has(.replyFilter) :global(.messages-list) { overflow: visible; }
+}
 @media(max-width:768px) {
+  .replyAdvisors button { min-height: 44px; font-size: 14px; }
   .owner, .needsReply { font-size: 12px; }
   .advisor { font-size: 14px; }
   .mobileInbox :global(.messages-page-header) { padding:6px 12px; min-height:36px; }

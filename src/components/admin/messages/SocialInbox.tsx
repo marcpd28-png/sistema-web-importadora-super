@@ -26,7 +26,9 @@ type Conversation = {
   needsReply?: boolean | null; activityAt?: number;
 };
 type Page<T> = { data: T[]; nextCursor: string | null };
-type InboxView = "inbox" | "pending";
+type ReplyCounts = { total: number; byAdvisor?: Record<string, number> };
+type ConversationPage = Page<Conversation> & { replyCounts?: ReplyCounts };
+type InboxView = "inbox" | "pending" | "unanswered";
 const TYPING_LEASE_INPUT_THROTTLE_MS = 3000;
 async function readInbox<T>(inboxReads: ReturnType<typeof createInboxSingleFlight>, url: string, fresh = false): Promise<T> {
   return inboxReads.run(url.replace(/&fresh=1$/, ""), async () => {
@@ -55,7 +57,7 @@ export function SocialInbox({
   channel: SocialChannel;
   configured: boolean;
   draftScope?: string;
-  initialPage?: Page<Conversation>;
+  initialPage?: ConversationPage;
 }) {
   const [inboxReads] = useState(createInboxSingleFlight);
   const [drafts] = useState(() => {
@@ -91,6 +93,12 @@ export function SocialInbox({
   const [keyword, setKeyword] = useState("");
   const [view, setView] = useState<InboxView>("inbox");
   const [sourceId, setSourceId] = useState("");
+  const [replyCounts, setReplyCounts] = useState(initialPage?.replyCounts);
+  function replyCount(id: string) {
+    if (!replyCounts) return "…";
+    return id ? replyCounts.byAdvisor?.[id] ?? 0 : replyCounts.total;
+  }
+  const visibleConversations = view === "unanswered" ? conversations.filter(row => row.needsReply) : conversations;
   const [targetId, setTargetId] = useState("");
   const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState<string[]>([]);
@@ -101,7 +109,8 @@ export function SocialInbox({
   const listQuery = useRef<string | null>(initialPage ? "inbox\u0000" : null);
   const listVersion = useRef(0);
   const sessionEnded = useRef(false);
-  const loadedMore = useRef(false);
+  const loadedPages = useRef(1);
+  const listUrl = `${base}?keyword=${encodeURIComponent(keyword)}&view=${view}${assignmentQuery}`;
   const timeline = useRef<ChatTimeline<SocialMessage>>(null);
   const [olderRequest, setOlderRequest] = useState<string | null>(null);
   const messageCache = useRef(new Map<string, SocialMessage[]>());
@@ -122,7 +131,7 @@ export function SocialInbox({
   const typingLease = useRef<{ active: boolean; conversationId: string | null; lastRenewedAt: number }>({ active: false, conversationId: null, lastRenewedAt: 0 });
   useEffect(() => { const timer = setTimeout(() => setKeyword(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
   useEffect(() => {
-    const logout = () => { sessionEnded.current = true; listVersion.current++; listQuery.current = null; clearInboxDrafts(); drafts.clear(); messageCache.current.clear(); messageVersion.current++; selectedId.current = null; setSelected(null); setMessages([]); setConversations([]); };
+    const logout = () => { sessionEnded.current = true; listVersion.current++; listQuery.current = null; clearInboxDrafts(); drafts.clear(); messageCache.current.clear(); messageVersion.current++; selectedId.current = null; setSelected(null); setMessages([]); setConversations([]); setReplyCounts(undefined); };
     window.addEventListener("super:inbox-logout", logout);
     return () => window.removeEventListener("super:inbox-logout", logout);
   }, [drafts]);
@@ -140,29 +149,47 @@ export function SocialInbox({
     if (sessionEnded.current) return false;
     const version = ++listVersion.current;
     const queryKey = `${view}\u0000${keyword}${assignmentQuery}`;
-    if (listQuery.current !== queryKey) loadedMore.current = false;
+    if (listQuery.current !== queryKey) loadedPages.current = 1;
     listQuery.current = queryKey;
     try {
-      const page = await get<Page<Conversation>>(`${base}?keyword=${encodeURIComponent(keyword)}&view=${view}${assignmentQuery}`, fresh);
-      if (sessionEnded.current || listQuery.current !== queryKey || listVersion.current !== version) return true;
+      const current = () => !sessionEnded.current && listQuery.current === queryKey && listVersion.current === version;
+      const page = await get<ConversationPage>(listUrl, fresh);
+      if (!current()) return true;
+      // Pending chats can leave any page after a reply or transfer. Reconcile
+      // the entire visible range instead of appending stale rows from memory.
+      let next = page.nextCursor;
+      const data = [...page.data];
+      if (view === "unanswered") {
+        for (let i = 1; i < loadedPages.current && next; i++) {
+          const more = await get<ConversationPage>(`${listUrl}&cursor=${encodeURIComponent(next)}`, fresh);
+          if (!current()) return true;
+          data.push(...more.data);
+          next = more.nextCursor;
+        }
+      }
       setError("");
+      setReplyCounts(page.replyCounts);
+      const keepOlder = loadedPages.current > 1 && view !== "unanswered";
       setConversations(previous => {
         const known = new Map(previous.map(row => [row.id, row]));
-        const rows = page.data.map(row => {
+        const rows = data.map(row => {
           const prior = known.get(row.id);
           if (!prior || channel !== "messenger") return row;
           return mergeMessengerPreview(prior, row);
         });
-        if (!loadedMore.current) return rows;
         const latest = new Map(rows.map(c => [c.id, c]));
-        for (const row of previous) if (!latest.has(row.id)) latest.set(row.id, row);
+        if (keepOlder) {
+          for (const row of previous) if (!latest.has(row.id)) latest.set(row.id, row);
+        }
         return [...latest.values()];
       });
-      if (!loadedMore.current) setCursor(page.nextCursor);
+      if (!keepOlder) setCursor(next);
       return true;
     } catch (e) { if ((e as { status?: number }).status === 403) window.dispatchEvent(new Event("super:inbox-logout")); if (listQuery.current === queryKey && listVersion.current === version) setError((e as Error).message); return false; }
-    finally { setLoading(false); }
-  }, [base, keyword, view, get, assignmentQuery, channel]);
+    finally { if (listVersion.current === version) setLoading(false); }
+  }, [listUrl, keyword, view, get, assignmentQuery, channel]);
+  const latestRefresh = useRef(refresh);
+  useEffect(() => { latestRefresh.current = refresh; }, [refresh]);
   useEffect(() => {
     if (seededList.current) {
       seededList.current = false;
@@ -289,13 +316,34 @@ export function SocialInbox({
     try { await loadMessages(conversation.id); } catch (e) { setError((e as Error).message); }
     finally { if (selectedId.current === conversation.id && messageVersion.current === version) setMessageLoading(false); }
   }
-  function selectView(nextView: InboxView) {
-    if (nextView === view) return;
+  function selectView(nextView: InboxView, advisorId = sourceId) {
+    if (nextView === view && advisorId === sourceId) return;
     releaseTypingLease();
+    listVersion.current++;
+    listQuery.current = null;
+    loadedPages.current = 1;
+    setConversations([]);
+    setCursor(null);
+    setLoading(true);
     selectedId.current = null;
     setSelected(null);
     setMessages([]);
+    setSelecting(false); setTargetId(""); setNotice("");
+    setSourceId(advisorId);
     setChecked([]); setView(nextView);
+  }
+  async function loadMore() {
+    if (!cursor) return;
+    const version = listVersion.current;
+    try {
+      const page = await get<ConversationPage>(`${listUrl}&cursor=${encodeURIComponent(cursor)}`);
+      if (version !== listVersion.current || sessionEnded.current) return;
+      listVersion.current++;
+      loadedPages.current++;
+      setConversations(old => [...new Map([...old, ...page.data].map(c => [c.id, c])).values()]);
+      setCursor(page.nextCursor);
+      setReplyCounts(page.replyCounts);
+    } catch (e) { if (version === listVersion.current) setError((e as Error).message); }
   }
   async function send(text: string, mediaFileId?: string) {
     if (!selected || (!text.trim() && !mediaFileId) || uncertain) throw new Error("Revisa la conversación antes de enviar.");
@@ -343,7 +391,10 @@ export function SocialInbox({
         if (selectedId.current === id) messageVersion.current++;
         replacePendingMessage(confirmed);
         updatePreview(id, [confirmed]);
-        if (channel === "messenger") setSelected(current => current?.id === id ? { ...current, botEnabled: false } : current);
+        if (channel === "messenger") {
+          setSelected(current => current?.id === id ? { ...current, botEnabled: false } : current);
+          void latestRefresh.current(true);
+        }
         // Reconcile in the background. The acknowledgement has already made
         // the reply visible, so this must never hold up the composer.
         if (selectedId.current === id) void loadMessages(id, undefined, true).catch(error => setError((error as Error).message));
@@ -413,8 +464,8 @@ export function SocialInbox({
       setChecked([]);
       setTargetId("");
       setConversations(current => current.filter(c => !checked.includes(c.id)));
-      loadedMore.current = false;
-      await refresh(true);
+      loadedPages.current = 1;
+      await latestRefresh.current(true);
     } catch (error) { setError((error as Error).message); }
     finally { setTransferring(false); }
   }
@@ -438,16 +489,37 @@ export function SocialInbox({
     <div className="messages-inbox-workspace"><div className={`messages-workspace ${selected ? "chat-open" : ""}`}>
       {error && <div className="messages-workspace-alert" role="alert"><span>{error}</span><button className="icon-btn" aria-label="Cerrar aviso" onClick={() => setError("")}>×</button></div>}
       <aside className="messages-sidebar" aria-label="Conversaciones">
-        <div className="messages-sidebar-header"><div className={styles.toolbar}><strong>{canManageBot ? "Conversaciones" : "Mi cola"}</strong><button className="icon-btn" aria-label="Actualizar conversaciones" onClick={() => void refresh()}><RefreshCw size={17} /></button></div><div className="messages-filters messages-view-tabs" role="group" aria-label="Vista de conversaciones"><button aria-pressed={view === "inbox"} className={`messages-filter-btn messages-view-tab ${view === "inbox" ? "active" : ""}`} onClick={() => selectView("inbox")} type="button">Todos</button><button aria-pressed={view === "pending"} className={`messages-filter-btn messages-view-tab ${view === "pending" ? "active" : ""}`} onClick={() => selectView("pending")} type="button">En atención</button></div><input className="messages-search" aria-label="Buscar conversaciones" placeholder="Buscar cliente…" value={search} onChange={e => { setChecked([]); setSearch(e.target.value); }} /></div>
+        <div className="messages-sidebar-header">
+          <div className={styles.toolbar}>
+            <strong>{canManageBot ? "Conversaciones" : "Mi cola"}</strong>
+            <button className="icon-btn" aria-label="Actualizar conversaciones" onClick={() => void refresh()}><RefreshCw size={17} /></button>
+          </div>
+          <div className="messages-filters messages-view-tabs" role="group" aria-label="Vista de conversaciones">
+            <button aria-pressed={view === "inbox"} className={`messages-filter-btn messages-view-tab ${view === "inbox" ? "active" : ""}`} onClick={() => selectView("inbox")} type="button">Todos</button>
+            <button aria-pressed={view === "pending"} className={`messages-filter-btn messages-view-tab ${view === "pending" ? "active" : ""}`} onClick={() => selectView("pending")} type="button">En atención</button>
+            {channel === "messenger" && <button type="button" aria-pressed={view === "unanswered"}
+              className={`messages-filter-btn messages-view-tab ${styles.replyFilter} ${view === "unanswered" ? "active" : ""}`}
+              onClick={() => selectView("unanswered")}>
+              <Reply size={16} aria-hidden="true" />Por responder
+              <span className={styles.replyCount}>{replyCount(sourceId)}</span>
+            </button>}
+          </div>
+          <input className="messages-search" aria-label="Buscar conversaciones" placeholder="Buscar cliente…" value={search} onChange={e => { setChecked([]); setSearch(e.target.value); }} />
+        </div>
         {channel === "messenger" && <div className="messages-bulk-transfer">
-          {canManageBot && <select aria-label="Bandeja asignada" disabled={transferring} value={sourceId} onChange={event => {
-            listVersion.current++; listQuery.current = null; loadedMore.current = false;
-            setConversations([]); setCursor(null); setLoading(true); selectedId.current = null;
-            setSelected(null); setMessages([]); setSelecting(false); setChecked([]); setTargetId(""); setNotice("");
-            setSourceId(event.target.value);
-          }}>
+          {canManageBot && view === "unanswered" && <div className={styles.replyAdvisors} role="group" aria-label="Por responder por asesora">
+            {[{ id: "", name: "Todas" }, ...advisors].map(a =>
+              <button key={a.id} type="button" disabled={transferring} aria-pressed={sourceId === a.id}
+                onClick={() => selectView(view, a.id)}>
+                <span title={a.name}>{a.name}</span>
+                <strong>{replyCount(a.id)}</strong>
+              </button>
+            )}
+          </div>}
+          {canManageBot && view !== "unanswered" && <select aria-label="Bandeja asignada" disabled={transferring} value={sourceId}
+            onChange={event => selectView(view, event.target.value)}>
             <option value="">Todas las bandejas</option>
-            {advisors.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+            {advisors.map(a => <option key={a.id} value={a.id}>{a.name} · {replyCount(a.id)} por responder</option>)}
           </select>}
           {(!canManageBot || sourceId) && <button className="messages-filter-btn" type="button" disabled={transferring || sending || uploading} onClick={() => {
             setSelecting(!selecting); setChecked([]); setNotice(""); selectedId.current = null; setSelected(null); setMessages([]);
@@ -462,7 +534,7 @@ export function SocialInbox({
           <span role="status">{notice}</span>
         </div>}
         <div className="messages-list">
-          {loading ? <p className="messages-list-loader">Cargando…</p> : conversations.length === 0 ? <p className="messages-list-hint">{view === "pending" ? "No hay conversaciones en atención." : canManageBot ? "No hay conversaciones para esta búsqueda." : "Los chats nuevos asignados aparecerán aquí."}</p> : conversations.map(c => selecting ? <label className="conversation-item" key={c.id}>
+          {loading ? <p className="messages-list-loader">Cargando…</p> : visibleConversations.length === 0 ? <p className="messages-list-hint">{view === "unanswered" ? "No hay conversaciones por responder." : view === "pending" ? "No hay conversaciones en atención." : canManageBot ? "No hay conversaciones para esta búsqueda." : "Los chats nuevos asignados aparecerán aquí."}</p> : visibleConversations.map(c => selecting ? <label className="conversation-item" key={c.id}>
             <input type="checkbox" aria-label={`Seleccionar conversación con ${c.name}`} checked={checked.includes(c.id)}
               disabled={transferring || (!checked.includes(c.id) && checked.length >= 60)}
               onChange={e => setChecked(current => e.target.checked ? [...current, c.id] : current.filter(id => id !== c.id))} />
@@ -489,7 +561,7 @@ export function SocialInbox({
               </span> : <span className="conversation-owner">{c.botEnabled ? "Bot activo" : "Pendiente"}</span>}
             </div>
           </button>)}
-          {cursor && <button className="messages-load-older" onClick={async () => { const query = keyword; const queryKey = `${view}\u0000${query}${assignmentQuery}`; try { const page = await get<Page<Conversation>>(`${base}?keyword=${encodeURIComponent(query)}&view=${view}${assignmentQuery}&cursor=${encodeURIComponent(cursor)}`); if (listQuery.current !== queryKey) return; loadedMore.current = true; setConversations(old => [...new Map([...old, ...page.data].map(c => [c.id, c])).values()]); setCursor(page.nextCursor); } catch (e) { setError((e as Error).message); } }}>Ver más conversaciones</button>}
+          {cursor && <button className="messages-load-older" onClick={() => void loadMore()}>Ver más conversaciones</button>}
         </div>
       </aside>
       <section className="messages-main" aria-label="Mensajes">

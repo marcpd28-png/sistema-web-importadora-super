@@ -38,14 +38,25 @@ async function main() {
       createdAt: '2026-12-05T00:01:00Z', deletedAt: null, sendError: null,
     };
     await q.syncQueueConversations([{ ...make(1), messages: [incoming] }]);
+    const team = (advisorId: string | null = null, keyword = '', cursor: string | null = null) =>
+      q.listAdvisorQueue({ admin: true, advisorId }, 'unanswered', keyword, cursor);
+    const mine = (advisorId: string) => q.listAdvisorQueue(advisorId, 'unanswered', '', null);
+    assert.deepEqual((await team()).replyCounts, { total: 1, byAdvisor: { c: 1 } });
+    assert.deepEqual((await mine('c')).replyCounts, { total: 1 });
+    assert.deepEqual((await mine('g')).replyCounts, { total: 0 });
+    assert.equal((await mine('c')).data[0]?.botEnabled, true);
+    assert.equal((await q.listAdvisorQueue('c', 'pending', '', null)).data.length, 0);
     assert.equal((await firstRow())?.assignedAdvisorName, 'Candy');
     assert.equal((await firstRow())?.needsReply, true);
     const reply = { ...incoming, id: '102', text: 'Test', messageType: 'outgoing', createdAt: '2026-12-05T00:02:00Z' };
     await q.markQueueHumanReply('1', { ...reply, sendError: 'Error' });
+    assert.equal((await mine('c')).data.length, 1);
     assert.equal((await firstRow())?.needsReply, true);
     await q.markQueueHumanReply('1', reply);
     await q.syncQueueConversations([{ ...make(1), messages: [incoming] }]);
     assert.equal((await firstRow())?.needsReply, false);
+    assert.deepEqual((await team()).replyCounts, { total: 0, byAdvisor: {} });
+    assert.equal((await mine('c')).data.length, 0);
     assert.equal((await q.listAdvisorQueue('c','pending','',null)).data.length,1);
     const newer = { ...incoming, id: '103', text: 'Otra consulta', createdAt: '2026-12-05T00:03:00Z' };
     await q.syncQueueConversations([{ ...make(1), messages: [newer] }]);
@@ -60,6 +71,31 @@ async function main() {
     assert.equal(await firstRow(), undefined);
     assert.equal((await firstRow('k'))?.assignedAdvisorName, 'Kimberlin');
     assert.equal((await firstRow('k'))?.needsReply, true);
+    assert.deepEqual((await team()).replyCounts, { total: 1, byAdvisor: { k: 1 } });
+    assert.equal((await mine('c')).data.length, 0);
+    assert.equal((await mine('k')).data.length, 1);
+    const extra = Array.from({ length: 36 }, (_, i) => ({
+      ...make(100 + i), messages: [newer, incoming], botEnabled: i % 2 === 0,
+    }));
+    await q.syncQueueConversations(extra);
+    const page1 = await team();
+    assert.equal(page1.replyCounts.total, 37);
+    assert.equal(page1.data.length, 30);
+    assert.equal(page1.nextCursor, '30');
+    const page2 = await team(null, '', page1.nextCursor);
+    assert.equal(page2.nextCursor, null);
+    assert.deepEqual(page2.replyCounts, page1.replyCounts);
+    const all = [...page1.data, ...page2.data];
+    assert.equal(new Set(all.map(row => row.id)).size, 37);
+    assert.ok(all.every(row => row.needsReply === true));
+    const selected = await team('k');
+    assert.deepEqual(selected.replyCounts, page1.replyCounts);
+    assert.equal(selected.data.length, selected.replyCounts.byAdvisor?.k);
+    assert.ok(selected.data.every(row => row.assignedAdvisorName === 'Kimberlin'));
+    assert.deepEqual((await mine('k')).data, selected.data);
+    assert.equal((await team(null, 'test 12')).replyCounts.total, 10);
+    assert.equal((await team(null, '%')).replyCounts.total, 0);
+    await assert.rejects(team(null, '', 'bad'), /Cursor/);
     const {readInboxResponse}=await import('../src/lib/inbox-response');
     assert.deepEqual(await readInboxResponse(Response.json({data:[]})),{data:[]});
     await assert.rejects(readInboxResponse(new Response('<!DOCTYPE html>',{status:504,headers:{'content-type':'text/html'}})),/tardó demasiado/);

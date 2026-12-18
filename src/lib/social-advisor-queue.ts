@@ -60,21 +60,52 @@ export async function requireSocialQueueAccess(session: {role:string; userId:str
   if (rows[0]?.advisorId !== session.userId) throw new SocialInboxError('Esta conversación no está asignada a tu cola.',404);
 }
 
-export async function listAdvisorQueue(advisorId:string, view:string, keyword:string, cursor:string|null) {
+function namePattern(keyword: string) {
+  return '%' + keyword.replace(/[\\%_]/g, '\\$&') + '%';
+}
+
+// Only the admin route requests team totals. Count conversations before
+// pagination, independently of bot handoff and of the selected team member.
+export async function countMessengerReplies(keyword: string, advisorId: string | null) {
+  const groups = await prisma.$queryRaw<{ advisorId: string | null; count: number }[]>`
+    SELECT "advisorId", COUNT(*)::int AS count FROM "SocialAdvisorQueue"
+    WHERE "channel"=${channel} AND "needsReply" IS TRUE AND "name" ILIKE ${namePattern(keyword)}
+      AND (${advisorId}::text IS NULL OR "advisorId"=${advisorId})
+    GROUP BY "advisorId"`;
+  const total = groups.reduce((sum, row) => sum + row.count, 0);
+  if (advisorId !== null) return { total };
+  return {
+    total,
+    byAdvisor: Object.fromEntries(groups.map(row => [row.advisorId ?? "unassigned", row.count])),
+  };
+}
+
+export async function listAdvisorQueue(
+  scope: string | { admin: true; advisorId: string | null },
+  view: string,
+  keyword: string,
+  cursor: string | null,
+) {
   let offset = 0;
   if (cursor) { if (!/^\d{1,8}$/.test(cursor)) throw new SocialInboxError('Cursor no válido.',400); offset=Number(cursor); }
+  const advisorId = typeof scope === 'string' ? scope : scope.advisorId;
   const pending = view === 'pending';
-  const pattern = `%${keyword.replace(/[\\%_]/g, '\\$&')}%`;
-  const rows = await prisma.$queryRaw<{
-    id: string; name: string; preview: string; botEnabled: boolean; assignedAdvisorName: string;
-    needsReply: boolean | null; lastActivityAt: Date;
-  }[]>`SELECT q."conversationId" as id,q."name",q."preview",q."botEnabled",q."needsReply",q."lastActivityAt",
-    u."name" AS "assignedAdvisorName"
-    FROM "SocialAdvisorQueue" q JOIN "User" u ON u.id=q."advisorId"
-    WHERE q."channel"=${channel} AND q."advisorId"=${advisorId}
-    AND (NOT ${pending} OR NOT q."botEnabled") AND q."name" ILIKE ${pattern}
-    ORDER BY q."lastActivityAt" DESC,q."conversationId" DESC LIMIT 31 OFFSET ${offset}`;
+  const unanswered = view === 'unanswered';
+  const [rows, replyCounts] = await Promise.all([
+    prisma.$queryRaw<{
+      id: string; name: string; preview: string; botEnabled: boolean; assignedAdvisorName: string | null;
+      needsReply: boolean | null; lastActivityAt: Date;
+    }[]>`SELECT q."conversationId" as id,q."name",q."preview",q."botEnabled",q."needsReply",q."lastActivityAt",
+        u."name" AS "assignedAdvisorName"
+      FROM "SocialAdvisorQueue" q LEFT JOIN "User" u ON u.id=q."advisorId"
+      WHERE q."channel"=${channel} AND (${advisorId}::text IS NULL OR q."advisorId"=${advisorId})
+        AND (NOT ${pending} OR NOT q."botEnabled") AND q."name" ILIKE ${namePattern(keyword)}
+        AND (NOT ${unanswered} OR q."needsReply" IS TRUE)
+      ORDER BY q."lastActivityAt" DESC,q."conversationId" DESC LIMIT 31 OFFSET ${offset}`,
+    countMessengerReplies(keyword, typeof scope === 'string' ? scope : null),
+  ]);
   return {
+    replyCounts,
     data: rows.slice(0,30).map(({ lastActivityAt, ...row }) => ({ ...row, activityAt: lastActivityAt.getTime() })),
     nextCursor: rows.length > 30 ? String(offset + 30) : null,
   };
