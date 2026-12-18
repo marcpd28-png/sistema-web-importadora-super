@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { changeReferences } from "../src/lib/product-ad-references";
+import { changeReferences, type AdReference } from "../src/lib/product-ad-references";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { z } from "zod";
@@ -13,7 +13,7 @@ async function main() {
   const input = inputSchema.parse(JSON.parse(await fs.readFile(process.argv[2], "utf8")));
   const products = await prisma.product.findMany({ where: { code: { in: input.map(item => item.code) } }, select: { code: true, id: true } });
   if (input.some(item => !products.some(product => product.code === item.code))) throw new Error("Un código no existe en el catálogo; no se importó ninguna referencia.");
-  const prepared = [];
+  const prepared: Array<{ bytes: Buffer; reference: AdReference }> = [];
   for (const item of input) {
     const url = new URL(item.sourceUrl);
     if (url.protocol !== "https:" || !["facebook.com", "www.facebook.com", "web.facebook.com", "www.tiktok.com"].includes(url.hostname)) throw new Error("Usa el enlace original de Facebook o TikTok.");
