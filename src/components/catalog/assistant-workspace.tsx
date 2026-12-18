@@ -16,6 +16,7 @@ import { currentCartProducts } from "./current-cart-products";
 import { AssistantCatalog } from "./assistant-catalog";
 import { WebVoiceControl, SentVoice, type SendVoice } from "./web-voice-control";
 import { useWebChat } from "./use-web-chat";
+import { CustomerCalls } from "@/components/web-call";
 import { webSession } from "@/lib/web-assistant-session";
 import { webPrompts } from "@/lib/web-assistant-shortcuts";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
@@ -271,6 +272,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
   const [sessionId, setSessionId] = useState<string | null>(null);
   const { timeline, label } = useWebChat(sessionId, messages);
   const [chatCode, setChatCode] = useState("");
+  const [calling, setCalling] = useState(false);
   const [contactError, setContactError] = useState("");
   const [loading, setLoading] = useState(false);
   const [startedAt, setStartedAt] = useState("");
@@ -379,7 +381,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
         method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
         body: JSON.stringify({
           message, presentation: "web-carousel", context: { sessionId },
-          recentMessages: messages.filter(item => !item.agent && !item.voiceId && !item.webOrder).slice(-24).map(item => ({ role: item.role, text: item.text.slice(0, 1600) })),
+            recentMessages: messages.filter(item => !item.agent && !item.voiceId && !item.webOrder && item.meta?.intent !== "web-call").slice(-24).map(item => ({ role: item.role, text: item.text.slice(0, 1600) })),
         }),
       });
       if (!response.ok) throw new Error("assistant_unavailable");
@@ -634,6 +636,11 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
               <span role="status">{label || (loading ? "escribiendo…" : chatCode ? "Chat " + chatCode : "Asistente virtual")}</span>
             </span>
           </button>
+          <CustomerCalls key={sessionId} name={businessName} session={sessionId || ""} disabled={busy}
+            onOpen={setCalling} onRequest={(message, code) => {
+              setChatCode(code);
+              setMessages(current => [...current, message]);
+            }} />
           <button type="button" className={styles.cart} onClick={() => setOverlay("order")} aria-label={`Mi pedido, ${count} ${count === 1 ? "unidad" : "unidades"}`}>
             <ShoppingCart size={23} />
             {count > 0 && <b>{count}</b>}
@@ -679,7 +686,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>
           <ShoppingCart size={18} /> Ver pedido ({count}) <b>{grandTotal}</b><ChevronRight size={19} />
         </button>}
-        <Composer key={sessionId} send={send} sendVoice={sendVoice} covered={!!overlay} busy={busy} showPrompts={label ? undefined : () => setOverlay("prompts")} />
+        <Composer key={sessionId} send={send} sendVoice={sendVoice} covered={!!overlay || calling} busy={busy} showPrompts={label ? undefined : () => setOverlay("prompts")} />
       </section>
 
       <aside className={styles.sidebar}>{overlay !== "order" && order}</aside>

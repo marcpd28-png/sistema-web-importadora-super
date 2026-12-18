@@ -35,6 +35,7 @@ export async function GET(request: Request) {
       { id: `${row.id}:user`, role: "user", text: row.userMessage, createdAt: row.createdAt,
         ...(row.intent === "web-order" ? { webOrder: storedWebOrder(row.replyPayload) } : {}),
         ...(row.intent === "web-voice" ? { voiceId: row.id } : {}),
+        ...(row.intent === "web-call" ? { meta: { intent: "web-call" } } : {}),
         ...(row.intent === "web-contact" ? { meta: { intent: "web-contact" } } : {}) },
       row.finalReply
         ? { ...(row.replyPayload && typeof row.replyPayload === "object" && !Array.isArray(row.replyPayload) ? row.replyPayload : {}),

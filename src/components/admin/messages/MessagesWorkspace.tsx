@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, TriangleAlert, X } from "lucide-react";
 import { ChatTimeline } from "./ChatTimeline";
+import { AdvisorCalls } from "@/components/web-call";
 import { HISTORY_WINDOW_SIZE } from "@/lib/history-window";
 import { createInboxPoller } from "@/lib/inbox-poller";
 import { ChatHeader } from "./ChatHeader";
@@ -852,6 +853,13 @@ export function MessagesWorkspace({
 
   return (
     <div className={`messages-workspace ${activeId ? "chat-open" : ""}`}>
+      {!readOnly && (initialChannel === "WEB" || !initialChannel) && (
+        <AdvisorCalls onAnswer={id => {
+          handleFiltersChange({ channel: "WEB", status: "", unreadOnly: false, assignedUserId: "" });
+          void handleSelectConversation(id);
+          setRefreshNonce(value => value + 1);
+        }} />
+      )}
       <p aria-live="polite" className="messages-assignment-announcement">
         {assignmentAnnouncement}
       </p>
