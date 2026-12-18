@@ -1,3 +1,4 @@
+import { photoIntent } from "./astra-photo-request";
 import { resolveCatalog } from "./astra-catalog-retrieval";
 import { catalogPhotoUrls } from "./telegram-product-image";
 import { companionAnswer } from "./astra-catalog-context";
@@ -134,6 +135,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   }
   if (sensitive(transcript)) return ask("Operación en el audio pendiente de revisión", "Gracias por avisarnos. Permíteme revisar los detalles antes de confirmar.");
   const message = [transcript, accompanying].filter(Boolean).join(" ").slice(0, 600);
+  if (source.id === input.messageId) evidence.photoIntent = photoIntent(message);
   const codes = [...new Set((message.toUpperCase().match(/\b[A-Z]{1,4}[-_]?\d{2,6}[A-Z]?\b/g) ?? []))];
   if (codes.length > 1) return ask("Varios modelos mencionados en el audio");
   if (codes.length === 1 && !protectedTurn(words(message))) {
@@ -187,5 +189,5 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   // A question about opening hours or deliveries still uses the channel's normal rules.
   const result = await prepareDraft({ channel, message, recentMessages }, { ...deps, findFacts: async () => facts }, policy);
   if (result.status !== 200) return result;
-  return { ...result, evidence: { ...result.evidence, medium: "audio" as const, reason: "Audio · " + result.evidence.reason } };
+  return { ...result, evidence: { ...result.evidence, medium: "audio" as const, ...(evidence.photoIntent ? { photoIntent: evidence.photoIntent } : {}), reason: "Audio · " + result.evidence.reason } };
 }

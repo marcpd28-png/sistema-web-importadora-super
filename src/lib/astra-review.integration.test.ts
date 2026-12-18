@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { prisma } from "./prisma";
+import { catalogPhotoUrls } from "./telegram-product-image";
 import { turnDigest } from "./astra-conversation";
 import { webIdentity } from "./web-inbox";
-import { claimDraft, queueDrafts, reviewThread, runDraft } from "./astra-review";
+import { claimDraft, localSentPhotos, queueDrafts, reviewThread, runDraft } from "./astra-review";
 import { currentPolicy, revisions, savePolicy } from "./astra-policy-store";
 import { defaults } from "./astra-policy";
 import { draftServices } from "./whatsapp-draft";
@@ -100,14 +101,23 @@ test("private drafts survive duplicate notifications and worker recovery, withou
   // Model a long batch of outgoing images, without contacting any channel.
   const last = randomUUID();
   const start = Date.now() + 10;
+  const [sent, failed] = catalogPhotoUrls("PHOTO1", { localImageUrl: "/uploads/products/front.jpg",
+    media: [{ type: "IMAGE", url: "/uploads/products/side.jpg" }] });
   await prisma.astraDraft.updateMany({ where: { conversationId, messageId: turn.id },
     data: { state: "ready", evidence: { shopping: { query: "ventiladores" }, turnDigest: turnDigest(firstTurn) } } });
   await prisma.chatMessage.createMany({ data: Array.from({ length: 110 }, (_, i) => ({
     conversationId, content: "Modelo del catálogo", messageType: "IMAGE" as const, direction: "OUTBOUND" as const,
     senderType: "AGENT" as const, createdAt: new Date(start + i),
+    mediaUrl: i === 0 ? sent : failed, status: i === 0 ? "sent" : "failed",
   })) });
   await prisma.chatMessage.create({ data: { id: last, conversationId, content: "Para casa", direction: "INBOUND",
     senderType: "CUSTOMER", createdAt: new Date(start + 111) } });
+  const proposed = { reason: "", history: 1, writer: "", products: [
+    { code: "PHOTO1", name: "Test", price: "S/ 15", photo: sent, extraPhotos: [failed] },
+  ] };
+  assert.equal((await localSentPhotos(target)).filter(proposed).products[0].photo, failed);
+  assert.equal((await localSentPhotos({ ...target, conversationId: randomUUID() })).filter(proposed).products[0].photo, sent);
+  assert.equal((await localSentPhotos({ ...target, channel: "WHATSAPP" })).filter(proposed).products[0].photo, sent);
   const remembered = await reviewThread({ ...target, messageId: last }, 6);
   assert.equal(remembered?.at(-1)?.shopping?.query, "ventiladores");
   assert.equal(remembered?.[0].id, last);

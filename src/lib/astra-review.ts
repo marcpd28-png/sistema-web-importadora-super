@@ -1,3 +1,4 @@
+import { SentPhotos, localReceipts, messengerReceipts } from "./astra-sent-photos";
 import { mergeCustomers, restoreSearch, turnDigest, validCustomer, type SavedSearch } from "./astra-conversation";
 import { galleryVersion } from "./astra-policy";
 import { currentPolicy } from "./astra-policy-store";
@@ -79,11 +80,17 @@ async function restoreConversation(target: DraftTarget, turns: Turn[], history: 
   return restoreSearch(turns, saved);
 }
 
-export async function reviewThread(target: DraftTarget, history = 0): Promise<Turn[] | null> {
+export async function reviewThread(target: DraftTarget, history = 0,
+  observe?: (page: { data: SocialMessage[]; nextCursor: string | null }) => void): Promise<Turn[] | null> {
   const { channel, conversationId } = target;
   if (channel === "MESSENGER") {
     const page = await socialConversationHistory("messenger", conversationId, null, true);
-    const turns = await messengerHistory(page, history, cursor => socialConversationHistory("messenger", conversationId, cursor, true));
+    observe?.(page);
+    const turns = await messengerHistory(page, history, async cursor => {
+      const previous = await socialConversationHistory("messenger", conversationId, cursor, true);
+      observe?.(previous);
+      return previous;
+    });
     return restoreConversation(target, turns, history);
   }
   const conversation = await prisma.conversation.findFirst({
@@ -137,6 +144,43 @@ export async function queueDrafts(rows: Array<DraftTarget & { receivedAt: Date }
   await prisma.astraDraft.createMany({ data: rows, skipDuplicates: true });
 }
 
+// Use the authoritative outbound history, separate from the short window
+// of conversational preferences. Never count a preview, an upload or a draft.
+export async function localSentPhotos(target: DraftTarget) {
+  const sent = new SentPhotos();
+  const { conversationId, channel } = target;
+  if (channel === "MESSENGER") return sent;
+  const owner = await prisma.conversation.findFirst({
+    where: { id: conversationId, channel }, select: { contactId: true },
+  });
+  if (!owner) return sent;
+  const rows = await prisma.chatMessage.findMany({
+    where: { direction: "OUTBOUND", messageType: "IMAGE", status: { in: ["sent", "delivered", "read"] },
+      ...(channel === "WEB" ? { conversationId } : { conversation: { channel, contactId: owner.contactId } }) },
+    select: { direction: true, messageType: true, status: true, mediaUrl: true, content: true },
+  });
+  sent.add(localReceipts(rows));
+  return sent;
+}
+
+export function messengerPhotoHistory() {
+  const sent = new SentPhotos();
+  let cursor: string | null = null;
+  const seen = new Set<string>();
+  function observe(page: { data: SocialMessage[]; nextCursor: string | null }) {
+    sent.add(messengerReceipts(page.data));
+    cursor = page.nextCursor;
+  }
+  async function load(evidence: Evidence, read: (cursor: string) => Promise<{ data: SocialMessage[]; nextCursor: string | null }>) {
+    while (cursor && !seen.has(cursor) && seen.size < 100 && !sent.covers(evidence)) {
+      seen.add(cursor);
+      observe(await read(cursor));
+    }
+    return sent;
+  }
+  return { observe, load };
+}
+
 export async function runDraft(job: AstraDraft) {
   const target: DraftTarget = {
     channel: job.channel as DraftTarget["channel"], conversationId: job.conversationId, messageId: job.messageId,
@@ -151,13 +195,17 @@ export async function runDraft(job: AstraDraft) {
     policyRevision = policy.revision;
     if (!policy.config.enabled) return await finish("paused");
     let digest: string | undefined;
+    const photos = messengerPhotoHistory();
     const result = await whatsappDraft(target, { ...draftServices, readThread: async (_, history) => {
-      const turns = await reviewThread(target, history);
+      const turns = await reviewThread(target, history, history !== undefined ? photos.observe : undefined);
       if (turns?.[0] && history) digest = turnDigest(turns[0]);
       return turns;
     } },
       policy.config, value => { evidence = { comparison: false, ...value, photoPolicy: policy.config.allProductPhotos, galleryVersion,
-        ...(value.shopping && digest ? { turnDigest: digest } : {}) }; });
+        ...(value.shopping && digest ? { turnDigest: digest } : {}) }; },
+      e => target.channel === "MESSENGER"
+        ? photos.load(e, cursor => socialConversationHistory("messenger", target.conversationId, cursor, true))
+        : localSentPhotos(target));
     if ((await currentPolicy(target.channel)).revision !== policyRevision) return await finish("pending");
     if (result.status === 200) return await finish("ready", result.text);
     if (result.status === 404 || result.status === 409) return await finish("stale");

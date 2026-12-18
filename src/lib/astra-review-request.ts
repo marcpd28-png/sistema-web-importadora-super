@@ -1,3 +1,4 @@
+import { applyPhotoFilter } from "./astra-sent-photos";
 import { withinBudget } from "./astra-shopping";
 import { galleryVersion } from "./astra-policy";
 import { z } from "zod";
@@ -13,7 +14,7 @@ import type { Evidence } from "./astra-policy";
 import { currentPolicy } from "./astra-policy-store";
 import { prisma } from "@/lib/prisma";
 import { draftServices } from "@/lib/whatsapp-draft";
-import { latestCustomer, queueDrafts, reviewThread, type DraftTarget } from "@/lib/astra-review";
+import { latestCustomer, localSentPhotos, queueDrafts, reviewThread, type DraftTarget } from "@/lib/astra-review";
 
 const input = z.object({
   channel: z.enum(["WHATSAPP", "WEB", "MESSENGER"]),
@@ -89,22 +90,30 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
       return pending();
     }
     if (cached.state === "ready" && cached.text) {
+      // Refresh stock and prices first. Recheck confirmed local deliveries
+      // before preview and again before the operator approves sending.
+      const preview = async (draft: { text: string; evidence: Evidence }) => {
+        const fresh = draft.evidence;
+        const visible = target.channel === "MESSENGER" || fresh.photoIntent === "request" ||
+          !fresh.products.some(p => p.photo) ? applyPhotoFilter(fresh) : (await localSentPhotos(target)).filter(fresh);
+        if (!await mayRead(target, session)) return unavailable();
+        return respond({ text: draft.text, evidence: visible, revision: cached.policyRevision }, 200);
+      };
       if (evidence?.comparison) {
         const cards = await currentOptions(evidence.products);
         if (cards.some(c => !withinBudget(c.unitPriceValue, evidence.shopping)) || cards.length < 2 || cards.length !== evidence.products.length || (!evidence.gallery && cards.length > policy.config.products)) {
           return respond({ error: "Cambió la disponibilidad de los modelos. Revisa el catálogo antes de cotizar." }, 422);
         }
-        if (!await mayRead(target, session)) return unavailable();
-        return respond({ ...quoteOptions(cards, evidence, policy.config), revision: cached.policyRevision }, 200);
+        return await preview(quoteOptions(cards, evidence, policy.config));
       }
       if (evidence?.recognized) {
         const item = evidence.products[0];
         const product = item?.id && await currentProduct(item.code, item.id);
         if (!product || !withinBudget(product.unitPriceValue, evidence.shopping)) return respond({ error: "La ficha o el precio cambiaron. Revisa el catálogo antes de cotizar." }, 422);
-        if (!await mayRead(target, session)) return unavailable();
-        return respond({ ...quoteMatch(product, evidence, policy.config), revision: cached.policyRevision }, 200);
+        return await preview(quoteMatch(product, evidence, policy.config));
       }
-      return respond({ text: cached.text, evidence, revision: cached.policyRevision }, 200);
+      if (evidence) return await preview({ text: cached.text, evidence });
+      return unavailable();
     }
     if (cached.state === "review") return respond({ error: "Esta consulta necesita tu revisión personal." }, 422);
     if (cached.state === "failed" && retry && cached.attempts < 4) {

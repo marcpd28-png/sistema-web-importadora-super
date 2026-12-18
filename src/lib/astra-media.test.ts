@@ -150,3 +150,12 @@ test("discard a delayed match if the message was removed or the next turn belong
   assert.equal(result.status, 409);
   assert.ok(!("text" in result));
 });
+
+test("only an explicit current voice request can restore previously sent photos", async () => {
+  for (const [transcript, expected] of [["Reenvíame la foto del N1434", "request"], ["Precio del N1434", "normal"]]) {
+    const output = await prepareMediaDraft(ctx, defaults, deps, { ...services, transcribe: async () => transcript });
+    assert.equal(output.status, 200);
+    const ev: import("./astra-policy").Evidence = output.evidence;
+    assert.equal(ev.photoIntent, expected);
+  }
+});

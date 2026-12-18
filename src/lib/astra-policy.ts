@@ -60,7 +60,7 @@ export type ShoppingMemory = {
   asked?: string[];
   next?: string;
 };
-export const galleryVersion = 3;
+export const galleryVersion = 4;
 export type Evidence = {
   shopping?: ShoppingMemory;
   turnDigest?: string;
@@ -72,10 +72,12 @@ export type Evidence = {
   gallerySummary?: boolean;
   galleryVersion?: number;
   photoPolicy?: boolean;
+  photoIntent?: "request" | "avoid" | "normal";
+  hiddenPhotos?: string[];
   focus?: {
     topic: "spec" | "price" | "stock" | "volume" | "shipping" | "hours" | "location";
     detail?: string; quantity?: number; storeAnswer?: string;
   };
   reason: string; history: number; writer: string;
-  products: { id?: string; code: string; name: string; price: string; stock?: number; photo: string | null; extraPhotos?: string[]; caption?: string }[];
+  products: { id?: string; code: string; name: string; price: string; stock?: number; photo: string | null; extraPhotos?: string[]; photoViews?: number[]; omitted?: number; caption?: string }[];
 };

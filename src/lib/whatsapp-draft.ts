@@ -1,3 +1,5 @@
+import { photoIntent } from "./astra-photo-request";
+import { SentPhotos, localReceipts } from "./astra-sent-photos";
 import { mergeCustomers, recentTurns } from "./astra-conversation";
 import { cleanText } from "./astra-clean-text";
 import { prepareMediaDraft, selectMedia, type TurnMedia } from "./astra-media";
@@ -13,6 +15,7 @@ import { getSuperBotAutomationState } from "./super-bot-automation";
 export type Turn = Pick<ChatMessage, "id" | "direction" | "senderType" | "messageType" | "content" | "status" | "createdAt"> & {
   media?: TurnMedia;
   outgoingPhoto?: boolean;
+  mediaUrl?: string | null;
   shopping?: Evidence["shopping"];
   productContextCode?: string;
   contextCategorySlug?: string;
@@ -27,7 +30,7 @@ async function readThread({ conversationId, advisorId }: Target, history = 0): P
     },
     select: { messages: {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 7,
-      select: { id: true, direction: true, senderType: true, messageType: true, content: true, status: true, createdAt: true },
+      select: { id: true, direction: true, senderType: true, messageType: true, content: true, mediaUrl: true, status: true, createdAt: true },
     } },
   });
   if (!chat) return null;
@@ -37,7 +40,7 @@ async function readThread({ conversationId, advisorId }: Target, history = 0): P
       OR: [{ status: null }, { status: { notIn: ["failed", "deleted"] } }],
       createdAt: { lte: chat.messages[0].createdAt } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: history + 1,
-    select: { id: true, direction: true, senderType: true, messageType: true, content: true, status: true, createdAt: true },
+    select: { id: true, direction: true, senderType: true, messageType: true, content: true, mediaUrl: true, status: true, createdAt: true },
   });
   return mergeCustomers(chat.messages, incoming);
 
@@ -58,7 +61,8 @@ export const draftServices = {
 };
 
 // No messaging transport or write operation belongs in the drafting path.
-export async function whatsappDraft(target: Target, deps = draftServices, policy: Policy = defaults, record?: (evidence: Evidence) => void) {
+export async function whatsappDraft(target: Target, deps = draftServices, policy: Policy = defaults, record?: (evidence: Evidence) => void,
+  historyPhotos?: (evidence: Evidence) => Promise<SentPhotos>) {
   const stale = { error: "La conversación cambió. Revisa el último mensaje.", status: 409 } as const;
   const thread = await deps.readThread(target, policy.history);
   if (!thread) return { error: "Conversación no disponible.", status: 404 } as const;
@@ -81,6 +85,12 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
   const draft = source ? await prepareMediaDraft({ ...context, conversationId: target.conversationId,
     messageId: target.messageId, priorQuestion, source: { id: source.id, media: source.media }, caption: cleanText(source.content) }, policy, deps) : await prepareDraft(context, deps, policy, !!record);
   if (draft.status !== 200) return draft;
+  let evidence: Evidence = { ...draft.evidence, photoIntent: (draft.evidence as Evidence).photoIntent ?? photoIntent(message) };
+  if (evidence.photoIntent !== "request" && evidence.products.some(p => p.photo)) {
+    const sent = historyPhotos && evidence.photoIntent !== "avoid" ? await historyPhotos(evidence) : new SentPhotos();
+    if (!historyPhotos) sent.add(localReceipts(previous.map(m => ({ ...m, mediaUrl: m.mediaUrl ?? null }))));
+    evidence = sent.filter(evidence);
+  }
   // Recheck ownership and freshness after the network call.
   const refreshed = await deps.readThread(target);
   const current = refreshed?.[0];
@@ -89,6 +99,6 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
   if (priorQuestion && (refreshed?.[1]?.id !== prior?.id || refreshed[1].content !== prior.content || refreshed[1].status !== prior.status)) return stale;
   if (source?.id !== checked?.id || source?.media.id !== checked?.media.id || source?.media.kind !== checked?.media.kind ||
     source?.content !== checked?.content) return stale;
-  record?.(draft.evidence);
+  record?.(evidence);
   return { text: draft.text, status: 200 } as const;
 }

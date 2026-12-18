@@ -23,6 +23,8 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
   const active = useRef<AbortController | null>(null);
   const match = value.evidence?.recognized ? value.evidence.products[0] : undefined;
   const models = reviewItems(value.evidence, value.text);
+  const onlySummary = models?.length === 1 && models[0].summary;
+  const omitted = value.evidence?.products.reduce((n, p) => n + (p.omitted ?? 0), 0) ?? 0;
   const photo = match?.photo;
   const showPhoto = !models && photo && photo !== failedPhoto;
   const medium = value.evidence?.medium;
@@ -125,11 +127,13 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
       {value.text && value.evidence?.products.some(checkPrice) && <div role="status" className={styles.priceAlert}>
         Hay fichas con precio de S/ 1 o menos. Verifica ese precio antes de enviar.
       </div>}
+      {value.text && omitted > 0 && <small role="status">{value.evidence?.photoIntent === "avoid"
+        ? "El cliente pidió solo texto." : omitted === 1 ? "Se omitió 1 foto ya enviada." : "Se omitieron " + omitted + " fotos ya enviadas."}</small>}
       {value.text && <div className={styles.body}>
-        {models ? <ModelCards products={models} /> : showPhoto ? <CatalogPhotoReply text={value.text} photo={photo} compact onUnavailable={() => setFailedPhoto(photo)} />
+        {models && !onlySummary ? <ModelCards products={models} /> : showPhoto ? <CatalogPhotoReply text={value.text} photo={photo} compact onUnavailable={() => setFailedPhoto(photo)} />
           : <p role="status">{value.text}</p>}
         {onUse ? <div className={styles.choices}>
-          {models && onReview && <button type="button" disabled={checking} className={styles.withPhoto}
+          {models && !onlySummary && onReview && <button type="button" disabled={checking} className={styles.withPhoto}
             onClick={() => onReview({ target: { channel, conversationId, messageId }, revision: value.revision, products: models })}>
             <ImagePlus size={15} aria-hidden /> Revisar {models.filter(item => item.photo).length} fotos · {models.length} mensajes
           </button>}
@@ -141,7 +145,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
           </button>
         </div> : <small>Toma el chat para usarla.</small>}
       </div>}
-      {match && !models && !value.evidence?.selected && match.stock !== 0 && !showPhoto && <small>Sin foto disponible o desactivada en las reglas.</small>}
+      {match && !models && !omitted && !value.evidence?.selected && match.stock !== 0 && !showPhoto && <small>Sin foto disponible o desactivada en las reglas.</small>}
       {(checking || warning) && <div role="status">{checking ? "Verificando precio y stock…" : warning}</div>}
       {value.text && value.evidence && <details className={styles.why}>
         <summary>Por qué se sugiere · {value.evidence.reason}

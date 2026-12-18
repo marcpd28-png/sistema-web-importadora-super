@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Send, X } from "lucide-react";
+import { photoUploadName } from "@/lib/astra-photo-id";
 import { catalogPhotoCode } from "@/lib/telegram-product-image";
 import type { Evidence } from "@/lib/astra-policy";
 import type { DraftTarget } from "@/lib/astra-review";
@@ -11,11 +12,11 @@ export type Photo = File | string;
 
 export function reviewItems(evidence?: Evidence, text?: string): Item[] | undefined {
   if (!evidence || !(evidence.comparison || (evidence.recognized && evidence.products[0]?.extraPhotos?.length))) return;
-  const items: Item[] = evidence.products.flatMap(item => [
+  const items: Item[] = evidence.products.flatMap(item => !item.photo && item.omitted ? [] : [
     { ...item, caption: item.caption ?? text },
-    ...(item.extraPhotos ?? []).map((photo, i) => ({ ...item, photo, caption: item.code + " · Vista " + (i + 2) })),
+    ...(item.extraPhotos ?? []).map((photo, i) => ({ ...item, photo, caption: item.code + " · Vista " + (item.photoViews?.[i + 1] ?? i + 2) })),
   ]);
-  if (evidence.gallerySummary && text) {
+  if ((evidence.gallerySummary || !items.length) && text) {
     items.unshift({ summary: true, name: "Resumen", code: "Resumen", caption: text, price: "", photo: null });
   }
   return items;
@@ -28,7 +29,7 @@ export async function catalogAttachment(item: Item, channel: DraftTarget["channe
   if (!image.ok || !image.headers.get("content-type")?.startsWith("image/jpeg")) throw new Error("Foto no disponible.");
   const blob = await image.blob();
   if (!blob.size || blob.size > 5 * 1024 * 1024) throw new Error("Foto no disponible.");
-  return channel === "WEB" ? photo : new File([blob], item.code.replace(/[^A-Za-z0-9._-]/g, "_") + ".jpg", { type: "image/jpeg" });
+  return channel === "WEB" ? photo : new File([blob], await photoUploadName(item.code, photo), { type: "image/jpeg" });
 }
 
 export function sameModels(a: Item[], b?: Item[]) {

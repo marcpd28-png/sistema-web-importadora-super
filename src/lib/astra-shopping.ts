@@ -1,3 +1,4 @@
+import { photoIntent, photoSubject } from "./astra-photo-request";
 import { colors, galleryQuery, normalizeModel } from "./astra-gallery-filter";
 import { catalogFamilyKey } from "./catalog-product-family";
 import { productQueryTerms, type CatalogIdentity } from "./catalog-query";
@@ -34,6 +35,11 @@ function budget(text: string, asked: boolean) {
 }
 
 function combine(value: string, prior: ShoppingMemory | undefined, inventory: CatalogIdentity[]) {
+  const mode = photoIntent(value);
+  if (mode !== "normal" && !protectedText.test(words(value).replace(/\bsolo texto\b/g, ""))) {
+    value = photoSubject(value);
+    if (prior && (!value || /^(?:producto|productos|opciones|modelo|modelos|mismo|anteriores|nuevamente|porfavor)$/.test(value))) return { ...prior, follow: true };
+  }
   const normalized = words(value);
   if (prior?.next) {
     prior = { ...prior, asked: [...new Set([...(prior.asked ?? []), prior.next])] };
@@ -84,6 +90,10 @@ function combine(value: string, prior: ShoppingMemory | undefined, inventory: Ca
       if (/\b(laptop|computadora|celular|tablet|pc)\b/.test(detail) && prefix) {
         delete next.use; delete next.room;
       }
+      if (/\b(mano|cuello|sombrero)\b/.test(detail) && /\bventilador(?:es)?\b/.test(next.query)) {
+        next.use = "uso personal";
+        delete next.room;
+      }
       const group = /\b(mesa|torre|techo|pie|pared|mano)\b/;
       const old = next.query.split(" ").filter(t => !(group.test(detail) && group.test(t)));
       next.query = [...new Set([...old, ...detail.split(" ")])].join(" ");
@@ -119,7 +129,8 @@ export function shoppingSearch(message: string, recent: History, inventory: Cata
     if (turn.shopping?.query) { last = turn.shopping; continue; }
     const text = words(turn.text);
     if (reset.test(text) || /^(?:el cliente compartio|ya no quiero|cancelar|olvidalo)/.test(text)) { last = undefined; continue; }
-    if (/^(?:si|ok|dale|gracias|muchas gracias|perfecto|hola|bien|por favor)$/.test(text) || protectedText.test(text)) continue;
+    if (/^(?:si|ok|dale|gracias|muchas gracias|perfecto|hola|bien|por favor)$/.test(text) || protectedText.test(text) ||
+      /^ya (?:vi|tengo|recibi|me (?:mandaste|enviaste)) (?:las? )?(fotos?|imagenes)/.test(text)) continue;
     const parsed = combine(turn.text, last, inventory);
     if (parsed) last = parsed;
   }
