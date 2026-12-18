@@ -121,3 +121,5 @@
 .refRow div { min-width: 0; }
 .refRow b { font-size: 14px; }
 .tabs { flex-wrap: wrap; }
+
+.progress { display: block; width: 100%; accent-color: var(--accent); height: 9px; margin: 12px 0; }

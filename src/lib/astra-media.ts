@@ -7,14 +7,14 @@ import { cleanImage, downloadIncoming, transcribe } from "./astra-media-files";
 import { ASSISTANT_PRODUCT_SELECT, mapAssistantProduct } from "./shop-assistant";
 import { matchSimulatorProductImage } from "./super-bot-simulator-image-match";
 import { liveSuperBotModel } from "./super-bot-model";
-import { imageFollowUp } from "./astra-question";
+import { imageFollowUp, hasQuestion } from "./astra-question";
 import { answerForProduct, comparisonDraft, identifiedProduct } from "./astra-product-quote";
 export { quoteMatch } from "./astra-product-quote";
 import type { Turn } from "./whatsapp-draft";
 
 export type TurnMedia = { kind: "image" | "audio" | "multiple"; id: string };
 type MediaTurn = Turn & { media: TurnMedia };
-export type MediaContext = Context & { conversationId: string; messageId: string; source: Pick<MediaTurn, "id" | "media">; caption: string };
+export type MediaContext = Context & { conversationId: string; messageId: string; source: Pick<MediaTurn, "id" | "media">; caption: string; priorQuestion?: string };
 
 export function selectMedia(latest: Turn, previous: Turn[], policy: Policy, channel: AstraChannel): MediaTurn | undefined {
   if (channel === "WEB" || !policy.enabled) return;
@@ -102,9 +102,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
     return ask("Adjunto no disponible o de más de 12 MB", "¿Puedes reenviarlo o escribirme el nombre y modelo del producto?");
   }
   if (!voice) {
-    const pending = recentMessages.at(-1);
-    const previousQuestion = pending?.role === "user" && imageFollowUp(pending.text) ? pending.text : "";
-    const question = accompanying || previousQuestion;
+    const question = accompanying || (input.priorQuestion && imageFollowUp(input.priorQuestion) ? input.priorQuestion : "");
     let match;
     try {
       match = await media.identify(bytes, { message: question || "Identificar el producto de la foto", recentMessages });
@@ -160,7 +158,8 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   const options = !codes.length && !protectedTurn(words(message)) &&
     comparisonDraft(facts, message, { ...evidence, reason: "Audio · Modelos del catálogo" }, policy);
   if (options) return options;
-  const only = !protectedTurn(words(message)) && identifiedProduct(facts, message);
+  const exactQuestion = hasQuestion(message) && ["product-detail", "exact-model"].includes(facts.meta?.intent || "");
+  const only = !protectedTurn(words(message)) && identifiedProduct(facts, exactQuestion ? "" : message);
   if (only &&
     (!codes.length || words(only.name + " " + only.code).split(" ").includes(words(codes[0])))) {
     const fresh = await media.lookup(only.code, only.id);
@@ -171,7 +170,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
     const options = comparisonDraft(interpreted.facts, message, { ...evidence, reason: "Audio · " + interpreted.reason }, policy);
     if (options) return options;
     const cards = interpreted.facts.products ?? [];
-    if (identifiedProduct(interpreted.facts, message)) {
+    if (identifiedProduct(interpreted.facts, interpreted.facts.contextProductCode && hasQuestion(message) ? "" : message)) {
       return answerForProduct(cards[0], { ...evidence, reason: "Audio · " + interpreted.reason }, policy, { message, recentMessages }, deps);
     }
     return { status: 200 as const, text: interpreted.facts.text, evidence: {

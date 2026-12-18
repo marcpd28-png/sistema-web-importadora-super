@@ -69,7 +69,9 @@ export async function screenViews(bytes: Buffer) {
 
 export function closestScene(views: Buffer[], shots: Shot[]) {
   let best: Shot | undefined;
-  let min = 17 * 576;
+  // Allow a changed subtitle or moving hands only with a wide separation
+  // from every other post. Store backgrounds repeat across unrelated ads.
+  let min = 22 * 576;
   const byPost = new Map<string, number>();
   for (const { length } of views) if (length !== 576) return;
   for (const shot of shots) {
@@ -78,13 +80,14 @@ export function closestScene(views: Buffer[], shots: Shot[]) {
       let dist = 0;
       for (let i = 0; i < 576; i++) {
         dist += Math.abs(pixels[i] - shot.rgb[i]);
-        if (dist >= min + 3 * 576) break;
+        if (dist >= min + 10 * 576) break;
       }
       if (dist < (byPost.get(key) ?? Infinity)) byPost.set(key, dist);
       if (dist < min) { min = dist; best = shot; }
     }
   }
-  if (!best || [...byPost].some(([key, d]) => key !== best!.post.key && d <= min + 2 * 576)) return;
+  const lead = (min < 17 * 576 ? 2 : 9) * 576;
+  if (!best || [...byPost].some(([key, d]) => key !== best!.post.key && d <= min + lead)) return;
   return best;
 }
 

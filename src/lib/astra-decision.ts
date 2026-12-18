@@ -1,7 +1,7 @@
 import { companionAnswer } from "./astra-catalog-context";
 import { resolveCatalog } from "./astra-catalog-retrieval";
 import { hasQuestion } from "./astra-question";
-import { comparisonDraft, identifiedProduct, previousOption, quoteMatch } from "./astra-product-quote";
+import { answerForProduct, comparisonDraft, identifiedProduct, previousOption, quoteMatch } from "./astra-product-quote";
 import { words, type Evidence, type Policy, type AstraChannel } from "./astra-policy";
 import { confirmedCorrectionCode, messengerDecision } from "./bot-corrections/service";
 import { PET_QUESTION } from "./bot-corrections/messenger-pet";

@@ -8,9 +8,15 @@ import type { SuperBotLiveRecentMessage } from "./super-bot-live-ai";
 
 type Focus = NonNullable<Evidence["focus"]>;
 const technical = /\b(mide|medidas?|dimensiones|tamano|alto|altura|ancho|largo|peso|pesa|soporta|carga maxima|material|capacidad|litros|potencia|watts|voltaje|voltios|bateria|duracion|dura|autonomia|trae|incluye|viene con|sirve|uso|funciona|compatible|compatibilidad|conecta|conexion|resistente|impermeable|garantia|rendimiento|velocidad|distancia|resolucion|caracteristicas|especificaciones|cuanto aguanta|pantalla|talla|colores?|memoria|bluetooth|cable|entrada|consumo|tiempo|instala|necesita|tiene wifi)\b/;
-const follow = /\b(mide|medidas?|soporta|incluye|bateria|autonomia|duracion|compatible|dimensiones|pesa|cuanto dura|cuanto aguanta|de que material|voltaje|capacidad|por mayor|al mayor|envios?|delivery|precio|stock|garantia)\b/;
+// Open questions can use vocabulary absent from the catalog (e.g. production per day).
+// Use them to request a grounded lookup without enumerating every product family.
+function asksDetail(s: string) {
+  if (/^(?:(?:y|hola|buenas|por favor) )?(?:cuanto|cuanto es|cuanto seria|en cuanto|a cuanto|que precio|cuanto cuesta|a como|me da info|que tal|cual es el precio)(?: por favor| porfa)?$/.test(s)) return false;
+  return /\b(cuantos|cuantas|cada cuanto|que tan|que tipo|que tan rapido|para que|se puede|lo puedo|puedo usar|le sirve|tendria que|quisiera saber|quiero saber|que cantidad|cual es|de que|que hace|que incluye|como se|como funciona|acepta|aguanta|demora|rinde|produce|kilos?|kg|por dia|por hora)\b/.test(s);
+}
+const follow = /\b(mide|medidas?|soporta|incluye|bateria|autonomia|duracion|compatible|dimensiones|pesa|cuanto dura|cuanto aguanta|de que material|voltaje|capacidad|por mayor|al mayor|unidades|piezas|docenas?|envios?|delivery|precio|stock|garantia)\b/;
 export function imageFollowUp(text: string) {
-  return text.length <= 125 && follow.test(words(text)) && !/\b(otro|otra|cambiar|busco|pedido|pagado|pago|comprobante|reclamo|devolucion)\b/.test(words(text));
+  return text.length <= 125 && (follow.test(words(text)) || asksDetail(words(text))) && !/\b(otro|otra|cambiar|busco|pedido|pagado|pague|pago|yapee|comprobante|reclamo|devolucion|transferi|voucher)\b/.test(words(text));
 }
 
 function signal(message: string): Focus["topic"] | undefined {
@@ -22,6 +28,10 @@ function signal(message: string): Focus["topic"] | undefined {
   if (/\b(stock|cuantos quedan|cuantas quedan|disponibilidad)\b/.test(s)) return "stock";
   if (technical.test(s) && (/[?¿]/.test(message) || /^(y |que |de que |cuant|como |en que |es |se |trae |incluye |sirve |soporta |funciona |viene |me dices |tiene |quiero saber |necesito saber |dime )/.test(s) || s.split(" ").length <= 4)) return "spec";
   if (/\b(precios?|cuanto (cuesta|esta|sale|vale)|costo)\b/.test(s)) return "price";
+  if (asksDetail(s)) return "spec";
+  if (/[?¿]/.test(message) && /\b(que|cual|como|cuando|donde|cuanto|para|puede|puedo)\b/.test(s)
+    && !/\b(tienen|busco|disponible|precio|cuanto cuesta|cuanto esta|hay|cotizar|venden|modelos|comprar|pedido|otro)\b/.test(s) &&
+    s.split(" ").length > 3) return "spec";
 }
 
 export function hasQuestion(text: string) { return !!signal(text); }
@@ -78,7 +88,7 @@ export async function questionFocus(card: ShopAssistantProductCard, message: str
   }
   if (topic === "volume") {
     const matches = [...words(message).matchAll(/\b([1-9]\d{0,3}) (unidades|piezas|docenas?)\b/g)];
-    if (matches.length === 1 && !/\b\d+[.,]\d+\b/.test(message)) {
+    if (matches.length === 1 && !/\b\d+[.,]\d+\b|\b\d+\s*(?:a|o|y|-)\s*\d+/i.test(message)) {
       focus.quantity = Number(matches[0][1]) * (matches[0][2].startsWith("docena") ? 12 : 1);
     }
   }

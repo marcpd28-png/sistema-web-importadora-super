@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, Check, Eye, Images, Plus, Search, Trash2 } from "lucide-react";
 import { channelNames, type AstraChannel, type Evidence } from "@/lib/astra-policy";
+import { AstraPublications } from "./AstraPublications";
 import { AstraEvidence } from "./AstraEvidence";
 import s from "./AstraStudio.module.css";
 
@@ -34,9 +35,10 @@ function still(source: HTMLVideoElement | HTMLImageElement) {
   return canvas.toDataURL("image/jpeg", .88);
 }
 
-export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
+export function AstraVisualLibrary({ channel, result }: { channel: AstraChannel; result?: string }) {
   const video = useRef<HTMLVideoElement>(null);
   const [clip, setClip] = useState("");
+  const [question, setQuestion] = useState("");
   const [photo, setPhoto] = useState("");
   const [code, setCode] = useState("");
   const [product, setProduct] = useState<Product>();
@@ -66,7 +68,7 @@ export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
   }
   function load(file: File) {
     void run("Abriendo archivo…", async () => {
-      setClip(""); setPhoto(""); setPreview(undefined); setProduct(undefined); setCode(""); setTerms("");
+      setClip(""); setPhoto(""); setQuestion(""); setPreview(undefined); setProduct(undefined); setCode(""); setTerms("");
       if (file.type.startsWith("video/")) { setClip(URL.createObjectURL(file)); return; }
       if (!/^image\/(jpeg|webp|png)$/.test(file.type) || file.size > 16 * 1024 * 1024) throw new Error("Usa JPG, PNG o WebP de hasta 16 MB.");
       const img = new Image();
@@ -101,6 +103,7 @@ export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
   }
   return <fieldset className={s.grid} disabled={!!busy}>
     <div className={s.stack}>
+      <AstraPublications result={result} />
       <section className={s.card}>
         <h2><Camera size={18} /> Fotos y capturas de anuncios</h2>
         <p>Biblioteca compartida por WhatsApp y Messenger. Puedes probar una imagen o añadir otra vista de un producto. Usa solo material propio y sin datos de clientes.</p>
@@ -118,8 +121,10 @@ export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
         {photo && <>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={photo} alt="Imagen seleccionada" className={s.visual} />
-          {channel !== "WEB" ? <><button type="button" className={s.secondary} onClick={() => void run("Comparando con el catálogo…", async () => {
-            setPreview(undefined); setPreview({ ...await request<Preview>({ action: "test", channel, image: photo }), channel });
+          {channel !== "WEB" ? <><label>Consulta del cliente (opcional)<input maxLength={600} value={question}
+            placeholder="¿Cuánto me sale por 6 unidades?" onChange={e => { setQuestion(e.target.value); setPreview(undefined); }} /></label>
+          <button type="button" className={s.secondary} onClick={() => void run("Comparando con el catálogo…", async () => {
+            setPreview(undefined); setPreview({ ...await request<Preview>({ action: "test", channel, image: photo, question }), channel });
           })}><Eye size={16} /> Probar en {channelNames[channel]}</button>
           <p>Usa las reglas guardadas y puede consumir tokens. La prueba no guarda la imagen ni envía mensajes.</p></> :
           <p>Elige WhatsApp o Messenger para probar la imagen.</p>}

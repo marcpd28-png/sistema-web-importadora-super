@@ -8,7 +8,7 @@ import { AstraStudio } from "@/components/admin/messages/AstraStudio";
 
 export const metadata = { title: "Reglas de Astra | Centro de Mensajes" };
 
-export default async function AstraPage() {
+export default async function AstraPage({ searchParams }: { searchParams: Promise<{ publicaciones?: string }> }) {
   await requireMessagingOwner();
   const [MESSENGER, WHATSAPP, WEB, available, products, sellable, categories, synced, settings, accepted, pending] =
     await Promise.all([
@@ -21,7 +21,7 @@ export default async function AstraPage() {
       prisma.superBotCorrection.count({ where: { channel: "messenger", status: "ACCEPTED" } }),
       prisma.superBotCorrection.count({ where: { channel: "messenger", status: "PENDING" } }),
     ]);
-  return <AstraStudio versions={{ MESSENGER, WHATSAPP, WEB }} source={{
+  return <AstraStudio publications={(await searchParams).publicaciones} versions={{ MESSENGER, WHATSAPP, WEB }} source={{
     available, products, sellable, categories, sync: synced._max.lastSyncedAt?.toISOString() ?? null,
     hours: settings?.supportHours?.trim() || DEFAULT_STORE_HOURS, legacyCards: settings?.botProductCardLimit ?? 5,
     accepted, pending, model: liveSuperBotModel(), effort: superBotResponseOptions.reasoning.effort,

@@ -63,14 +63,20 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
     productContextCode: latest.productContextCode, contextCategorySlug: latest.contextCategorySlug,
   };
   const source = selectMedia(latest, previous, policy, context.channel);
+  const prior = previous[0];
+  const priorQuestion = policy.history && source?.id === latest.id && source.media.kind === "image" && prior &&
+    prior.messageType === "TEXT" && prior.direction === "INBOUND" && prior.senderType === "CUSTOMER" &&
+    prior.status !== "deleted" && prior.status !== "failed" && latest.createdAt.getTime() - prior.createdAt.getTime() <= 180_000
+    ? cleanText(prior.content) : undefined;
   const draft = source ? await prepareMediaDraft({ ...context, conversationId: target.conversationId,
-    messageId: target.messageId, source: { id: source.id, media: source.media }, caption: cleanText(source.content) }, policy, deps) : await prepareDraft(context, deps, policy, !!record);
+    messageId: target.messageId, priorQuestion, source: { id: source.id, media: source.media }, caption: cleanText(source.content) }, policy, deps) : await prepareDraft(context, deps, policy, !!record);
   if (draft.status !== 200) return draft;
   // Recheck ownership and freshness after the network call.
   const refreshed = await deps.readThread(target);
   const current = refreshed?.[0];
   if (!eligible(current, latest.id) || current?.content !== latest.content || !await deps.enabled()) return stale;
   const checked = current && refreshed ? selectMedia(current, refreshed.slice(1), policy, context.channel) : undefined;
+  if (priorQuestion && (refreshed?.[1]?.id !== prior?.id || refreshed[1].content !== prior.content || refreshed[1].status !== prior.status)) return stale;
   if (source?.id !== checked?.id || source?.media.id !== checked?.media.id || source?.media.kind !== checked?.media.kind ||
     source?.content !== checked?.content) return stale;
   record?.(draft.evidence);

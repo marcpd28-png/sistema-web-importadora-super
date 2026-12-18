@@ -117,11 +117,11 @@ const inputError = (p: Policy) => {
   return valid.success ? "" : valid.error.issues[0].message;
 };
 
-export function AstraStudio({ versions, source }: StudioData) {
+export function AstraStudio({ versions, source, publications }: StudioData & { publications?: string }) {
   const [saved, setSaved] = useState(versions);
   const [forms, setForms] = useState({ MESSENGER: versions.MESSENGER[0].config, WHATSAPP: versions.WHATSAPP[0].config, WEB: versions.WEB[0].config });
   const [channel, setChannel] = useState<AstraChannel>("MESSENGER");
-  const [tab, setTab] = useState<typeof tabs[number]>("Reglas");
+  const [tab, setTab] = useState<typeof tabs[number]>(publications ? "Fotos y videos" : "Reglas");
   const [message, setMessage] = useState("");
   const [previous, setPrevious] = useState("");
   const [answer, setAnswer] = useState<TestResult>();
@@ -188,7 +188,7 @@ export function AstraStudio({ versions, source }: StudioData) {
       {!source.available && <p className={s.error}>Motor de sugerencias en pausa o sin configurar. Revisa Configuración.</p>}
       <div className={s.tabs}>{tabs.map(t => <button type="button" key={t} onClick={() => setTab(t)} aria-pressed={tab === t}>{t}</button>)}
         {tab !== "Fotos y videos" && <a href="#astra-prueba">Probar</a>}</div>
-      {tab === "Fotos y videos" ? <AstraVisualLibrary channel={channel} /> : <fieldset className={s.grid} disabled={!!busy}>
+      {tab === "Fotos y videos" ? <AstraVisualLibrary channel={channel} result={publications} /> : <fieldset className={s.grid} disabled={!!busy}>
         <div className={s.stack}>
           {tab === "Reglas" && <Rules p={p} channel={channel} update={update} />}
           {tab === "Fuentes y decisiones" && <AstraSources channel={channel} config={p} source={source} />}

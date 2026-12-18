@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { publicationStatus } from "@/lib/astra-posts";
 import { getMessagingOwnerSession } from "@/lib/auth";
+import { cleanText } from "@/lib/astra-clean-text";
 import { prisma } from "@/lib/prisma";
 import { createSuperBotRateLimiter } from "@/lib/super-bot-security";
 import { currentPolicy } from "@/lib/astra-policy-store";
@@ -18,7 +18,7 @@ const input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("attach"), image, code: sku, id: z.string().min(1).max(128),
     origin: z.enum(["Facebook", "TikTok", "Foto propia"]), terms: z.array(z.string().trim().min(2).max(80)).max(6), verified: z.literal(true) }),
   z.object({ action: z.literal("detach"), file: z.string().max(160), reviewedAt: z.string().max(64) }),
-  z.object({ action: z.literal("test"), image, channel: z.enum(["WHATSAPP", "MESSENGER"]) }),
+  z.object({ action: z.literal("test"), image, question: z.string().max(600).default(""), channel: z.enum(["WHATSAPP", "MESSENGER"]) }),
 ]);
 const limiter = createSuperBotRateLimiter({ perClientLimit: 60, globalLimit: 120 });
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
@@ -49,7 +49,7 @@ export async function POST(request: Request) {
       const all = await listVisualReferences();
       const filter = data.filter.toLowerCase();
       const filtered = all.filter(r => [r.code, visualOrigin(r), ...(r.searchTerms ?? [])].join(" ").toLowerCase().includes(filter)).reverse();
-      return json({ publications: await publicationStatus(), total: all.length, products: new Set(all.map(r => r.code)).size, count: filtered.length,
+      return json({ total: all.length, products: new Set(all.map(r => r.code)).size, count: filtered.length,
         rows: filtered.slice(data.page * 12, data.page * 12 + 12).map(r =>
           ({ file: r.file, code: r.code, reviewedAt: r.reviewedAt, origin: visualOrigin(r) })) });
     }
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
       const { config } = await currentPolicy(data.channel);
       const photo = bytes(data.image);
       const result = await prepareMediaDraft({ channel: data.channel, conversationId: "preview", messageId: "preview", message: "",
-        recentMessages: [], caption: "", source: { id: "preview", media: { kind: "image", id: "preview" } } },
+        recentMessages: [], caption: cleanText(data.question), source: { id: "preview", media: { kind: "image", id: "preview" } } },
         config, draftServices, { ...mediaServices, download: async () => photo });
       return json(result, result.status);
     }

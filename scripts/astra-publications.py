@@ -1,10 +1,8 @@
 """Read-only discovery of the store's own posts. No chat, sending or OpenAI credentials."""
 import base64
 import concurrent.futures
-import contextlib
 import datetime
 import fcntl
-import hashlib
 import json
 import math
 import os
@@ -91,6 +89,59 @@ def facebook():
         if after == cursor:
             raise ValueError("Repeated cursor")
         after = cursor
+    raise ValueError("Incomplete pagination")
+
+
+AUTH = Path(os.environ.get("ASTRA_VIDEO_AUTH_DIR", "/home/IMPORTADORA-media/astra-video-auth"))
+
+
+def tiktok_token(slot):
+    file = AUTH / (slot + ".json")
+    token = read(file, {})
+    if token.get("expires", 0) > time.time() + 300:
+        return token["access_token"]
+    # Same lock as the admin callback. Never overwrite a rotation with another user's grant.
+    lock = AUTH / "accounts.lock"
+    with lock.open("x"):
+        try:
+            token = read(file, {})
+            keys = read(AUTH / "app.json", {})
+            body = urllib.parse.urlencode(dict(client_key=keys["client_key"], client_secret=keys["client_secret"],
+                                               refresh_token=token["refresh_token"], grant_type="refresh_token")).encode()
+            with connect("https://open.tiktokapis.com/v2/oauth/token/",
+                         {"Content-Type": "application/x-www-form-urlencoded"}, body) as resp:
+                new = json.loads(resp.read(32768))
+            if (new.get("open_id") != token["open_id"] or not new.get("access_token") or not new.get("refresh_token")
+                    or "video.list" not in re.split(r"[\s,]+", new.get("scope", ""))):
+                raise ValueError("Invalid TikTok permission")
+            new["expires"] = int(time.time()) + int(new["expires_in"])
+            atomic(file, new)
+            return new["access_token"]
+        finally:
+            lock.unlink(missing_ok=True)
+
+
+def tiktok(slot, name):
+    token = tiktok_token(slot)
+    query = "https://open.tiktokapis.com/v2/video/list/?fields=id,create_time,title,video_description,cover_image_url,duration"
+    payload = {"max_count": 20}
+    found = {}
+    for _ in range(1500):
+        result = api(query, token, payload)
+        if result.get("error", {}).get("code") != "ok":
+            raise ValueError("Listing unavailable")
+        data = result["data"]
+        for v in data["videos"]:
+            if re.fullmatch(r"\d{5,25}", v["id"]):
+                key = slot + "-" + v["id"]
+                found[key] = dict(key=key, origin=name, url=v.get("cover_image_url"), cover=True,
+                                  duration=v.get("duration", 0), created=v.get("create_time"),
+                                  text=(v.get("title") or "") + " " + (v.get("video_description") or ""))
+        if not data["has_more"]:
+            return found
+        if payload.get("cursor") == data["cursor"]:
+            raise ValueError("Repeated cursor")
+        payload["cursor"] = data["cursor"]
     raise ValueError("Incomplete pagination")
 
 
@@ -182,7 +233,7 @@ def analyze(item):
         return report
 
 
-def publish(posts, sources, done, failed, running, error=None):
+def publish(sources, done, failed, running, error=None):
     by_source = {}
     for source, keys in sources.items():
         rows = [done[key] for key in keys if key in done]
@@ -193,17 +244,26 @@ def publish(posts, sources, done, failed, running, error=None):
 
 
 def sync():
-    # A failed discovery must never atomically replace a good inventory with an empty one.
-    previous = read(ROOT / "status.json", {})
-    try:
-        posts = facebook()
-        if not posts:
-            raise ValueError("Empty")
-    except Exception as exc:
-        atomic(ROOT / "status.json", dict(previous, running=False, at=stamp(), error="Facebook"))
-        print("facebook", type(exc).__name__, flush=True)
+    tasks = {"Facebook": facebook}
+    for slot, name in [("tt1", "TikTok 1"), ("tt2", "TikTok 2")]:
+        if (AUTH / (slot + ".json")).is_file():
+            tasks[name] = lambda s=slot, n=name: tiktok(s, n)
+    errors, sources, posts = [], {}, {}
+    for name, task in tasks.items():
+        try:
+            found = task()
+            if name == "Facebook" and not found:
+                raise ValueError("Empty response")
+            sources[name] = list(found)
+            posts.update(found)
+        except Exception as exc:
+            errors.append(name)
+            print(name, type(exc).__name__, flush=True)
+    issue = ", ".join(errors) or None
+    if not sources:
+        previous = read(ROOT / "status.json", {})
+        atomic(ROOT / "status.json", dict(previous, running=False, at=stamp(), error=issue))
         return
-    sources = {"Facebook": list(posts)}
     done, failed, pending = {}, {}, []
     for key, item in posts.items():
         folder = ROOT / key
@@ -213,8 +273,11 @@ def sync():
             cached["text"] = safe_words(item["text"])
             done[key] = cached
         else:
+            if folder.is_dir() and not folder.is_symlink():
+                # Only our own incomplete per-post cache. Never touch the reviewed library.
+                os.rename(folder, ROOT / ("incomplete-" + key + "-" + str(time.time_ns())))
             pending.append(item)
-    publish(posts, sources, done, failed, True)
+    publish(sources, done, failed, True, issue)
     last = time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         futures = {pool.submit(analyze, item): item["key"] for item in pending}
@@ -225,11 +288,11 @@ def sync():
             except Exception as exc:
                 failed[key] = type(exc).__name__
             if time.monotonic() - last > 14:
-                publish(posts, sources, done, failed, True)
+                publish(sources, done, failed, True, issue)
                 print("ready", len(done), "retry", len(failed), flush=True)
                 last = time.monotonic()
     atomic(ROOT / "failures.json", failed)
-    publish(posts, sources, done, failed, False)
+    publish(sources, done, failed, False, issue)
     print("completed", len(done), len(failed), flush=True)
 
 

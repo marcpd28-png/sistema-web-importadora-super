@@ -159,7 +159,7 @@ export async function answerForProduct(product: ShopAssistantProductCard, eviden
       const ask = focus.topic === "shipping" ? "envíos" : focus.topic === "location" ? "ubicación" : "horario de atención";
       const facts = await deps.findFacts({ message: ask, recentMessages: [], maxProductCards: 1 }).catch(() => null);
       if (facts?.meta?.intent === focus.topic) {
-        const text = facts.text.split("Ubicación:")[0].trim().replace(/;/g, ".");
+        const text = facts.text.split("Ubicación:")[0].trim().replace(/;\s*([a-z])/g, (_, next: string) => ". " + next.toUpperCase());
         if (text.length <= 240 && !/https?:|www\./.test(text)) focus.storeAnswer = text;
       }
     }
