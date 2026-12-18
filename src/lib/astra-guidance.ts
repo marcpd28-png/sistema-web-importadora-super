@@ -82,6 +82,10 @@ export function wantsCatalog(message: string) {
   );
 }
 
+// A customer may confirm a variant with both the printed model and the SKU.
+const normalizeLabel = (s:string)=>s.replace(/\b(\d{1,3}) (\d{3}) (?=juegos\b)/g,"$1$2 ");
+const labeledVariant = /^(?:es )?(?:(?:el|la|modelo|la consola|el modelo) )?([a-z]{1,6}\d{1,5}[a-z]?)(?: (?:de )?(\d{1,6} (?:juegos|gb|tb|pulgadas|watts|w|cm)))? (?:codigo|sku) ([a-z]{1,6}\d{1,6}[a-z]?)$/;
+
 export function guidancePlan(plan: Requests | undefined, context: Context, p: Policy) {
   const raw = customerRequest(context, p);
   const s = words(raw);
@@ -96,7 +100,8 @@ export function guidancePlan(plan: Requests | undefined, context: Context, p: Po
     pack.test(s) ||
     (screen.test(s) && /\btablet?\b/.test(s) && /\bpulgadas\b/.test(s)) ||
     !!context.publications?.length;
-  const clarification = explicitModel(raw);
+  const confirmation = labeledVariant.exec(normalizeLabel(s));
+  const clarification = confirmation?.[3].toUpperCase() ?? explicitModel(raw);
   const onlyCode = /^(?:(?:precio|stock|del|de|modelo|codigo|tienes|hay|tienen) )*[a-z]{1,6}[-_]\d{2,6}[a-z]?\??$/i.exec(
     raw.trim(),
   );
@@ -208,6 +213,16 @@ export async function guide(
       );
   }
   if (code) {
+    const confirmation = solo && labeledVariant.exec(normalizeLabel(s));
+    if (confirmation && confirmation[3].toUpperCase()===code.toUpperCase()) {
+      const exact = rows.filter(r=>r.code.toUpperCase()===code.toUpperCase() && clean(r));
+      const label = exact.length===1 ?  " "+normalizeLabel(words(exact[0].name))+" " : "";
+      if (!label || !confirmation.slice(1,3).every(part=>!part || label.includes(" "+part+" ")))
+        return only("El modelo o la presentación no coincide con la ficha de "+code+". ¿Puedes verificar la etiqueta antes de cotizar?");
+      const live = await cards(eligible(exact));
+      if (!live.length) return only("La referencia "+code+" no está disponible para cotizar.");
+      return {cards:live,exact:true,notice:"El modelo y el código coinciden. El precio es el vigente en la tienda."};
+    }
     if (rows.some((r) => r.code.toUpperCase() === code.toUpperCase() && available(r))) return;
     const records = await source.alternateRows(code, rows);
     if (!records.length && explicitModel(raw) && !line.fullDetails && /[-_]/.test(code)) {

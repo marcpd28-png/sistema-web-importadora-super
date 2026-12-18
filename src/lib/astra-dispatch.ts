@@ -102,7 +102,7 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
   if (
     ev.catalogRequested &&
     p.catalog !== "advisor" &&
-    /^(?:(?:hola|buenos dias|buenas tardes|por favor|me puede enviar|quiero|tienen|el|su|un|catalogo|catalogos|gracias) *)+$/.test(
+    /^(?:(?:hola|buenos dias|buenas tardes|por favor|me pueden? (?:enviar|pasar|mandar)|enviame|mandame|pasame|quisiera|quiero|tienen|ver|el|su|un|catalogos?|gracias|porfa) *)+$/.test(
       words(raw),
     )
   )
@@ -134,16 +134,17 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
   }
   if (
     ev.products.length === 1 &&
-    !ev.focus &&
-    !ev.gallery &&
+    (!ev.focus || ["price", "stock"].includes(ev.focus.topic)) &&
     !ev.comparison &&
     /^(?:(?:hola|precio|del|de|codigo|el|modelo|es|cuanto cuesta|stock|hay|por favor) *)*[a-z]{1,6} ?\d{2,6}[a-z]?$/.test(
       words(raw),
     )
   ) {
     const [card] = await currentOptions(ev.products);
-    if (card && (" " + words(raw) + " ").endsWith(" " + words(card.code) + " ") && !card.artwork?.conflict)
-      return quoteMatch(card, ev, p).text;
+    if (card && (" " + words(raw) + " ").endsWith(" " + words(card.code) + " ") && !/[\r\n]|https?:|www\./i.test(card.name) && card.unitPriceValue>1) {
+      // Only text is delivered. A conflicting price printed on an old image is never sent.
+      return quoteMatch(card, { ...ev, shopping: {query:card.code,specific:true} }, p).text;
+    }
   }
 }
 

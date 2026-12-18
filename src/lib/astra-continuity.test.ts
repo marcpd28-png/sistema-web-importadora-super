@@ -30,6 +30,7 @@ const rows = [
   row("A568", "Cargador para auto 6 en 1", 9),
   row("M993", "Pantalla interactiva Android 32 pulgadas HPW-32"),
   row("PC980", "Teclado inalámbrico", 100),
+  row("J112", "Consola portátil K7 de 20000 juegos", 8),
   row("R213", "Aire acondicionado", 0),
 ];
 const deps = {
@@ -65,6 +66,17 @@ for (const channel of channels) {
     assert.equal(result.status, 200);
     return result.text;
   };
+  test(channel + " exige que coincidan código, modelo y presentación antes de cotizar", async () => {
+    const check = (variant: string) => answer("¿Qué precio tiene la consola verde?", "¿Cuál es el código?", variant);
+    const yes = await check("Es la K7 de 20000 juegos, código J112.");
+    assert.match(yes, /J112/);
+    assert.match(yes, /S\//);
+    for (const variant of ["Es la K8 de 20000 juegos, código J112.", "Es la K7 de 900 juegos, código J112."]) {
+      const no = await check(variant);
+      assert.match(no, /no coincide/);
+      assert.doesNotMatch(no, /S\//);
+    }
+  });
   test(channel + " conserva variante, tipo y modalidad", async () => {
     const t = await answer(
       "Precio por mayor del cargador 6en1 de TikTok",

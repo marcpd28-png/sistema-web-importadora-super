@@ -229,7 +229,7 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
   if (lines.length > 12 || details.length * lines.length > 12) return review;
   if (plan.summary && !lines.length && !requested.length) return;
   const bundle: Bundle = { lines: [], topics: requested, notices: [], bulk: plan.bulk, complete: !quantityUnclear };
-  bundle.packageInquiry = requested.includes("discount") || /\b(?:caja|docena)s?\b/.test(words(customerRequest(context,policy)));
+  bundle.packageInquiry = requested.includes("discount") || /\b(?:docenas?|(?:por|en|la|una|x|precio de|\d+) cajas?(?: completas?)?)\b(?! (?:de color |color )?(?:verde|azul|roj[ao]|negr[ao]|blanc[ao]|amarill[ao]|morad[ao]|rosad[oa])\b)/.test(words(customerRequest(context,policy)));
   const cards: Card[] = [];
   const answers = new Set<string>();
   const needsReview = new Set<string>();
