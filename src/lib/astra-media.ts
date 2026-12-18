@@ -1,5 +1,5 @@
 import { photoIntent } from "./astra-photo-request";
-import { resolveCatalog } from "./astra-catalog-retrieval";
+import { catalogTitle, resolveCatalog } from "./astra-catalog-retrieval";
 import { catalogPhotoUrls } from "./telegram-product-image";
 import { companionAnswer } from "./astra-catalog-context";
 import { prisma } from "./prisma";
@@ -65,7 +65,7 @@ export async function currentProduct(code: string, id?: string): Promise<ReturnT
   });
   if (!item) return null;
   const settings = await prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } });
-  return { ...mapAssistantProduct(item, settings?.currencySymbol || "S/"), catalogPhotos: catalogPhotoUrls(item.code, item) };
+  return { ...mapAssistantProduct(catalogTitle(item), settings?.currencySymbol || "S/"), catalogPhotos: catalogPhotoUrls(item.code, item) };
 }
 
 export const mediaServices = {

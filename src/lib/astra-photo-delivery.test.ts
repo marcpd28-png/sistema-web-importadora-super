@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { catalogTitle } from "./astra-catalog-retrieval";
 import { galleryQuery } from "./astra-gallery-filter";
 import { catalogPhotoUrls } from "./telegram-product-image";
 import { photoDelivery } from "./astra-photo-delivery";
@@ -70,4 +71,16 @@ test("a single product with more than ten views links to its catalog code", () =
   assert.equal(evidence.catalogLink?.url, base + "q=Q10%20-%20AZUL");
   assert.match(text, /Modelo azul · S\/ 25/);
   assert.equal(evidence.products[0].photo, null);
+});
+
+test("wrapped inventory titles contribute photos without interpreting a second line as a message", () => {
+  const row = { code: "N494-SQ", name: "(N494) MORRAL UNISEX _x000D_\r\n FASHION" };
+  const normalized = catalogTitle(row);
+  assert.equal(normalized.name, "(N494) MORRAL UNISEX FASHION");
+  assert.equal(normalized.code, row.code);
+  assert.equal(catalogTitle(normalized), normalized);
+  for (const line of ["https://example.org", "Precio S/ 123", "Yape 999111222"]) {
+    const unsafe = { ...row, name: "MORRAL\n" + line };
+    assert.equal(catalogTitle(unsafe), unsafe);
+  }
 });
