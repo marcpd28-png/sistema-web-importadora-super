@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog } from "./BotDialog";
+import { messageChannelLabel } from "@/lib/message-channel-label";
 import Link from "next/link";
 import {
   Check,
@@ -19,7 +20,12 @@ import {
   applies,
   channels,
   fields,
+  matches,
   modes,
+  segmentChannels,
+  segmentLabel,
+  supportsRule,
+  type SegmentChannel,
   type Target,
   type Channel,
   type Rule,
@@ -31,11 +37,11 @@ import { categories, type Suggestion } from "@/lib/bot-studio/suggestions";
 type Seed = { channel: string; question?: string; reply?: string; correctionId?: string; image?: boolean; suggestionId?: string };
 type List = { segments: Segment[]; rules: Rule[]; assigned: string[] };
 type SuggestionQueue = { pending: number; suggestions: Suggestion[] };
-type Member = Target & { source: string };
+type Member = Target & { source: string; name?: string };
 type Draft = Omit<Rule, "id" | "enabled"> & { id?: string };
 const root = "/admin/mensajes/automatizaciones";
 const empty: List = { segments: [], rules: [], assigned: [] };
-const channelName = (k: string) => channels[k as keyof typeof channels] || k;
+const channelName = (k: string) => k === "all" ? channels.all : messageChannelLabel(k);
 const modeName = (k: string) => modes[k as keyof typeof modes];
 function split(value: string) {
   return Array.from(
@@ -246,7 +252,7 @@ function RuleEditor({
               >
                 <option value="">Todos los clientes</option>
                 {list.segments
-                  .filter((s) => s.channel === "all" || s.channel === value.channel)
+                  .filter((s) => supportsRule(s.channels, value.channel))
                   .map((s) => (
                     <option value={s.id} key={s.id}>
                       {s.name}
@@ -390,16 +396,31 @@ function SegmentEditor({
   segment,
   close,
   refresh,
+  origin,
 }: {
   segment?: Segment;
   close: () => void;
   refresh: () => void;
+  origin?: SegmentChannel;
 }) {
   const [name, setName] = useState(segment?.name ?? "");
   const [description, setDescription] = useState(segment?.description ?? "");
-  const [channel, setChannel] = useState(segment?.channel ?? "all");
+  const [selected, setSelected] = useState<SegmentChannel[]>(() =>
+    segmentChannels.filter(c => !segment || segment.channels.includes(c)));
+  const [testChannel, setTestChannel] = useState<SegmentChannel>(origin ?? selected[0] ?? "whatsapp");
+  const [sample, setSample] = useState("");
   const [automatic, setAutomatic] = useState(segment?.automatic ?? false);
   const [words, setWords] = useState(segment?.keywords.join("\n") ?? "");
+  const keywords = split(words.replaceAll(",", "\n"));
+  const complete = selected.length === segmentChannels.length;
+  const hit = keywords.find(word => matches(sample, [word], "contains"));
+  const preview = !selected.includes(testChannel)
+    ? "Canal fuera del segmento. Este chat no se añadiría."
+    : !automatic ? "Asignación manual desde la bandeja de " + messageChannelLabel(testChannel) + "."
+    : !keywords.length ? "Añade al menos una palabra o frase."
+    : !sample.trim() ? "Escribe un mensaje para comprobar si el chat entraría en el segmento."
+    : hit ? "Se añadiría el chat por la frase «" + hit + "»."
+    : "Sin coincidencias. Solo podrías añadir este chat manualmente.";
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function save() {
@@ -413,8 +434,8 @@ function SegmentEditor({
           name,
           description,
           automatic,
-          channel,
-          keywords: split(words),
+          channels: selected,
+          keywords,
         },
       });
       refresh();
@@ -434,18 +455,31 @@ function SegmentEditor({
           void save();
         }}
       >
-        <div className={css.grid}>
-          <label>
-            Nombre
-            <input
-              required
-              maxLength={90}
-              value={name}
-              placeholder="Mayoristas"
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <ChannelSelect value={channel} onChange={setChannel} />
+        <label>
+          Nombre
+          <input required maxLength={90} value={name} placeholder="Mayoristas" onChange={e => setName(e.target.value)} />
+        </label>
+        <div role="group" aria-label="Canales de origen">
+          <div className={css.toolbar}>
+            <strong>Canales de origen</strong>
+            <label className={css.check}>
+              <input type="checkbox" checked={complete}
+                ref={el => { if (el) el.indeterminate = selected.length > 0 && !complete; }}
+                onChange={e => setSelected(e.target.checked ? [...segmentChannels] : [])} />
+              Todos los canales
+            </label>
+          </div>
+          <div className={css.channelGrid}>
+            {segmentChannels.map(c => (
+              <label key={c} className={css.check}>
+                <input type="checkbox" checked={selected.includes(c)}
+                  onChange={() => setSelected(current => current.includes(c)
+                    ? current.filter(item => item !== c) : [...current, c])} />
+                {messageChannelLabel(c)}
+              </label>
+            ))}
+          </div>
+          {!selected.length && <p role="alert" className={css.error}>Selecciona al menos un canal.</p>}
         </div>
         <label>
           Descripción
@@ -463,9 +497,9 @@ function SegmentEditor({
         </label>
         {automatic && (
           <label>
-            Palabras o frases · una por línea
+            Palabras o frases separadas por comas o saltos de línea
             <textarea
-              rows={4}
+              rows={2}
               required
               value={words}
               onChange={(e) => setWords(e.target.value)}
@@ -473,13 +507,29 @@ function SegmentEditor({
             />
           </label>
         )}
-        <p className={css.info}>
-          Puedes asignar el segmento desde el chat.{" "}
-          {automatic
-            ? "Al procesar un mensaje nuevo que contenga alguna de estas frases, el bot añadirá el chat al segmento. La asignación se conserva hasta que la retires."
-            : "La asignación será manual."}{" "}
-          Crear el segmento no envía mensajes.
-        </p>
+        <div className={css.segmentTest}>
+          <strong>Prueba sin envíos</strong>
+          <div className={css.testFields}>
+            <label>
+              Canal de prueba
+              <select value={testChannel} onChange={e => setTestChannel(e.target.value as SegmentChannel)}>
+                {segmentChannels.map(c => <option key={c} value={c}>{messageChannelLabel(c)}</option>)}
+              </select>
+            </label>
+            <label>
+              Mensaje del cliente
+              <input disabled={!automatic} value={sample} maxLength={1200} placeholder="¿Venden por mayor?"
+                onChange={e => setSample(e.target.value)} />
+            </label>
+          </div>
+          <output aria-live="polite" className={automatic && selected.includes(testChannel) && hit ? css.match : undefined}>
+            {preview}
+          </output>
+        </div>
+        <small>
+          {automatic && "Solo se revisan mensajes nuevos. También puedes añadir o retirar chats manualmente. "}
+          Guardar el segmento no envía mensajes.
+        </small>
         {error && (
           <p className={css.error} role="alert">
             {error}
@@ -489,7 +539,7 @@ function SegmentEditor({
           <button type="button" onClick={close}>
             Cancelar
           </button>
-          <button className={css.primary} disabled={busy}>
+          <button className={css.primary} disabled={busy || !selected.length || (automatic && !keywords.length)}>
             Guardar segmento
           </button>
         </footer>
@@ -528,11 +578,11 @@ function Assignment({ target, close }: { target: Target; close: () => void }) {
       setBusy(false);
     }
   }
-  const groups = list?.segments.filter((g) => g.channel === "all" || g.channel === target.channel);
+  const groups = list?.segments;
   return (
     <Dialog title="Segmentos del cliente" onClose={close}>
       <section className={css.form}>
-        <p>Cada cambio se guarda al marcar o desmarcar un segmento.</p>
+        <p>{messageChannelLabel(target.channel)} · Cada cambio se guarda al marcar o desmarcar un segmento.</p>
         {!groups?.length && <p>{list ? "Todavía no hay segmentos para este canal." : "Cargando…"}</p>}
         {groups?.map((g) => (
           <label key={g.id} className={css.check}>
@@ -559,7 +609,7 @@ function Assignment({ target, close }: { target: Target; close: () => void }) {
             Listo
           </button>
         </footer>
-        {create && <SegmentEditor close={() => setCreate(false)} refresh={refresh} />}
+        {create && <SegmentEditor origin={target.channel} close={() => setCreate(false)} refresh={refresh} />}
       </section>
     </Dialog>
   );
@@ -623,7 +673,7 @@ function Members({ group, close, refresh }: { group: Segment; close: () => void;
           <div key={m.channel + m.conversationId} className={css.row}>
             <strong>
               {channelName(m.channel)} ·{" "}
-              {m.conversationId}
+              {m.name || m.conversationId}
             </strong>
             <small>{m.source === "manual" ? "Manual" : "Por palabra"}</small>
             <button onClick={() => void remove(m)}>Retirar</button>
@@ -705,7 +755,9 @@ export function BotStudio() {
   const groups = tab === "segments";
   const data = list ?? empty;
   const filter = (item: Segment | Rule) =>
-    [item.name, ...item.keywords, channelName(item.channel), "text" in item ? item.text : item.description]
+    [item.name, ...item.keywords, ...("text" in item
+      ? [channelName(item.channel), item.text]
+      : [segmentLabel(item.channels), ...item.channels.map(messageChannelLabel), item.description])]
       .join(" ")
       .toLowerCase()
       .includes(search.trim().toLowerCase());
@@ -840,13 +892,13 @@ export function BotStudio() {
                     <span className={css.badge}>{s.automatic ? "Automático" : "Manual"}</span>
                   </div>
                   <small>
-                    {channelName(s.channel)} · {s._count.rules} respuestas vinculadas
+                    {segmentLabel(s.channels)} · {s._count.rules} respuestas vinculadas
                   </small>
                   <p>{s.description}</p>
                   {s.automatic && <p>{s.keywords.join(" · ")}</p>}
                 </div>
                 <div className={css.row}>
-                  <button onClick={() => setMembers(s)}>{s._count.members} clientes</button>
+                  <button onClick={() => setMembers(s)}>{s._count.members} {s._count.members === 1 ? "chat" : "chats"}</button>
                   <button onClick={() => setGroup(s)}>Editar</button>
                   <button
                     disabled={busy || !!s._count.members || !!s._count.rules}

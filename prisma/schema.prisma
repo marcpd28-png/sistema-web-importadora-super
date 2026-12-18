@@ -631,10 +631,11 @@ model BotSegment {
   name        String @unique
   description String @default("")
   keywords    String[] @default([])
-  channel     String @default("all")
+  channels    String[] @default(["whatsapp", "web", "messenger", "tiktok"])
   automatic   Boolean @default(false)
   revision    Int @default(1)
   members     BotSegmentMember[]
+  removals    BotSegmentRemoval[]
   rules       BotReplyRule[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -650,6 +651,22 @@ model BotSegmentMember {
 
   @@id([segmentId, channel, conversationId])
   @@index([channel, conversationId])
+}
+
+// An overlapping social inbox scan must not undo a manual removal.
+model BotSegmentRemoval {
+  segmentId      String
+  channel        String
+  conversationId String
+  removedAt      DateTime @default(now())
+  segment        BotSegment @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+
+  @@id([segmentId, channel, conversationId])
+}
+
+model BotSegmentCursor {
+  channel String @id
+  since   DateTime @default(now())
 }
 
 model BotSuggestion {

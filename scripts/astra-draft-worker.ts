@@ -4,6 +4,7 @@ import { socialRequest, type SocialPage } from "../src/lib/social-inbox";
 import type { QueueSource } from "../src/lib/social-advisor-queue";
 import { draftServices } from "../src/lib/whatsapp-draft";
 import { setTimeout as sleep } from "node:timers/promises";
+import { syncSocialSegments } from "../src/lib/bot-studio/social-segments";
 
 const shutdown = new AbortController();
 const { signal } = shutdown;
@@ -88,6 +89,8 @@ async function main() {
   await Promise.all([
     loop("store", () => discover("store"), 2500),
     loop("messenger", () => discover("messenger"), 6000),
+    loop("segments-messenger", () => syncSocialSegments("messenger"), 15000),
+    loop("segments-tiktok", () => syncSocialSegments("tiktok"), 15000),
     loop("expiry", () => prisma.astraDraft.deleteMany({
       where: { receivedAt: { lte: new Date(Date.now() - draftLifetime) } },
     }), 300_000),

@@ -6,6 +6,7 @@ import { ConversationStatus } from "./ConversationStatus";
 import { ArrowLeft, ArrowRightLeft, CheckCircle, PlayCircle, StopCircle, UserPlus } from "lucide-react";
 import { DynamicAvatar } from "./ConversationItem";
 import { AdvisorDial } from "@/components/web-call";
+import { TagButton } from "./InboxBotActions";
 
 type AssignmentViewer = {
   id: string;
@@ -89,6 +90,11 @@ export function ChatHeader({
       </div>
 
       <div className="chat-header-assignment" aria-label={`Asignación: ${assignmentLabel}`}>
+        {viewer.isMessagingOwner && (conversation.channel === "WHATSAPP" || conversation.channel === "WEB") && (
+          <TagButton key={conversation.id} target={{
+            channel: conversation.channel === "WEB" ? "web" : "whatsapp", conversationId: conversation.id,
+          }} />
+        )}
         <span className={`chat-assignment-chip${assignedUser ? "" : " is-unassigned"}`}>{assignmentLabel}</span>
         {canTransfer && targets.length > 0 ? (
           <div className="chat-transfer-control">

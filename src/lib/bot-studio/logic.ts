@@ -1,5 +1,9 @@
+import { messageChannelLabel } from "../message-channel-label";
+
+// Reply rules have their own delivery scope. Selecting a segment must never
+// enable a new transport or bypass human review.
 export const channels = {
-  all: "Todos los canales",
+  all: "Messenger y TikTok",
   messenger: "Messenger",
   tiktok: "TikTok",
 };
@@ -10,11 +14,19 @@ export const modes = {
   welcome: "Primer contacto",
 };
 export type Channel = Exclude<keyof typeof channels, "all">;
-export type Target = { channel: Channel; conversationId: string };
+export const segmentChannels = ["whatsapp", "web", "messenger", "tiktok"] as const;
+export type SegmentChannel = typeof segmentChannels[number];
+export type Target = { channel: SegmentChannel; conversationId: string };
+export function segmentLabel(selected: readonly string[]) {
+  return segmentChannels.every(c => selected.includes(c)) ? "Todos los canales" : selected.map(messageChannelLabel).join(" · ");
+}
+export function supportsRule(selected: readonly string[], channel: string) {
+  return channel === "all" ? selected.includes("messenger") && selected.includes("tiktok") : selected.includes(channel);
+}
 export type Segment = {
   id: string;
   name: string;
-  channel: string;
+  channels: SegmentChannel[];
   description: string;
   keywords: string[];
   automatic: boolean;
@@ -67,6 +79,7 @@ export function matches(text: string, words: string[], mode: string) {
 }
 
 export type Input = Target & {
+  channel: Channel;
   message: string;
   isFirstContact?: boolean;
   attachmentCount?: number;
