@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderBundle } from "./astra-bundle";
+import { exactTitle, renderBundle } from "./astra-bundle";
+import { requests } from "./astra-requests";
 import { prepareDraft } from "./astra-decision";
 import { channels, defaults, type Evidence } from "./astra-policy";
 import { prepareMediaDraft } from "./astra-media";
@@ -231,6 +232,45 @@ test("an alternative screen size must still satisfy the customer's price ceiling
     match.evidence.products.map((p) => p.code),
     ["M100"],
   );
+});
+
+test("the storefront title stays intact and can never match unrelated cards or ambiguous catalog rows", async () => {
+  const title = "Proyector y parlante 3 en 1 HD - ZZ81";
+  const line = requests(
+    {
+      channel: "WEB",
+      message: "Dame todas las especificaciones y detalles de este producto: " + title + ". ¿Hacen envíos?",
+      recentMessages: [],
+    },
+    policy,
+  );
+  assert.deepEqual(line?.topics, ["shipping"]);
+  assert.deepEqual(line?.lines, [{ query: title, fullDetails: true }]);
+  const row = { ...item, externalCode: item.code, name: "(N299) " + title + " (COD;ZZ81)", isVisible: true };
+  const load = async () => [row];
+  const refresh = async () => [mapAssistantProduct(row, "S/")];
+  assert.equal((await exactTitle(title, load, refresh)).contextProductCode, "N299");
+  assert.equal((await exactTitle(title.replace("81", "82"), load, refresh)).products, undefined);
+  assert.equal((await exactTitle(title, async () => [row, { ...row, id: "other" }], refresh)).products, undefined);
+  assert.equal((await exactTitle(title, load, async () => [mapAssistantProduct(second, "S/")])).products, undefined);
+});
+
+test("channel referrals, a typo in a greeting and the price question are not separate products", async () => {
+  const plan = requests(
+    {
+      channel: "MESSENGER",
+      recentMessages: [],
+      pending: ["Hols", "Vengo de Instagram", "Vi su anuncio", "Quiero saber el precio", "Del cargador 4en1"],
+      message: "X mayor",
+    },
+    policy,
+  );
+  assert.deepEqual(
+    plan?.lines.map((l) => l.query),
+    ["cargador 4en1"],
+  );
+  assert.equal(plan?.bulk, true);
+  assert.match((await draft("WHATSAPP", ["Hols", "Catálogo"])).text, /catálogo/);
 });
 
 test("summary requested after an adviser response re-reads both products without copying historical amounts", async () => {

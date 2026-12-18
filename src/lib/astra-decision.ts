@@ -123,6 +123,11 @@ function backup(facts: ShopAssistantReply, p: Policy) {
 }
 
 export async function prepareDraft(context: Context, deps: Services, config: Policy, allowBackup = true) {
+  const comment = words(context.message);
+  if (!context.pending?.length && !/[?¿]/.test(context.message) &&
+    /^(?:muy )?(?:buen[oa]s?|excelentes?|geniales?) (?:buenos |buenas )?(?:productos?|precios?|atencion|servicio)(?: (?:y |el |los |la )?(?:precio[s]?|productos?|atencion|servicio)(?: tambien)?)?$/.test(comment)) {
+    return {status:200 as const,text:"¡Gracias por tu comentario!",evidence:{products:[],reason:"Comentario positivo",history:context.recentMessages.length,writer:"Respuesta de cortesía"} satisfies Evidence};
+  }
   const bundle = await prepareBundle(context,config,deps,async (query,code) => {
     if (code) return deps.findFacts({ message:code, productContextCode:code, maxProductCards:2 });
     const {recentMessages,pending}=context;
@@ -149,6 +154,9 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
   const { facts, reason, fixed, selected } = await decide(context, config, deps.findFacts);
   if (facts.meta?.requiresAdvisor || !facts.text.trim()) {
     return { error: "Esta consulta requiere una respuesta personal.", status: 422 } as const;
+  }
+  if (!facts.products?.length && (!fixed || facts.meta?.intent?.includes("clarification")) && /\b(?:caja|empaque|envoltura) (?:de color |color )?(?:verde|azul|roj[ao]|negr[ao]|blanc[ao]|amarill[ao]|morad[ao]|rosad[oa])\b/.test(comment) && /\b(?:precio|cuanto|costo)\b/.test(comment)) {
+    return {status:200 as const,text:"Para darte el precio exacto necesito identificar el modelo. ¿Me envías una foto de la etiqueta o el código de la caja?",evidence:{products:[],reason:"Modelo por identificar",history:context.recentMessages.length,writer:"Aclaración de producto"} satisfies Evidence};
   }
   const evidenceBase: Evidence = { ...(facts.shopping ? { shopping: facts.shopping } : {}), reason, history: context.recentMessages.length, writer: "Ficha del catálogo", products: [] };
   if (selected) return quoteMatch(facts.products![0], { ...evidenceBase, selected }, config);

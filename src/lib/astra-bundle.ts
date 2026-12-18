@@ -1,7 +1,9 @@
 import type { Context, Services } from "./astra-decision";
 import { words, type Evidence, type Policy } from "./astra-policy";
 import { identifiedProduct, publicLabel, quoteMatch } from "./astra-product-quote";
-import { detailById, pickDetail, priceForQuantity } from "./astra-question";
+import { detailById, pickDetail, priceForQuantity, verifiedDetails } from "./astra-question";
+import { currentOptions, identities } from "./astra-catalog-retrieval";
+import { getPublicProductName } from "./product-name";
 import { requests, type ServiceTopic } from "./astra-requests";
 import type { ShopAssistantProductCard as Card, ShopAssistantReply } from "./shop-assistant-types";
 import { paymentMethods, warrantyCoverage, whatsappContact } from "./super-bot";
@@ -10,7 +12,13 @@ import { formatCurrency } from "./utils";
 
 // Persist only catalog identifiers, quantities, verified detail references and
 // server-generated notices. Never persist customer text or model wording here.
-type Quote = { code: string; quantity?: number; option?: boolean; details: { label: string; id?: string }[] };
+type Quote = {
+  code: string;
+  quantity?: number;
+  option?: boolean;
+  fullDetails?: boolean;
+  details: { label: string; id?: string }[];
+};
 export type Bundle = { lines: Quote[]; topics: ServiceTopic[]; notices: string[]; bulk: boolean; complete: boolean };
 type Source = (query: string, code?: string) => Promise<ShopAssistantReply>;
 const topics: Record<ServiceTopic, string> = {
@@ -144,6 +152,16 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
     ) {
       text += priceForQuantity(item, 1).terms;
     }
+    if (line.fullDetails) {
+      const description = verifiedDetails(item).filter(
+        (v) => !words(item.name).includes(words(v)) && !words(v).includes(words(getPublicProductName(item.name))),
+      );
+      text +=
+        "\n" +
+        (description.length
+          ? description.join("\n")
+          : "La ficha solo indica los datos del nombre. Para ampliar las especificaciones necesito verificarlas con la tienda.");
+    }
     for (const spec of line.details) {
       const detail = detailById(item, spec.id);
       text += "\n" + (detail || "Pendiente de verificar en la ficha: " + spec.label + ".");
@@ -168,6 +186,23 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
   };
 }
 
+export async function exactTitle(query: string, load = identities, refresh = currentOptions): Promise<ShopAssistantReply> {
+  const requested = words(query);
+  const missing = { text: "Ficha sin verificar" };
+  if (requested.length < 5) return missing;
+  const rows = (await load()).filter((row) => {
+    if (!row.isVisible || row.stockUnits < 1 || Number(row.unitPrice) <= 0) return false;
+    const name = words(getPublicProductName(row.name));
+    // The ERP sometimes appends "(COD;MJ36)" to a title already ending in MJ36.
+    const repeated = name.match(/ (\w+) cod \1$/);
+    return name === requested || (repeated && name.slice(0, -(" cod " + repeated[1]).length) === requested);
+  });
+  if (rows.length !== 1) return missing;
+  const [product] = await refresh(rows);
+  if (!product || product.id !== rows[0].id || product.code !== rows[0].code || product.name !== rows[0].name) return missing;
+  return { text: product.name, products: [product], contextProductCode: product.code, meta: { intent: "product-detail" } };
+}
+
 export async function prepareBundle(context: Context, policy: Policy, deps: Services, lookup: Source, media?: Evidence) {
   const plan = requests(context, policy);
   if (!plan) return;
@@ -184,7 +219,9 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
   const unresolved = new Set<number>();
   const choices = new Set<number>();
   for (const [index, line] of lines.entries()) {
-    const facts = await lookup(line.query, line.code).catch((): ShopAssistantReply => ({ text: "Sin ficha verificada" }));
+    const facts = await (line.fullDetails ? exactTitle(line.query) : lookup(line.query, line.code)).catch(
+      (): ShopAssistantReply => ({ text: "Sin ficha verificada" }),
+    );
     if (facts.meta?.requiresAdvisor) return review;
     const card = line.code
       ? facts.products?.find((c) => c.code.toUpperCase() === line.code?.toUpperCase())
@@ -227,7 +264,12 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
           continue;
         }
       }
-      if (facts.meta?.intent === "product-unavailable") needsReview.add("No tengo disponibilidad confirmada " + label + ".");
+      if (line.fullDetails)
+        needsReview.add(
+          "No pude verificar la ficha exacta de ese modelo. ¿Puedes compartir el código de la tienda o una foto de la etiqueta?",
+        );
+      else if (facts.meta?.intent === "product-unavailable")
+        needsReview.add("No tengo disponibilidad confirmada " + label + ".");
       else if (!line.code && /\b(?:robot|robots) (?:con )?(?:ia|inteligencia artificial)\b/.test(words(line.query)))
         needsReview.add(
           "¿Buscas un robot de compañía u otro tipo de robot? Así puedo revisar qué funciones de inteligencia artificial incluye cada modelo.",
@@ -256,7 +298,12 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
       continue;
     }
     if (cards.some((c) => c.id === card.id || c.code === card.code)) return review;
-    const quote: Quote = { code: card.code, quantity: quantityUnclear ? undefined : line.quantity, details: [] };
+    const quote: Quote = {
+      code: card.code,
+      quantity: quantityUnclear ? undefined : line.quantity,
+      ...(line.fullDetails ? { fullDetails: true } : {}),
+      details: [],
+    };
     const references = await Promise.all(
       detailsFor(card.code).map(async ({ question }) => ({
         label:

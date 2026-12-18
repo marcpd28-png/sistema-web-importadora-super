@@ -30,7 +30,7 @@ const correction = /\b(mejor|quise decir|corrijo|en realidad|perdon|en vez de|ca
 const pricing =
   /\b(q?precios?|cuanto cuesta[n]?|cuanto (?:esta|vale|sale)[ns]?|a como|cotiz[a-z]*|cost[oas]|cuanto (?:es|por)|cuanto me sale[n]?|total)\b/;
 const available = /\b(stock|disponibilidad|disponibles?|cuant[oa]s quedan|existencias|hay unidades)\b/;
-const wholesale = /\b(por mayor|al mayor|mayorista|docenas?|caja cerrada|por caja)\b/;
+const wholesale = /\b(por mayor|x mayor|al mayor|mayorista|docenas?|caja cerrada|por caja)\b/;
 const technical =
   /\b(garantia|soporta|medidas?|mide|pesa|peso|talla|material|potencia|voltaje|capacidad|bateria|duracion|compatible|incluye|funciona|resiste|autonomia|dimensiones|tamano|colores|especificaciones|caracteristicas|litros|watts|impermeable)\b/;
 
@@ -132,7 +132,7 @@ function services(s: string) {
   return topics;
 }
 
-type Line = { code?: string; query: string; quantity?: number };
+type Line = { code?: string; query: string; quantity?: number; fullDetails?: boolean };
 export type Requests = {
   lines: Line[];
   topics: ServiceTopic[];
@@ -170,6 +170,7 @@ function segments(text: string) {
 function productPhrase(part: string) {
   return part
     .replace(/^(?:qu[eé]|cu[aá]les) (?:son )?(?:los )?modelos (?:de )?(.+?) (?:manejan|venden|tienen|hay)$/i, "$1")
+    .replace(/^(?:deseo|quisiera|quiero) saber (?:el |los )?/i, "")
     .replace(/^celular(?:es)?(?: de qu[eé] precio tiene[n]?)?$/i, "smartphones")
     .replace(/^(?:(?:h?ola|buenas(?: tardes| noches)?|buenos d[ií]as|buen d[ií]a)\s+)+/i, "")
     .replace(
@@ -215,7 +216,18 @@ export function requests(context: Context, config: Policy): Requests | undefined
   let clauses = 0;
   const unknown: string[] = [];
   for (const original of messages) {
-    for (const part of segments(original)) {
+    // A storefront title may include "y", periods and several model tokens.
+    // Keep the entire title for a strict catalog lookup, then parse any follow-up.
+    const title =
+      /^(?:dame |quiero |necesito |mu[eé]strame )?(?:todas? las? )?(?:especificaciones|ficha t[eé]cnica|detalles)(?: y detalles)?(?: de este producto| del producto)?\s*:\s*([^?¿!\n]+?)(?:\.\s*(?=[¿?¡!\n]|$)|(?=[?¿!\n]|$))/i.exec(
+        original.trim(),
+      );
+    if (title) {
+      active = { query: title[1].trim(), fullDetails: true };
+      lines.push(active);
+      clauses++;
+    }
+    for (const part of segments(title ? original.trim().slice(title[0].length) : original)) {
       const s = words(part);
       const replace = correction.test(s);
       if (reset.test(s)) {
@@ -230,6 +242,9 @@ export function requests(context: Context, config: Policy): Requests | undefined
       }
       if (
         !s ||
+        /^(?:hol[as]+|holi|holis|vengo de(?:l)? (?:tik ?tok|facebook|instagram|la web)|vi (?:su |tu |el )?(?:video|publicacion|anuncio|publicidad)(?: en (?:tik ?tok|facebook|instagram))?)$/.test(
+          s,
+        ) ||
         /^(?:h?ola|(?:h?ola )?(?:buen dia|buenos dias|buenas(?: tardes| noches)?)|gracias|ok|por favor|porfa|si|no|perdon|mejor|listo|hoy|a la fecha de hoy|me pueden responder)$/.test(
           s,
         )
@@ -355,6 +370,7 @@ export function requests(context: Context, config: Policy): Requests | undefined
   );
   // Preserve the existing gallery, choice, correction and single-question paths.
   const needsPolicy =
+    lines.some((l) => l.fullDetails) ||
     topics.has("purchase") ||
     topics.has("contact") ||
     topics.has("gift") ||
