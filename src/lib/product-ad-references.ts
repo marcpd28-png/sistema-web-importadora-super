@@ -3,10 +3,11 @@ import path from "node:path";
 import sharp from "sharp";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
+import { offerSchema } from "./astra-publication";
 import { visualSources } from "./astra-video-sources";
 import { createVisualImageHash, visualImageHashDistance } from "./product-visual-image-index";
 
-const referenceSchema = z.object({ code: z.string().min(1).max(64), file: z.string().regex(/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/), hash: z.string().regex(/^[a-f0-9]{16}$/), productId: z.string().optional(), origin: z.enum(visualSources).optional(), sourceUrl: z.string().url().optional(), reviewedAt: z.string(), searchTerms: z.array(z.string().trim().min(2).max(80)).max(12).optional() });
+const referenceSchema = z.object({ code: z.string().min(1).max(64), file: z.string().regex(/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/), hash: z.string().regex(/^[a-f0-9]{16}$/), productId: z.string().optional(), origin: z.enum(visualSources).optional(), sourceUrl: z.string().url().optional(), offer: offerSchema.optional(), reviewedAt: z.string(), searchTerms: z.array(z.string().trim().min(2).max(80)).max(12).optional() });
 const manifestSchema = z.object({ version: z.literal(1), references: z.array(referenceSchema).max(10000) });
 export type AdReference = z.infer<typeof referenceSchema>;
 const directory = () => process.env.PRODUCT_AD_REFERENCES_DIR || "/home/IMPORTADORA-media/product-ad-references";
@@ -90,7 +91,7 @@ export async function changeReferences(change: (current: AdReference[], root: st
   }
 }
 
-export async function addVisualReference(bytes: Buffer, product: { code: string; id: string }, origin: VisualSource, terms: string[]) {
+export async function addVisualReference(bytes: Buffer, product: { code: string; id: string }, origin: VisualSource, terms: string[], publication: Pick<AdReference,"sourceUrl"|"offer"> = {}) {
   const image = sharp(bytes, { failOn: "error", limitInputPixels: 16_000_000 });
   const info = await image.metadata();
   if (!["png", "jpeg", "webp"].includes(info.format ?? "") || (info.pages ?? 1) > 1 ||
@@ -99,7 +100,7 @@ export async function addVisualReference(bytes: Buffer, product: { code: string;
     .flatten({ background: "#ffffff" }).jpeg({ quality: 88 }).toBuffer();
   const file = "owner-" + createHash("sha256").update(jpg).digest("hex") + ".jpg";
   const reference = referenceSchema.parse({ code: product.code, productId: product.id, file, origin,
-    hash: await createVisualImageHash(jpg), reviewedAt: new Date().toISOString(), searchTerms: terms });
+    hash: await createVisualImageHash(jpg), reviewedAt: new Date().toISOString(), searchTerms: terms, sourceUrl: publication.sourceUrl, offer: publication.offer });
   await changeReferences(async (refs, root) => {
     const previous = refs.find(r => r.file === file);
     if (previous && (previous.code !== product.code || previous.productId !== product.id)) {

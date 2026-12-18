@@ -1,7 +1,9 @@
 import type { ShopAssistantReply } from "./shop-assistant-types";
 import { slugify } from "./utils";
 
-export const catalogPortalUrl = "https://catalogos.tiendasuperperu.com/";
+export const catalogPortalUrl = "https://tiendavirtualsuper.com/catalogo";
+export const catalogInstructions = "Aquí tienes nuestro catálogo 👇\n" + catalogPortalUrl +
+  "\nSelecciona los productos que te gusten, pulsa «Revisar selección» y luego «Generar mi pedido». Revisa el total y pulsa «Enviar pedido». Un asesor te atenderá en ese mismo chat del catálogo.";
 export const webPrompts = ["Ver catálogo", "Métodos de envío", "Hablar con un asesor"] as const;
 
 // Only match a complete menu request. A catalog search with a product or a
@@ -13,10 +15,9 @@ export function webShortcutReply(message: string, advisorUrl: string): ShopAssis
     case "ver-catalogos":
     case "ver-todos-los-productos":
       return {
-        text: "Explora todos los productos de la tienda o abre los catálogos por categoría. Para cotizar, vuelve al chat y dime el código del producto y cuántas unidades necesitas.",
+        text: catalogInstructions,
         quickActions: [
-          { label: "Ver todos los productos", href: "https://tiendavirtualsuper.com/?view=all#catalogo" },
-          { label: "Catálogos por categoría", href: catalogPortalUrl },
+          { label: "Ver catálogo", href: catalogPortalUrl },
         ],
         meta: { intent: "web-catalog" },
       };

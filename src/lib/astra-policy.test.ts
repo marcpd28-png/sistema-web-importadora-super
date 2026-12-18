@@ -36,11 +36,11 @@ test("a whole phrase uses the owner's first answer and bypasses generation, with
 test("only explicit catalog requests can append the official portal", async () => {
   const message = "¿Me pasas tu catálogo?";
   const ask = await decide({ ...context, message }, config, unused);
-  assert.doesNotMatch(ask.facts.text, /http/);
+  assert.match(ask.facts.text, /Generar mi pedido.*Enviar pedido/);
   const portal = { ...config, catalog: "portal" as const };
   const res = await prepareDraft({ ...context, message }, { findFacts: unused, compose: unused }, portal);
   assert.equal(res.status, 200);
-  assert.match(res.text, /https:\/\/catalogos\.tiendasuperperu\.com\/$/);
+  assert.match(res.text, /https:\/\/tiendavirtualsuper\.com\/catalogo\n/);
   assert.doesNotMatch((await decide({ ...context, message: "No quiero el catálogo" }, portal,
     async () => ({ text: "ok" }))).facts.text, /http/);
 });

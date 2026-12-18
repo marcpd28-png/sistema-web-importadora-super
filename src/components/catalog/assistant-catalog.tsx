@@ -216,7 +216,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
           <div aria-live="polite"><span>{count} {count === 1 ? "unidad" : "unidades"}</span><strong>{money(total)}</strong></div>
           <button type="button" disabled={saving} onClick={() => review ? void confirm() : setReview(true)}>
             {review ? <ShoppingCart size={18} /> : <ShoppingBag size={18} />}
-            {saving ? "Verificando…" : review ? "Agregar al carrito" : "Revisar selección"}
+            {saving ? "Verificando…" : review ? "Generar mi pedido" : "Revisar selección"}
           </button>
         </footer>}
       </div>}

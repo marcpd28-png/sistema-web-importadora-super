@@ -44,6 +44,10 @@ export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
   const [code, setCode] = useState("");
   const [product, setProduct] = useState<Product>();
   const [terms, setTerms] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [minimum, setMinimum] = useState("1");
   const [origin, setOrigin] = useState("Foto propia");
   const [busy, setBusy] = useState("");
   const [warning, setWarning] = useState("");
@@ -71,6 +75,7 @@ export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
     void run("Abriendo archivo…", async () => {
       setOrigin(file.type.startsWith("video/") ? "TikTok" : "Foto propia");
       setClip(""); setPhoto(""); setQuestion(""); setPreview(undefined); setProduct(undefined); setCode(""); setTerms("");
+      setSourceUrl(""); setStart(""); setEnd(""); setMinimum("1");
       if (file.type.startsWith("video/")) { setClip(URL.createObjectURL(file)); return; }
       if (!/^image\/(jpeg|webp|png)$/.test(file.type) || file.size > 16 * 1024 * 1024) throw new Error("Usa JPG, PNG o WebP de hasta 16 MB.");
       const img = new Image();
@@ -91,6 +96,8 @@ export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
   function save(p: Product) {
     void run("Guardando referencia…", async () => {
       await request({ action: "attach", code: p.code, id: p.id, verified: true, origin, image: photo,
+        sourceUrl: sourceUrl.trim() || undefined,
+        offer: sourceUrl && (start || end) ? { start, end, minUnits: Number(minimum) } : undefined,
         terms: terms.split(",").map(t => t.trim()).filter(Boolean) });
       setPhoto(""); setPreview(undefined); setFilter(""); setQuery({ filter: "", page: 0 });
       setNotice("Referencia vinculada a " + p.code + ". Se aplicará en ambos canales en unos segundos.");
@@ -153,7 +160,14 @@ export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
             {product.localImageUrl && <img src={product.localImageUrl} alt={"Catálogo " + product.code} />}
             <div><b>{product.name}</b><p>{product.isVisible ? "Visible" : "Oculto"} · Stock {product.stockUnits}</p></div>
           </div>
-          <p>{origin === "Foto propia" ? "Astra podrá usar esta foto en cualquier consulta con imagen." : "Astra usará esta referencia solo para capturas de video."}</p>
+          <p>Para reconocer el empaque, añade una descripción precisa como «consola de videojuegos de caja verde». Para vincular una publicación, pega el enlace directo del video o de la foto.</p>
+          <label>Publicación de Facebook, Instagram o TikTok (opcional)<input type="url" maxLength={512} value={sourceUrl} onChange={e=>setSourceUrl(e.target.value)} /></label>
+          {sourceUrl && <>
+            <p>Completa las fechas solo si comprobaste la vigencia de la oferta. Astra cotizará el precio actual de la tienda.</p>
+            <label>Desde<input type="date" value={start} onChange={e=>setStart(e.target.value)} /></label>
+            <label>Hasta<input type="date" min={start} value={end} onChange={e=>setEnd(e.target.value)} /></label>
+            <label>Unidades mínimas<input type="number" min={1} max={9999} value={minimum} onChange={e=>setMinimum(e.target.value)} /></label>
+          </>}
           <label>Palabras de búsqueda opcionales<input maxLength={240} placeholder="Hasta seis, separadas por comas" value={terms} onChange={e => setTerms(e.target.value)} /></label>
           <p>La referencia ayuda a identificar. El precio, el stock y la foto para enviar provienen del catálogo. Si el producto está oculto, se pedirá confirmación.</p>
           <button type="button" className={s.main} onClick={() => save(product)}><Plus size={15} /> Confirmar y vincular a {product.code}</button>

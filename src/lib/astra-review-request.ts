@@ -85,7 +85,8 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
     const legacyList = evidence && evidence.products.length > 1 && evidence.comparison === undefined;
     const legacyPhotos = policy.config.allProductPhotos && policy.config.matchPhoto && (!evidence?.photoPolicy || evidence.galleryVersion !== galleryVersion) &&
       !medium && !evidence?.medium && (!!evidence?.products.length || !!galleryQuery(latest.content));
-    const changed = evidence?.batchDigest !== batchDigest([...unanswered(thread?.slice(1) ?? [],policy.config.history,latest),latest]);
+    const changed = (evidence?.bundle?.expires ?? Infinity) <= Date.now() ||
+      evidence?.batchDigest !== batchDigest([...unanswered(thread?.slice(1) ?? [],policy.config.history,latest),latest]);
     if (cached.policyRevision !== policy.revision || (cached.state === "ready" && (!evidence || changed || needsAnalysis || legacyProduct || legacyList || legacyPhotos))) {
       await prisma.astraDraft.updateMany({
         where: { ...target, policyRevision: cached.policyRevision, state: cached.state },

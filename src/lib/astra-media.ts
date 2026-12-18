@@ -1,3 +1,4 @@
+import { publishedFields, productSources } from "./astra-fact-sheet";
 import { photoIntent } from "./astra-photo-request";
 import { prepareBundle } from "./astra-bundle";
 import { catalogTitle, resolveCatalog } from "./astra-catalog-retrieval";
@@ -62,11 +63,11 @@ export function normalizeDictation(text: string) {
 export async function currentProduct(code: string, id?: string): Promise<ReturnType<typeof mapAssistantProduct> | null> {
   const item = await prisma.product.findFirst({
     where: { code: { equals: code, mode: "insensitive" }, ...(id ? { id } : {}), isVisible: true, unitPrice: { gt: 0 } },
-    select: { ...ASSISTANT_PRODUCT_SELECT, media: { ...ASSISTANT_PRODUCT_SELECT.media, take: undefined, where: { type: "IMAGE" } } },
+    select: { ...ASSISTANT_PRODUCT_SELECT, ...publishedFields, media: { ...ASSISTANT_PRODUCT_SELECT.media, take: undefined, where: { type: "IMAGE" } } },
   });
   if (!item) return null;
   const settings = await prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } });
-  return { ...mapAssistantProduct(catalogTitle(item), settings?.currencySymbol || "S/"), catalogPhotos: catalogPhotoUrls(item.code, item) };
+  return { ...mapAssistantProduct(catalogTitle(item), settings?.currencySymbol || "S/"), ...productSources(item), catalogPhotos: catalogPhotoUrls(item.code, item) };
 }
 
 export const mediaServices = {
@@ -104,7 +105,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
       async (query,code) => deps.findFacts({message:query, productContextCode:code, recentMessages:[],maxProductCards:2}),evidence);
     return result ?? ask("Revisión personal de la operación", "Gracias por avisarnos. Permíteme revisar los detalles antes de confirmar.");
   }
-  if (sensitive(accompanying)) return operation(accompanying);
+  if (sensitive(accompanying) || input.pending?.some(sensitive)) return operation(accompanying);
   let bytes: Buffer;
   try {
     bytes = await media.download(input);
@@ -112,7 +113,8 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
     return ask("Adjunto no disponible o de más de 12 MB", "¿Puedes reenviarlo o escribirme el nombre y modelo del producto?");
   }
   if (!voice) {
-    const question = accompanying || (input.priorQuestion && imageFollowUp(input.priorQuestion) ? input.priorQuestion : "");
+    const pendingQuestions = input.pending?.filter(imageFollowUp) ?? [];
+    const question = accompanying || pendingQuestions.at(-1) || (input.priorQuestion && imageFollowUp(input.priorQuestion) ? input.priorQuestion : "");
     let match;
     try {
       match = await media.identify(bytes, { message: question || "Identificar el producto de la foto", recentMessages });

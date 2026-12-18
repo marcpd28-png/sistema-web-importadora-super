@@ -1,3 +1,5 @@
+import { publicationIds } from "./astra-publication";
+import { customerRequest, wantsCatalog } from "./astra-guidance";
 import { photoDelivery } from "./astra-photo-delivery";
 import { photoIntent } from "./astra-photo-request";
 import { SentPhotos, localReceipts } from "./astra-sent-photos";
@@ -73,11 +75,12 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
 
   const message = cleanText(latest.content);
   const pending = unanswered(previous, policy.history, latest);
+  const publications = [...new Set([...pending,latest].flatMap(t=>publicationIds(t.content)))];
   const digest = batchDigest([...pending, latest]);
   const recentMessages = recentTurns(previous, policy.history);
   const context = {
     message, recentMessages, pending: pending.map(t => cleanText(t.content)), channel: target.channel ?? "WHATSAPP",
-    productContextCode: latest.productContextCode, contextCategorySlug: latest.contextCategorySlug,
+    productContextCode: latest.productContextCode, contextCategorySlug: latest.contextCategorySlug, publications,
   };
   const source = selectMedia(latest, previous, policy, context.channel);
   const prior = previous[0];
@@ -89,6 +92,7 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
     messageId: target.messageId, priorQuestion, source: { id: source.id, media: source.media }, caption: cleanText(source.content) }, policy, deps) : await prepareDraft(context, deps, policy, !!record);
   if (draft.status !== 200) return draft;
   let evidence: Evidence = { ...draft.evidence, batchDigest: digest, photoIntent: (draft.evidence as Evidence).photoIntent ?? photoIntent(message) };
+  if (policy.catalog !== "advisor" && wantsCatalog(customerRequest(context, policy))) evidence.catalogRequested=true;
   if (evidence.photoIntent !== "request" && evidence.products.some(p => p.photo)) {
     const sent = historyPhotos && evidence.photoIntent !== "avoid" ? await historyPhotos(evidence) : new SentPhotos();
     if (!historyPhotos) sent.add(localReceipts(previous.map(m => ({ ...m, mediaUrl: m.mediaUrl ?? null }))));

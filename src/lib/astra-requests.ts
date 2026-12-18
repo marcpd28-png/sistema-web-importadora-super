@@ -103,7 +103,8 @@ function services(s: string) {
   )
     topics.add("purchase");
   if (/\b(?:regalo|tecnologia|juguetes?) para (?:un[a]? )?nin[oa]s?\b/.test(s)) topics.add("gift");
-  if (/\bcatalogos?\b/.test(s) && !catalogFamilyKey(s) && !s.match(codePattern)) topics.add("catalog");
+  if (/\bcatalogos?\b/.test(s) && !/\b(no|sin)\b.*\bcatalogos?\b/.test(s) && !catalogFamilyKey(s) && !s.match(codePattern))
+    topics.add("catalog");
   if (/\b(descuentos?|rebaja|negociable|mejor precio|sale (?:aun )?mas barato)\b/.test(s)) topics.add("discount");
   if (
     isHumanAssistanceRequest(s) ||
@@ -351,6 +352,37 @@ export function requests(context: Context, config: Policy): Requests | undefined
   if (catalogRequested && (lines.length || topics.has("gift"))) topics.delete("catalog");
   const product = price || stock || bulk || !!loose || quantityUnclear || details.length > 0;
   const recent = history.slice(0, history.length - pending.length).at(-1);
+  // A short reply to our identification question can close a pending quote.
+  // Carry only one unambiguous quantity or price tier, never a past amount.
+  if (
+    recent?.role === "assistant" &&
+    /\b(?:etiqueta|codigo|captura|modelo|enlace)\b/.test(words(recent.text)) &&
+    /[?¿]/.test(recent.text) &&
+    !reset.test(latest) &&
+    !correction.test(latest) &&
+    (context.publications?.length ||
+      context.productContextCode ||
+      /^(?:(?:es|el|es el|codigo|modelo|del|de) )?[a-z]{1,6}[-_]?\d{2,6}[a-z]?\.?$/i.test(context.message.trim()))
+  ) {
+    const earlier = history.slice(0, history.length - pending.length - 1);
+    const previous = earlier.slice(earlier.findLastIndex((t) => t.role === "assistant") + 1).map((t) => t.text);
+    const quantities = new Set(previous.map((v) => requestedQuantity(v)).filter((v): v is number => v !== undefined));
+    const old = words(previous.join(" "));
+    if (
+      !reset.test(old) &&
+      !/\b(pague|pago|pedido|devolucion|reclamo|comprobante|voucher|reembolso)\b/.test(old) &&
+      !previous.some((t) => t.match(codePattern)) &&
+      quantities.size <= 1 &&
+      lines.length <= 1
+    ) {
+      const amount = [...quantities][0];
+      if (wholesale.test(old)) bulk = true;
+      if (amount && !quantityUnclear) {
+        if (lines[0]) lines[0].quantity ??= amount;
+        else loose ??= amount;
+      }
+    }
+  }
   const mentioned = recent?.role === "assistant" ? [...new Set(recent.text.match(codePattern))] : [];
   const reference = context.productContextCode ?? (mentioned.length === 1 ? mentioned[0] : undefined);
   if (!lines.length && product && reference && !reset.test(latest))
@@ -370,6 +402,7 @@ export function requests(context: Context, config: Policy): Requests | undefined
   );
   // Preserve the existing gallery, choice, correction and single-question paths.
   const needsPolicy =
+    (bulk && lines.length === 1 && !!lines[0].code) ||
     lines.some((l) => l.fullDetails) ||
     topics.has("purchase") ||
     topics.has("contact") ||

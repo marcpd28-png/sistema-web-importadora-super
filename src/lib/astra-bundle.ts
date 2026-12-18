@@ -1,13 +1,15 @@
 import type { Context, Services } from "./astra-decision";
 import { words, type Evidence, type Policy } from "./astra-policy";
 import { identifiedProduct, publicLabel, quoteMatch } from "./astra-product-quote";
-import { detailById, pickDetail, priceForQuantity, verifiedDetails } from "./astra-question";
+import { detailById, pickDetail, priceForQuantity } from "./astra-question";
 import { currentOptions, identities } from "./astra-catalog-retrieval";
 import { getPublicProductName } from "./product-name";
 import { requests, type ServiceTopic } from "./astra-requests";
 import type { ShopAssistantProductCard as Card, ShopAssistantReply } from "./shop-assistant-types";
-import { paymentMethods, warrantyCoverage, whatsappContact } from "./super-bot";
-import { catalogPortalUrl } from "./web-assistant-shortcuts";
+import { paymentMethods, warrantyCoverage, whatsappContact, reviewFacts } from "./super-bot";
+import { customerRequest, guide, guidancePlan, guidanceSources, wantsCatalog } from "./astra-guidance";
+import { factSheet } from "./astra-fact-sheet";
+import { catalogInstructions } from "./web-assistant-shortcuts";
 import { formatCurrency } from "./utils";
 
 // Persist only catalog identifiers, quantities, verified detail references and
@@ -16,10 +18,19 @@ type Quote = {
   code: string;
   quantity?: number;
   option?: boolean;
+  alternative?: boolean;
+  ceiling?: number;
   fullDetails?: boolean;
   details: { label: string; id?: string }[];
 };
-export type Bundle = { lines: Quote[]; topics: ServiceTopic[]; notices: string[]; bulk: boolean; complete: boolean };
+export type Bundle = {
+  lines: Quote[];
+  topics: ServiceTopic[];
+  notices: string[];
+  bulk: boolean;
+  complete: boolean;
+  expires?: number;
+};
 type Source = (query: string, code?: string) => Promise<ShopAssistantReply>;
 const topics: Record<ServiceTopic, string> = {
   shipping: "Envíos",
@@ -48,17 +59,13 @@ async function serviceText(topic: ServiceTopic, deps: Services, policy: Policy) 
     case "order":
       return "Necesito verificar el estado del pedido antes de confirmar cualquier cambio o entrega.";
     case "returns":
-      return "Lamento el inconveniente. Para evaluar el cambio, una asesora debe revisar la falla y el comprobante de compra. ¿Puedes compartirlos por aquí?";
+      return "Lamento la falla. Para evaluar el cambio, indica el producto, la referencia del comprobante y qué ocurre en https://tiendavirtualsuper.com/posventa\nRecibirás un número para seguir el caso en ese chat. El cambio está sujeto a verificación de compra y evaluación técnica.";
     case "contact":
       return whatsappContact.replace("; ", ". ");
     case "purchase":
       return "Para comprar, indica el modelo, la cantidad y si prefieres recojo o envío. Revisamos disponibilidad y total antes del pago.";
     case "catalog":
-      return policy.catalog === "portal"
-        ? "Catálogos por categoría " + catalogPortalUrl
-        : policy.catalog === "advisor"
-          ? "Permíteme revisar el catálogo adecuado."
-          : "¿De qué tipo de productos te gustaría ver el catálogo?";
+      return policy.catalog === "advisor" ? "Permíteme revisar el catálogo adecuado." : catalogInstructions;
     case "gift":
       return "Para mostrarte opciones de regalo del catálogo, ¿para qué edad buscas y qué presupuesto tienes?";
     case "methods":
@@ -66,7 +73,7 @@ async function serviceText(topic: ServiceTopic, deps: Services, policy: Policy) 
     case "receipt":
       return "Necesito verificar la emisión de boleta o factura para tu compra.";
     case "discount":
-      return "Cualquier descuento adicional queda por confirmar.";
+      return "El precio por mayor depende del modelo y la cantidad. Cualquier descuento adicional queda por confirmar.";
     case "warranty":
       return warrantyCoverage + " Se requiere el comprobante de compra. El plazo exacto del modelo se debe verificar.";
   }
@@ -125,7 +132,15 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
         ? item.code
         : label;
     const stock = item.stockUnits === 1 ? "Queda 1 unidad." : "Quedan " + item.stockUnits + " unidades.";
-    let text = title + " · ";
+    if (line.ceiling && !line.alternative && item.unitPriceValue > line.ceiling) return review;
+    const qualifier = line.alternative
+      ? line.ceiling
+        ? item.unitPriceValue > line.ceiling
+          ? "Fuera del presupuesto"
+          : "Dentro del presupuesto, otra medida"
+        : "Alternativa"
+      : "";
+    let text = (qualifier ? qualifier + " · " : "") + title + " · ";
     if (q && q > item.stockUnits) {
       text += stock + " No hay " + q + " disponibles por ahora.";
       complete = false;
@@ -152,16 +167,7 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
     ) {
       text += priceForQuantity(item, 1).terms;
     }
-    if (line.fullDetails) {
-      const description = verifiedDetails(item).filter(
-        (v) => !words(item.name).includes(words(v)) && !words(v).includes(words(getPublicProductName(item.name))),
-      );
-      text +=
-        "\n" +
-        (description.length
-          ? description.join("\n")
-          : "La ficha solo indica los datos del nombre. Para ampliar las especificaciones necesito verificarlas con la tienda.");
-    }
+    if (line.fullDetails) text += "\n" + factSheet(item);
     for (const spec of line.details) {
       const detail = detailById(item, spec.id);
       text += "\n" + (detail || "Pendiente de verificar en la ficha: " + spec.label + ".");
@@ -204,9 +210,12 @@ export async function exactTitle(query: string, load = identities, refresh = cur
 }
 
 export async function prepareBundle(context: Context, policy: Policy, deps: Services, lookup: Source, media?: Evidence) {
-  const plan = requests(context, policy);
+  const sources = deps.guidance ?? (deps.findFacts === reviewFacts ? guidanceSources : undefined);
+  const base = requests(context, policy);
+  const plan = sources && media?.medium !== "image" ? guidancePlan(base, context, policy) : base;
   if (!plan) return;
   const { topics: requested, lines, details, quantityUnclear, other } = plan;
+  if (!requested.includes("catalog") && wantsCatalog(customerRequest(context, policy))) requested.push("catalog");
   const detailsFor = (code: string) => details.filter((d) => !d.code || d.code === code.toUpperCase());
   // Bound work per message. An oversized request goes to the adviser in full.
   if (lines.length > 12 || details.length * lines.length > 12) return review;
@@ -218,7 +227,38 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
   const labels: string[] = [];
   const unresolved = new Set<number>();
   const choices = new Set<number>();
+  let guidedGift = false;
   for (const [index, line] of lines.entries()) {
+    const advice =
+      sources && media?.medium !== "image" ? await guide(line, plan, context, policy, sources).catch(() => undefined) : undefined;
+    if (advice) {
+      bundle.complete = false;
+      bundle.expires = Date.now() + 60_000;
+      choices.add(index);
+      if (requested.includes("gift")) guidedGift = true;
+      if (advice.notice) answers.add(advice.notice);
+      labels.push("Verificación de catálogo");
+      for (const item of advice.cards) {
+        if (cards.some((c) => c.id === item.id)) return review;
+        const references = await Promise.all(
+          detailsFor(item.code).map(async (d) => ({
+            label: "característica solicitada",
+            id: await pickDetail(d.question, context.recentMessages, item, fetch),
+          })),
+        );
+        cards.push(item);
+        labels.push(item.code);
+        bundle.lines.push({
+          code: item.code,
+          quantity: quantityUnclear ? undefined : line.quantity,
+          option: true,
+          alternative: advice.alternative,
+          ceiling: advice.ceiling,
+          details: references,
+        });
+      }
+      continue;
+    }
     const facts = await (line.fullDetails ? exactTitle(line.query) : lookup(line.query, line.code)).catch(
       (): ShopAssistantReply => ({ text: "Sin ficha verificada" }),
     );
@@ -266,7 +306,9 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
       }
       if (line.fullDetails)
         needsReview.add(
-          "No pude verificar la ficha exacta de ese modelo. ¿Puedes compartir el código de la tienda o una foto de la etiqueta?",
+          "No encontré una ficha verificada" +
+            (line.query.match(/\b[a-z]{1,6}-\d{2,6}\b/i) ? " para " + line.query.match(/\b[a-z]{1,6}-\d{2,6}\b/i)?.[0] : "") +
+            ". ¿Puedes compartir el código de la tienda o una foto de la etiqueta con la marca y el modelo?",
         );
       else if (facts.meta?.intent === "product-unavailable")
         needsReview.add("No tengo disponibilidad confirmada " + label + ".");
@@ -322,6 +364,7 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
     labels.push(card.code);
     bundle.lines.push(quote);
   }
+  if (guidedGift) requested.splice(requested.indexOf("gift"), 1);
   const replies = await Promise.all(requested.map((topic) => serviceText(topic, deps, policy)));
   for (const [i, topic] of requested.entries()) {
     if (!replies[i]?.trim()) return review;
@@ -332,7 +375,7 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
     labels.push(topics[topic]);
   }
   if (quantityUnclear) needsReview.add("¿Qué cantidad exacta deseas cotizar?");
-  if (choices.size && !requested.includes("purchase")) answers.add("¿Qué modelo te interesa?");
+  if (choices.size && !bundle.expires && !requested.includes("purchase")) answers.add("¿Qué modelo te interesa?");
   if (other) needsReview.add("Necesito revisar la consulta adicional con una asesora.");
   if (needsReview.size) labels.push("Aclaración pendiente");
   bundle.notices = [...answers, ...needsReview];

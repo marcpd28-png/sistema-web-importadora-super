@@ -127,8 +127,8 @@ test("el menú entrega enlaces reales y no cambia la selección del cliente", as
   await c.send("parlantes");
   await c.send("el segundo");
   const catalog = await c.send(webPrompts[0]);
-  assert.equal(catalog.quickActions?.[0].href, "https://tiendavirtualsuper.com/?view=all#catalogo");
-  assert.equal(catalog.quickActions?.[1].href, "https://catalogos.tiendasuperperu.com/");
+  assert.equal(catalog.quickActions?.[0].href, "https://tiendavirtualsuper.com/catalogo");
+  assert.match(catalog.text, /Generar mi pedido.*Enviar pedido/);
   const shipping = await c.send(webPrompts[1]);
   assert.match(shipping.text, /delivery en Lima y envíos a todo el Perú/);
   assert.match(shipping.quickActions?.[0].href ?? "", /^https:\/\/m\.me\//);

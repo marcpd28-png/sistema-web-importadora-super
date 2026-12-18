@@ -74,7 +74,7 @@ function Rules({ channel, p, update }: {
       </div>
       <p>{p.matchPhoto && p.allProductPhotos && "El máximo se aplica a las sugerencias alternativas. "}Las fotos de referencia son solo para consulta del asesor en «Por qué se sugiere».</p>
       <label>Si piden un catálogo<select value={p.catalog} onChange={e => update({ catalog: e.target.value as Policy["catalog"] })}>
-        <option value="ask">Preguntar la categoría si falta</option>
+        <option value="ask">Catálogo con instrucciones de pedido</option>
         <option value="portal">Incluir el enlace oficial en el borrador</option>
         <option value="advisor">Dejar la selección al asesor</option>
       </select></label>

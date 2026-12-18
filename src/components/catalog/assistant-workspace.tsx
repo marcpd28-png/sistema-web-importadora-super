@@ -620,12 +620,12 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
         <label className={styles.note}>Nota para el pedido
           <textarea value={note} onChange={event => setNote(event.target.value)} placeholder="Ej.: entregar por la tarde" maxLength={300} rows={2} />
         </label>
-        <small>Un asesor confirmará el stock y la entrega. No se realizará ningún cobro.</small>
+        <small>Al enviar el pedido, un asesor te atenderá en este chat para confirmar el stock y la entrega. No se realizará ningún cobro.</small>
         <div className={styles.checkout}>
           {orderError && <p role="alert" className={styles.orderError}>{orderError}</p>}
           <div className={styles.total}>Total estimado <strong>{grandTotal}</strong></div>
           <button type="button" className={styles.share} disabled={busy} onClick={() => void sendOrder()}>
-            <SendHorizontal size={19} /> {sendingOrder ? "Enviando pedido…" : "Enviar pedido por el chat"}
+            <SendHorizontal size={19} /> {sendingOrder ? "Enviando pedido…" : "Enviar pedido"}
           </button>
         </div>
       </fieldset>}

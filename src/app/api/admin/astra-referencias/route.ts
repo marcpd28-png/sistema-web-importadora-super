@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { offerSchema, publicationId } from "@/lib/astra-publication";
 import { tiktokSources, visualSources } from "@/lib/astra-video-sources";
 import { getMessagingOwnerSession } from "@/lib/auth";
 import { photoDelivery } from "@/lib/astra-photo-delivery";
@@ -20,6 +21,7 @@ const input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("list"), filter: z.string().trim().max(64), page: z.number().int().min(0).max(999) }),
   z.object({ action: z.literal("lookup"), code: sku }),
   z.object({ action: z.literal("attach"), image, code: sku, id: z.string().min(1).max(128),
+    sourceUrl: z.string().max(512).refine(s=>!!publicationId(s)).optional(), offer: offerSchema.optional(),
     origin: z.enum(visualSources), terms: z.array(z.string().trim().min(2).max(80)).max(6), verified: z.literal(true) }),
   z.object({ action: z.literal("detach"), file: z.string().max(160), reviewedAt: z.string().max(64) }),
   z.object({ action: z.literal("test"), image, question: z.string().max(600).default(""), channel: z.enum(["WHATSAPP", "MESSENGER"]) }),
@@ -80,7 +82,8 @@ export async function POST(request: Request) {
     if (data.action === "lookup") return json({ product: { ...product, localImageUrl:
       product.localImageUrl?.startsWith("/uploads/products/") ? product.localImageUrl : null } });
     if (product.id !== data.id || product.code !== data.code) return json({ error: "La ficha cambió. Búscala de nuevo." }, 409);
-    await addVisualReference(bytes(data.image), product, data.origin, data.terms);
+    if (data.offer && !data.sourceUrl) return json({ error: "Indica el enlace de la promoción." }, 400);
+    await addVisualReference(bytes(data.image), product, data.origin, data.terms, {sourceUrl:data.sourceUrl,offer:data.offer});
     return json({ ok: true });
   } catch (e) {
     if (e instanceof ReferenceError) return json({ error: e.message }, 409);

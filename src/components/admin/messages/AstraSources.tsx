@@ -44,7 +44,7 @@ export function AstraSources({ channel, config: p, source: a }: {
       </>}
     </details>
     <details><summary>Catálogos y flujo anterior</summary>
-      <p>Se reconocen «catálogo», abreviaturas y variantes de escritura. Puedes preguntar la categoría, incluir el <a target="_blank" rel="noreferrer" href="https://catalogos.tiendasuperperu.com/">portal oficial</a> o dejar la selección al asesor. Solo el modo de portal añade el enlace oficial automáticamente al borrador.</p>
+      <p>Al solicitar el <a target="_blank" rel="noreferrer" href="https://tiendavirtualsuper.com/catalogo">catálogo</a>, Astra incluye el enlace y explica cómo generar y enviar un pedido al asesor del chat web. También puedes reservar esta consulta al asesor.</p>
       <p>El flujo anterior usaba búsquedas de la tienda, el portal por categorías o un PDF creado al pedirlo o confirmarlo. Seleccionaba productos visibles con stock y precio, agrupaba por familia y obtenía imágenes de archivos locales, medios del producto y origen del ERP. El PDF podía abarcar todas las coincidencias y dividirse en partes de 5 MB para Messenger.</p>
       <p>El ajuste anterior de {a.legacyCards} tarjetas es distinto del límite histórico de 3 fotos individuales por respuesta de Messenger. Ese envío está desactivado. Los PDF y botones del antiguo simulador no se adjuntan al texto de la bandeja.</p>
     </details>

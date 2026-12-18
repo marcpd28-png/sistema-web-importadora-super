@@ -235,8 +235,8 @@ test("envía el enlace de la tienda ante solicitudes de catálogo y sus variante
     assert.equal(isCatalogLinkRequest(message), true, message);
 
     const reply = await answerSuperBot({ message });
-    assert.match(reply.text, /https:\/\/catalogos\.tiendasuperperu\.com\//);
-    assert.equal(reply.quickActions?.[0]?.href, "https://catalogos.tiendasuperperu.com/");
+    assert.match(reply.text, /https:\/\/tiendavirtualsuper\.com\/catalogo/);
+    assert.equal(reply.quickActions?.[0]?.href, "https://tiendavirtualsuper.com/catalogo");
     assert.equal(reply.meta?.intent, "catalog-link");
   }
 });

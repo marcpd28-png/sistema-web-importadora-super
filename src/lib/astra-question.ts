@@ -42,7 +42,7 @@ const key = (line: string) => createHash("sha256").update(line).digest("hex").sl
 
 export function verifiedDetails(card: ShopAssistantProductCard) {
   const attrs = (card.specifications ?? []).map(s => s.name + " · " + s.value);
-  const raw = [...attrs, card.technicalSpecs || "", card.description || ""];
+  const raw = [...attrs, card.technicalSpecs || "", card.published || "", card.description || ""];
   const lines = raw.flatMap(part => part.split(/\r?\n|[;•]|(?<=[.!?])\s+/))
     .map(v => v.replace(/\*\*/g, "").replace(/^\s*[-#]+\s*/, "").trim())
     .filter(v => v.length >= 4 && v.length <= 124 && !/[@<>$]|https?:|www\.|s\s*\/|\b\d{7,}\b/i.test(v) &&

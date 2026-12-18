@@ -8,7 +8,7 @@ import { confirmedCorrectionCode, messengerDecision } from "./bot-corrections/se
 import { PET_QUESTION } from "./bot-corrections/messenger-pet";
 import { getCatalogRequestScope } from "./catalog-intent";
 import type { ShopAssistantReply } from "./shop-assistant-types";
-import { catalogPortalUrl } from "./web-assistant-shortcuts";
+import { catalogInstructions } from "./web-assistant-shortcuts";
 import { reviewFacts } from "./super-bot";
 import { composeLiveSuperBotReply, type SuperBotLiveRecentMessage } from "./super-bot-live-ai";
 import { liveSuperBotModel } from "./super-bot-model";
@@ -17,12 +17,13 @@ export type Context = {
   channel: AstraChannel;
   message: string;
   pending?: string[];
+  publications?: string[];
   recentMessages: SuperBotLiveRecentMessage[];
   productContextCode?: string;
   contextCategorySlug?: string;
 };
 type Decision = { facts: ShopAssistantReply; reason: string; fixed?: boolean; selected?: boolean };
-export type Services = { findFacts: typeof reviewFacts; compose: typeof composeLiveSuperBotReply };
+export type Services = { findFacts: typeof reviewFacts; compose: typeof composeLiveSuperBotReply; guidance?: import("./astra-guidance").GuidanceSources };
 export const protectedTurn = (text: string) => text.startsWith("el cliente compartio ") ||
   /\b(pague|pago|pagos|pedido|pedidos|comprobante|voucher|transferi|deposito|devolucion|reembolso|reclamo|anulacion|cancelar|cancelacion|estafa)\b/.test(text);
 
@@ -82,10 +83,9 @@ export async function decide(context: Context, config: Policy, find: Services["f
     }
     const scope = getCatalogRequestScope(message);
     if (scope !== null && !/\b(no|sin)\b.*\bcat[a-z]*\b/.test(normalized)) {
-      if (config.catalog === "portal") return template("Puedes ver nuestros catálogos por categoría aquí " + catalogPortalUrl, "Portal oficial de catálogos");
       if (config.catalog === "advisor") return template("Permíteme revisar qué catálogo corresponde a tu consulta.", "Catálogo a cargo del asesor");
-      if (!scope || /^(de|general|completo|por favor|gracias|porfa|de productos)$/.test(scope)) {
-        return { facts: { text: "¿De qué tipo de productos te gustaría ver el catálogo?" }, reason: "Catálogo sin categoría" };
+      if (!scope || /^(de|general|virtual|completo|por favor|gracias|porfa|de productos)$/.test(scope)) {
+        return template(catalogInstructions, "Catálogo y pedido por el chat");
       }
     }
     const companion = await companionAnswer(message, config);

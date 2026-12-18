@@ -1,0 +1,356 @@
+import type { Context } from "./astra-decision";
+import { words, type Policy } from "./astra-policy";
+import type { Requests } from "./astra-requests";
+import { getCatalogRequestScope } from "./catalog-intent";
+import { currentOptions, identities } from "./astra-catalog-retrieval";
+import { isAdultAssistantProduct } from "./shop-assistant";
+import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
+import { prisma } from "./prisma";
+import { listVisualReferences } from "./product-ad-references";
+import { matchPublication, offerNotice } from "./astra-publication";
+
+type Row = Awaited<ReturnType<typeof identities>>[number];
+type Line = Requests["lines"][number];
+type Advice = { cards: Card[]; notice: string; alternative?: boolean; ceiling?: number; exact?: boolean };
+const robots = /\brobots? (?:con )?(?:ia|inteligencia artificial|inteligentes?)\b/;
+const agricultural = /\b(?:dron|drone|drones) (?:para |de )?(?:fumiga|agricol)/;
+const vehicle = /\b(?:vehiculo|coche|auto|carro|automovil)s?\b/;
+const charger = /\bcargador(?:es)?\b.*\b(\d{1,2}) *en *1\b/;
+const pack =
+  /\b(?:caja|empaque|envoltura) (?:de color |color )?(?:verde|azul|roj[ao]|negr[ao]|blanc[ao]|amarill[ao]|morad[ao]|rosad[oa])\b/;
+const screen = /\b(?:promovieron|publicacion|anunciaron|anuncio|publicidad|promocion|oferta)\b/;
+const television = /\b(?:tv|televisor(?:es)?) (?:de )?(\d{2,3})(?: o (\d{2,3}))? pulgadas\b/;
+const amount = /\b(?:s |hasta |con |presupuesto (?:de )?)?(\d{2,6}) soles\b/;
+const sensitive =
+  /\b(?:devolucion|falla|reembolso|cambio|pague|voucher|comprobante|pagos?|cancelar|pedido|reclamo|no funciona|asesora?)\b/;
+const available = (r: Row) => r.isVisible && r.stockUnits > 0 && Number(r.unitPrice) > 1;
+const clean = (r: Row) =>
+  !isAdultAssistantProduct(r) &&
+  !/\b(bienestar intimo|adultos)\b/.test(words(r.category || "")) &&
+  !/https?:|www\.|[@<>\r\n]/i.test(r.name + r.code) &&
+  /^[\w()-]+$/.test(r.code);
+const order = (a: Row, b: Row) => Number(a.unitPrice) - Number(b.unitPrice);
+const modelKey = (s: string) => words(s).replace(/ /g, "");
+
+async function alternateRows(code: string, rows: Row[]) {
+  const exact = rows.filter((r) => r.code.toUpperCase() === code.toUpperCase());
+  if (exact.length) return exact;
+  // Match complete values. AB-02 cannot match AB-021 or the description of an accessory.
+  const key = modelKey(code);
+  const spellings = [...new Set([code, key, code.replace(/[-_]/g, " "), code.replace(/([a-z])(\d)/i, "$1-$2")])];
+  const sources = await prisma.product.findMany({
+    where: {
+      OR: [
+        {
+          specifications: {
+            some: {
+              name: { in: ["modelo", "model", "referencia", "código de modelo", "sku"], mode: "insensitive" },
+              value: { in: spellings, mode: "insensitive" },
+            },
+          },
+        },
+        { variants: { some: { sku: { in: spellings, mode: "insensitive" }, isAvailable: true } } },
+      ],
+    },
+    select: { id: true },
+    take: 10,
+  });
+  return rows.filter(
+    (r) =>
+      modelKey(r.externalCode || "") === key ||
+      sources.some((v) => v.id === r.id) ||
+      (r.name.match(/\b[a-z]{1,6}[-_]?\d{2,6}[a-z]?(?:-[a-z0-9]+)*\b/gi) ?? []).some((t) => modelKey(t) === key),
+  );
+}
+export const guidanceSources = { identities, refresh: currentOptions, alternateRows, refs: listVisualReferences };
+export type GuidanceSources = typeof guidanceSources;
+
+export function customerRequest(ctx: Context, p: Policy) {
+  const messages = [...(p.history ? (ctx.pending ?? []) : []), ctx.message];
+  const start = messages.findLastIndex((t) => /\b(?:olvida|cambiando de tema|otra cosa|ya no quiero)\b/.test(words(t)));
+  return messages.slice(Math.max(0, start)).join(" ");
+}
+
+export function wantsCatalog(message: string) {
+  const s = words(message);
+  return (
+    getCatalogRequestScope(s) !== null &&
+    !/\b(?:sin|no)\b.*\bcat\w*\b|\b(?:ya (?:vi|tengo)|en el|del|segun el) catalogo\b/.test(s)
+  );
+}
+
+export function guidancePlan(plan: Requests | undefined, context: Context, p: Policy) {
+  const raw = customerRequest(context, p);
+  const s = words(raw);
+  if (sensitive.test(s) || p.rules.some((r) => (" " + s + " ").includes(" " + words(r.phrase) + " "))) return plan;
+  const gift = plan?.topics.includes("gift");
+  const single =
+    robots.test(s) ||
+    agricultural.test(s) ||
+    (vehicle.test(s) && /aspiradora/.test(s)) ||
+    charger.test(s) ||
+    (television.test(s) && amount.test(s)) ||
+    pack.test(s) ||
+    (screen.test(s) && /\btablet?\b/.test(s) && /\bpulgadas\b/.test(s)) ||
+    !!context.publications?.length;
+  const onlyCode = /^(?:(?:precio|stock|del|de|modelo|codigo|tienes|hay|tienen) )*[a-z]{1,6}[-_]\d{2,6}[a-z]?\??$/i.exec(
+    raw.trim(),
+  );
+  if (!single && !gift && !onlyCode) return plan;
+  const next = plan ?? {
+    lines: [],
+    topics: [],
+    details: [],
+    bulk: /\b(?:por|x|al) mayor\b/.test(s),
+    quantityUnclear: false,
+    summary: false,
+    shippingTime: false,
+    shippingCost: false,
+    other: false,
+  };
+  if (onlyCode && !next.lines.length) {
+    const code = onlyCode[0].replace(/\?$/, "").split(" ").at(-1)!.toUpperCase();
+    next.lines.push({ query: code, code });
+  }
+  if ((gift || single) && !next.lines.length) next.lines.push({ query: raw });
+  return next;
+}
+
+export async function guide(
+  line: Line,
+  plan: Requests,
+  context: Context,
+  p: Policy,
+  source: GuidanceSources,
+): Promise<Advice | undefined> {
+  const raw = customerRequest(context, p),
+    all = words(raw);
+  if (sensitive.test(all) || p.rules.some((r) => (" " + all + " ").includes(" " + words(r.phrase) + " "))) return;
+  const solo = plan.lines.length === 1;
+  const q = words(line.query),
+    s = solo ? all : q;
+  const gift = solo && plan.topics.includes("gift");
+  const robot = robots.test(s),
+    drone = agricultural.test(s);
+  const vacuum = vehicle.test(s) && /\baspiradoras?\b/.test(s);
+  const ports = charger.exec(s)?.[1],
+    box = pack.test(s);
+  const adSize =
+    screen.test(s) && /\btablet?\b/.test(s) && /\b(?:tv|computadora|interactiva?)\b/.test(s)
+      ? /\b(\d{2,3}) pulgadas\b/.exec(s)?.[1]
+      : undefined;
+  const sizes = television.exec(s)?.slice(1).filter(Boolean).map(Number);
+  const max = Number(amount.exec(s)?.[1]);
+  const ids = solo ? (context.publications ?? []) : [];
+  const code =
+    line.code ?? (line.fullDetails ? line.query.match(/\b[a-z]{1,6}-\d{2,6}[a-z]?\b/i)?.[0]?.toUpperCase() : undefined);
+  if (!(code || ids.length || gift || robot || drone || vacuum || ports || box || adSize || (sizes && max))) return;
+  const rows = await source.identities();
+  const matches = (re: RegExp) => rows.filter((r) => clean(r) && re.test(words(r.name)));
+  const eligible = (items: Row[]) =>
+    items.filter((r) => clean(r) && available(r) && (!line.quantity || r.stockUnits >= line.quantity)).sort(order);
+  const cards = async (items: Row[]) => {
+    const picked = items.slice(0, Math.min(3, p.products));
+    return (await source.refresh(picked)).filter(
+      (c) =>
+        picked.some(
+          (r) => c.id === r.id && c.name === r.name && c.code === r.code && Number(r.unitPrice) === c.unitPriceValue,
+        ) &&
+        c.stockUnits > 0 &&
+        c.unitPriceValue > 1,
+    );
+  };
+  const only = (notice: string): Advice => ({ cards: [], notice });
+  if (!code && (ids.length || box)) {
+    const hit = matchPublication(await source.refs(), ids, raw);
+    if (hit) {
+      const row = rows.find((r) => r.code === hit.code && (!hit.productId || r.id === hit.productId));
+      if (row && clean(row)) {
+        const live = await cards(eligible([row]));
+        if (!live.length)
+          return only(
+            "Identifiqué la referencia, pero no está disponible para cotizar" + (plan.bulk ? " por mayor" : "") + ".",
+          );
+        return {
+          cards: live,
+          exact: true,
+          notice: ids.length ? offerNotice(hit.offer) : "La descripción coincide con una referencia de empaque verificada.",
+        };
+      }
+    }
+    if (box)
+      return only(
+        "El color de la caja no identifica el modelo. Para confirmar el precio, ¿me envías una foto de la etiqueta o el código" +
+          (/\bconsola\b/.test(s) ? " y la memoria en GB de la consola" : "") +
+          "?",
+      );
+    if (!ports && !adSize)
+      return only(
+        "No pude vincular esa publicación con un modelo único. Para cotizar" +
+          (plan.bulk ? " por mayor" : "") +
+          ", envíame una captura con la etiqueta o el código del producto.",
+      );
+  }
+  if (code) {
+    if (rows.some((r) => r.code.toUpperCase() === code.toUpperCase() && available(r))) return;
+    const records = await source.alternateRows(code, rows);
+    if (records.length !== 1)
+      return records.length > 1
+        ? only("Hay varias referencias para " + code + ". ¿Qué marca y versión indica la etiqueta?")
+        : undefined;
+    const r = records[0];
+    if (!clean(r)) return;
+    if (line.fullDetails && words(r.name).includes(q) && available(r)) return;
+    if (available(r)) {
+      if (r.code.toUpperCase() === code.toUpperCase() || line.fullDetails) return;
+      const live = await cards([r]);
+      return live.length
+        ? { cards: live, exact: true, notice: "La referencia " + code + " corresponde al código " + r.code + "." }
+        : undefined;
+    }
+    const notice =
+      "El modelo " +
+      code +
+      " no está disponible para cotizar" +
+      (line.quantity ? " " + line.quantity + " unidades" : "") +
+      ".";
+    // Require the same product family and a shared purpose for substitutes.
+    const family = [
+      /\baire acondicionado\b/,
+      /\baspiradora\b/,
+      /\btelevisor\b/,
+      /\bparlante\b/,
+      /\bventilador\b/,
+      /\bpower bank\b/,
+    ].find((re) => re.test(words(r.name)));
+    if (!family || line.fullDetails || plan.details.length) return only(notice);
+    const alternatives = await cards(
+      eligible(
+        matches(family).filter(
+          (x) =>
+            x.category === r.category &&
+            x.id !== r.id &&
+            !/\b(?:repuesto|soporte|funda|cable|adaptador)\b/.test(words(x.name)),
+        ),
+      ).slice(0, 2),
+    );
+    return {
+      cards: alternatives,
+      alternative: true,
+      notice: notice + (alternatives.length ? " Son modelos distintos. Las funciones pueden variar." : ""),
+    };
+  }
+  if (plan.details.length) return;
+  if (sizes && max) {
+    const tv = eligible(
+      matches(/\b(?:tv|televisor)\b/).filter(
+        (r) =>
+          /televisor/.test(words(r.category || "")) &&
+          !/\b(?:box|rack|control|stick|soporte|adaptador|cable)\b/.test(words(r.name)),
+      ),
+    );
+    const size = (r: Row) => Number(/\b([1-9]\d{1,2})(?:inch|pulgadas)?\b/.exec(words(r.name))?.[1]);
+    const same = tv.filter((r) => sizes.includes(size(r)));
+    const exact = same.filter((r) => Number(r.unitPrice) <= max);
+    const lower = tv
+      .filter((r) => size(r) > 0 && size(r) < Math.min(...sizes) && Number(r.unitPrice) <= max)
+      .sort((a, b) => size(b) - size(a));
+    const picks = await cards(exact.length ? exact : [...lower.slice(0, 1), ...same.slice(0, 1)]);
+    return {
+      cards: picks,
+      ceiling: max,
+      alternative: !exact.length,
+      notice: exact.length
+        ? "Coinciden con las pulgadas y el presupuesto."
+        : "No encontré un televisor de " + sizes.join(" o ") + " pulgadas por hasta S/ " + max + ".",
+    };
+  }
+  if (adSize) {
+    const screens = eligible(matches(/\bpantalla interactiv[oa]\b/));
+    const full = screens.filter((r) => new RegExp("\\b" + adSize + '\\s*(?:["”]|pulgadas|inch)', "i").test(r.name));
+    const other = screens.filter((r) => /\d+\s*(?:"|”|pulgadas|inch)/i.test(r.name));
+    const sizesSeen = new Set<string>();
+    const distinct = other.filter((r) => {
+      const key = /(\d+)\s*(?:"|”|pulgadas|inch)/i.exec(r.name)?.[1];
+      if (!key || sizesSeen.has(key)) return false;
+      sizesSeen.add(key);
+      return true;
+    });
+    const picks = await cards(full.length ? full : distinct.slice(0, 2));
+    return {
+      cards: picks,
+      alternative: true,
+      notice:
+        "No pude confirmar la promoción de " +
+        adSize +
+        " pulgadas" +
+        (!full.length ? " ni disponibilidad en esa medida" : "") +
+        ". ¿Me compartes el enlace o una captura del anuncio para comprobar el modelo?",
+    };
+  }
+  if (drone) {
+    const picks = await cards(eligible(matches(/\b(?:drones?|dron)\b.*\b(?:agricola|fumiga\w*)\b/)));
+    return {
+      cards: picks,
+      notice: picks.length
+        ? "Revisa el uso indicado en cada ficha."
+        : "No encontré drones con uso para fumigación confirmado y disponibles en el catálogo.",
+    };
+  }
+  if (vacuum) {
+    const autos = eligible(
+      matches(/\baspiradoras?\b/).filter((r) => vehicle.test(words([r.name, r.technicalSpecs, r.description].join(" ")))),
+    );
+    const picks = await cards(autos);
+    return {
+      cards: picks,
+      notice: picks.length
+        ? "Modelos para vehículo."
+        : "No tengo " +
+          (line.quantity ? line.quantity + " unidades" : "stock") +
+          " de mini aspiradoras con uso para auto confirmado. No puedo cotizar" +
+          (line.quantity === 12 ? " esa docena" : " ese modelo") +
+          " por ahora.",
+    };
+  }
+  if (ports) {
+    const variants = matches(/\bcargador(?:es)?\b/).filter((r) => charger.exec(words(r.name))?.[1] === ports);
+    const picks = await cards(eligible(variants));
+    const types = [
+      ...new Set(
+        variants.flatMap((r) =>
+          vehicle.test(words(r.name)) ? ["para auto"] : /inalambric/.test(words(r.name)) ? ["inalámbrico"] : [],
+        ),
+      ),
+    ];
+    return {
+      cards: picks,
+      alternative: true,
+      notice:
+        (picks.length
+          ? "No pude verificar cuál es el del anuncio."
+          : "No tengo un cargador " + ports + " en 1 disponible para cotizar" + (plan.bulk ? " por mayor" : "") + ".") +
+        (types.length > 1
+          ? " ¿El del anuncio es " + types.join(" o ") + "?"
+          : " ¿Me compartes el enlace o una captura del anuncio?"),
+    };
+  }
+  if (robot || gift) {
+    const candidates = robot
+      ? matches(/\brobot inteligente\b/).filter((r) => /robots? de compania/.test(words(r.category || "")))
+      : matches(/\b(?:ninos?|ninas?|infantil(?:es)?)\b/).filter((r) =>
+          /\b(?:camara|smart ?watch|reloj|tablet|auricular|juego educativo|robot|audifono)\b/.test(words(r.name)),
+        );
+    const picks = await cards(eligible(candidates).filter((r) => !max || Number(r.unitPrice) <= max));
+    if (!picks.length) return;
+    return {
+      cards: picks,
+      ceiling: max || undefined,
+      notice: robot
+        ? "Son robots de compañía. La ficha no confirma todas las funciones de IA. ¿Qué función te interesa?"
+        : "Son opciones infantiles. Para afinar la recomendación, ¿qué edad tiene" +
+          (max ? "" : " y qué presupuesto tienes") +
+          "?",
+    };
+  }
+}

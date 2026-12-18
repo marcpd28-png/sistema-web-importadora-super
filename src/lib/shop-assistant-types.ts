@@ -50,6 +50,8 @@ export type ShopAssistantProductCard = {
   outboundImageUrl?: string | null;
   imageAlt: string | null;
   technicalSpecs?: string | null;
+  published?: string | null;
+  manual?: string;
   specifications?: Array<{ name: string; value: string }>;
   boxPrice?: string | null;
   boxPriceValue?: number | null;

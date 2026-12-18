@@ -34,7 +34,7 @@ import {
 import { PUBLIC_MESSENGER_URL } from "./utils";
 import type { FanReply } from "./bot-corrections/messenger-fan";
 import { DEFAULT_STORE_HOURS, isStoreHoursQuestion, storeHoursAnswer } from "./store-hours";
-import { catalogPortalUrl as CATALOG_PORTAL_URL } from "./web-assistant-shortcuts";
+import { catalogInstructions, catalogPortalUrl as CATALOG_PORTAL_URL } from "./web-assistant-shortcuts";
 
 export type SuperBotInput = {
   /** Set only by the authenticated adapter after checking the active rule. */
@@ -66,9 +66,7 @@ const MAX_CATALOG_REFERENCE_PRODUCTS = 3;
 function initialWelcomeText(hours: string) {
   return `👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER.
 
-📚 CATÁLOGOS POR MAYOR Y UNIDAD
-Descarga nuestros 14 catálogos PDF:
-👉 Haz clic aquí: ${CATALOG_PORTAL_URL}
+${catalogInstructions}
 
 👩‍💼 ATENCIÓN PERSONALIZADA
 📦 Kimberlin — Mayor y cajón: 960 890 271
@@ -105,7 +103,7 @@ type SuperBotDependencies = {
 
 function catalogLinkReply(): ShopAssistantReply {
   return {
-    text: `📚 Todos nuestros catálogos actualizados están aquí:\n👉 ${CATALOG_PORTAL_URL}`,
+    text: catalogInstructions,
     quickActions: [
       { label: "📚 Ver catálogos", href: CATALOG_PORTAL_URL, accent: true },
     ],

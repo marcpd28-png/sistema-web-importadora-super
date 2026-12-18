@@ -1,3 +1,4 @@
+import { publishedFields, productSources } from "./astra-fact-sheet";
 import { z } from "zod";
 import { catalogPhotoUrls } from "./telegram-product-image";
 import { prisma } from "./prisma";
@@ -155,14 +156,14 @@ export async function currentOptions(records: { id?: string; code: string; name:
   if (!ids.length || ids.length !== records.length || new Set(ids).size !== ids.length) return [];
   const [items, settings] = await Promise.all([
     prisma.product.findMany({ where: { id: { in: ids }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
-      select: { ...ASSISTANT_PRODUCT_SELECT, media: { ...ASSISTANT_PRODUCT_SELECT.media, take: undefined, where: { type: "IMAGE" } } } }),
+      select: { ...ASSISTANT_PRODUCT_SELECT, ...publishedFields, media: { ...ASSISTANT_PRODUCT_SELECT.media, take: undefined, where: { type: "IMAGE" } } } }),
     prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } }),
   ]);
   const byId = new Map(items.map(i => [i.id, catalogTitle(i)]));
   return records.flatMap(row => {
     const item = byId.get(row.id || "");
     return item && item.code === row.code && item.name === catalogTitle(row).name
-      ? [{ ...mapAssistantProduct(item, settings?.currencySymbol || "S/"), catalogPhotos: catalogPhotoUrls(item.code, item) }] : [];
+      ? [{ ...mapAssistantProduct(item, settings?.currencySymbol || "S/"), ...productSources(item), catalogPhotos: catalogPhotoUrls(item.code, item) }] : [];
   });
 }
 

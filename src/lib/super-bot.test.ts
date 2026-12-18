@@ -294,16 +294,11 @@ test("el catálogo general inicial entrega la bienvenida aprobada", async () => 
     const reply = await answer({ message, isFirstContact: true });
     assert.equal(reply.meta?.intent, "catalog-link", message);
     assert.match(reply.text, /^👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER\./, message);
-    assert.match(
-      reply.text,
-      /Descarga nuestros 14 catálogos PDF:\n👉 Haz clic aquí: https:\/\/catalogos\.tiendasuperperu\.com\/\n\n👩‍💼 ATENCIÓN PERSONALIZADA/,
-      message,
-    );
-    assert.match(reply.text, /Descarga nuestros 14 catálogos PDF/, message);
+    assert.match(reply.text, /Generar mi pedido.*Enviar pedido/, message);
     assert.match(reply.text, /Kimberlin — Mayor y cajón: 960 890 271/, message);
     assert.match(reply.text, /Dayana — Solo por unidad: 973735781/, message);
     assert.match(reply.text, /tiktok\.com\/@super_importaciones/, message);
-    assert.match(reply.text, /https:\/\/catalogos\.tiendasuperperu\.com\//, message);
+    assert.match(reply.text, /https:\/\/tiendavirtualsuper\.com\/catalogo/, message);
     assert.match(reply.text, /https:\/\/tiendavirtualsuper\.com\b/, message);
     assert.deepEqual(reply.quickActions?.map((action) => action.label), ["📚 Ver catálogos"], message);
     assert.equal(reply.videos, undefined, message);
