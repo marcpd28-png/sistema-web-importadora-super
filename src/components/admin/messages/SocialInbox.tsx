@@ -4,8 +4,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { TagButton, CoachButton } from "./InboxBotActions";
 import { messengerTurn, socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
-import { formatMessengerWait, mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "@/lib/inbox-history-client";
-import { ArrowLeft, Clock3, RefreshCw, MessageCircle, Reply } from "lucide-react";
+import { formatMessengerWait, isMessengerOverdue, mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "@/lib/inbox-history-client";
+import { ArrowLeft, CircleAlert, Clock3, RefreshCw, MessageCircle, Reply } from "lucide-react";
 import { DeliveryReceipt } from "./DeliveryReceipt";
 import { SocialImageAttachment } from "./SocialImageAttachment";
 import { ChatTimeline } from "./ChatTimeline";
@@ -31,6 +31,13 @@ type ConversationPage = Page<Conversation> & { replyCounts?: ReplyCounts };
 type InboxView = "inbox" | "pending" | "unanswered";
 
 const waitStart = new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Lima" });
+function ReplyBadge({ overdue }: { overdue: boolean }) {
+  const Icon = overdue ? CircleAlert : Reply;
+  return <span className={styles.needsReply} title={overdue ? "Más de 24 horas sin respuesta" : undefined}>
+    <Icon size={13} aria-hidden="true" />Por responder
+  </span>;
+}
+
 function WaitTime({ chat, now }: { chat: Conversation; now: number }) {
   const since = chat.pendingSince ?? chat.activityAt;
   if (!chat.needsReply || !since || !now) return null;
@@ -98,6 +105,7 @@ export function SocialInbox({
     };
   }, [channel]);
   const activeRow = selected && (conversations.find(row => row.id === selected.id) ?? selected);
+  const activeOverdue = activeRow ? isMessengerOverdue(activeRow, now) : false;
   const updatePreview = useCallback((id: string, messages: SocialMessage[]) => {
     if (channel !== "messenger") return;
     const { lastReplyAt, ...activity } = messengerTurn(messages);
@@ -565,34 +573,38 @@ export function SocialInbox({
           <span role="status" className={styles.orderNote}>{notice || (view === "unanswered" ? "Mayor tiempo de espera primero" : "")}</span>
         </div>}
         <div className="messages-list">
-          {loading ? <p className="messages-list-loader">Cargando…</p> : visibleConversations.length === 0 ? <p className="messages-list-hint">{view === "unanswered" ? "No hay conversaciones por responder." : view === "pending" ? "No hay conversaciones en atención." : canManageBot ? "No hay conversaciones para esta búsqueda." : "Los chats nuevos asignados aparecerán aquí."}</p> : visibleConversations.map(c => selecting ? <label className="conversation-item" key={c.id}>
-            <input type="checkbox" aria-label={`Seleccionar conversación con ${c.name}`} checked={checked.includes(c.id)}
-              disabled={transferring || (!checked.includes(c.id) && checked.length >= 60)}
-              onChange={e => setChecked(current => e.target.checked ? [...current, c.id] : current.filter(id => id !== c.id))} />
-            <span className="conversation-name">{c.name}</span>
-            <WaitTime chat={c} now={now} />
-          </label> : <button
-            key={c.id}
-            type="button"
-            disabled={sending || uploading || reactivatingBot}
-            aria-pressed={selected?.id === c.id}
-            onClick={() => void select(c)}
-            className={`conversation-item ${selected?.id === c.id ? "active" : ""} ${channel === "messenger" ? styles.messengerRow : ""}`}
-            data-needs-reply={c.needsReply || undefined}
-          >
-            <div className="conversation-avatar"><DynamicAvatar name={c.name} /></div>
-            <div className="conversation-info">
-              <div className="conversation-header">
-                <strong className="conversation-name" title={c.name}>{c.name}</strong>
-                {c.needsReply && <span className={styles.needsReply}><Reply size={13} aria-hidden="true" />Por responder</span>}
+          {loading ? <p className="messages-list-loader">Cargando…</p> : visibleConversations.length === 0 ? <p className="messages-list-hint">{view === "unanswered" ? "No hay conversaciones por responder." : view === "pending" ? "No hay conversaciones en atención." : canManageBot ? "No hay conversaciones para esta búsqueda." : "Los chats nuevos asignados aparecerán aquí."}</p> : visibleConversations.map(c => {
+            const overdue = isMessengerOverdue(c, now);
+            return selecting ? <label className="conversation-item" key={c.id} data-overdue={overdue || undefined}>
+              <input type="checkbox" aria-label={`Seleccionar conversación con ${c.name}`} checked={checked.includes(c.id)}
+                disabled={transferring || (!checked.includes(c.id) && checked.length >= 60)}
+                onChange={e => setChecked(current => e.target.checked ? [...current, c.id] : current.filter(id => id !== c.id))} />
+              <span className="conversation-name">{c.name}</span>
+              <WaitTime chat={c} now={now} />
+            </label> : <button
+              key={c.id}
+              type="button"
+              disabled={sending || uploading || reactivatingBot}
+              aria-pressed={selected?.id === c.id}
+              onClick={() => void select(c)}
+              className={`conversation-item ${selected?.id === c.id ? "active" : ""} ${channel === "messenger" ? styles.messengerRow : ""}`}
+              data-needs-reply={c.needsReply || undefined}
+              data-overdue={overdue || undefined}
+            >
+              <div className="conversation-avatar"><DynamicAvatar name={c.name} /></div>
+              <div className="conversation-info">
+                <div className="conversation-header">
+                  <strong className="conversation-name" title={c.name}>{c.name}</strong>
+                  {c.needsReply && <ReplyBadge overdue={overdue} />}
+                </div>
+                <div className="conversation-preview"><span className="conversation-last-msg">{c.preview}</span></div>
+                {channel === "messenger" ? <span className={styles.owner}>
+                  {c.assignedAdvisorName ? <strong className={styles.advisor}>{c.assignedAdvisorName}</strong> : "Messenger"}
+                  {c.needsReply ? <WaitTime chat={c} now={now} /> : <span>· Envío manual</span>}
+                </span> : <span className="conversation-owner">{c.botEnabled ? "Bot activo" : "Pendiente"}</span>}
               </div>
-              <div className="conversation-preview"><span className="conversation-last-msg">{c.preview}</span></div>
-              {channel === "messenger" ? <span className={styles.owner}>
-                {c.assignedAdvisorName ? <strong className={styles.advisor}>{c.assignedAdvisorName}</strong> : "Messenger"}
-                {c.needsReply ? <WaitTime chat={c} now={now} /> : <span>· Envío manual</span>}
-              </span> : <span className="conversation-owner">{c.botEnabled ? "Bot activo" : "Pendiente"}</span>}
-            </div>
-          </button>)}
+            </button>;
+          })}
           {cursor && <button className="messages-load-older" onClick={() => void loadMore()}>Ver más conversaciones</button>}
         </div>
       </aside>
@@ -606,12 +618,12 @@ export function SocialInbox({
             </button>
             <div className="chat-header-info">
               <div className="chat-header-avatar"><DynamicAvatar name={selected.name} /></div>
-              <div className={styles.chatIdentity}>
+              <div className={styles.chatIdentity} data-overdue={activeOverdue || undefined}>
                 <h3 className="chat-header-name">{selected.name}</h3>
                 <div className="chat-header-meta">
                   {channel === "messenger" ? <>
                     {activeRow?.assignedAdvisorName ? <strong className={styles.advisor}>{activeRow.assignedAdvisorName}</strong> : title}
-                    {activeRow?.needsReply ? <span className={styles.needsReply}>Por responder</span> : " · Envío manual"}
+                    {activeRow?.needsReply ? <ReplyBadge overdue={activeOverdue} /> : " · Envío manual"}
                     {activeRow?.needsReply && <WaitTime chat={activeRow} now={now} />}
                   </> : `${title} · ${selected.botEnabled ? "Super Bot activo" : "Atención humana"}`}
                 </div>

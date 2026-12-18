@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatMessengerWait, mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "./inbox-history-client";
+import { formatMessengerWait, isMessengerOverdue, mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "./inbox-history-client";
 import { createInboxSingleFlight } from "./inbox-single-flight";
 import { readInboxResponse } from "./inbox-response";
 import { hasContactDetails } from "./bot-studio/suggestions";
@@ -21,6 +21,18 @@ test("the wait starts at the first incoming message after the latest successful 
   assert.equal(messengerActivity(messages.reverse()).pendingSince, Date.parse(next.createdAt));
   assert.equal(messengerActivity([message, reply]).pendingSince, null);
   assert.equal(messengerActivity([message, reply, { ...next, createdAt: reply.createdAt }]).pendingSince, Date.parse(reply.createdAt));
+});
+
+test("only pending Messenger chats waiting strictly longer than 24 hours are overdue", () => {
+  const since = Date.parse(message.createdAt);
+  const threshold = since + 86_400_000;
+  const chat = { needsReply: true, pendingSince: since, activityAt: threshold - 60000 };
+  assert.equal(isMessengerOverdue(chat, threshold - 1), false);
+  assert.equal(isMessengerOverdue(chat, threshold), false);
+  assert.equal(isMessengerOverdue(chat, threshold + 1), true);
+  assert.equal(isMessengerOverdue({ ...chat, needsReply: false }, threshold + 1), false);
+  assert.equal(isMessengerOverdue({ needsReply: true, activityAt: since }, threshold + 1), true);
+  assert.equal(isMessengerOverdue({ needsReply: true }, threshold + 1), false);
 });
 
 test("wait labels include elapsed days and never show negative minutes", () => {
