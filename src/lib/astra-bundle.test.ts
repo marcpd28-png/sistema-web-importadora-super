@@ -273,6 +273,19 @@ test("channel referrals, a typo in a greeting and the price question are not sep
   assert.match((await draft("WHATSAPP", ["Hols", "Catálogo"])).text, /catálogo/);
 });
 
+test("ambiguous packaging and promotion references ask for the missing evidence before interpreting a category", async () => {
+  for (const channel of channels) {
+    const box = await draft(channel, ["Precio de la consola de caja azul"]);
+    assert.match(box.text, /precio.*etiqueta.*código/);
+    assert.equal(box.evidence.products.length, 0);
+    const promo = await draft(channel, ["Lo anunciaron a 999 soles, es de 42 pulgadas"]);
+    assert.match(promo.text, /disponibilidad.*42 pulgadas.*captura.*código/);
+    assert.doesNotMatch(promo.text, /999/);
+    const code = await draft(channel, ["Precio de 3 unidades del N299 de caja verde"]);
+    assert.match(code.text, /165\.00/);
+  }
+});
+
 test("summary requested after an adviser response re-reads both products without copying historical amounts", async () => {
   const recentMessages = [
     { role: "user" as const, text: "quiero 2 N299" },

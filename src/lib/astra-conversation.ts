@@ -24,7 +24,7 @@ export function unanswered(previous: Turn[], limit: number, latest: Turn) {
 }
 
 export function batchDigest(turns: Turn[]) {
-  return createHash("sha256").update("multi-v3:").update(JSON.stringify(turns.map(t =>
+  return createHash("sha256").update("multi-v4:").update(JSON.stringify(turns.map(t =>
     [t.id, turnDigest(t), t.productContextCode, t.contextCategorySlug]))).digest("hex");
 }
 

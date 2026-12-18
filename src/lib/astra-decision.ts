@@ -122,6 +122,25 @@ function backup(facts: ShopAssistantReply, p: Policy) {
     : "¿Me indicas el nombre o el código del producto que buscas?";
 }
 
+// A packaging colour or an advertised price cannot identify a catalog variant.
+// Ask for the missing identifier instead of inferring a SKU from a department.
+function referenceQuestion(context: Context, config: Policy, message: string) {
+  if (context.productContextCode || protectedTurn(message) ||
+      /\b(?:horario|envios?|direccion|ubicacion|asesor|garantia|reclamo|(?:sku|codigo|modelo) [a-z]{1,6} \d{2,6}[a-z]?|[a-z]{1,6}\d{2,6}[a-z]?)\b/.test(message) ||
+      config.rules.some(r=>(" "+message+" ").includes(" "+words(r.phrase)+" "))) return;
+  const formal = config.tone === "formal";
+  if (/\b(?:caja|empaque|envoltura) (?:de color |color )?(?:verde|azul|roj[ao]|negr[ao]|blanc[ao]|amarill[ao]|morad[ao]|rosad[oa])\b/.test(message) &&
+      /\b(?:precio|cuanto|costo)\b/.test(message)) {
+    return "Para verificar el precio necesito identificar el modelo. " +
+      (formal ? "¿Puede enviarme una foto de la etiqueta o el código de la caja?" : "¿Me envías una foto de la etiqueta o el código de la caja?");
+  }
+  const size = /\b([1-9]\d{0,2}) pulgadas\b/.exec(message);
+  if (size && /\b(?:anuncio|anunciaron|promocion|promovieron|publicaron|publicidad|ofertaron|publicacion)\b/.test(message)) {
+    return "Para comprobar el precio y la disponibilidad del modelo de " + size[1] + " pulgadas de la promoción, " +
+      (formal ? "¿puede compartir una captura del anuncio o el código del producto?" : "¿me compartes una captura del anuncio o el código del producto?");
+  }
+}
+
 export async function prepareDraft(context: Context, deps: Services, config: Policy, allowBackup = true) {
   const comment = words(context.message);
   if (!context.pending?.length && !/[?¿]/.test(context.message) &&
@@ -136,6 +155,10 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
     return result.facts;
   });
   if (bundle) return bundle;
+  const reference = referenceQuestion(context, config, comment);
+  if (reference) return { status: 200 as const, text: reference, evidence: {
+    products: [], reason: "Referencia por verificar", history: context.recentMessages.length, writer: "Aclaración de producto",
+  } satisfies Evidence };
   // Filter each requested display size separately. A cheaper different size
   // or an item outside the budget must not be presented as a match.
   const sizes = /\b(?:tv|televisor(?:es)?|monitor(?:es)?) (?:de )?(\d{2,3}) o (\d{2,3}) pulgadas\b/.exec(words(context.message));
@@ -154,9 +177,6 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
   const { facts, reason, fixed, selected } = await decide(context, config, deps.findFacts);
   if (facts.meta?.requiresAdvisor || !facts.text.trim()) {
     return { error: "Esta consulta requiere una respuesta personal.", status: 422 } as const;
-  }
-  if (!facts.products?.length && (!fixed || facts.meta?.intent?.includes("clarification")) && /\b(?:caja|empaque|envoltura) (?:de color |color )?(?:verde|azul|roj[ao]|negr[ao]|blanc[ao]|amarill[ao]|morad[ao]|rosad[oa])\b/.test(comment) && /\b(?:precio|cuanto|costo)\b/.test(comment)) {
-    return {status:200 as const,text:"Para darte el precio exacto necesito identificar el modelo. ¿Me envías una foto de la etiqueta o el código de la caja?",evidence:{products:[],reason:"Modelo por identificar",history:context.recentMessages.length,writer:"Aclaración de producto"} satisfies Evidence};
   }
   const evidenceBase: Evidence = { ...(facts.shopping ? { shopping: facts.shopping } : {}), reason, history: context.recentMessages.length, writer: "Ficha del catálogo", products: [] };
   if (selected) return quoteMatch(facts.products![0], { ...evidenceBase, selected }, config);
