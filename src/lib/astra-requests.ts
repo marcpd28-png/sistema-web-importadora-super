@@ -28,7 +28,7 @@ const reset =
   /\b(olvida(?:lo| lo anterior)?|otra cosa|cambiando de tema|otro producto|empezar de nuevo|nueva consulta|ya no quiero)\b/;
 const correction = /\b(mejor|quise decir|corrijo|en realidad|perdon|en vez de|cambia|cambialo|solo quiero)\b/;
 const pricing =
-  /\b(precios?|cuanto cuesta[n]?|cuanto (?:esta|vale|sale)[ns]?|a como|cotiz[a-z]*|cost[oas]|cuanto (?:es|por)|cuanto me sale[n]?|total)\b/;
+  /\b(q?precios?|cuanto cuesta[n]?|cuanto (?:esta|vale|sale)[ns]?|a como|cotiz[a-z]*|cost[oas]|cuanto (?:es|por)|cuanto me sale[n]?|total)\b/;
 const available = /\b(stock|disponibilidad|disponibles?|cuant[oa]s quedan|existencias|hay unidades)\b/;
 const wholesale = /\b(por mayor|al mayor|mayorista|docenas?|caja cerrada|por caja)\b/;
 const technical =
@@ -45,6 +45,7 @@ export function requestedQuantity(text: string, code?: string) {
   const byUnits = new RegExp("\\b" + count + "\\s*" + units + "\\b", "g");
   const matches = [...value.matchAll(byUnits)];
   if (matches.length > 1) return;
+  if (!matches.length && /\b(?:la|por) docena\b/.test(value) && !/\b(?:media|otra) docena\b/.test(value)) return 12;
   const match =
     matches[0] ??
     new RegExp("\\bx\\s*" + count + "$").exec(value) ??
@@ -67,6 +68,10 @@ export type ServiceTopic =
   | "returns"
   | "methods"
   | "receipt"
+  | "contact"
+  | "purchase"
+  | "catalog"
+  | "gift"
   | "discount"
   | "warranty";
 function services(s: string) {
@@ -81,7 +86,7 @@ function services(s: string) {
   )
     topics.add("shipping");
   if (
-    /\b(direccion|ubicacion|donde quedan?|donde estan|donde esta (?:la |su )?(?:tienda|local)|como llego|tienda fisica|mapa)\b/.test(
+    /\b(direccion|ubicacion|donde quedan?|donde estan|donde (?:esta|se encuentra) ubicad[oa]|donde esta (?:la |su )?(?:tienda|local)|como llego|tienda fisica|mapa)\b/.test(
       s,
     )
   )
@@ -89,7 +94,17 @@ function services(s: string) {
   if (isStoreHoursQuestion(s) && !/\b(llega|llegan|demora|tarda)\b/.test(s)) topics.add("hours");
   if (/\bgarantias?\b/.test(s)) topics.add("warranty");
   if (/\b(boletas?|facturas?|facturacion)\b/.test(s)) topics.add("receipt");
-  if (/\b(descuentos?|rebaja|negociable|mejor precio)\b/.test(s)) topics.add("discount");
+  if (/\b(whatsapp|whatsap|wasap|wsp|wasat|numero de contacto|numero (?:me puedo|puedo) comunicar)\b/.test(s))
+    topics.add("contact");
+  if (
+    /\b(proceso de compra|como (?:puedo )?(?:comprar|hago (?:mi |un )?pedido)|(?:deseo|quisiera|quiero) hacer (?:un )?pedido)\b/.test(
+      s,
+    )
+  )
+    topics.add("purchase");
+  if (/\b(?:regalo|tecnologia|juguetes?) para (?:un[a]? )?nin[oa]s?\b/.test(s)) topics.add("gift");
+  if (/\bcatalogos?\b/.test(s) && !catalogFamilyKey(s) && !s.match(codePattern)) topics.add("catalog");
+  if (/\b(descuentos?|rebaja|negociable|mejor precio|sale (?:aun )?mas barato)\b/.test(s)) topics.add("discount");
   if (
     isHumanAssistanceRequest(s) ||
     (/\b(asesor[a]?|persona|humano|vendedor[a]?)\b/.test(s) &&
@@ -108,7 +123,12 @@ function services(s: string) {
     /\b(mi pedido|estado del pedido|seguimiento|cancelar|anular|rastreo|numero de pedido|confirmar? (?:el )?pedido)\b/.test(s)
   )
     topics.add("order");
-  if (/\b(reclamo|devolucion|reembolso|estafa|falla|defectuoso|danado)\b/.test(s)) topics.add("returns");
+  if (
+    /\b(reclamo|devolucion|reembolso|estafa|falla|defectuoso|danado|no funciona|no enciende|no prende|me (?:lo |la )?cambien|solicitar (?:el |un )?cambio)\b/.test(
+      s,
+    )
+  )
+    topics.add("returns");
   return topics;
 }
 
@@ -130,6 +150,7 @@ function segments(text: string) {
   // even when the buyer typed no question marks.
   // Protect alternatives, but separate "3 unidades de A y 2 unidades de B".
   return text
+    .replace(/\b(\w+)\s+y\s+(?=calefactor\b|control remoto\b|mando a distancia\b)/gi, "$1 con ")
     .replace(
       /\b(\d+|dos|tres|cuatro|cinco|seis)\s+y\s+(?=(?:\d+|dos|tres|cuatro|cinco|seis) (?:unidades|uds?|unds?|piezas)\b)/gi,
       "$1 o ",
@@ -148,10 +169,23 @@ function segments(text: string) {
 
 function productPhrase(part: string) {
   return part
-    .replace(/^(?:hola|buenas|buenos d[ií]as)\s*/i, "")
+    .replace(/^(?:qu[eé]|cu[aá]les) (?:son )?(?:los )?modelos (?:de )?(.+?) (?:manejan|venden|tienen|hay)$/i, "$1")
+    .replace(/^celular(?:es)?(?: de qu[eé] precio tiene[n]?)?$/i, "smartphones")
+    .replace(/^(?:(?:h?ola|buenas(?: tardes| noches)?|buenos d[ií]as|buen d[ií]a)\s+)+/i, "")
+    .replace(
+      /^(?:disculp[ae] )?(?:(?:he visto|vi) (?:que|q) |(?:quer[ií]a |quisiera )?consult(?:o|ar) (?:sobre|por) |(?:me )?puede[n]? (?:mostrarme|mostrar|enseñarme) |info(?:rmaci[oó]n)? (?:sobre|de) )/i,
+      "",
+    )
+    .replace(
+      /^(?:quisiera |deseo |tendr[aá]n |(?:sus )?(?:modelitos|modelos|marcas) de (?:sus )?|(?:el |la )?cat[aá]logo de )/i,
+      "",
+    )
+    .replace(/^(?:cu[aá]nto (?:me )?(?:sale|cuesta|es|por) )?(?:la |una |por )?docena (?:de |del )?/i, "")
+    .replace(/^(?:a |el |la )?q?precios?(?: por ?favor| porfa)?$/i, "")
+    .replace(/\s+de (?:qu[eé] )?precio (?:tiene|tienen)$/i, "")
     .replace(/^(?:(?:quisiera|deseo|quiero) saber |me (?:puedes|puede|pueden) (?:decir|indicar|dar) )(?:el |si )?/i, "")
     .replace(
-      /^(?:y |de |del )?(?:cu[aá]nto (?:cuestan?|est[aá]n?|salen?|valen?)|(?:qu[eé] |cu[aá]l es el )?precio(?: tiene)?|stock|hay stock|tienen stock|disponibilidad|hay|tienen|tiene|quiero|busco|necesito|cotizar|cot[ií]zame|me interesa|vende[n]?|dame)\b\s*(?:de[l]? |para |la |el )?/i,
+      /^(?:y |de |del )?(?:cu[aá]nto (?:cuestan?|est[aá]n?|salen?|valen?)|(?:qu[eé] |cu[aá]l es el )?precios?(?: tiene)?|stock|hay stock|tienen stock|disponibilidad|hay|tienen|tiene|quiero|busco|necesito|cotizar|cot[ií]zame|me interesa|vende[n]?|dame)\b\s*(?:de[l]? |para |la |el )?/i,
       "",
     )
     .replace(new RegExp("^" + count + "\\s*" + units + "\\s*(?:de[l]? )?", "i"), "")
@@ -196,12 +230,16 @@ export function requests(context: Context, config: Policy): Requests | undefined
       }
       if (
         !s ||
-        /^(?:hola|buen dia|buenos dias|buenas(?: tardes| noches)?|gracias|ok|por favor|porfa|si|no|perdon|mejor|listo)$/.test(
+        /^(?:h?ola|(?:h?ola )?(?:buen dia|buenos dias|buenas(?: tardes| noches)?)|gracias|ok|por favor|porfa|si|no|perdon|mejor|listo|hoy|a la fecha de hoy|me pueden responder)$/.test(
           s,
         )
       )
         continue;
       clauses++;
+      if (active && /^(?:que |cuales )?(?:modelos|opciones) (?:tienen|hay|venden|manejan)$/.test(s)) {
+        stock = true;
+        continue;
+      }
       const found = services(s);
       for (const k of found) topics.add(k);
       const time = /\b(demora|tarda|cuando llega|en cuantos dias|cuanto tiempo|plazo de entrega|para cuando)\b/.test(s);
@@ -221,7 +259,7 @@ export function requests(context: Context, config: Policy): Requests | undefined
         requestedQuantity(part, code) ??
         (prefixed ? Number(prefixed[1]) || quantities[prefixed[1]] : undefined) ??
         (active && !code && /^\d{1,4}$/.test(s) && Number(s) > 0 ? Number(s) : undefined);
-      const spec = technical.test(s) && !found.has("warranty");
+      const spec = technical.test(s) && !found.has("warranty") && !found.has("returns");
       const hasPrice =
         pricing.test(s) && (!found.size || !!code || !!qty || /precio (?:del? |por )?(?:producto|modelo)/.test(s));
       const hasStock = available.test(s) || (/\b(?:hay|tienen|tiene)\b/.test(s) && !!code);
@@ -236,7 +274,7 @@ export function requests(context: Context, config: Policy): Requests | undefined
         !code &&
         !found.size &&
         !spec &&
-        !wholesale.test(s) &&
+        (!wholesale.test(s) || !!family) &&
         !!name &&
         !/^(?:hay|si|ese|eso|este|esta|ese modelo|tienes|disponible|tienen|cuanto|cuantos quedan|cuanto es|cuanto por|precio|costo|stock|por favor|porfa|por|seria|quiero hacer el pedido|hacer el pedido|resumen|total|x ?\d+|\d+)$/.test(
           name,
@@ -262,7 +300,17 @@ export function requests(context: Context, config: Policy): Requests | undefined
       }
       if ((code && (!found.has("payment") || hasPrice || hasStock || spec)) || named) {
         const query = code ?? (prefixed ? phrase.replace(/^\S+\s+/, "") : phrase);
-        const existing = lines.find((l) => (code ? l.code === code : words(l.query) === words(query)));
+        const generic = /^(?:tvs?|televisores?|televisor|parlantes?|celulares?|ventiladores?|ventilador)$/;
+        const existing = lines.find((l) =>
+          code
+            ? l.code === code
+            : words(l.query) === words(query) ||
+              (!l.code &&
+                family &&
+                family === catalogFamilyKey(words(l.query)) &&
+                generic.test(name) &&
+                generic.test(words(l.query))),
+        );
         active = existing ?? { code, query };
         if (!existing) lines.push(active);
         if (loose) {
@@ -276,6 +324,16 @@ export function requests(context: Context, config: Policy): Requests | undefined
       }
     }
   }
+  // A defect report describes a purchase, not a request for another quote.
+  if (topics.has("returns") && !price && !stock && !loose && !bulk) {
+    lines.length = details.length = 0;
+  }
+  const catalogRequested = topics.has("catalog");
+  if (catalogRequested && lines.some((l) => catalogFamilyKey(words(l.query)) === "speaker")) {
+    const general = lines.find((l) => !l.quantity && /^equipos? de sonido$/.test(words(l.query)));
+    if (general && lines.length > 1) lines.splice(lines.indexOf(general), 1);
+  }
+  if (catalogRequested && (lines.length || topics.has("gift"))) topics.delete("catalog");
   const product = price || stock || bulk || !!loose || quantityUnclear || details.length > 0;
   const recent = history.slice(0, history.length - pending.length).at(-1);
   const mentioned = recent?.role === "assistant" ? [...new Set(recent.text.match(codePattern))] : [];
@@ -297,6 +355,12 @@ export function requests(context: Context, config: Policy): Requests | undefined
   );
   // Preserve the existing gallery, choice, correction and single-question paths.
   const needsPolicy =
+    topics.has("purchase") ||
+    topics.has("contact") ||
+    topics.has("gift") ||
+    (topics.has("location") && /\bubicad[oa]s?\b/.test(latest)) ||
+    (topics.size > 0 && messages.length > 1 && !services(latest).size) ||
+    (catalogRequested && (messages.length > 1 || clauses > 1)) ||
     topics.has("order") ||
     topics.has("returns") ||
     topics.has("methods") ||
@@ -304,7 +368,14 @@ export function requests(context: Context, config: Policy): Requests | undefined
     topics.has("receipt") ||
     topics.has("discount");
   const mixed = (other && (lines.length || topics.size)) || (topics.size && (lines.length || clauses > 1));
-  const continued = clauses > 1 && messages.length > 1 && product && lines.length;
+  const continued =
+    messages.length > 1 &&
+    lines.length &&
+    ((product && clauses > 1) ||
+      (catalogFamilyKey(words(lines[0].query)) &&
+        !catalogFamilyKey(latest) &&
+        !latest.match(codePattern) &&
+        !/\b(foto|fotos|imagen|imagenes)\b/.test(latest)));
   if (
     !(
       multiple ||

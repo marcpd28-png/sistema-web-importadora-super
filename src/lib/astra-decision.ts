@@ -125,10 +125,27 @@ function backup(facts: ShopAssistantReply, p: Policy) {
 export async function prepareDraft(context: Context, deps: Services, config: Policy, allowBackup = true) {
   const bundle = await prepareBundle(context,config,deps,async (query,code) => {
     if (code) return deps.findFacts({ message:code, productContextCode:code, maxProductCards:2 });
-    const result = await decide({...context,message:query},config,deps.findFacts);
+    const {recentMessages,pending}=context;
+    const earlier = pending?.length ? recentMessages.slice(0,-pending.length) : recentMessages;
+    const result = await decide({...context,message:query,recentMessages:earlier},config,deps.findFacts);
     return result.facts;
   });
   if (bundle) return bundle;
+  // Filter each requested display size separately. A cheaper different size
+  // or an item outside the budget must not be presented as a match.
+  const sizes = /\b(?:tv|televisor(?:es)?|monitor(?:es)?) (?:de )?(\d{2,3}) o (\d{2,3}) pulgadas\b/.exec(words(context.message));
+  const budget = /\b(\d{1,6}) soles\b/.exec(words(context.message));
+  if (sizes && budget && config.allProductPhotos && config.matchPhoto && !protectedTurn(words(context.message))) {
+    const kind = sizes[0].split(" ")[0];
+    const options = await Promise.all(sizes.slice(1).map(size=>deps.findFacts({message:kind+" "+size+" pulgadas", allProductPhotos:true,maxProductCards:config.products})));
+    const cards = options.flatMap((facts,i)=>facts.catalogGallery && !facts.meta?.requiresAdvisor
+      ? facts.products?.filter(p=>p.stockUnits>0 && p.unitPriceValue>0 && p.unitPriceValue<=Number(budget[1]) &&
+        new RegExp("\\b"+sizes[i+1]+"(?:\\b|inch)").test(words(p.name)))??[] : []);
+    const evidence: Evidence = {reason:"Medidas y presupuesto",history:context.recentMessages.length,writer:"Ficha del catálogo",products:[],shopping:{query:kind,max:Number(budget[1])}};
+    if(!cards.length) return {status:200 as const, text:"No pude confirmar un modelo de esas pulgadas dentro de tu presupuesto. ¿Prefieres revisar otros tamaños o ajustar el presupuesto?",evidence};
+    if(cards.length===1) return quoteMatch(cards[0],evidence,config);
+    return comparisonDraft({text:"Opciones",products:cards,shopping:evidence.shopping},kind,evidence,config) ?? {status:422 as const,error:"Verifica las medidas y el presupuesto."};
+  }
   const { facts, reason, fixed, selected } = await decide(context, config, deps.findFacts);
   if (facts.meta?.requiresAdvisor || !facts.text.trim()) {
     return { error: "Esta consulta requiere una respuesta personal.", status: 422 } as const;

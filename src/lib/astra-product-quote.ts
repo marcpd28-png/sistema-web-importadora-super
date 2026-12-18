@@ -30,7 +30,7 @@ export function publicLabel(product: ShopAssistantProductCard) {
       .replace(/\bcolchon\b/gi, "colchón");
     name = name.charAt(0).toUpperCase() + name.slice(1);
   }
-  const code = product.code;
+  const code = product.code.replace(/^\((.+)\)$/, "$1");
   return (" " + words(name) + " ").includes(" " + words(code) + " ") ? name : name + " (" + code + ")";
 }
 

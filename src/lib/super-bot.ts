@@ -175,6 +175,7 @@ function catalogDiscoveryReply(
 }
 
 export const paymentMethods = "Puedes pagar con tarjeta o Yape por Culqi, transferencia Interbank o Plin.";
+export const whatsappContact = "Para atención por WhatsApp: Kimberlin (mayor y cajón) 952 778 675; Leydy (ventas por unidad) 902 567 545.";
 export const warrantyCoverage = "Garantía por falla de fábrica: 30 días o más, según la marca.";
 
 function paymentAndAdvisorReply(messengerUrl: string, handoff = false): ShopAssistantReply {
@@ -466,7 +467,7 @@ function serviceReply(message: string, messengerUrl: string): ShopAssistantReply
 
   if (hasAnyIntent(text, ["whatsapp", "wsp", "wasap", "whatsap"])) {
     return {
-      text: "Para atención por WhatsApp: Kimberlin (mayor y cajón) 952 778 675; Leydy (ventas por unidad) 902 567 545.",
+      text: whatsappContact,
       meta: { intent: "whatsapp-contact", usedOllama: false },
     };
   }

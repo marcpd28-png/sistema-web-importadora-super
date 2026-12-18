@@ -4,12 +4,13 @@ import { identifiedProduct, publicLabel, quoteMatch } from "./astra-product-quot
 import { detailById, pickDetail, priceForQuantity } from "./astra-question";
 import { requests, type ServiceTopic } from "./astra-requests";
 import type { ShopAssistantProductCard as Card, ShopAssistantReply } from "./shop-assistant-types";
-import { paymentMethods, warrantyCoverage } from "./super-bot";
+import { paymentMethods, warrantyCoverage, whatsappContact } from "./super-bot";
+import { catalogPortalUrl } from "./web-assistant-shortcuts";
 import { formatCurrency } from "./utils";
 
 // Persist only catalog identifiers, quantities, verified detail references and
 // server-generated notices. Never persist customer text or model wording here.
-type Quote = { code: string; quantity?: number; details: { label: string; id?: string }[] };
+type Quote = { code: string; quantity?: number; option?: boolean; details: { label: string; id?: string }[] };
 export type Bundle = { lines: Quote[]; topics: ServiceTopic[]; notices: string[]; bulk: boolean; complete: boolean };
 type Source = (query: string, code?: string) => Promise<ShopAssistantReply>;
 const topics: Record<ServiceTopic, string> = {
@@ -23,6 +24,10 @@ const topics: Record<ServiceTopic, string> = {
   returns: "Posventa",
   warranty: "Garantía",
   receipt: "Comprobante de compra",
+  contact: "Contacto de ventas",
+  purchase: "Proceso de compra",
+  catalog: "Catálogo",
+  gift: "Regalo",
   discount: "Descuento",
 };
 
@@ -35,7 +40,19 @@ async function serviceText(topic: ServiceTopic, deps: Services, policy: Policy) 
     case "order":
       return "Necesito verificar el estado del pedido antes de confirmar cualquier cambio o entrega.";
     case "returns":
-      return "El caso requiere revisión personal con el comprobante de compra.";
+      return "Lamento el inconveniente. Para evaluar el cambio, una asesora debe revisar la falla y el comprobante de compra. ¿Puedes compartirlos por aquí?";
+    case "contact":
+      return whatsappContact.replace("; ", ". ");
+    case "purchase":
+      return "Para comprar, indica el modelo, la cantidad y si prefieres recojo o envío. Revisamos disponibilidad y total antes del pago.";
+    case "catalog":
+      return policy.catalog === "portal"
+        ? "Catálogos por categoría " + catalogPortalUrl
+        : policy.catalog === "advisor"
+          ? "Permíteme revisar el catálogo adecuado."
+          : "¿De qué tipo de productos te gustaría ver el catálogo?";
+    case "gift":
+      return "Para mostrarte opciones de regalo del catálogo, ¿para qué edad buscas y qué presupuesto tienes?";
     case "methods":
       return paymentMethods;
     case "receipt":
@@ -83,6 +100,7 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
       item.id !== evidence.products[index]?.id ||
       !Number.isFinite(item.unitPriceValue) ||
       item.unitPriceValue <= 0 ||
+      (line.option && item.unitPriceValue <= 1) ||
       !Number.isInteger(item.stockUnits) ||
       item.stockUnits <= 0 ||
       /https?:|www\.|[\r\n]/i.test(item.name + item.code) ||
@@ -91,7 +109,13 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
       return review;
     const q = line.quantity;
     const label = publicLabel(item);
-    const title = cards.length > 1 || label.length > 90 ? item.code : label;
+    const title = line.option
+      ? label.length > 80
+        ? label.slice(0, 60) + "… (" + item.code + ")"
+        : label
+      : cards.length > 1 || label.length > 90
+        ? item.code
+        : label;
     const stock = item.stockUnits === 1 ? "Queda 1 unidad." : "Quedan " + item.stockUnits + " unidades.";
     let text = title + " · ";
     if (q && q > item.stockUnits) {
@@ -106,7 +130,7 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
         " a " +
         price.unit +
         " c/u. " +
-        (cards.length > 1 ? "Subtotal " : "Total ") +
+        (cards.length > 1 && !line.option ? "Subtotal " : "Total ") +
         price.total +
         ". " +
         stock;
@@ -131,7 +155,8 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
         : { id: item.id, code: item.code, name: item.name, price: item.unitPrice, stock: item.stockUnits, photo: null },
     );
   }
-  if (complete && cards.length > 1) lines.push("Total de productos " + formatCurrency(total / 100, currency) + ".");
+  if (complete && cards.length > 1 && !bundle.lines.some((l) => l.option))
+    lines.push("Total de productos " + formatCurrency(total / 100, currency) + ".");
   lines.push(...bundle.notices);
   const text = lines.join("\n");
   // Never silently truncate the tail of a multi-part answer.
@@ -157,6 +182,7 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
   const needsReview = new Set<string>();
   const labels: string[] = [];
   const unresolved = new Set<number>();
+  const choices = new Set<number>();
   for (const [index, line] of lines.entries()) {
     const facts = await lookup(line.query, line.code).catch((): ShopAssistantReply => ({ text: "Sin ficha verificada" }));
     if (facts.meta?.requiresAdvisor) return review;
@@ -176,9 +202,42 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
       const label = line.code ? "del " + line.code : lines.length > 1 ? "del producto " + (index + 1) : "del producto";
       const candidates =
         !line.code && facts.meta?.intent !== "product-unavailable" && !facts.searchClarification?.length
-          ? facts.products?.filter((c) => c.stockUnits > 0 && c.unitPriceValue > 0 && /^[a-z0-9_-]+$/i.test(c.code))
+          ? facts.products?.filter((c) => c.id && c.stockUnits > 0 && c.unitPriceValue > 0 && /^[()a-z0-9_-]+$/i.test(c.code))
           : [];
+      // Multiple verified models are alternatives. Keep them refreshable but
+      // never add the choices together as if the customer ordered each one.
+      if (facts.catalogGallery && candidates && candidates.length > 1 && !details.length) {
+        const options = candidates
+          .filter((c) => c.unitPriceValue > 1 && !cards.some((p) => p.id === c.id || p.code === c.code))
+          .sort((a, b) => a.unitPriceValue - b.unitPriceValue)
+          .slice(0, Math.min(3, policy.products));
+        if (options.length) {
+          choices.add(index);
+          unresolved.delete(index);
+          for (const option of options) {
+            cards.push(option);
+            labels.push(option.code);
+            bundle.lines.push({
+              code: option.code,
+              quantity: quantityUnclear ? undefined : line.quantity,
+              option: true,
+              details: [],
+            });
+          }
+          continue;
+        }
+      }
       if (facts.meta?.intent === "product-unavailable") needsReview.add("No tengo disponibilidad confirmada " + label + ".");
+      else if (!line.code && /\b(?:robot|robots) (?:con )?(?:ia|inteligencia artificial)\b/.test(words(line.query)))
+        needsReview.add(
+          "¿Buscas un robot de compañía u otro tipo de robot? Así puedo revisar qué funciones de inteligencia artificial incluye cada modelo.",
+        );
+      else if (!line.code && /\b(?:dron|drone|drones) (?:para |de )?fumiga/.test(words(line.query)))
+        needsReview.add("No pude verificar un dron para fumigación. ¿Tienes el código o una foto del modelo?");
+      else if (!line.code && line.quantity && !quantityUnclear)
+        needsReview.add(
+          "Para cotizar " + line.quantity + " unidades, ¿me confirmas el código exacto o me compartes una foto?",
+        );
       else if (candidates && candidates.length > 1)
         needsReview.add(
           "¿Qué modelo deseas consultar entre " +
@@ -188,6 +247,8 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
               .join(", ") +
             "?",
         );
+      else if (lines.length === 1 && plan.bulk)
+        needsReview.add("Necesito confirmar el modelo para verificar el precio por mayor. ¿Tienes el código o una foto?");
       else
         needsReview.add(
           "No pude confirmar el modelo y la disponibilidad " + label + ". ¿Me indicas el código exacto o una foto?",
@@ -224,11 +285,13 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
     labels.push(topics[topic]);
   }
   if (quantityUnclear) needsReview.add("¿Qué cantidad exacta deseas cotizar?");
+  if (choices.size && !requested.includes("purchase")) answers.add("¿Qué modelo te interesa?");
   if (other) needsReview.add("Necesito revisar la consulta adicional con una asesora.");
   if (needsReview.size) labels.push("Aclaración pendiente");
   bundle.notices = [...answers, ...needsReview];
   if (
-    cards.length + unresolved.size !== lines.length ||
+    cards.length > 12 ||
+    bundle.lines.filter((l) => !l.option).length + choices.size + unresolved.size !== lines.length ||
     requested.length !== replies.length ||
     (unresolved.size && !needsReview.size) ||
     bundle.lines.some((line) => line.details.length !== detailsFor(line.code).length)

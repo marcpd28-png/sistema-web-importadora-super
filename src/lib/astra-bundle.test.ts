@@ -158,6 +158,81 @@ test("match individual attributes to the requested SKU and separate receipt, dis
   assert.doesNotMatch(transaction.text, /pago confirmado/i);
 });
 
+test("late greetings, location variants and requests to return a defective purchase retain the pending task", async () => {
+  for (const channel of channels) {
+    assert.match((await draft(channel, ["Horario de atención", "Hola buenas tardes"])).text, /domingos/i);
+    assert.match((await draft(channel, ["¿Dónde está ubicado?"])).text, /Abancay/);
+    assert.match((await draft(channel, ["¿Cómo puedo comprar?"])).text, /cantidad.*recojo.*envío/);
+    const failed = await draft(channel, ["Compré una batería", "Ya no funciona", "Quiero que me la cambien", "Por favor"]);
+    assert.match(failed.text, /evaluar el cambio.*comprobante/);
+    assert.doesNotMatch(failed.text, /S\/|stock|cambio aprobado/i);
+  }
+});
+
+test("a request for models and shipping lists verified alternatives without adding them up", async () => {
+  const cards = [item, second].map((p) => mapAssistantProduct(p, "S/"));
+  for (const channel of channels) {
+    for (const parts of [
+      ["¿Qué modelos de colchones tienen?", "¿Hay envíos?"],
+      ["3 unidades de colchones y envío a provincia"],
+    ]) {
+      const thread = parts.map(turn).reverse();
+      let evidence: Evidence | undefined;
+      const draft = await whatsappDraft(
+        { channel, conversationId: "private", messageId: thread[0].id },
+        {
+          readThread: async () => thread,
+          enabled: async () => true,
+          compose,
+          findFacts: async (input) =>
+            input.message === "envíos" ? reviewFacts(input) : { text: "Modelos", products: cards, catalogGallery: true },
+        },
+        policy,
+        (e) => {
+          evidence = e;
+        },
+      );
+      assert.equal(draft.status, 200);
+      assert.match(draft.text, /N299.*65\.00|N299.*165\.00/);
+      assert.match(draft.text, /M100.*60\.00|M100.*150\.00/);
+      assert.match(draft.text, /envíos a todo el Perú/);
+      assert.doesNotMatch(draft.text, /Total de productos/);
+      assert.doesNotMatch(draft.text, /consulta adicional/);
+      assert.ok(evidence);
+      assert.equal(renderBundle(cards.slice(1), evidence, policy).status, 422);
+    }
+  }
+});
+
+test("a late catalog request, a dozen and a second question about contact details stay in context", async () => {
+  const terms = await draft("MESSENGER", ["¿Me pasas el catálogo?", "Por favor", "Hoy"]);
+  assert.match(terms.text, /catálogo/i);
+  const dozen = await draft("WHATSAPP", ["Precio por docena del N299"]);
+  assert.match(dozen.text, /12 unidades a .*660\.00/);
+  const contact = await draft("WEB", ["¿Precio del N299 y número de WhatsApp?"]);
+  assert.match(contact.text, /65\.00/);
+  assert.match(contact.text, /WhatsApp/i);
+});
+
+test("an alternative screen size must still satisfy the customer's price ceiling", async () => {
+  const screens = [
+    mapAssistantProduct({ ...item, name: "TV 50 pulgadas", unitPrice: 350 }, "S/"),
+    mapAssistantProduct({ ...second, name: "TV 43 pulgadas", unitPrice: 600 }, "S/"),
+  ];
+  const request = { channel: "WEB" as const, message: "Televisor de 42 o 43 pulgadas con 400 soles", recentMessages: [] };
+  const deps = { compose, findFacts: async () => ({ text: "Modelos", products: screens, catalogGallery: true }) };
+  const none = await prepareDraft(request, deps, policy);
+  assert.equal(none.status, 200);
+  assert.match(none.text, /presupuesto/);
+  assert.equal(none.evidence.products.length, 0);
+  const match = await prepareDraft({ ...request, message: request.message.replace("400", "700") }, deps, policy);
+  assert.equal(match.status, 200);
+  assert.deepEqual(
+    match.evidence.products.map((p) => p.code),
+    ["M100"],
+  );
+});
+
 test("summary requested after an adviser response re-reads both products without copying historical amounts", async () => {
   const recentMessages = [
     { role: "user" as const, text: "quiero 2 N299" },
