@@ -13,6 +13,10 @@ const answer = z.string().trim().max(280).refine(v =>
   "Usa texto sin enlaces, importes ni confirmaciones de transacciones.");
 export const policySchema = z.object({
   enabled: z.boolean(),
+  interpretNames: z.boolean().default(true),
+  images: z.boolean().default(true),
+  voice: z.boolean().default(true),
+  matchPhoto: z.boolean().default(true),
   history: z.number().int().min(0).max(12),
   products: z.number().int().min(1).max(5),
   photos: z.number().int().min(0).max(3),
@@ -32,7 +36,7 @@ export const policySchema = z.object({
   "Hay dos reglas con la misma frase.");
 export type Policy = z.infer<typeof policySchema>;
 export const defaults: Policy = {
-  enabled: true, history: 6, products: 3, photos: 0, catalog: "ask", tone: "natural",
+  enabled: true, interpretNames: true, images: true, voice: true, matchPhoto: true, history: 6, products: 3, photos: 0, catalog: "ask", tone: "natural",
   emoji: false, corrections: true, greeting: "", shipping: "", location: "", rules: [],
 };
 export type Revision = { revision: number; config: Policy; date: string | null };
@@ -45,6 +49,8 @@ export type StudioData = {
   };
 };
 export type Evidence = {
+  medium?: "image" | "audio";
+  recognized?: boolean;
   reason: string; history: number; writer: string;
-  products: { code: string; name: string; price: string; photo: string | null }[];
+  products: { id?: string; code: string; name: string; price: string; stock?: number; photo: string | null }[];
 };

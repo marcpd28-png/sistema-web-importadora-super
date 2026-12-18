@@ -3,6 +3,8 @@ import { getMessageCenterSession } from "@/lib/auth";
 import { requireSocialQueueAccess } from "@/lib/social-advisor-queue";
 import { createSuperBotRateLimiter } from "@/lib/super-bot-security";
 import { Prisma } from "@prisma/client";
+import { currentProduct, quoteMatch, selectMedia } from "./astra-media";
+import type { Evidence } from "./astra-policy";
 import { currentPolicy } from "./astra-policy-store";
 import { prisma } from "@/lib/prisma";
 import { draftServices } from "@/lib/whatsapp-draft";
@@ -58,23 +60,34 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
     const cached = await prisma.astraDraft.findUnique({ where: { channel_conversationId_messageId: target } });
     if (cached?.state === "pending" || cached?.state === "running") return pending();
 
-    const latest = latestCustomer(await reviewThread(target), target.messageId);
+    const thread = await reviewThread(target);
+    const latest = latestCustomer(thread, target.messageId);
     if (!latest || cached?.state === "stale") return respond({ stale: true }, 409);
     if (!await mayRead(target, session)) return unavailable();
     if (!cached) {
       await queueDrafts([{ ...target, receivedAt: latest.createdAt }]);
       return pending();
     }
-    if (cached.policyRevision !== policy.revision || (cached.state === "ready" && !cached.evidence)) {
+    const medium = selectMedia(latest, thread?.slice(1) ?? [], policy.config, target.channel)?.media.kind;
+    const needsAnalysis = medium && medium !== "multiple" && !(cached.evidence as Evidence | null)?.medium;
+    if (cached.policyRevision !== policy.revision || (cached.state === "ready" && (!cached.evidence || needsAnalysis))) {
       await prisma.astraDraft.updateMany({
         where: { ...target, policyRevision: cached.policyRevision, state: cached.state },
         data: { state: "pending", dueAt: new Date(), attempts: 0, text: null, evidence: Prisma.DbNull },
       });
       return pending();
     }
-    if (cached.state === "ready" && cached.text) return respond({
-      text: cached.text, evidence: cached.evidence, revision: cached.policyRevision,
-    }, 200);
+    if (cached.state === "ready" && cached.text) {
+      const evidence = cached.evidence as Evidence | null;
+      if (evidence?.recognized) {
+        const item = evidence.products[0];
+        const product = item?.id && await currentProduct(item.code, item.id);
+        if (!product) return respond({ error: "La ficha o el precio cambiaron. Revisa el catálogo antes de cotizar." }, 422);
+        if (!await mayRead(target, session)) return unavailable();
+        return respond({ ...quoteMatch(product, evidence, policy.config), revision: cached.policyRevision }, 200);
+      }
+      return respond({ text: cached.text, evidence, revision: cached.policyRevision }, 200);
+    }
     if (cached.state === "review") return respond({ error: "Esta consulta necesita tu revisión personal." }, 422);
     if (cached.state === "failed" && retry && cached.attempts < 4) {
       await prisma.astraDraft.updateMany({

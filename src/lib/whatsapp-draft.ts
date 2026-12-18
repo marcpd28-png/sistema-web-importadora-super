@@ -1,3 +1,6 @@
+import { cleanText } from "./astra-clean-text";
+import { prepareMediaDraft, selectMedia, type TurnMedia } from "./astra-media";
+export { cleanText } from "./astra-clean-text";
 import type { ChatMessage } from "@prisma/client";
 import { prepareDraft } from "./astra-decision";
 import { defaults, type Policy, type Evidence } from "./astra-policy";
@@ -7,6 +10,7 @@ import { composeLiveSuperBotReply, isSuperBotLiveAiEnabled } from "./super-bot-l
 import { getSuperBotAutomationState } from "./super-bot-automation";
 
 export type Turn = Pick<ChatMessage, "id" | "direction" | "senderType" | "messageType" | "content" | "status" | "createdAt"> & {
+  media?: TurnMedia;
   productContextCode?: string;
   contextCategorySlug?: string;
 };
@@ -24,13 +28,6 @@ async function readThread({ conversationId, advisorId }: Target): Promise<Turn[]
     } },
   });
   return chat?.messages ?? null;
-}
-
-export function cleanText(text: string) {
-  return text.trim().slice(0, 600)
-    .replace(/https?:\/\/\S+/gi, "[enlace]")
-    .replace(/\S+@\S+\.\S+/g, "[correo]")
-    .replace(/\+?\d(?:[ .()-]*\d){7,}/g, "[número]");
 }
 
 function eligible(turn: Turn | undefined, messageId: string) {
@@ -61,14 +58,21 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
     .filter(m => m.messageType === "TEXT" && ["CUSTOMER", "AGENT", "BOT"].includes(m.senderType)
       && m.status !== "deleted" && m.status !== "failed")
     .map(m => ({ role: m.senderType === "CUSTOMER" ? "user" as const : "assistant" as const, text: cleanText(m.content) }));
-  const draft = await prepareDraft({
+  const context = {
     message, recentMessages, channel: target.channel ?? "WHATSAPP",
     productContextCode: latest.productContextCode, contextCategorySlug: latest.contextCategorySlug,
-  }, deps, policy, !!record);
+  };
+  const source = selectMedia(latest, previous, policy, context.channel);
+  const draft = source ? await prepareMediaDraft({ ...context, conversationId: target.conversationId,
+    messageId: target.messageId, source: { id: source.id, media: source.media }, caption: cleanText(source.content) }, policy, deps) : await prepareDraft(context, deps, policy, !!record);
   if (draft.status !== 200) return draft;
   // Recheck ownership and freshness after the network call.
-  const current = (await deps.readThread(target))?.[0];
+  const refreshed = await deps.readThread(target);
+  const current = refreshed?.[0];
   if (!eligible(current, latest.id) || current?.content !== latest.content || !await deps.enabled()) return stale;
+  const checked = current && refreshed ? selectMedia(current, refreshed.slice(1), policy, context.channel) : undefined;
+  if (source?.id !== checked?.id || source?.media.id !== checked?.media.id || source?.media.kind !== checked?.media.kind ||
+    source?.content !== checked?.content) return stale;
   record?.(draft.evidence);
   return { text: draft.text, status: 200 } as const;
 }

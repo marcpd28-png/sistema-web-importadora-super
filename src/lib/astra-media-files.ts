@@ -1,0 +1,137 @@
+import { spawn } from "node:child_process";
+import ffmpeg from "ffmpeg-static";
+import sharp from "sharp";
+import { prisma } from "./prisma";
+import { findSocialAttachment } from "./social-inbox-history";
+import { socialAttachmentKind } from "./social-inbox";
+import { fetchAttachment } from "./social-attachment-download";
+import { ycloudMediaKind } from "./ycloud-media";
+import type { MediaContext } from "./astra-media";
+import { SIMULATOR_IMAGE_MAX_BYTES } from "./super-bot-simulator-image-match";
+import { cleanText } from "./astra-clean-text";
+
+export const mediaMax = 12 * 1024 * 1024;
+
+export async function readBounded(response: Response, limit = mediaMax) {
+  if (response.status !== 200 || !response.body || Number(response.headers.get("content-length")) > limit) {
+    await response.body?.cancel();
+    throw new Error("Adjunto no disponible");
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      size += next.value.length;
+      if (size > limit) throw new Error("Adjunto demasiado grande");
+      chunks.push(next.value);
+    }
+    if (!size) throw new Error("Adjunto vacío");
+    return Buffer.concat(chunks, size);
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
+// Only the server's copy of this exact inbound message can supply a download URL.
+export async function downloadIncoming({ channel, conversationId, source }: MediaContext) {
+  const { id, kind } = source.media;
+  if (!id || kind === "multiple") throw new Error("Falta el adjunto");
+  const signal = AbortSignal.timeout(12_000);
+  if (channel === "MESSENGER") {
+    const file = await findSocialAttachment("messenger", conversationId, source.id, id);
+    if (!file || socialAttachmentKind(file) !== kind) throw new Error("Adjunto no disponible");
+    return readBounded(await fetchAttachment(file, null, signal));
+  }
+  if (channel !== "WHATSAPP" || id !== source.id) throw new Error("Canal no permitido");
+  const row = await prisma.chatMessage.findFirst({
+    where: { id, conversationId, direction: "INBOUND", senderType: "CUSTOMER",
+      conversation: { channel: "WHATSAPP" }, messageType: kind === "image" ? "IMAGE" : "AUDIO",
+      NOT: { status: "deleted" } },
+    select: { mediaUrl: true },
+  });
+  const url = row?.mediaUrl;
+  const provider = ycloudMediaKind(url ?? null);
+  if (!url || !provider) throw new Error("Origen no permitido");
+  const headers = new Headers({ "Accept-Encoding": "identity" });
+  if (provider === "api") {
+    const key = process.env.YCLOUD_API_KEY?.trim();
+    if (!key) throw new Error("Proveedor no configurado");
+    headers.set("X-API-Key", key);
+  }
+  return readBounded(await fetch(url, { headers, cache: "no-store", redirect: "error", signal }));
+}
+
+export async function cleanImage(bytes: Buffer) {
+  const image = sharp(bytes, { limitInputPixels: 32_000_000, failOn: "error" });
+  const info = await image.metadata();
+  if (!["jpeg", "webp", "png", "gif", "heif"].includes(info.format ?? "") || (info.pages ?? 1) > 1) {
+    throw new Error("Se requiere una foto estática");
+  }
+  // Re-encode a bounded frame. Never forward a provider URL or embedded metadata.
+  const jpg = await image.rotate().resize({ width: 1536, height: 1536, fit: "inside", withoutEnlargement: true })
+    .flatten({ background: "#ffffff" }).jpeg({ quality: 88 }).toBuffer();
+  if (!jpg.length || jpg.length > SIMULATOR_IMAGE_MAX_BYTES) throw new Error("Foto demasiado grande");
+  return "data:image/jpeg;base64," + jpg.toString("base64");
+}
+
+export function audioKind(bytes: Buffer) {
+  const ascii = (start: number, end: number) => bytes.toString("ascii", start, end);
+  if (bytes.length < 12) return null;
+  if (ascii(0, 4) === "OggS") return "ogg";
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WAVE") return "wav";
+  if (ascii(0, 4) === "fLaC") return "flac";
+  if (ascii(0, 5) === "#!AMR") return "amr";
+  if (ascii(4, 8) === "ftyp") return "m4a";
+  if (bytes.readUInt32BE(0) === 0x1a45dfa3) return "webm";
+  if (bytes[0] === 0xff && (bytes[1] & 0xf6) === 0xf0) return "aac";
+  if (ascii(0, 3) === "ID3" || (bytes[0] === 0xff && (bytes[1] & 0xe6) === 0xe2)) return "mp3";
+  return null;
+}
+
+async function convertVoice(bytes: Buffer, format: "aac" | "amr") {
+  return new Promise<Buffer>((resolve, reject) => {
+    const process = spawn(ffmpeg || "ffmpeg", ["-nostdin", "-loglevel", "error", "-protocol_whitelist", "pipe",
+      "-threads", "1", "-f", format, "-i", "pipe:0", "-map", "0:a:0", "-map_metadata", "-1",
+      "-vn", "-ac", "1", "-ar", "16000", "-c:a", "libmp3lame", "-b:a", "48k", "-f", "mp3", "pipe:1"],
+    { timeout: 12_000, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+    const parts: Buffer[] = [];
+    let size = 0;
+    process.on("error", reject);
+    process.stdin.on("error", () => process.kill());
+    process.stdout.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > mediaMax) process.kill();
+      else parts.push(chunk);
+    });
+    process.on("close", code => {
+      if (code || code === null || !size || size > mediaMax) reject(new Error("No se pudo leer la voz"));
+      else resolve(Buffer.concat(parts, size));
+    });
+    process.stdin.end(bytes);
+  });
+}
+
+export async function transcribe(bytes: Buffer, http = fetch, key = process.env.OPENAI_API_KEY?.trim()) {
+  let kind = audioKind(bytes);
+  if (!key || !kind || bytes.length > mediaMax) throw new Error("Audio no disponible");
+  if (kind === "aac" || kind === "amr") {
+    bytes = await convertVoice(bytes, kind);
+    kind = "mp3";
+  }
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array(bytes)], { type: kind === "mp3" ? "audio/mpeg" : "audio/" + kind }), "voz." + kind);
+  form.append("model", "gpt-transcribe");
+  form.append("languages[]", "es");
+  form.append("prompt", "Consulta a una tienda peruana de tecnología. Los códigos de producto pueden incluir una letra seguida de dígitos. Una letra dictada como ene se escribe N. Conserva exactamente los números y los modelos que se oyen.");
+  const response = await http("https://api.openai.com/v1/audio/transcriptions", {
+    method: "POST", body: form, headers: { Authorization: "Bearer " + key },
+    signal: AbortSignal.timeout(35_000), redirect: "error", cache: "no-store",
+  });
+  if (!response.ok) throw new Error("Transcripción no disponible");
+  const result: unknown = (await response.json())?.text;
+  if (typeof result !== "string" || !result.trim() || result.length > 600) throw new Error("Audio ambiguo");
+  return cleanText(result);
+}

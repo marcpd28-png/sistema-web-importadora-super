@@ -1,3 +1,4 @@
+import { companionAnswer, semanticClarification } from "./astra-catalog-context";
 import { words, type Evidence, type Policy, type AstraChannel } from "./astra-policy";
 import { confirmedCorrectionCode, messengerDecision } from "./bot-corrections/service";
 import { PET_QUESTION } from "./bot-corrections/messenger-pet";
@@ -8,7 +9,7 @@ import { reviewFacts } from "./super-bot";
 import { composeLiveSuperBotReply, type SuperBotLiveRecentMessage } from "./super-bot-live-ai";
 import { liveSuperBotModel } from "./super-bot-model";
 
-type Context = {
+export type Context = {
   channel: AstraChannel;
   message: string;
   recentMessages: SuperBotLiveRecentMessage[];
@@ -16,7 +17,7 @@ type Context = {
   contextCategorySlug?: string;
 };
 type Decision = { facts: ShopAssistantReply; reason: string; fixed?: boolean };
-type Services = { findFacts: typeof reviewFacts; compose: typeof composeLiveSuperBotReply };
+export type Services = { findFacts: typeof reviewFacts; compose: typeof composeLiveSuperBotReply };
 export const protectedTurn = (text: string) => text.startsWith("el cliente compartio ") ||
   /\b(pague|pago|pagos|pedido|pedidos|comprobante|voucher|transferi|deposito|devolucion|reembolso|reclamo|anulacion|cancelar|cancelacion|estafa)\b/.test(text);
 
@@ -71,8 +72,14 @@ export async function decide(context: Context, config: Policy, find: Services["f
         return { facts: { text: "¿De qué tipo de productos te gustaría ver el catálogo?" }, reason: "Catálogo sin categoría" };
       }
     }
+    const companion = await companionAnswer(message, config);
+    if (companion) return companion;
   }
   const facts = await find(input);
+  if (!protectedTurn(normalized)) {
+    const suggestion = await semanticClarification(message, facts, config);
+    if (suggestion) return suggestion;
+  }
   const intent = facts.meta?.intent || "";
   const custom = intent === "welcome" ? config.greeting : intent === "shipping" ? config.shipping :
     intent === "location" ? config.location : "";
@@ -125,7 +132,7 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
       const photo = url && url.startsWith("/api/telegram/product-image/") && p.stockUnits > 0 && p.unitPriceValue > 0 &&
         !photos.has(url) && photos.size < config.photos ? url : null;
       if (photo) photos.add(photo);
-      return { name: p.name, code: p.code, price: p.unitPrice, photo };
+      return { name: p.name, code: p.code, price: p.unitPrice, stock: p.stockUnits, photo };
     }),
   };
   return { status: 200, evidence, text: fallback ? backup(verifiedReply, config) : draft.text } as const;

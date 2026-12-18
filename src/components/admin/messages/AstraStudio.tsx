@@ -42,16 +42,31 @@ function Rules({ channel, p, update }: {
       </div>
       <label className={s.check}><input type="checkbox" checked={p.emoji} onChange={e => update({ emoji: e.target.checked })} />
         Permitir un emoji al redactar</label>
+      <label className={s.check}><input type="checkbox" checked={p.interpretNames} onChange={e => update({ interpretNames: e.target.checked })} />
+        Interpretar nombres populares y usos de productos</label>
+      <p>Por ejemplo, «robot mascota» busca robots de compañía. Si no hay una coincidencia literal, Astra puede consultar las categorías disponibles y pedir confirmación. Esto puede consumir tokens adicionales.</p>
       {channel === "MESSENGER" && <label className={s.check}><input type="checkbox" checked={p.corrections} onChange={e => update({ corrections: e.target.checked })} />
         Usar correcciones aprobadas de Messenger</label>}
     </section>
+    {channel !== "WEB" && <section className={s.card}>
+      <h2>Fotos y audios de clientes</h2>
+      <p>Astra compara las fotos con el catálogo. Las notas de voz se transcriben para identificar el modelo o atender la pregunta.</p>
+      <label className={s.check}><input type="checkbox" checked={p.images} onChange={e => update({ images: e.target.checked })} />
+        Analizar imágenes recibidas</label>
+      <label className={s.check}><input type="checkbox" checked={p.voice} onChange={e => update({ voice: e.target.checked })} />
+        Transcribir y analizar audios</label>
+      <label className={s.check}><input type="checkbox" checked={p.matchPhoto} onChange={e => update({ matchPhoto: e.target.checked })} />
+        Ofrecer la foto del producto identificado</label>
+      <p>Si hay una coincidencia, verás el precio por unidad y el stock. «Usar con foto» prepara una imagen del catálogo para revisar antes de enviar. Si hay dudas, se pedirá el modelo.</p>
+      <p>Estos análisis usan la API de OpenAI y pueden generar cargos.</p>
+    </section>}
     <section className={s.card}>
       <h2>Productos y catálogos</h2>
       <div className={s.pair}>
         <Count name="Máx. de productos" min={1} max={5} value={p.products} set={products => update({ products, photos: Math.min(p.photos, products) })} />
-        <Count name="Fotos de referencia" min={0} max={Math.min(3, p.products)} value={p.photos} set={photos => update({ photos })} />
+        <Count name="Fotos en consultas de texto" min={0} max={Math.min(3, p.products)} value={p.photos} set={photos => update({ photos })} />
       </div>
-      <p>Las fotos se ven en «Por qué se sugiere». No se adjuntan al usar el texto.</p>
+      <p>Estas fotos se ven en «Por qué se sugiere» y sirven como referencia para las consultas de texto.</p>
       <label>Si piden un catálogo<select value={p.catalog} onChange={e => update({ catalog: e.target.value as Policy["catalog"] })}>
         <option value="ask">Preguntar la categoría si falta</option>
         <option value="portal">Incluir el enlace oficial en el borrador</option>
@@ -188,9 +203,9 @@ export function AstraStudio({ versions, source }: StudioData) {
         <section id="astra-prueba" className={s.lab + " " + s.card}>
           <h2><FlaskConical size={18} /> Probar en {channelNames[channel]}</h2>
           <p>Usa un ejemplo sin datos personales. La prueba puede consumir tokens. No guarda el chat ni envía mensajes.</p>
-          <label>Mensaje del cliente<textarea value={message} rows={3} maxLength={600} placeholder="¿Cuánto cuesta la mascota inteligente?"
+          <label>Mensaje de texto del cliente<textarea value={message} rows={3} maxLength={600} placeholder="¿Cuánto cuesta la mascota inteligente?"
             onChange={e => { clear(); setMessage(e.target.value); }} /></label>
-          <div className={s.examples}>{["Mascota inteligente", "Quiero el catálogo", "¿Hacen envíos?"].map(m =>
+          <div className={s.examples}>{["Robot mascota", "Eilik", "Quiero el catálogo", "¿Hacen envíos?"].map(m =>
             <button type="button" key={m} onClick={() => { clear(); setMessage(m); }}>{m}</button>)}</div>
           {p.history > 0 && <details><summary>Mensaje anterior del cliente <ChevronDown size={14} /></summary>
             <textarea aria-label="Mensaje anterior del cliente" rows={2} maxLength={600} value={previous}

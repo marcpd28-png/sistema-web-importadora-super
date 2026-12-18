@@ -11,8 +11,8 @@ export function AstraEvidence({ evidence: e, revision }: { evidence: Evidence; r
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img loading="lazy" src={p.photo} alt={"Foto de " + p.code} width={54} height={54} />
       </a>}
-      <span><b>{p.code}</b> · {p.name}<br />{p.price}</span>
+      <span><b>{p.code}</b> · {p.name}<br />{p.price}{p.stock !== undefined && " · Stock " + p.stock}</span>
     </div>)}
-    {e.products.length > 0 && <div>Datos al preparar el borrador · {photos} fotos de referencia · Sin adjuntos</div>}
+    {e.products.length > 0 && <div>Datos al preparar el borrador · {photos} fotos de referencia · Sin enviar</div>}
   </div>;
 }

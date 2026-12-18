@@ -22,16 +22,21 @@ export function AstraSources({ channel, config: p, source: a }: {
     <ol>
       <li>Verifica el interruptor general, el canal y el último mensaje de cliente. Descarta mensajes eliminados, ya respondidos, anteriores a otro mensaje o de 24 horas o más.</li>
       <li>Lee hasta {p.history} mensajes previos de este chat y hasta 600 caracteres por mensaje. Omite fallidos y eliminados. Sustituye enlaces, correos y secuencias de 8 o más cifras. Puede recibir el producto o la categoría abiertos en la web.</li>
-      <li>Reserva los casos sensibles y los adjuntos sin texto para el flujo de atención. Después busca la primera frase propia que coincida y, en Messenger, las correcciones habilitadas.</li>
+      <li>En WhatsApp y Messenger, si hay una foto o nota de voz habilitada, intenta identificar el producto antes de responder. Las operaciones sensibles requieren revisión. Después busca la primera frase propia que coincida y, en Messenger, las correcciones habilitadas.</li>
       <li>Detecta solicitudes de catálogo, saludos, agradecimientos, cierres, comprobantes, horarios, dirección, despacho y pedidos de atención humana. Un texto fijo aplicable se copia sin pedirle a Astra que lo reescriba.</li>
-      <li>Para productos busca por código, marca, nombre, modelo, uso, categoría y contexto. Distingue variantes, cantidades y presupuesto. Puede pedir una aclaración, indicar que falta stock o presentar alternativas. No debe dar por hecho que el cliente aceptó otra opción.</li>
+      <li>Para productos busca por código, marca, nombre, modelo, uso, categoría y contexto. Distingue variantes, cantidades y presupuesto. Con la interpretación de nombres activa, «robot mascota» consulta robots de compañía y «Eilik» busca ese modelo. En consultas sin coincidencia, Astra puede recibir la lista de categorías con stock para proponer una aclaración. Puede pedir una aclaración, indicar que falta stock o presentar alternativas. No debe dar por hecho que el cliente aceptó otra opción.</li>
       <li>Astra redacta con los datos recuperados. El servidor valida estructura, códigos y montos en soles. Al fallar la redacción puede ofrecer un respaldo identificado. Una consulta reservada al asesor requiere respuesta personal.</li>
-      <li>Revisa otra vez el chat antes de guardar. La sugerencia privada caduca a las 24 horas del mensaje. «Usar y editar» copia el texto. Solo «Enviar» lo entrega.</li>
+      <li>Revisa otra vez el chat antes de guardar. La sugerencia privada caduca a las 24 horas del mensaje. Puedes copiar el texto o prepararlo con la foto del producto reconocido. Solo «Enviar» lo entrega.</li>
     </ol>
     <details open><summary>Productos, precios y fotos</summary>
       <p>La tienda consulta su base PostgreSQL sincronizada con el ERP. Usa productos, categorías, marca, ficha técnica, descripción, atributos, precios por unidad, mayor y caja, mínimo mayorista, unidades por caja y existencias. El conteo disponible exige visibilidad, stock y precio unitario positivos.</p>
-      <p>Se usan hasta {p.products} fichas. Puedes abrir hasta {Math.min(p.photos, p.products)} fotos de referencia si existen copias locales verificadas. Las fotos proceden del catálogo y sus archivos de producto. No se envían imágenes, videos ni PDF automáticamente.</p>
-      <p>Las fotos, audios y documentos del cliente no se analizan en estos borradores. Se usa el texto disponible o se pide una aclaración. Si el cliente envía varios mensajes seguidos, prevalece el último y los anteriores aportan contexto.</p>
+      <p>Para consultas de texto se usan hasta {p.products} fichas. Puedes abrir hasta {Math.min(p.photos, p.products)} fotos de referencia si existen copias locales verificadas. Las fotos proceden del catálogo y sus archivos de producto. No se envían imágenes, videos ni PDF automáticamente.</p>
+      {channel === "WEB" ? <p>El chat web usa texto. Sus adjuntos no se analizan.</p> : <>
+        <p>Fotos {p.images ? "activadas" : "desactivadas"} · Audio {p.voice ? "activado" : "desactivado"} · Foto del producto {p.matchPhoto ? "activada" : "desactivada"}.</p>
+        <p>El proveedor entrega el archivo al servidor. La imagen se vuelve a codificar y Astra lee señales visuales y códigos. Se comparan hasta 12 candidatos del catálogo y referencias de anuncios. Se exige un código visible único o una referencia visual, sin ambigüedad y con puntuación mínima de 0,90. Esta puntuación no garantiza exactitud.</p>
+        <p>OpenAI transcribe las notas con gpt-transcribe. La tienda busca el código o modelo en la transcripción. El borrador no guarda una copia del audio ni la transcripción completa. La consulta de un producto reconocido se arma directamente con su ficha, precio unitario, stock y una foto local si existe.</p>
+        <p>Un archivo por mensaje, hasta 12 MB. Una transcripción de más de 600 caracteres requiere aclaración. Los documentos y videos quedan fuera. Una pregunta breve de precio o stock durante los tres minutos siguientes puede usar el adjunto inmediatamente anterior si el historial está activo.</p>
+      </>}
     </details>
     <details><summary>Catálogos y flujo anterior</summary>
       <p>Se reconocen «catálogo», abreviaturas y variantes de escritura. Puedes preguntar la categoría, incluir el <a target="_blank" rel="noreferrer" href="https://catalogos.tiendasuperperu.com/">portal oficial</a> o dejar la selección al asesor. Solo el modo de portal añade el enlace oficial automáticamente al borrador.</p>
@@ -48,7 +53,7 @@ export function AstraSources({ channel, config: p, source: a }: {
       <p>Hay reglas específicas para distinguir mascota inteligente y dispensador, seguir la consulta sobre el ventilador y reconocer la selección de la máquina de hielo. Las coincidencias que exigen verificar un archivo no se activan solo por el texto.</p>
       <a href="/admin/mensajes/correcciones">Revisar correcciones</a>
     </details>
-    <details><summary>Instrucciones exactas para Astra</summary>
+    <details><summary>Instrucciones para redactar con texto</summary>
       <p>{a.model} · Razonamiento {a.effort === "medium" ? "medio" : a.effort} · {a.tokens} tokens de salida, incluido el razonamiento · {a.timeout / 1000} s por solicitud · Almacenamiento de respuesta desactivado en la API.</p>
       <p>Se envían el mensaje, el historial acotado y la respuesta de referencia con las fichas disponibles. Se pide una respuesta JSON en español de Perú con un máximo de 280 caracteres y hasta cinco códigos válidos. La revisión humana sigue siendo necesaria.</p>
       <div className={s.note}>{buildInstructions(true, channel, { tone: p.tone, emoji: p.emoji })}</div>

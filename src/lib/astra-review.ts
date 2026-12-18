@@ -4,7 +4,7 @@ import type { AstraDraft, ChatMessage } from "@prisma/client";
 import { prisma } from "./prisma";
 import { draftServices, whatsappDraft, type Turn } from "./whatsapp-draft";
 import { socialConversationHistory } from "./social-inbox-history";
-import type { SocialMessage } from "./social-inbox";
+import { socialAttachmentKind, type SocialMessage } from "./social-inbox";
 
 export type DraftTarget = {
   channel: "WHATSAPP" | "WEB" | "MESSENGER";
@@ -22,6 +22,14 @@ function describeAttachment(kind: string) {
   return "El cliente compartió " + kind + " sin contenido verificado. Pide una aclaración breve.";
 }
 
+function messengerMedia(m: SocialMessage): Turn["media"] {
+  if (m.messageType !== "incoming" || m.deletedAt || !m.attachments?.length) return;
+  const file = m.attachments[0];
+  if (m.attachments.length > 1) return { kind: "multiple", id: "" };
+  const kind = socialAttachmentKind(file);
+  return kind === "image" || kind === "audio" ? { kind, id: file.id } : undefined;
+}
+
 export function messengerTurns(messages: SocialMessage[]): Turn[] {
   return messages.filter(m => !m.systemEvent && ["incoming", "outgoing"].includes(m.messageType))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
@@ -31,6 +39,7 @@ export function messengerTurns(messages: SocialMessage[]): Turn[] {
       direction: m.messageType === "incoming" ? "INBOUND" : "OUTBOUND",
       senderType: m.messageType === "incoming" ? "CUSTOMER" : "AGENT",
       messageType: "TEXT", status: m.deletedAt ? "deleted" : m.sendError ? "failed" : "sent",
+      media: messengerMedia(m),
       content: m.text?.trim() || describeAttachment("un adjunto"),
     }));
 }
@@ -59,6 +68,9 @@ export async function reviewThread(target: DraftTarget): Promise<Turn[] | null> 
     return {
       ...m, messageType: "TEXT" as const,
       content: label ? imageCaption || describeAttachment(label) : caption,
+      media: channel === "WHATSAPP" && m.direction === "INBOUND" && m.status !== "deleted" &&
+        (m.messageType === "IMAGE" || m.messageType === "AUDIO") && caption !== "Sticker"
+        ? { kind: m.messageType === "IMAGE" ? "image" as const : "audio" as const, id: m.id } : undefined,
       productContextCode: typeof meta?.productContextCode === "string" ? meta.productContextCode : undefined,
       contextCategorySlug: typeof meta?.contextCategorySlug === "string" ? meta.contextCategorySlug : undefined,
     };
@@ -106,7 +118,7 @@ export async function runDraft(job: AstraDraft) {
 
 export async function claimDraft() {
   const jobs = await prisma.$queryRaw<AstraDraft[]>`
-    UPDATE "AstraDraft" SET state='running', attempts=attempts+1, "dueAt"=now()+interval '90 seconds'
+    UPDATE "AstraDraft" SET state='running', attempts=attempts+1, "dueAt"=now()+interval '150 seconds'
     WHERE ("channel","conversationId","messageId") = (
       SELECT "channel","conversationId","messageId" FROM "AstraDraft"
       WHERE "state" IN ('pending','running') AND "dueAt"<=now()

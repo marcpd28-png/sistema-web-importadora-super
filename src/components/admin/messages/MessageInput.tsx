@@ -196,7 +196,8 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
     <div className="chat-input-container">
       {astraDraft && !message && !attachment && !disabled && !isUploading && !isRecording
         && (!replyTo || replyTo.id === astraDraft.messageId) && (
-        <AstraDraft key={astraDraft.messageId} {...astraDraft} onUse={text => {
+        <AstraDraft key={[astraDraft.channel, astraDraft.conversationId, astraDraft.messageId].join(":")} {...astraDraft} onUse={(text, photo) => {
+          if (photo) selectAttachment(photo);
           setMessage(text);
           onDraftChange?.(text);
           textareaRef.current?.focus();
