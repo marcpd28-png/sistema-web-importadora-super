@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { publicationStatus } from "@/lib/astra-posts";
 import { getMessagingOwnerSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createSuperBotRateLimiter } from "@/lib/super-bot-security";
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
       const all = await listVisualReferences();
       const filter = data.filter.toLowerCase();
       const filtered = all.filter(r => [r.code, visualOrigin(r), ...(r.searchTerms ?? [])].join(" ").toLowerCase().includes(filter)).reverse();
-      return json({ total: all.length, products: new Set(all.map(r => r.code)).size, count: filtered.length,
+      return json({ publications: await publicationStatus(), total: all.length, products: new Set(all.map(r => r.code)).size, count: filtered.length,
         rows: filtered.slice(data.page * 12, data.page * 12 + 12).map(r =>
           ({ file: r.file, code: r.code, reviewedAt: r.reviewedAt, origin: visualOrigin(r) })) });
     }

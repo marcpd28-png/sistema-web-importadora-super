@@ -7,7 +7,8 @@ import { cleanImage, downloadIncoming, transcribe } from "./astra-media-files";
 import { ASSISTANT_PRODUCT_SELECT, mapAssistantProduct } from "./shop-assistant";
 import { matchSimulatorProductImage } from "./super-bot-simulator-image-match";
 import { liveSuperBotModel } from "./super-bot-model";
-import { comparisonDraft, identifiedProduct, quoteMatch } from "./astra-product-quote";
+import { imageFollowUp } from "./astra-question";
+import { answerForProduct, comparisonDraft, identifiedProduct } from "./astra-product-quote";
 export { quoteMatch } from "./astra-product-quote";
 import type { Turn } from "./whatsapp-draft";
 
@@ -22,7 +23,7 @@ export function selectMedia(latest: Turn, previous: Turn[], policy: Policy, chan
     if (!policy.history) return;
     const target = words(latest.content);
     const detail = /^(?:(?:quiero|precio de|me interesa) )?(?:(?:el|la) )?(?:(?:de la|de|del|color|de color) )?(?:izquierda|derecha|medio|centro|arriba|abajo|primer[oa]|segund[oa]|tercer[oa]|roj[oa]|azul|verde|amarill[oa]|naranja|negr[oa]|blanc[oa]|rosa(?:d[oa])?|morado|gris|dorado|plateado)(?: por favor| porfa)?$/.test(target);
-    if (!detail && !/^(?:y |el |su |tiene |tienen )?(?:precio|precios|costo|cuanto cuesta|cuanto esta|cuanto vale|cuanto sale|cuanto|stock|hay stock|disponible|disponibilidad|lo tienen|tienen|este|esta|info|informacion)(?: por favor| porfa)?$/.test(words(latest.content))) return;
+    if (!detail && !(previous[0]?.media?.kind === "image" && imageFollowUp(target)) && !/^(?:y |el |su |tiene |tienen )?(?:precio|precios|costo|cuanto cuesta|cuanto esta|cuanto vale|cuanto sale|cuanto|stock|hay stock|disponible|disponibilidad|lo tienen|tienen|este|esta|info|informacion)(?: por favor| porfa)?$/.test(words(latest.content))) return;
     turn = previous[0];
     // Only bridge our own explicit disambiguation question, never unrelated turns.
     if (detail && policy.history >= 2 && turn?.direction === "OUTBOUND" &&
@@ -101,9 +102,12 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
     return ask("Adjunto no disponible o de más de 12 MB", "¿Puedes reenviarlo o escribirme el nombre y modelo del producto?");
   }
   if (!voice) {
+    const pending = recentMessages.at(-1);
+    const previousQuestion = pending?.role === "user" && imageFollowUp(pending.text) ? pending.text : "";
+    const question = accompanying || previousQuestion;
     let match;
     try {
-      match = await media.identify(bytes, { message: accompanying || "Identificar el producto de la foto", recentMessages });
+      match = await media.identify(bytes, { message: question || "Identificar el producto de la foto", recentMessages });
     } catch {
       return ask("Foto no legible");
     }
@@ -118,8 +122,9 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
     }
     if (match.source === "reference") evidence.reason = "Foto comparada con el catálogo y referencias revisadas";
     if (match.source === "code") evidence.reason = "Código de la imagen verificado en el catálogo";
+    if (match.sceneOrigin) evidence.reason += " · Escena similar de " + match.sceneOrigin;
     const fresh = await media.lookup(match.product.code, match.product.id);
-    return fresh ? quoteMatch(fresh, evidence, policy) : ask("Producto sin ficha pública o precio confirmado");
+    return fresh ? answerForProduct(fresh, evidence, policy, { message: question, recentMessages }, deps) : ask("Producto sin ficha pública o precio confirmado");
   }
   let transcript: string;
   try {
@@ -133,7 +138,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   if (codes.length > 1) return ask("Varios modelos mencionados en el audio");
   if (codes.length === 1 && !protectedTurn(words(message))) {
     const exact = await media.lookup(codes[0]);
-    if (exact) return quoteMatch(exact, evidence, policy);
+    if (exact) return answerForProduct(exact, evidence, policy, { message, recentMessages }, deps);
   }
   const companions = !protectedTurn(words(message)) && await companionAnswer(message, policy);
   if (companions) {
@@ -142,7 +147,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
     const cards = companions.facts.products ?? [];
     if (companions.facts.contextProductCode && cards.length === 1) {
       const fresh = await media.lookup(cards[0].code, cards[0].id);
-      return fresh ? quoteMatch(fresh, evidence, policy) : ask("Sin precio o disponibilidad verificados");
+      return fresh ? answerForProduct(fresh, evidence, policy, { message, recentMessages }, deps) : ask("Sin precio o disponibilidad verificados");
     }
     return { status: 200 as const, text: companions.facts.text, evidence: {
       ...evidence, reason: "Audio · " + companions.reason, products: cards.map(c =>
@@ -159,7 +164,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   if (only &&
     (!codes.length || words(only.name + " " + only.code).split(" ").includes(words(codes[0])))) {
     const fresh = await media.lookup(only.code, only.id);
-    if (fresh) return quoteMatch(fresh, evidence, policy);
+    if (fresh) return answerForProduct(fresh, evidence, policy, { message, recentMessages }, deps);
   }
   const interpreted = !protectedTurn(words(message)) && await resolveCatalog(message, facts, policy, recentMessages);
   if (interpreted) {
@@ -167,7 +172,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
     if (options) return options;
     const cards = interpreted.facts.products ?? [];
     if (identifiedProduct(interpreted.facts, message)) {
-      return quoteMatch(cards[0], { ...evidence, reason: "Audio · " + interpreted.reason }, policy);
+      return answerForProduct(cards[0], { ...evidence, reason: "Audio · " + interpreted.reason }, policy, { message, recentMessages }, deps);
     }
     return { status: 200 as const, text: interpreted.facts.text, evidence: {
       ...evidence, reason: "Audio · " + interpreted.reason,

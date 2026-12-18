@@ -1,5 +1,6 @@
 import { companionAnswer } from "./astra-catalog-context";
 import { resolveCatalog } from "./astra-catalog-retrieval";
+import { hasQuestion } from "./astra-question";
 import { comparisonDraft, identifiedProduct, previousOption, quoteMatch } from "./astra-product-quote";
 import { words, type Evidence, type Policy, type AstraChannel } from "./astra-policy";
 import { confirmedCorrectionCode, messengerDecision } from "./bot-corrections/service";
@@ -128,10 +129,11 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
   const protectedMessage = protectedTurn(words(context.message));
   const options = !protectedMessage && comparisonDraft(facts, context.message, evidenceBase, config);
   if (options) return options;
-  const product = !protectedMessage && identifiedProduct(facts, context.message);
-  if (product && !context.recentMessages.some(m => m.role === "assistant" &&
-      (" " + words(m.text) + " ").includes(" " + words(product.code) + " "))) {
-    return quoteMatch(product, evidenceBase, config);
+  const exactQuestion = hasQuestion(context.message) && ["product-detail", "exact-model"].includes(facts.meta?.intent || "");
+  const product = !protectedMessage && identifiedProduct(facts, exactQuestion ? "" : context.message);
+  if (product && (exactQuestion || !context.recentMessages.some(m => m.role === "assistant" &&
+      (" " + words(m.text) + " ").includes(" " + words(product.code) + " ")))) {
+    return answerForProduct(product, evidenceBase, config, context, deps);
   }
   const products = facts.products?.slice(0, config.products);
   const verifiedReply = { ...facts, products };

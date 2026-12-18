@@ -1,4 +1,6 @@
 import { words, type Evidence, type Policy } from "./astra-policy";
+import type { Context, Services } from "./astra-decision";
+import { focusedAnswer, questionFocus } from "./astra-question";
 import { getPublicProductName } from "./product-name";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "./shop-assistant-types";
 import { catalogPhotoCode, normalizeTelegramProductImageCode } from "./telegram-product-image";
@@ -136,10 +138,31 @@ export function quoteMatch(product: ShopAssistantProductCard, evidence: Evidence
     ? [label, summary, price].join("\n")
     : label + " · " + price;
   const text = stock <= 0 ? title + " está agotado por el momento."
+    : evidence.focus ? focusedAnswer(evidence.focus, product, policy, title)
     : evidence.selected ? label + " · " + product.unitPrice + " por unidad.\n" +
       (policy.tone === "formal" ? "¿Cuántas unidades necesita?" : "¿Cuántas unidades necesitas?")
     : (policy.tone === "direct" ? "" : "¡Sí! ") + question + "\n" + body;
   return { status: 200 as const, text, evidence: { ...evidence, recognized: true, products: [{
     id: product.id, name: product.name, code: product.code, price: product.unitPrice, stock, photo,
   }] } satisfies Evidence };
+}
+
+export async function answerForProduct(product: ShopAssistantProductCard, evidence: Evidence, policy: Policy,
+  context: Pick<Context, "message" | "recentMessages">, deps: Services) {
+  const focus = await questionFocus(product, context.message, context.recentMessages);
+  if (focus) {
+    const names = { volume: "Precio por cantidad", stock: "Stock", spec: "Dato de la ficha", price: "Precio",
+      shipping: "Envíos", location: "Ubicación", hours: "Horario" };
+    evidence = { ...evidence, focus, reason: evidence.reason + " · " +
+      (focus.topic === "spec" && !focus.detail ? "Detalle pendiente de confirmar" : names[focus.topic]) };
+    if (focus.topic === "shipping" || focus.topic === "location" || focus.topic === "hours") {
+      const ask = focus.topic === "shipping" ? "envíos" : focus.topic === "location" ? "ubicación" : "horario de atención";
+      const facts = await deps.findFacts({ message: ask, recentMessages: [], maxProductCards: 1 }).catch(() => null);
+      if (facts?.meta?.intent === focus.topic) {
+        const text = facts.text.split("Ubicación:")[0].trim().replace(/;/g, ".");
+        if (text.length <= 240 && !/https?:|www\./.test(text)) focus.storeAnswer = text;
+      }
+    }
+  }
+  return quoteMatch(product, evidence, policy);
 }

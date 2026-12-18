@@ -53,6 +53,10 @@ export type Evidence = {
   recognized?: boolean;
   comparison?: boolean;
   selected?: boolean;
+  focus?: {
+    topic: "spec" | "price" | "stock" | "volume" | "shipping" | "hours" | "location";
+    detail?: string; quantity?: number; storeAnswer?: string;
+  };
   reason: string; history: number; writer: string;
   products: { id?: string; code: string; name: string; price: string; stock?: number; photo: string | null; caption?: string }[];
 };
