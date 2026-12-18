@@ -58,6 +58,7 @@ export type FacturadorQuoteItem = {
 };
 
 export type FacturadorProductSyncOptions = {
+  onProgress?: (count: number) => Promise<void>;
   updatedSince?: Date | null;
   pageConcurrency?: number | null;
   pageDelayMs?: number | null;

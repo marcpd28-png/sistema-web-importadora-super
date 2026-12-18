@@ -6,12 +6,14 @@ import {
 } from "../src/lib/facturador/client";
 import {
   ErpSyncAlreadyRunningError,
+  ErpSyncCancelledError,
+  parseFacturadorSyncMode,
   syncFacturadorProducts,
   type FacturadorSyncMode,
 } from "../src/lib/facturador/sync";
 import { refreshErpProductImages } from "../src/lib/product-image-refresh";
 import { prisma } from "../src/lib/prisma";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, realpath, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -21,7 +23,6 @@ loadEnvConfig(process.cwd());
 type SchedulerConfig = {
   enabled: boolean;
   fullComplete: boolean;
-  runOnStart: boolean;
   timeZone: string;
   stockEveryMinutes: number;
   stockPriceEveryMinutes: number;
@@ -33,6 +34,7 @@ type SchedulerConfig = {
 };
 
 type SchedulerState = {
+  lastTick?: number;
   stockPage: number;
   stockPricePage: number;
   fullPage: number;
@@ -44,7 +46,8 @@ type SchedulerState = {
 
 type SchedulerMode = FacturadorSyncMode | null;
 
-const STATE_FILE = join(process.cwd(), ".erp-sync-scheduler-state.json");
+const workerHome = process.env.ERP_WORKER_HOME;
+const STATE_FILE = join(workerHome || process.cwd(), ".erp-sync-scheduler-state.json");
 
 function parsePositiveInt(value: string | undefined, fallback: number) {
   const parsed = Number(value ?? fallback);
@@ -88,7 +91,6 @@ function getSchedulerConfig(): SchedulerConfig {
   return {
     enabled: parseBoolean(process.env.ERP_SYNC_SCHEDULER_ENABLED, true),
     fullComplete: parseBoolean(process.env.ERP_SYNC_FULL_COMPLETE, false),
-    runOnStart: parseBoolean(process.env.ERP_SYNC_SCHEDULER_RUN_ON_START, false),
     timeZone: process.env.ERP_SYNC_SCHEDULER_TIME_ZONE?.trim() || "America/Lima",
     stockEveryMinutes: parseIntervalMinutes(process.env.ERP_SYNC_STOCK_EVERY_MINUTES, 1),
     stockPriceEveryMinutes: parseIntervalMinutes(process.env.ERP_SYNC_PRICE_EVERY_MINUTES, 1),
@@ -149,7 +151,9 @@ async function loadSchedulerState() {
 }
 
 async function saveSchedulerState(state: SchedulerState) {
-  await writeFile(STATE_FILE, JSON.stringify(state, null, 2));
+  const temp = STATE_FILE + "." + process.pid;
+  await writeFile(temp, JSON.stringify(state, null, 2), { mode: 0o600 });
+  await rename(temp, STATE_FILE);
 }
 
 function getTimePartsInTimeZone(date: Date, timeZone: string) {
@@ -221,8 +225,8 @@ function getTickDelayMs(date: Date) {
 function isThrottleError(error: unknown) {
   return (
     error instanceof FacturadorApiError &&
-    error.status === 500 &&
-    /ThrottleRequests|Too Many Attempts/i.test(error.message)
+    (error.status === 429 ||
+      (error.status === 500 && /ThrottleRequests|Too Many Attempts/i.test(error.message)))
   );
 }
 
@@ -290,6 +294,7 @@ async function runSync(
   mode: FacturadorSyncMode,
   config: SchedulerConfig,
   state: SchedulerState,
+  resumeId?: string,
 ) {
   const cursorKey = getCursorKey(mode);
   const cursor = state[cursorKey];
@@ -297,13 +302,16 @@ async function runSync(
   const baseClient = new FacturadorClient(baseConfig);
 
   let lastKnownPage = state.lastKnownPage;
+  const runCompleteFull = mode === "FULL" && config.fullComplete;
 
   const shouldProbeLastPage =
     !lastKnownPage ||
     !state.lastPageProbedAt ||
     Date.now() - state.lastPageProbedAt >= 6 * 60 * 60 * 1000;
 
-  if (shouldProbeLastPage) {
+  // Complete jobs read their own pagination. A resumed window must run even
+  // if the optional first-page probe is unavailable.
+  if (shouldProbeLastPage && !resumeId && !runCompleteFull) {
     try {
       const probedLastPage = await probeLastPage(baseClient);
       if (probedLastPage) {
@@ -320,12 +328,12 @@ async function runSync(
         return;
       }
 
-      throw error;
+      console.error("[ERP scheduler] No se pudo consultar la paginación. Se reintentará en el próximo ciclo.");
+      return;
     }
   }
 
   const pageWindow = Math.max(1, config.windowPages);
-  const runCompleteFull = mode === "FULL" && config.fullComplete;
   const effectiveClient = runCompleteFull
     ? new FacturadorClient({
         ...baseConfig,
@@ -354,12 +362,13 @@ async function runSync(
       client: effectiveClient,
       trigger: "AUTOMATIC",
       syncMode: mode,
+      worker: workerHome ? { resumeId } : undefined,
     });
 
     state[cursorKey] = runCompleteFull
       ? 1
       : advanceCursor(cursor, pageWindow, lastKnownPage);
-    state.lastKnownPage = lastKnownPage;
+    state.lastKnownPage = runCompleteFull ? null : lastKnownPage;
     state.cooldownUntil = null;
     await saveSchedulerState(state);
 
@@ -413,40 +422,74 @@ async function runImageRefresh(
   }
 }
 
+// systemd holds an exclusive flock for the lifetime of this process. A managed
+// RUNNING row is either a new admin request or our own interrupted job. CLI
+// jobs and non-worker installations are never picked up by this worker.
+async function runPending(config: SchedulerConfig, state: SchedulerState) {
+  const job = await prisma.erpSyncLog.findFirst({
+    where: { status: "RUNNING", managedByWorker: true, cancelRequestedAt: null },
+    select: { id: true, trigger: true, syncMode: true, source: true },
+  });
+  if (!job) return false;
+  if (state.cooldownUntil && Date.now() < state.cooldownUntil) return false;
+  if (job.source !== getFacturadorConfig().source) {
+    await prisma.erpSyncLog.updateMany({
+      where: { id: job.id, status: "RUNNING" },
+      data: { status: "ERROR", errorMessage: "Cambió la fuente ERP configurada.", finishedAt: new Date() },
+    });
+    return true;
+  }
+  const mode = parseFacturadorSyncMode(job.syncMode);
+  if (job.trigger === "AUTOMATIC") {
+    state.lastTick = Math.floor(Date.now() / 60_000);
+    await runSync(mode, config, state, job.id);
+  } else {
+    try {
+      const client = mode === "FULL"
+        ? new FacturadorClient({ ...getFacturadorConfig(), startProductPage: 1, maxProductPages: null })
+        : new FacturadorClient();
+      await syncFacturadorProducts({ client, syncMode: mode, trigger: job.trigger, worker: { resumeId: job.id } });
+    } catch (error) {
+      if (!(error instanceof ErpSyncCancelledError)) console.error("[ERP scheduler] Falló la solicitud manual.", error);
+    }
+  }
+  return true;
+}
+
 async function main() {
   const config = getSchedulerConfig();
   const state = await loadSchedulerState();
 
-  if (!config.enabled) {
+  if (!config.enabled && !workerHome) {
     console.log("[ERP scheduler] Deshabilitado por ERP_SYNC_SCHEDULER_ENABLED=0");
     await prisma.$disconnect();
     return;
   }
 
-  let stopped = false;
-  const stop = async () => {
-    if (stopped) {
-      return;
-    }
-
-    stopped = true;
-    console.log("[ERP scheduler] Deteniendo...");
-    await prisma.$disconnect();
-    process.exit(0);
-  };
+  const stopping = new AbortController();
+  const stop = () => stopping.abort();
 
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
 
-  if (config.runOnStart) {
-    const initialMode = resolveDueMode(config, new Date());
-    if (initialMode) {
-      await runSync(initialMode, config, state);
+  while (!stopping.signal.aborted) {
+    // The web deploy only moves the symlink. Switch code between tasks,
+    // never while a download, product write or image batch is in progress.
+    if (workerHome && await realpath(join(workerHome, "current")) !== process.cwd()) {
+      console.log("[ERP scheduler] Trabajo terminado. Activando la nueva versión.");
+      break;
     }
-  }
-
-  while (!stopped) {
+    if (workerHome && await runPending(config, state)) continue;
     const now = new Date();
+    const minute = Math.floor(now.getTime() / 60000);
+    if (!config.enabled || state.lastTick === minute) {
+      const delay = Math.min(workerHome ? 4000 : 60000, getTickDelayMs(now));
+      await sleep(delay, undefined, { signal: stopping.signal }).catch(error => {
+        if (!stopping.signal.aborted) throw error;
+      });
+      continue;
+    }
+    state.lastTick = minute;
     const cooldownActive = state.cooldownUntil && Date.now() < state.cooldownUntil;
     const mode = cooldownActive ? null : resolveDueMode(config, now);
 
@@ -478,9 +521,10 @@ async function main() {
     }
 
     await runImageRefresh(config, state);
-    await sleep(getTickDelayMs(new Date()));
     state.cooldownUntil = state.cooldownUntil && Date.now() < state.cooldownUntil ? state.cooldownUntil : null;
+    await saveSchedulerState(state);
   }
+  await prisma.$disconnect();
 }
 
 main().catch(async (error) => {

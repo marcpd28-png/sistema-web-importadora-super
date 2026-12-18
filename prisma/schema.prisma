@@ -729,6 +729,7 @@ model ProductTrendSnapshot {
 
 model ErpSyncLog {
   id                 String         @id @default(cuid())
+  managedByWorker    Boolean        @default(false)
   source             String         @db.VarChar(80)
   trigger            ErpSyncTrigger @default(SCRIPT)
   syncMode           String         @default("FULL") @db.VarChar(20)
