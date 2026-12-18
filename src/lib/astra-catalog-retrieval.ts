@@ -136,17 +136,23 @@ async function identities() {
   return loading;
 }
 
-async function refresh(records: Entry[]) {
+export async function currentOptions(records: { id?: string; code: string; name: string }[]) {
+  const ids = records.flatMap(r => r.id ? [r.id] : []);
+  if (!ids.length || ids.length !== records.length || ids.length > 5 || new Set(ids).size !== ids.length) return [];
   const [items, settings] = await Promise.all([
-    prisma.product.findMany({ where: { id: { in: records.map(r => r.id) }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
+    prisma.product.findMany({ where: { id: { in: ids }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
       select: ASSISTANT_PRODUCT_SELECT }),
     prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } }),
   ]);
   return records.flatMap(row => {
-    const item = items.find(i => i.id === row.id && i.code === row.code && i.name === row.name &&
-      i.category === row.category && Number(i.unitPrice) === Number(row.unitPrice));
+    const item = items.find(i => i.id === row.id && i.code === row.code && i.name === row.name);
     return item ? [mapAssistantProduct(item, settings?.currencySymbol || "S/")] : [];
   });
+}
+
+async function refresh(records: Entry[]) {
+  const cards = await currentOptions(records);
+  return cards.filter(c => records.some(row => c.id === row.id && c.category === row.category && c.unitPriceValue === Number(row.unitPrice)));
 }
 
 function confirmedModel(product: ShopAssistantProductCard, message: string) {
@@ -178,7 +184,7 @@ function present(cards: ShopAssistantProductCard[], kind: "exact" | "options" | 
   return {
     fixed: true,
     reason: "Astra · " + (alternatives ? "Alternativas verificadas" : exact ? "Modelo identificado" : "Opciones verificadas") + " · " + scope,
-    facts: { text, products: cards.slice(0, lines.length), contextProductCode: exact ? first.code : null,
+    facts: { text, products: kind === "options" ? cards : cards.slice(0, lines.length), contextProductCode: exact ? first.code : null,
       meta: { intent: exact ? "product-detail" : alternatives ? "semantic-alternatives" : "semantic-options" } },
   };
 }

@@ -1,0 +1,120 @@
+import { useEffect, useRef, useState } from "react";
+import { Loader2, Send, X } from "lucide-react";
+import { catalogPhotoCode } from "@/lib/telegram-product-image";
+import type { Evidence } from "@/lib/astra-policy";
+import type { DraftTarget } from "@/lib/astra-review";
+import styles from "./AstraDraft.module.css";
+
+type Item = Evidence["products"][number];
+export type ModelList = { target: DraftTarget; revision?: number; products: Item[] };
+export type Photo = File | string;
+
+export async function catalogAttachment(item: Item, channel: DraftTarget["channel"], signal: AbortSignal) {
+  const photo = item.photo;
+  if (!photo || catalogPhotoCode(photo) !== item.code) throw new Error("Foto no disponible.");
+  const image = await fetch(photo, { signal, redirect: "error", cache: "no-store" });
+  if (!image.ok || !image.headers.get("content-type")?.startsWith("image/jpeg")) throw new Error("Foto no disponible.");
+  const blob = await image.blob();
+  if (!blob.size || blob.size > 5 * 1024 * 1024) throw new Error("Foto no disponible.");
+  return channel === "WEB" ? photo : new File([blob], item.code + ".jpg", { type: "image/jpeg" });
+}
+
+export function sameModels(a: Item[], b?: Item[]) {
+  return a.length === b?.length && a.every((p, i) => p.id === b[i].id && p.code === b[i].code &&
+    p.price === b[i].price && p.stock === b[i].stock && p.photo === b[i].photo && p.caption === b[i].caption);
+}
+
+export function ModelCards({ products, captions, edit, disabled }: {
+  products: Item[]; captions?: string[]; edit?: (index: number, text: string) => void; disabled?: boolean;
+}) {
+  const [unavailable, setUnavailable] = useState<string[]>([]);
+  return <ol className={styles.models} aria-label="Modelos del catálogo">
+    {products.map((p, i) => <li key={p.code}>
+      {p.photo && catalogPhotoCode(p.photo) === p.code && !unavailable.includes(p.photo)
+        ? <a href={p.photo} target="_blank" rel="noopener noreferrer" title={"Ampliar foto de " + p.code}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={p.photo} alt={"Foto de " + p.code} onError={() => setUnavailable(prev => [...prev, p.photo!])} />
+        </a>
+        : <small>{p.photo ? "Foto no disponible" : "Solo texto"}</small>}
+      {edit && captions ? <textarea aria-label={"Mensaje del modelo " + (i + 1)} value={captions[i]}
+        rows={5} maxLength={1000} disabled={disabled} onChange={e => edit(i, e.target.value)} />
+        : <span>{p.caption}</span>}
+    </li>)}
+  </ol>;
+}
+
+export function ReviewModels({ list, disabled, send, close, newMessage }: {
+  list: ModelList; disabled: boolean; close: () => void; newMessage: boolean;
+  send: (text: string, photo: Photo | undefined, signal: AbortSignal) => Promise<void>;
+}) {
+  const { products, target, revision } = list;
+  const [captions, setCaptions] = useState(() => products.map(p => p.caption ?? ""));
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(0);
+  const [warning, setWarning] = useState("");
+  const [stopped, setStopped] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => { if (newMessage) active.current?.abort(); }, [newMessage]);
+  const blocked = disabled || busy || stopped || newMessage;
+  async function deliver() {
+    if (active.current || blocked || captions.some(t => !t.trim())) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    active.current = controller;
+    setBusy(true);
+    setWarning("");
+    let attempted = 0;
+    const timeout = setTimeout(() => controller.abort(), 25000);
+    try {
+      // Validate every image and the original conversation before sending the first part.
+      const photos = await Promise.all(products.map(p => p.photo ? catalogAttachment(p, target.channel, signal) : undefined));
+      const response = await fetch("/api/admin/astra-draft", {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal, cache: "no-store",
+        body: JSON.stringify(target),
+      });
+      const latest = await response.json();
+      if (!response.ok || !latest.evidence?.comparison || latest.revision !== revision || !sameModels(products, latest.evidence.products)) {
+        setWarning("Cambió la sugerencia o la conversación. Cierra la revisión para ver los datos actuales.");
+        setStopped(true);
+        return;
+      }
+      clearTimeout(timeout);
+      for (let i = 0; i < products.length; i++) {
+        signal.throwIfAborted();
+        attempted = i + 1;
+        await send(captions[i].trim(), photos[i], signal);
+        setSent(i + 1);
+      }
+      close();
+    } catch {
+      // An uncertain delivery must never replay the entire series.
+      if (attempted) {
+        setStopped(true);
+        setWarning("Envío detenido en el modelo " + attempted + ". Comprueba el historial antes de continuar.");
+      } else {
+        setWarning("No se pudieron verificar las fotos o los datos. No se envió ningún modelo. Puedes volver y elegir solo texto.");
+      }
+    } finally {
+      clearTimeout(timeout);
+      active.current = null;
+      setBusy(false);
+    }
+  }
+  return <aside className={styles.draft} aria-label="Revisar modelos">
+    <div className={styles.top}>
+      <strong>Revisar {products.length} modelos</strong>
+      <span>{sent ? sent + " de " + products.length + " enviados" : "Un mensaje por modelo"}</span>
+      <button type="button" className={styles.close} aria-label="Cerrar revisión" disabled={busy} onClick={close}><X size={16} /></button>
+    </div>
+    <ModelCards products={products} captions={captions} disabled={blocked}
+      edit={(index, text) => setCaptions(current => current.map((value, i) => index === i ? text : value))} />
+    {(newMessage || warning) && <div role="alert">{newMessage ? "Llegó un mensaje nuevo. Revisa la conversación." : warning}</div>}
+    <div className={styles.choices}>
+      <button className={styles.use} type="button" onClick={close} disabled={busy}>{stopped ? "Cerrar" : "Volver"}</button>
+      {!stopped && <button className={styles.withPhoto} type="button" disabled={blocked || captions.some(t => !t.trim())} onClick={deliver}>
+        {busy ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} Enviar {products.length} modelos
+      </button>}
+    </div>
+  </aside>;
+}

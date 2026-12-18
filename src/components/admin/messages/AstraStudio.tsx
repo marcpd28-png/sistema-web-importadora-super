@@ -6,6 +6,7 @@ import { channelNames, channels, policySchema, type Policy, type AstraChannel, t
 import { AstraSources, peruTime } from "./AstraSources";
 import { AstraVisualLibrary } from "./AstraVisualLibrary";
 import { AstraEvidence } from "./AstraEvidence";
+import { ModelCards } from "./AstraModels";
 import { CatalogPhotoReply } from "@/components/catalog/CatalogPhotoReply";
 import s from "./AstraStudio.module.css";
 
@@ -62,13 +63,13 @@ function Rules({ channel, p, update }: {
     <section className={s.card}>
       <h2>Productos y catálogos</h2>
       <label className={s.check}><input type="checkbox" checked={p.matchPhoto} onChange={e => update({ matchPhoto: e.target.checked })} />
-        Ofrecer la foto del producto identificado</label>
-      <p>Cuando Astra identifica un producto, prepara una pregunta breve, la foto del catálogo y los precios. Pulsa «Usar con foto» para revisar el mensaje antes de enviarlo.</p>
+        Ofrecer la foto de cada modelo identificado</label>
+      <p>Con un producto, Astra pide confirmación. Con varios, prepara una ficha numerada por modelo con su foto disponible, precio y un detalle del catálogo. Puedes editar los mensajes antes de enviarlos.</p>
       <div className={s.pair}>
         <Count name="Máx. de productos" min={1} max={5} value={p.products} set={products => update({ products, photos: Math.min(p.photos, products) })} />
         <Count name="Fotos de referencia" min={0} max={Math.min(3, p.products)} value={p.photos} set={photos => update({ photos })} />
       </div>
-      <p>Cuando hay varias opciones, las fotos de referencia solo se ven en «Por qué se sugiere».</p>
+      <p>El máximo de productos limita las opciones para el cliente. Las fotos de referencia son solo para consulta del asesor en «Por qué se sugiere».</p>
       <label>Si piden un catálogo<select value={p.catalog} onChange={e => update({ catalog: e.target.value as Policy["catalog"] })}>
         <option value="ask">Preguntar la categoría si falta</option>
         <option value="portal">Incluir el enlace oficial en el borrador</option>
@@ -218,7 +219,7 @@ export function AstraStudio({ versions, source }: StudioData) {
           {!p.enabled && <p>Las sugerencias están pausadas en este canal.</p>}
           <div aria-live="polite">{answer && <div className={s.result}>
             <strong><Check size={16} /> Borrador de prueba</strong>
-            {answer.evidence.recognized && answer.evidence.products[0]?.photo
+            {answer.evidence.comparison ? <ModelCards products={answer.evidence.products} /> : answer.evidence.recognized && answer.evidence.products[0]?.photo
               ? <CatalogPhotoReply text={answer.text} photo={answer.evidence.products[0].photo} compact />
               : <div>{answer.text}</div>}
             <AstraEvidence evidence={answer.evidence} />

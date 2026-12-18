@@ -1,7 +1,7 @@
 import { words, type Evidence, type Policy } from "./astra-policy";
 import { getPublicProductName } from "./product-name";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "./shop-assistant-types";
-import { catalogPhotoCode } from "./telegram-product-image";
+import { catalogPhotoCode, normalizeTelegramProductImageCode } from "./telegram-product-image";
 
 // A single visible card can still be a substitute or a truncated choice list.
 export function identifiedProduct(facts: ShopAssistantReply, message: string) {
@@ -31,26 +31,98 @@ function publicLabel(product: ShopAssistantProductCard) {
   return (" " + words(name) + " ").includes(" " + words(code) + " ") ? name : name + " (" + code + ")";
 }
 
-function detail(product: ShopAssistantProductCard) {
-  const title = words(product.name);
-  for (const raw of [product.description, product.technicalSpecs]) {
+function* details(product: ShopAssistantProductCard) {
+  const title = words(getPublicProductName(product.name));
+  for (const raw of [product.description, product.technicalSpecs, ...(product.specifications ?? []).map(s => s.name + ": " + s.value)]) {
     for (const line of raw?.split(/\r?\n/) ?? []) {
       const text = line.replace(/\*\*/g, "").replace(/^\s*[-•]\s*/, "").replace(/^material:\s*/i, "").trim();
       const normalized = words(text);
       if (!normalized || text.length > 90 || title.includes(normalized) || normalized.includes(title) ||
-          /https?:|www\.|[@<>$]|s\s*\/|\b\d{7,}\b/i.test(text) ||
+          /https?:|www\.|[@<>$?¿]|s\s*\/|\b\d{7,}\b/i.test(text) ||
           /\b(precios?|stock|pagos?|yape|soles|whatsapp|pedidos?|envios?|descuentos?)\b/.test(normalized)) continue;
-      return /[.!?]$/.test(text) ? text : text + ".";
+      yield /[.!?]$/.test(text) ? text : text + ".";
     }
   }
-  return "";
+}
+
+function catalogPhoto(product: ShopAssistantProductCard, policy: Policy) {
+  return product.stockUnits > 0 && policy.matchPhoto && product.telegramImageUrl &&
+    catalogPhotoCode(product.telegramImageUrl) === product.code ? product.telegramImageUrl : null;
+}
+
+export function comparisonDraft(facts: ShopAssistantReply, message: string, evidence: Evidence, policy: Policy) {
+  const intent = facts.meta?.intent;
+  if (facts.meta?.requiresAdvisor || facts.searchClarification?.length || facts.contextProductCode ||
+      (intent && !["semantic-options", "exact-model", "companion-options"].includes(intent)) ||
+      /\b(envios?|entrega|direccion|horario|garantia|soporta|mide|incluye|compatible|funciona|sirve|cotiza|cotizacion|mayor|mayorista|unidades|docena|caja cerrada)\b/.test(words(message))) return;
+  const cards = (facts.products ?? []).filter((p, i, all) =>
+    p.id && p.name && p.code && normalizeTelegramProductImageCode(p.code) === p.code &&
+    p.stockUnits > 0 && p.unitPriceValue > 0 && p.unitPrice && !/https?:|www\.|[\r\n]/i.test(p.name + p.unitPrice) &&
+    all.findIndex(other => other.code === p.code || other.id === p.id) === i).slice(0, policy.products);
+  if (cards.length < 2) return;
+  return quoteOptions(cards, evidence, policy);
+}
+
+export function quoteOptions(cards: ShopAssistantProductCard[], evidence: Evidence, policy: Policy) {
+  const specs = cards.map(card => [...new Set(details(card))]);
+  const question = policy.tone === "formal" ? "¿Cuál prefiere? Puede indicarme el número."
+    : policy.tone === "direct" ? "¿Cuál prefieres?" : "¿Cuál te interesa? Puedes decirme el número.";
+  const products = cards.map((card, i) => {
+    const label = publicLabel(card);
+    const suffix = " (" + card.code + ")";
+    let title = label.endsWith(suffix) ? label.slice(0, -suffix.length)
+      : label.split(/\s+/).filter(word => word.toLowerCase() !== card.code.toLowerCase()).join(" ") || label;
+    let detail = specs[i].find(line => !specs.some((other, j) => j !== i && other.includes(line))) ?? specs[i][0];
+    const size = /\b\d+(?:[.,]\d+)?(?:\s*[x×]\s*\d+(?:[.,]\d+)?){1,2}\s*(?:cm|mm|m)\b/i.exec(title)?.[0];
+    if (size && !detail) {
+      detail = "Medidas de " + size.toLowerCase().replace(/\s*[x×]\s*/g, " × ").replace(/\s*(cm|mm|m)$/, " $1") + ".";
+      title = title.replace(size, "").replace(/\s+/g, " ").trim() || title;
+    }
+    const short = title.length > 70 ? title.slice(0, 67).trimEnd() + "…" : title;
+    const heading = (i + 1) + ". " + short + suffix;
+    const caption = [heading, detail, card.unitPrice + " por unidad", i === cards.length - 1 && question].filter(Boolean).join("\n");
+    return { id: card.id, name: card.name, code: card.code, price: card.unitPrice, stock: card.stockUnits,
+      photo: catalogPhoto(card, policy), caption };
+  });
+  // Keep the alternative single text message within the bounded history window.
+  let text = products.map(p => p.caption).join("\n\n");
+  if (text.length > 590) {
+    text = products.map(p => p.caption.split("\n")[0] + "\n" + p.price + " por unidad").join("\n\n") + "\n" + question;
+  }
+  return { status: 200 as const, text, evidence: { ...evidence, comparison: true, products } satisfies Evidence };
+}
+
+// Read only a complete, consecutive list from the adviser. Never infer a SKU
+// from the customer's message or reuse amounts from history in the reply.
+export function previousOption(query: string, history: Array<{ role: string; text: string }>) {
+  const choice = /^(?:(?:quiero|me interesa|prefiero|dame|me quedo con) )?(?:el |la )?(?:(?:opcion|modelo|numero) )?([1-5]|primer[oa]|segund[oa]|tercer[oa]|cuart[oa]|quint[oa]|mas (?:barat|economic)[oa])(?: por favor| porfa)?$/.exec(words(query))?.[1];
+  if (!choice || !/\n¿Cuál [^\n]+$/.test(history.at(-1)?.text.trim() ?? "")) return;
+  const options: { index: number; code: string; price: number }[] = [];
+  for (const turn of history.slice(-5).reverse()) {
+    if (turn.role !== "assistant") break;
+    const parts = turn.text.trim().split(/\n\n(?=[1-5]\. )/);
+    for (const part of parts.reverse()) {
+      const match = /^([1-5])\. [^\n]+ \(([A-Za-z0-9._-]+)\)\n(?:[^\n]+\n)?S\/ (\d+\.\d{2}) por unidad(?:\n¿Cuál [^\n]+)?$/.exec(part);
+      if (!match || (options.length && Number(match[1]) !== options[0].index - 1) ||
+        options.some(p => p.code === match[2])) return;
+      options.unshift({ index: Number(match[1]), code: match[2], price: Number(match[3]) });
+    }
+    if (options[0]?.index === 1) break;
+  }
+  if (options.length < 2 || options[0].index !== 1) return;
+  if (choice.startsWith("mas ")) {
+    const min = Math.min(...options.map(item => item.price));
+    const cheapest = options.filter(item => item.price === min);
+    return cheapest.length === 1 ? cheapest[0].code : null;
+  }
+  const number = Number(choice) || ["primer", "segund", "tercer", "cuart", "quint"].indexOf(choice.slice(0, -1)) + 1;
+  return options[number - 1]?.code ?? null;
 }
 
 export function quoteMatch(product: ShopAssistantProductCard, evidence: Evidence, policy: Policy) {
   const stock = Math.max(0, product.stockUnits);
   const title = publicLabel(product);
-  const photo = stock > 0 && policy.matchPhoto && product.telegramImageUrl &&
-    catalogPhotoCode(product.telegramImageUrl) === product.code ? product.telegramImageUrl : null;
+  const photo = evidence.selected ? null : catalogPhoto(product, policy);
   const question = policy.tone === "formal" ? "¿Este es el producto que busca?" : "¿Este es el producto que buscas?";
   const min = product.wholesaleMinQty;
   const wholesale = product.wholesalePrice && Number(product.wholesalePriceValue) > 0 &&
@@ -58,14 +130,15 @@ export function quoteMatch(product: ShopAssistantProductCard, evidence: Evidence
   const price = product.unitPrice + " por unidad" + (wholesale
     ? " · Desde " + min + " unidades, " + product.wholesalePrice + " c/u"
     : stock === 1 ? " · Queda 1 unidad" : " · " + stock + " unidades disponibles");
-  const summary = detail(product);
+  const summary = details(product).next().value;
   const label = title.length > 110 ? title.slice(0, 90).trimEnd() + "… (" + product.code + ")" : title;
   const body = summary && label.length + summary.length + price.length + question.length <= 270
     ? [label, summary, price].join("\n")
     : label + " · " + price;
-  const text = stock > 0
-    ? (policy.tone === "direct" ? "" : "¡Sí! ") + question + "\n" + body
-    : title + " está agotado por el momento.";
+  const text = stock <= 0 ? title + " está agotado por el momento."
+    : evidence.selected ? label + " · " + product.unitPrice + " por unidad.\n" +
+      (policy.tone === "formal" ? "¿Cuántas unidades necesita?" : "¿Cuántas unidades necesitas?")
+    : (policy.tone === "direct" ? "" : "¡Sí! ") + question + "\n" + body;
   return { status: 200 as const, text, evidence: { ...evidence, recognized: true, products: [{
     id: product.id, name: product.name, code: product.code, price: product.unitPrice, stock, photo,
   }] } satisfies Evidence };

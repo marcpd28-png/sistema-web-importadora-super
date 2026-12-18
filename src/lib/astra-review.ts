@@ -105,7 +105,7 @@ export async function runDraft(job: AstraDraft) {
     policyRevision = policy.revision;
     if (!policy.config.enabled) return await finish("paused");
     const result = await whatsappDraft(target, { ...draftServices, readThread: () => reviewThread(target) },
-      policy.config, value => { evidence = value; });
+      policy.config, value => { evidence = { comparison: false, ...value }; });
     if ((await currentPolicy(target.channel)).revision !== policyRevision) return await finish("pending");
     if (result.status === 200) return await finish("ready", result.text);
     if (result.status === 404 || result.status === 409) return await finish("stale");

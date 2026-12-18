@@ -4,6 +4,8 @@ import { requireSocialQueueAccess } from "@/lib/social-advisor-queue";
 import { createSuperBotRateLimiter } from "@/lib/super-bot-security";
 import { Prisma } from "@prisma/client";
 import { currentProduct, quoteMatch, selectMedia } from "./astra-media";
+import { currentOptions } from "./astra-catalog-retrieval";
+import { quoteOptions } from "./astra-product-quote";
 import type { Evidence } from "./astra-policy";
 import { currentPolicy } from "./astra-policy-store";
 import { prisma } from "@/lib/prisma";
@@ -73,7 +75,8 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
     const needsAnalysis = medium && medium !== "multiple" && !evidence?.medium;
     // Older text drafts lack the product id required to verify and attach a photo.
     const legacyProduct = !medium && !evidence?.medium && evidence?.products.length === 1 && !evidence.products[0].id;
-    if (cached.policyRevision !== policy.revision || (cached.state === "ready" && (!evidence || needsAnalysis || legacyProduct))) {
+    const legacyList = evidence && evidence.products.length > 1 && evidence.comparison === undefined;
+    if (cached.policyRevision !== policy.revision || (cached.state === "ready" && (!evidence || needsAnalysis || legacyProduct || legacyList))) {
       await prisma.astraDraft.updateMany({
         where: { ...target, policyRevision: cached.policyRevision, state: cached.state },
         data: { state: "pending", dueAt: new Date(), attempts: 0, text: null, evidence: Prisma.DbNull },
@@ -81,6 +84,14 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
       return pending();
     }
     if (cached.state === "ready" && cached.text) {
+      if (evidence?.comparison) {
+        const cards = await currentOptions(evidence.products);
+        if (cards.length < 2 || cards.length !== evidence.products.length || cards.length > policy.config.products) {
+          return respond({ error: "Cambió la disponibilidad de los modelos. Revisa el catálogo antes de cotizar." }, 422);
+        }
+        if (!await mayRead(target, session)) return unavailable();
+        return respond({ ...quoteOptions(cards, evidence, policy.config), revision: cached.policyRevision }, 200);
+      }
       if (evidence?.recognized) {
         const item = evidence.products[0];
         const product = item?.id && await currentProduct(item.code, item.id);

@@ -51,6 +51,8 @@ export type StudioData = {
 export type Evidence = {
   medium?: "image" | "audio";
   recognized?: boolean;
+  comparison?: boolean;
+  selected?: boolean;
   reason: string; history: number; writer: string;
-  products: { id?: string; code: string; name: string; price: string; stock?: number; photo: string | null }[];
+  products: { id?: string; code: string; name: string; price: string; stock?: number; photo: string | null; caption?: string }[];
 };

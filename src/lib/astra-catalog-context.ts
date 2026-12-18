@@ -68,6 +68,6 @@ export async function companionAnswer(message: string, p: Policy, load = robotPr
   if (!available.length && !missing.length) text = "Por ahora no tengo stock confirmado de robots de compañía. Puedo consultarlo en tienda.";
   if (text.length > 280) text = (missing.length ? title + " " : "") + "Puedo ayudarte a revisar los modelos de robots de compañía.";
   return { facts: { text, products: choices.map(r => r.card), contextProductCode: single ? choices[0].code : null,
-    meta: { intent: single ? "product-detail" : "companion-options" } }, fixed: true,
+    meta: { intent: single ? "product-detail" : missing.length ? "semantic-alternatives" : "companion-options" } }, fixed: true,
     reason: "Robots de compañía" + (missing.length ? " · Sin stock confirmado de " + missing.join(", ") : names.length ? " · " + names.join(", ") : " · Nombre popular") };
 }

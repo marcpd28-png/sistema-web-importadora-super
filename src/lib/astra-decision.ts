@@ -1,6 +1,6 @@
 import { companionAnswer } from "./astra-catalog-context";
 import { resolveCatalog } from "./astra-catalog-retrieval";
-import { identifiedProduct, quoteMatch } from "./astra-product-quote";
+import { comparisonDraft, identifiedProduct, previousOption, quoteMatch } from "./astra-product-quote";
 import { words, type Evidence, type Policy, type AstraChannel } from "./astra-policy";
 import { confirmedCorrectionCode, messengerDecision } from "./bot-corrections/service";
 import { PET_QUESTION } from "./bot-corrections/messenger-pet";
@@ -18,7 +18,7 @@ export type Context = {
   productContextCode?: string;
   contextCategorySlug?: string;
 };
-type Decision = { facts: ShopAssistantReply; reason: string; fixed?: boolean };
+type Decision = { facts: ShopAssistantReply; reason: string; fixed?: boolean; selected?: boolean };
 export type Services = { findFacts: typeof reviewFacts; compose: typeof composeLiveSuperBotReply };
 export const protectedTurn = (text: string) => text.startsWith("el cliente compartio ") ||
   /\b(pague|pago|pagos|pedido|pedidos|comprobante|voucher|transferi|deposito|devolucion|reembolso|reclamo|anulacion|cancelar|cancelacion|estafa)\b/.test(text);
@@ -46,6 +46,16 @@ export async function decide(context: Context, config: Policy, find: Services["f
   if (!protectedTurn(normalized)) {
     const match = config.rules.find(r => (" " + normalized + " ").includes(" " + words(r.phrase) + " "));
     if (match) return template(match.reply, "Regla propia · " + match.phrase);
+    const choice = config.history ? previousOption(message, recentMessages.slice(-config.history)) : undefined;
+    if (choice !== undefined) {
+      if (!choice) return template(config.tone === "formal" ? "¿Qué código de la lista prefiere?" : "¿Qué código de la lista prefieres?", "Elección por aclarar");
+      const facts = await find({ message: choice, productContextCode: choice, maxProductCards: 1 });
+      const item = facts.products?.find(p => p.code === choice && p.id && p.stockUnits > 0 && p.unitPriceValue > 0);
+      if (!item || facts.meta?.requiresAdvisor || facts.meta?.intent === "product-unavailable") {
+        return template("Permíteme confirmar la disponibilidad de ese modelo.", "Modelo elegido sin disponibilidad confirmada");
+      }
+      return { facts: { text: item.name, products: [item] }, selected: true, reason: "Modelo elegido · " + choice };
+    }
     if (channel === "MESSENGER" && config.corrections) {
       // No conversation id or file bytes. The matcher only sees the same bounded text as Astra.
       const correction = await messengerDecision({ ...input, hasAttachments: false });
@@ -109,16 +119,19 @@ function backup(facts: ShopAssistantReply, p: Policy) {
 }
 
 export async function prepareDraft(context: Context, deps: Services, config: Policy, allowBackup = true) {
-  const { facts, reason, fixed } = await decide(context, config, deps.findFacts);
+  const { facts, reason, fixed, selected } = await decide(context, config, deps.findFacts);
   if (facts.meta?.requiresAdvisor || !facts.text.trim()) {
     return { error: "Esta consulta requiere una respuesta personal.", status: 422 } as const;
   }
-  const product = !protectedTurn(words(context.message)) && identifiedProduct(facts, context.message);
+  const evidenceBase = { reason, history: context.recentMessages.length, writer: "Ficha del catálogo", products: [] };
+  if (selected) return quoteMatch(facts.products![0], { ...evidenceBase, selected }, config);
+  const protectedMessage = protectedTurn(words(context.message));
+  const options = !protectedMessage && comparisonDraft(facts, context.message, evidenceBase, config);
+  if (options) return options;
+  const product = !protectedMessage && identifiedProduct(facts, context.message);
   if (product && !context.recentMessages.some(m => m.role === "assistant" &&
       (" " + words(m.text) + " ").includes(" " + words(product.code) + " "))) {
-    return quoteMatch(product, {
-      reason, history: context.recentMessages.length, writer: "Ficha del catálogo", products: [],
-    }, config);
+    return quoteMatch(product, evidenceBase, config);
   }
   const products = facts.products?.slice(0, config.products);
   const verifiedReply = { ...facts, products };

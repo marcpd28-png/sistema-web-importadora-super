@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareDraft } from "./astra-decision";
-import { channels, defaults } from "./astra-policy";
+import { channels, defaults, type Evidence } from "./astra-policy";
 import { catalogPhotoCode } from "./telegram-product-image";
-import { quoteMatch } from "./astra-product-quote";
+import { comparisonDraft, previousOption, quoteMatch } from "./astra-product-quote";
 import { sendWebMessage } from "./web-chat";
 import { whatsAppPayload } from "./ycloud-send";
 import { createShopAssistantService, mapAssistantProduct, type AssistantProductRecord } from "./shop-assistant";
@@ -24,6 +24,76 @@ const findFacts = createShopAssistantService({
   getCategoryProducts: async () => [], getRelatedProducts: async () => [],
 });
 const compose = async () => assert.fail("a verified product needs no additional generation");
+
+const models = [99, 137, 152, 180].map((width, i) => {
+  const code = "M" + (100 + i);
+  const name = "(" + code + ") COLCHON INFLABLE (191 X " + width + " X 22CM)";
+  return mapAssistantProduct({ ...product, id: "id-" + code, code, name, description: name,
+    category: "Hogar", technicalSpecs: null, unitPrice: 50 + 25 * i, localImageUrl: "/uploads/products/" + code + ".webp" }, "S/");
+});
+const query = "¿Qué colchones inflables tienes para casa?";
+const source = { history: 1, reason: "Catálogo", writer: "Tienda", products: [] };
+
+test("each verified option gets its own local photo, distinguishing measurement and price with one closing question", async () => {
+  for (const channel of channels) {
+    const draft = await prepareDraft({ channel, message: query, recentMessages: [] }, {
+      findFacts: async () => ({ text: "Opciones", products: models }), compose,
+    }, defaults);
+    assert.equal(draft.status, 200);
+    const items: Evidence["products"] = draft.evidence.products;
+    assert.equal(draft.evidence.comparison, true);
+    assert.equal(items.length, 3);
+    assert.equal(draft.text.match(/\?/g)?.length, 1);
+    assert.match(draft.text, /Medidas de 191 × 99 × 22 cm\./);
+    assert.match(draft.text, /191 × 137 × 22 cm\./);
+    assert.doesNotMatch(draft.text, /M103|undefined|https?:/);
+    for (const [i, item] of items.entries()) {
+      assert.equal(item.photo, "/api/telegram/product-image/" + models[i].code);
+      assert.ok(item.caption!.startsWith((i + 1) + ". "));
+      assert.ok(item.caption!.includes(models[i].unitPrice));
+      assert.equal(item.caption!.includes("?"), i === 2);
+      assert.equal(item.caption!.split(item.code).length, 2);
+    }
+    for (const message of ["la segunda", "quiero la opción 2", "el más barato", "3"]) {
+      const expected = models[message === "el más barato" ? 0 : message === "3" ? 2 : 1];
+      const answer = await prepareDraft({ channel, message, recentMessages: items.map(item => ({ role: "assistant", text: item.caption! })) }, {
+        findFacts: async input => {
+          assert.equal(input.productContextCode, expected.code);
+          return { text: "Ficha", products: [{ ...expected, unitPrice: "S/ 52.00", unitPriceValue: 52 }] };
+        }, compose,
+      }, defaults);
+      assert.equal(answer.status, 200);
+      assert.equal(answer.evidence.products.length, 1);
+      assert.equal(answer.evidence.products[0].photo, null);
+      assert.equal(answer.evidence.products[0].code, expected.code);
+      assert.match(answer.text, /S\/ 52\.00.*\n¿Cuántas unidades necesitas/);
+    }
+  }
+});
+
+test("a comparison never hides a clarification or quotes a replacement for an unavailable product", () => {
+  const facts = { text: "Catálogo", products: models };
+  for (const intent of ["product-unavailable", "semantic-alternatives", "product_clarification", "product_type_clarification", "shipping", "payment"]) {
+    assert.equal(comparisonDraft({ ...facts, meta: { intent } }, query, source, defaults), undefined);
+  }
+  for (const message of ["¿Hacen envíos?", "¿Es compatible?", "¿Precio por mayor?", "Quiero 20 unidades"]) {
+    assert.equal(comparisonDraft(facts, message, source, defaults), undefined);
+  }
+  assert.equal(comparisonDraft(facts, query, source, { ...defaults, products: 1 }), undefined);
+  const filtered = comparisonDraft({ ...facts, products: [models[0], models[0], { ...models[1], stockUnits: 0 },
+    { ...models[2], unitPriceValue: 0 }, { ...models[3], telegramImageUrl: models[0].telegramImageUrl }] }, query, source, defaults)!;
+  assert.deepEqual(filtered.evidence.products.map(p => p.code), ["M100", "M103"]);
+  assert.equal(filtered.evidence.products[1].photo, null);
+  const plain = comparisonDraft(facts, query, source, { ...defaults, products: 2, matchPhoto: false, tone: "formal" })!;
+  assert.ok(plain.evidence.products.every(p => !p.photo));
+  assert.match(plain.text, /Cuál prefiere/);
+  assert.equal(previousOption("el segundo", [{ role: "assistant", text: plain.text }]), "M101");
+  assert.equal(previousOption("el segundo", [{ role: "user", text: plain.text }]), undefined);
+  assert.equal(previousOption("el tercero", [{ role: "assistant", text: plain.text }]), null);
+  assert.equal(previousOption("el más barato", [{ role: "assistant", text: plain.text.replace("75.00", "50.00") }]), null);
+  assert.equal(previousOption("2 unidades", [{ role: "assistant", text: plain.text }]), undefined);
+  assert.equal(previousOption("2", [{ role: "assistant", text: plain.text }, { role: "user", text: "cambio" }]), undefined);
+});
 
 test("a named product gets one short photo caption in all three private inboxes", async () => {
   for (const channel of channels) {

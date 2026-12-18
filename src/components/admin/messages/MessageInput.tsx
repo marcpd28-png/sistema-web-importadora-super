@@ -4,6 +4,7 @@ import { Paperclip, Send, Loader2, X } from "lucide-react";
 import type { MessageReply } from "@/lib/message-reply";
 import { AudioRecorder } from "./AudioRecorder";
 import { AstraDraft } from "./AstraDraft";
+import { ReviewModels, type ModelList } from "./AstraModels";
 import type { DraftTarget } from "@/lib/astra-review";
 
 interface Props {
@@ -37,6 +38,7 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
   useEffect(() => { draftActivityRef.current = onDraftActivity; }, [onDraftActivity]);
   useEffect(() => () => { draftActivityRef.current?.(false); }, []);
   const [message, setMessage] = useState(initialDraft);
+  const [models, setModels] = useState<ModelList>();
   useEffect(() => {
     const resize = () => {
       const textarea = textareaRef.current;
@@ -143,42 +145,39 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
     selectAttachment(file);
   };
 
+  const sendFile = async (file: File, caption: string, signal?: AbortSignal) => {
+    if (onUploadFile) {
+      const mediaId = await onUploadFile(file);
+      signal?.throwIfAborted();
+      if (!mediaId) throw new Error("No se pudo confirmar la carga del archivo.");
+      await onSendMessage(caption, mediaId);
+      return;
+    }
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("folder", "documents");
+    const res = await fetch(uploadEndpoint, { method: "POST", body: formData, signal });
+    if (!res.ok) {
+      const error = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(error.error || "No se pudo subir el archivo. Intenta nuevamente.");
+    }
+    const data = await res.json();
+    signal?.throwIfAborted();
+    if (!data.url) throw new Error("No se pudo confirmar la carga del archivo.");
+    let type = "DOCUMENT";
+    if (file.type.startsWith("image/")) type = "IMAGE";
+    else if (file.type.startsWith("video/")) type = "VIDEO";
+    else if (file.type.startsWith("audio/")) type = "AUDIO";
+    await onSendMessage(caption || `Archivo adjunto: ${file.name}`, data.url, type);
+  };
+
   const uploadAndSend = async (file: File) => {
     if (sendingRef.current) return;
     sendingRef.current = true;
     setIsUploading(true);
     setUploadError(null);
     try {
-      if (onUploadFile) {
-        const mediaId = await onUploadFile(file);
-        await onSendMessage(message.trim(), mediaId);
-        setMessage(""); onDraftChange?.(""); setAttachment(null); onAttachmentChange?.(null); setPreviewUrl(null);
-        return;
-      }
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("folder", "documents");
-
-      const res = await fetch(uploadEndpoint, {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!res.ok) {
-        const error = (await res.json().catch(() => ({}))) as { error?: string };
-        setUploadError(error.error || "No se pudo subir el archivo. Intenta nuevamente.");
-        return;
-      }
-
-      const data = await res.json();
-      
-      let type = "DOCUMENT";
-      if (file.type.startsWith("image/")) type = "IMAGE";
-      else if (file.type.startsWith("video/")) type = "VIDEO";
-      else if (file.type.startsWith("audio/")) type = "AUDIO";
-      
-      const textContent = message.trim() || `Archivo adjunto: ${file.name}`;
-      await onSendMessage(textContent, data.url, type);
+      await sendFile(file, message.trim());
       setMessage(""); onDraftChange?.("");
       setAttachment(null); onAttachmentChange?.(null);
       setPreviewUrl(null);
@@ -196,11 +195,21 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
     fileInputRef.current?.click();
   };
 
+  if (models) return <div className="chat-input-container">
+    <ReviewModels list={models} disabled={disabled} close={() => setModels(undefined)}
+      newMessage={!!astraDraft && astraDraft.messageId !== models.target.messageId}
+      send={async (text, photo, signal) => {
+        if (typeof photo === "string") await onSendMessage(text, photo, "IMAGE");
+        else if (photo) await sendFile(photo, text, signal);
+        else await onSendMessage(text);
+      }} />
+  </div>;
+
   return (
     <div className="chat-input-container">
       {astraDraft && !message && !attachment && !webPhoto && !disabled && !isUploading && !isRecording
         && (!replyTo || replyTo.id === astraDraft.messageId) && (
-        <AstraDraft key={[astraDraft.channel, astraDraft.conversationId, astraDraft.messageId].join(":")} {...astraDraft} onUse={(text, photo) => {
+        <AstraDraft key={[astraDraft.channel, astraDraft.conversationId, astraDraft.messageId].join(":")} {...astraDraft} onReview={setModels} onUse={(text, photo) => {
           if (typeof photo === "string") setWebPhoto(photo);
           else if (photo) selectAttachment(photo);
           setMessage(text);

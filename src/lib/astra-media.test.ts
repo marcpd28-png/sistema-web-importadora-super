@@ -41,6 +41,18 @@ const services = {
   transcribe: async () => "Precio de la máquina de hielo, código ene uno cuatro tres cuatro",
 };
 
+test("a general voice request can compare models without treating an ambiguous photo as an identification", async () => {
+  const second = { ...card, id: "2", code: "N1435", name: "Máquina de hielo compacta",
+    telegramImageUrl: "/api/telegram/product-image/N1435" };
+  const output = await prepareMediaDraft(ctx, defaults, {
+    findFacts: async () => ({ text: "Dos modelos", products: [card, second] }), compose: noCall,
+  }, { ...services, transcribe: async () => "Qué máquinas de hielo tienen" });
+  assert.equal(output.status, 200);
+  assert.equal(output.evidence.medium, "audio");
+  assert.equal(output.evidence.comparison, true);
+  assert.deepEqual(output.evidence.products.map(p => p.photo), [card.telegramImageUrl, second.telegramImageUrl]);
+});
+
 test("previous versions of the settings receive separate switches for voice, vision and the proposed photo", () => {
   const legacy = JSON.parse(JSON.stringify(defaults));
   delete legacy.images;

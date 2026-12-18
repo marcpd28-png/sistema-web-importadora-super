@@ -7,9 +7,29 @@ import { claimDraft, queueDrafts, reviewThread, runDraft } from "./astra-review"
 import { currentPolicy, revisions, savePolicy } from "./astra-policy-store";
 import { defaults } from "./astra-policy";
 import { draftServices } from "./whatsapp-draft";
+import { currentOptions } from "./astra-catalog-retrieval";
 
 const local = process.env.WEB_CHAT_TEST === "1" &&
   new URL(process.env.DATABASE_URL || "http://invalid").searchParams.get("schema") === "ycloud_test";
+
+test("comparisons refresh in the original order, excluding unavailable and substituted rows", { skip: !local }, async t => {
+  const ids = [randomUUID(), randomUUID()];
+  t.after(async () => {
+    await prisma.product.deleteMany({ where: { id: { in: ids } } });
+    await prisma.$disconnect();
+  });
+  const items = ids.map((id, i) => ({ id, code: id, name: "Modelo " + i, slug: id, unitPrice: 55, stockUnits: 3 }));
+  await prisma.product.createMany({ data: items });
+  await prisma.product.update({ where: { id: ids[1] }, data: { unitPrice: 60 } });
+  const cards = await currentOptions([items[1], items[0]]);
+  assert.deepEqual(cards.map(c => c.id), [ids[1], ids[0]]);
+  assert.equal(cards[0].unitPriceValue, 60);
+  assert.equal((await currentOptions([{ ...items[0], code: ids[1] }])).length, 0);
+  await prisma.product.update({ where: { id: ids[1] }, data: { stockUnits: 0 } });
+  assert.equal((await currentOptions(items)).length, 1);
+  await prisma.product.update({ where: { id: ids[0] }, data: { isVisible: false } });
+  assert.equal((await currentOptions(items)).length, 0);
+});
 
 test("private drafts survive duplicate notifications and worker recovery, without sending", { skip: !local }, async t => {
   const { POST } = await import("../app/api/shop-assistant/route");

@@ -60,3 +60,29 @@ button.withPhoto { color: white; background: var(--primary); padding: 6px 10px; 
 .draft button.withPhoto:hover { background: var(--primary); filter: brightness(.92); }
 .draft button:disabled { opacity: .6; cursor: wait; }
 .draft { max-height: min(43dvh, 330px); overflow-y: auto; }
+.models {
+  display: flex; flex: 1 1 100%; min-width: 0; width: 100%; list-style: none;
+  padding: 0 0 5px; margin: 2px 0 4px; gap: 8px;
+  overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-inline: contain;
+}
+.models li {
+  flex: 1 0 min(78%, 214px); min-width: 0; scroll-snap-align: start;
+  padding: 7px; border: 1px solid var(--border-color); border-radius: 9px;
+  background: var(--surface-bg); font-size: 12px; line-height: 1.35;
+  overflow-wrap: anywhere; white-space: pre-line;
+}
+.models li:first-child:nth-last-child(2), .models li:first-child:nth-last-child(2) + li {
+  flex-basis: calc(50% - 4px); box-sizing: border-box;
+}
+.models a, .models small {
+  display: grid; place-items: center; height: clamp(64px, 10dvh, 88px);
+  margin-bottom: 5px; border-radius: 6px; color: var(--text-muted);
+}
+.models a { background: white; }
+.models img { height: clamp(64px, 10dvh, 88px); width: 100%; object-fit: contain; }
+.models textarea {
+  display: block; box-sizing: border-box; width: 100%; min-height: 90px;
+  font: inherit; color: inherit; padding: 4px; background: var(--bg-alt);
+  border: 1px solid var(--border-color); border-radius: 6px; resize: vertical;
+}
+.draft > .choices { justify-content: flex-end; }

@@ -7,7 +7,7 @@ import { cleanImage, downloadIncoming, transcribe } from "./astra-media-files";
 import { ASSISTANT_PRODUCT_SELECT, mapAssistantProduct } from "./shop-assistant";
 import { matchSimulatorProductImage } from "./super-bot-simulator-image-match";
 import { liveSuperBotModel } from "./super-bot-model";
-import { identifiedProduct, quoteMatch } from "./astra-product-quote";
+import { comparisonDraft, identifiedProduct, quoteMatch } from "./astra-product-quote";
 export { quoteMatch } from "./astra-product-quote";
 import type { Turn } from "./whatsapp-draft";
 
@@ -137,6 +137,8 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   }
   const companions = !protectedTurn(words(message)) && await companionAnswer(message, policy);
   if (companions) {
+    const options = comparisonDraft(companions.facts, message, { ...evidence, reason: "Audio · " + companions.reason }, policy);
+    if (options) return options;
     const cards = companions.facts.products ?? [];
     if (companions.facts.contextProductCode && cards.length === 1) {
       const fresh = await media.lookup(cards[0].code, cards[0].id);
@@ -150,6 +152,9 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   // Do not mistake the first result or a related alternative for a positive identification.
   const facts = await deps.findFacts({ message, recentMessages, maxProductCards: 5 });
   if (facts.meta?.requiresAdvisor) return { status: 422 as const, error: "Revisión personal necesaria." };
+  const options = !codes.length && !protectedTurn(words(message)) &&
+    comparisonDraft(facts, message, { ...evidence, reason: "Audio · Modelos del catálogo" }, policy);
+  if (options) return options;
   const only = !protectedTurn(words(message)) && identifiedProduct(facts, message);
   if (only &&
     (!codes.length || words(only.name + " " + only.code).split(" ").includes(words(codes[0])))) {
@@ -158,6 +163,8 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   }
   const interpreted = !protectedTurn(words(message)) && await resolveCatalog(message, facts, policy, recentMessages);
   if (interpreted) {
+    const options = comparisonDraft(interpreted.facts, message, { ...evidence, reason: "Audio · " + interpreted.reason }, policy);
+    if (options) return options;
     const cards = interpreted.facts.products ?? [];
     if (identifiedProduct(interpreted.facts, message)) {
       return quoteMatch(cards[0], { ...evidence, reason: "Audio · " + interpreted.reason }, policy);
