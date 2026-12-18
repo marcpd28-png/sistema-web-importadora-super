@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { channels, defaults, type Evidence } from "./astra-policy";
+import { photoDelivery } from "./astra-photo-delivery";
 import { SentPhotos, applyPhotoFilter, localReceipts, messengerReceipts } from "./astra-sent-photos";
 import { messengerPhotoHistory } from "./astra-review";
 import { photoIntent, photoSubject } from "./astra-photo-request";
@@ -117,10 +118,18 @@ test("27 sent then 'para casa' suggests only text, partial sends suggest only un
       if (ev.comparison) {
         const cards = await refresh(products.filter(r => ev!.products.some(p => p.id === r.id)));
         const current = quoteOptions(cards, ev, defaults);
-        assert.deepEqual(applyPhotoFilter(current.evidence).products, ev.products);
+        const preview = photoDelivery(current.text, applyPhotoFilter(current.evidence));
+        assert.deepEqual(preview.evidence.products, ev.products);
+        assert.equal(preview.text, out.text);
       }
       return { text: out.text, codes: ev.products.filter(p => p.photo).map(p => p.code), count: ev.products.length };
     };
+    const ten = await ask("¿Tiene ventiladores?", 17);
+    assert.equal(ten.codes.length, 10);
+    assert.doesNotMatch(ten.text, /https:/);
+    const eleven = await ask("¿Tiene ventiladores?", 16);
+    assert.equal(eleven.codes.length, 0);
+    assert.ok(eleven.text.includes("https://tiendavirtualsuper.com/?category=ventiladores"));
     const home = await ask("para casa", 27);
     assert.equal(home.count, 9);
     assert.deepEqual(home.codes, []);
@@ -131,7 +140,9 @@ test("27 sent then 'para casa' suggests only text, partial sends suggest only un
     assert.deepEqual((await ask("Reenvíame la foto del V4", 27)).codes, ["V4"]);
     for (const msg of ["Me puede mandar las fotos de nuevo", "Me las puedes reenviar", "Reenvía las fotos de esos modelos",
       "Puedes mandarme otra vez las fotos de los que me mostraste", "Envíame las fotos nuevamente"]) {
-      assert.equal((await ask(msg, 27)).codes.length, 27, msg);
+      const resend = await ask(msg, 27);
+      assert.equal(resend.codes.length, 0, msg);
+      assert.ok(resend.text.includes("https://tiendavirtualsuper.com/?category=ventiladores"), msg);
     }
     assert.deepEqual((await ask("Solo texto para casa", 0)).codes, []);
   }

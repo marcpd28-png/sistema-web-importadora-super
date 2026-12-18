@@ -66,8 +66,8 @@ function Rules({ channel, p, update }: {
         Ofrecer la foto de cada modelo identificado</label>
       <label className={s.check}><input type="checkbox" disabled={!p.matchPhoto} checked={p.matchPhoto && p.allProductPhotos}
         onChange={e => update({ allProductPhotos: e.target.checked })} />
-        Incluir todas las fotos de los modelos y variantes disponibles</label>
-      <p>Por categoría, Astra prepara un resumen de precios y las fotos disponibles. «Parlantes JBL» incluye la línea completa. «JBL Boombox 4» limita la selección a esa versión y sus variantes. Puedes revisar, editar y quitar mensajes antes de enviarlos.</p>
+        Incluir fotos de los modelos y variantes disponibles</label>
+      <p>Astra omite las fotos que el cliente ya recibió, salvo que vuelva a pedirlas. Si quedan hasta 10, puedes elegir cuáles enviar. Si quedan más de 10, Astra sugiere un solo mensaje editable con el enlace de la categoría o la búsqueda específica, como «parlantes JBL».</p>
       <div className={s.pair}>
         <Count name={p.matchPhoto && p.allProductPhotos ? "Máx. de alternativas" : "Máx. de productos"} min={1} max={5} value={p.products} set={products => update({ products, photos: Math.min(p.photos, products) })} />
         <Count name="Fotos de referencia" min={0} max={Math.min(3, p.products)} value={p.photos} set={photos => update({ photos })} />
@@ -203,7 +203,7 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
               <div className={s.row}><strong>{v.revision ? "Versión " + v.revision : "Valores iniciales"}</strong>
                 <button type="button" disabled={same(v.config, p)} onClick={() => { update(v.config); setTab("Reglas"); }}>
                   <ArchiveRestore size={15} /> Recuperar</button></div>
-              <p>{v.date && peruTime(v.date) + " · "}{v.revision === active.revision ? "Vigente · " : ""}{v.config.enabled ? "Activa" : "Pausada"} · {v.config.rules.length} reglas propias · {v.config.matchPhoto && v.config.allProductPhotos ? "Todas las fotos de catálogo" : v.config.products + " productos"} · {v.config.photos} fotos internas</p>
+              <p>{v.date && peruTime(v.date) + " · "}{v.revision === active.revision ? "Vigente · " : ""}{v.config.enabled ? "Activa" : "Pausada"} · {v.config.rules.length} reglas propias · {v.config.matchPhoto && v.config.allProductPhotos ? "Hasta 10 fotos o enlace" : v.config.products + " productos"} · {v.config.photos} fotos internas</p>
             </div>)}
           </section>}
         </div>

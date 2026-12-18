@@ -63,7 +63,8 @@ function combine(value: string, prior: ShoppingMemory | undefined, inventory: Ca
   const detail = withoutRoom.split(/\s+/).filter(t => !colors.test(t) && !use.test(t) &&
     !(purpose === "uso personal" && t === "uso")).join(" ");
   const prefix = /^(?:y )?(?:(?:el|la|los|las|uno|una|quiero|quiero el|quiero la) )?(?:para |de |en |con |del |que tenga |que sea )/.test(text);
-  const branded = prior && detail && !catalogFamilyKey(detail) && (inventory.some(r => r.brand && normalizeModel(r.brand) === detail) ||
+  const explicitBrand = /^(?:y )?(?:de (?:la )?)?marca /.test(normalized);
+  const branded = prior && detail && !catalogFamilyKey(detail) && (explicitBrand || inventory.some(r => r.brand && normalizeModel(r.brand) === detail) ||
     /^[a-z]+\d+[a-z0-9]*$/.test(detail) && !inventory.some(r => normalizeModel(r.code) === detail));
   const qualification = !detail && !!(color || context || max !== undefined);
   const continuing = prior && (qualification || (detail && (prefix || branded ||

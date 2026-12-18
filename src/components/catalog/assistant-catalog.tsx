@@ -12,10 +12,10 @@ import styles from "./assistant-catalog.module.css";
 const pageSize = 24;
 const format = new Intl.NumberFormat("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function Photo({ product }: { product: WebProduct }) {
+function Photo({ product, eager }: { product: WebProduct; eager: boolean }) {
   const [broken, setBroken] = useState(false);
   return product.image && !broken
-    ? <Image fill unoptimized src={product.image} alt="" onError={() => setBroken(true)} />
+    ? <Image fill unoptimized src={product.image} alt="" loading={eager ? "eager" : "lazy"} onError={() => setBroken(true)} />
     : <Package size={32} aria-hidden="true" />;
 }
 
@@ -164,11 +164,11 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
             {showCategories && categoryList.length > 0 && <>
               <h3>{terms.length ? "Categorías" : "Elige una categoría"}</h3>
               <div className={styles.grid}>
-                {categoryList.map(({ name, items }) => {
+                {categoryList.map(({ name, items }, index) => {
                   const qty = items.reduce((sum, p) => sum + (amounts[p.id] || 0), 0);
                   return <button key={name} className={styles.category} type="button"
                     onClick={() => { setCategory(name); setQuery(""); setLimit(pageSize); }}>
-                    <span className={styles.cover}><Photo product={items[0]} /></span>
+                    <span className={styles.cover}><Photo product={items[0]} eager={index < 3} /></span>
                     {qty > 0 && <span className={styles.badge}><Check size={13} /> {qty}</span>}
                     <strong>{name}</strong>
                     <span className={styles.caption}>{items.length} {items.length === 1 ? "producto" : "productos"} <ChevronRight size={16} /></span>

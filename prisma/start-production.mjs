@@ -4,7 +4,7 @@ import process from "node:process";
 const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
 const schedulerSetting =
   process.env.ERP_SYNC_SCHEDULER_ENABLED?.trim().toLowerCase();
-const schedulerEnabled = !["0", "false", "no", "off"].includes(
+const schedulerEnabled = process.env.ERP_SYNC_EXTERNAL !== "1" && !["0", "false", "no", "off"].includes(
   schedulerSetting ?? "",
 );
 const webScript = process.argv[2]?.trim() || "start:web";

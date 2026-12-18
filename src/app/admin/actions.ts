@@ -23,7 +23,7 @@ import { ZodError } from "zod";
 import { prisma } from "@/lib/prisma";
 import { clearSession, getSession, requireAdmin, createSession } from "@/lib/auth";
 import { FacturadorApiError, FacturadorClient } from "@/lib/facturador/client";
-import { parseFacturadorSyncMode, syncFacturadorProducts } from "@/lib/facturador/sync";
+import { ErpSyncAlreadyRunningError, parseFacturadorSyncMode, reserveErpSync, syncFacturadorProducts } from "@/lib/facturador/sync";
 import { sendComplaintResponseEmail } from "@/lib/complaints-email";
 import { slugify } from "@/lib/utils";
 import type {
@@ -585,13 +585,24 @@ export async function syncProductsFromErpAction(formData: FormData) {
     );
   }
 
-  scheduleErpSync({
+  const request = {
     client,
-    trigger: "MANUAL",
+    trigger: "MANUAL" as const,
     initiatedByName: session.name,
     initiatedByEmail: session.email,
     syncMode,
-  });
+  };
+  if (process.env.ERP_SYNC_EXTERNAL === "1") {
+    // The request survives both a web restart and the handoff to the next release.
+    try {
+      await reserveErpSync(client, { ...request, worker: {} });
+    } catch (error) {
+      if (!(error instanceof ErpSyncAlreadyRunningError)) throw error;
+      redirect(`${returnTo}?syncStatus=error&syncError=${encodeURIComponent(error.message)}`);
+    }
+  } else {
+    scheduleErpSync(request);
+  }
 
   redirect(`${returnTo}?syncStatus=running&syncMode=${syncMode}`);
 }

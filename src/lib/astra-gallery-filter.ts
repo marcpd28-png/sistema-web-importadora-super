@@ -149,11 +149,15 @@ function select(query: string, rows: CatalogIdentity[]) {
   });
 }
 
-export function galleryRows(query: string, rows: CatalogIdentity[]) {
+export function gallerySelection(query: string, rows: CatalogIdentity[]) {
   const results = select(query, rows);
-  if (results.length) return results;
+  if (results.length) return { query, rows: results };
   // Only correct a spelling error after literal matching. Digits stay intact.
-  if (query.split(" ").some(t => colors.test(t) || /\d/.test(t))) return [];
+  if (query.split(" ").some(t => colors.test(t) || /\d/.test(t))) return { query, rows: results };
   const corrected = resolveCatalogQuery(query, rows);
-  return corrected === query ? [] : select(corrected, rows);
+  return { query: corrected, rows: corrected === query ? [] : select(corrected, rows) };
+}
+
+export function galleryRows(query: string, rows: CatalogIdentity[]) {
+  return gallerySelection(query, rows).rows;
 }

@@ -1,7 +1,7 @@
 import { currentOptions, identities } from "./astra-catalog-retrieval";
 import { matchesProductQuery, type CatalogIdentity } from "./catalog-query";
 import { shoppingSearch, withinBudget } from "./astra-shopping";
-import { galleryRows } from "./astra-gallery-filter";
+import { gallerySelection } from "./astra-gallery-filter";
 export { galleryQuery, galleryRows } from "./astra-gallery-filter";
 import type { ShopAssistantReply, ShopAssistantProductCard } from "./shop-assistant-types";
 
@@ -12,7 +12,9 @@ export async function productGallery(message: string, load = identities,
   const search = shoppingSearch(message, recent, inventory);
   if (!search) return;
   const { query, memory, follow } = search;
-  const rows = galleryRows(query, inventory);
+  const { rows, query: matched } = gallerySelection(query, inventory);
+  // Preserve a verified spelling correction for the public link and follow-ups.
+  if (rows.length && matched !== query && memory.query === query) memory.query = matched;
   if (!rows.length) {
     const generation = /\bboombox (\d{1,2})\b/.exec(query)?.[1];
     if (generation && /\bjbl\b/.test(query) && /^(?:parlantes? )?jbl (?:parlantes? )?boombox \d{1,2}$/.test(query)) {

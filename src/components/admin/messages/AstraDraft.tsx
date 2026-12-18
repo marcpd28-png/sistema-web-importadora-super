@@ -29,6 +29,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
   const photo = match?.photo;
   const showPhoto = !models && photo && photo !== failedPhoto;
   const medium = value.evidence?.medium;
+  const catalog = value.evidence?.catalogLink;
 
   // Chat Web can use the verified local path. Other channels upload the JPEG on Send.
   async function stageProduct(withPhoto: boolean) {
@@ -56,7 +57,8 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
         setValue(latest.stale || latest.error ? latest : { error: "Revisa la conversación.", retryable: true });
         return;
       }
-      if (!(models ? reviewItems(latest.evidence, latest.text) : bundle ? latest.evidence?.bundle : latest.evidence?.recognized) || latest.text !== value.text ||
+      if ((catalog && !sameModels(value.evidence!.products, latest.evidence?.products)) ||
+        !(models ? reviewItems(latest.evidence, latest.text) : bundle ? latest.evidence?.bundle : latest.evidence?.recognized) || latest.text !== value.text ||
         !sameModels(models ?? value.evidence!.products, models ? reviewItems(latest.evidence, latest.text) : latest.evidence?.products) || latest.revision !== value.revision) {
         setValue(latest);
         setWarning("La sugerencia cambió. Revisa los datos actualizados antes de usarla.");
@@ -130,6 +132,8 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
       </div>}
       {value.text && omitted > 0 && <small role="status">{value.evidence?.photoIntent === "avoid"
         ? "El cliente pidió solo texto." : omitted === 1 ? "Se omitió 1 foto ya enviada." : "Se omitieron " + omitted + " fotos ya enviadas."}</small>}
+      {value.text && catalog && <small>{catalog.photos} fotos disponibles · <a href={catalog.url} target="_blank"
+        rel="noopener noreferrer">Revisar el catálogo filtrado</a></small>}
       {value.text && <div className={styles.body}>
         {models && !onlySummary ? <ModelCards products={models} /> : showPhoto ? <CatalogPhotoReply text={value.text} photo={photo} compact onUnavailable={() => setFailedPhoto(photo)} />
           : <p role="status">{value.text}</p>}
@@ -142,7 +146,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
             <ImagePlus size={15} aria-hidden /> Usar con foto
           </button>}
           <button type="button" disabled={checking} className={styles.use} onClick={() => match || models || bundle ? void stageProduct(false) : onUse(value.text!)}>
-            <PencilLine size={14} aria-hidden /> {showPhoto || models ? "Solo texto" : "Usar y editar"}
+            <PencilLine size={14} aria-hidden /> {catalog ? "Usar enlace y editar" : showPhoto || models ? "Solo texto" : "Usar y editar"}
           </button>
         </div> : <small>Toma el chat para usarla.</small>}
       </div>}

@@ -130,12 +130,21 @@ async function compare(message: string, history: History, plan: Plan, rows: Entr
 
 let cached: { until: number; rows: Entry[] } | undefined;
 let loading: Promise<Entry[]> | undefined;
+// Wrapped spreadsheet titles must count consistently during selection and
+// live revalidation. Keep the SKU unchanged and reject links as usual.
+export function catalogTitle<T extends { name: string }>(item: T): T {
+  if (!/[\r\n]/.test(item.name)) return item;
+  const name = item.name.replace(/_x000d_/gi, " ").replace(/\s+/g, " ").trim();
+  if (!name || /https?:|www\.|[@<>]|\b(?:pago|yape|plin|deposito|whatsapp|envios?|precio|stock|soles)\b|s\s*\/|\d{8}/i.test(name)) return item;
+  return { ...item, name };
+}
+
 export async function identities() {
   if (cached && cached.until > Date.now()) return cached.rows;
   if (!loading) {
     loading = loadCatalogIdentities().then(rows => {
-      cached = { until: Date.now() + 45_000, rows };
-      return rows;
+      cached = { until: Date.now() + 45_000, rows: rows.map(catalogTitle) };
+      return cached.rows;
     }).finally(() => { loading = undefined; });
   }
   return loading;
@@ -149,10 +158,10 @@ export async function currentOptions(records: { id?: string; code: string; name:
       select: { ...ASSISTANT_PRODUCT_SELECT, media: { ...ASSISTANT_PRODUCT_SELECT.media, take: undefined, where: { type: "IMAGE" } } } }),
     prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } }),
   ]);
-  const byId = new Map(items.map(i => [i.id, i]));
+  const byId = new Map(items.map(i => [i.id, catalogTitle(i)]));
   return records.flatMap(row => {
     const item = byId.get(row.id || "");
-    return item && item.code === row.code && item.name === row.name
+    return item && item.code === row.code && item.name === catalogTitle(row).name
       ? [{ ...mapAssistantProduct(item, settings?.currencySymbol || "S/"), catalogPhotos: catalogPhotoUrls(item.code, item) }] : [];
   });
 }

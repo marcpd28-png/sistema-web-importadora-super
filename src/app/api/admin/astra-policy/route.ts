@@ -3,6 +3,9 @@ import { getMessagingOwnerSession } from "@/lib/auth";
 import { channels, policySchema } from "@/lib/astra-policy";
 import { savePolicy } from "@/lib/astra-policy-store";
 import { createSuperBotRateLimiter } from "@/lib/super-bot-security";
+import { photoDelivery } from "@/lib/astra-photo-delivery";
+import { applyPhotoFilter } from "@/lib/astra-sent-photos";
+import { photoIntent } from "@/lib/astra-photo-request";
 import { cleanText, draftServices } from "@/lib/whatsapp-draft";
 import { prepareDraft } from "@/lib/astra-decision";
 
@@ -38,7 +41,9 @@ export async function POST(request: Request) {
     const result = await prepareDraft({
       channel, message: cleanText(data.message), recentMessages: recentMessages.slice(Math.max(0, recentMessages.length - config.history)),
     }, draftServices, config);
-    return json(result, result.status);
+    if (result.status !== 200) return json(result, result.status);
+    const evidence = applyPhotoFilter({ ...result.evidence, photoIntent: photoIntent(cleanText(data.message)) });
+    return json({ status: 200, ...photoDelivery(result.text, evidence) }, 200);
   } catch {
     return json({ error: "No se completó la operación. Vuelve a intentarlo." }, 503);
   }

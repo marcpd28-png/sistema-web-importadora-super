@@ -1,3 +1,4 @@
+import { photoDelivery } from "./astra-photo-delivery";
 import { photoIntent } from "./astra-photo-request";
 import { SentPhotos, localReceipts } from "./astra-sent-photos";
 import { batchDigest, mergeCustomers, recentTurns, unanswered } from "./astra-conversation";
@@ -102,6 +103,7 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
   if (priorQuestion && (refreshed?.[1]?.id !== prior?.id || refreshed[1].content !== prior.content || refreshed[1].status !== prior.status)) return stale;
   if (source?.id !== checked?.id || source?.media.id !== checked?.media.id || source?.media.kind !== checked?.media.kind ||
     source?.content !== checked?.content) return stale;
-  record?.(evidence);
-  return { text: draft.text, status: 200 } as const;
+  const ready = photoDelivery(draft.text, evidence);
+  record?.(ready.evidence);
+  return { text: ready.text, status: 200 } as const;
 }

@@ -13,6 +13,6 @@ export function AstraEvidence({ evidence: e, revision }: { evidence: Evidence; r
       </a>}
       <span><b>{p.code}</b> · {p.name}<br />{p.price}{p.stock !== undefined && " · Stock " + p.stock}</span>
     </div>)}
-    {e.products.length > 0 && <div>Datos al preparar el borrador · {photos} fotos de referencia · Sin enviar</div>}
+    {e.products.length > 0 && <div>Datos al preparar el borrador · {e.catalogLink ? e.catalogLink.photos + " fotos disponibles · Se sugiere un enlace" : photos + " fotos de referencia"} · Sin enviar</div>}
   </div>;
 }
