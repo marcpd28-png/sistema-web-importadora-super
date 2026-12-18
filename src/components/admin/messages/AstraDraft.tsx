@@ -3,7 +3,7 @@ import { Loader2, Sparkles, PencilLine, ImagePlus, X } from "lucide-react";
 import type { DraftTarget } from "@/lib/astra-review";
 import { AstraEvidence } from "./AstraEvidence";
 import { CatalogPhotoReply } from "@/components/catalog/CatalogPhotoReply";
-import { catalogAttachment, ModelCards, sameModels, type ModelList } from "./AstraModels";
+import { catalogAttachment, ModelCards, reviewItems, sameModels, type ModelList } from "./AstraModels";
 import type { Evidence } from "@/lib/astra-policy";
 import styles from "./AstraDraft.module.css";
 
@@ -22,9 +22,9 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
   const [failedPhoto, setFailedPhoto] = useState<string>();
   const active = useRef<AbortController | null>(null);
   const match = value.evidence?.recognized ? value.evidence.products[0] : undefined;
-  const models = value.evidence?.comparison ? value.evidence.products : undefined;
+  const models = reviewItems(value.evidence, value.text);
   const photo = match?.photo;
-  const showPhoto = photo && photo !== failedPhoto;
+  const showPhoto = !models && photo && photo !== failedPhoto;
   const medium = value.evidence?.medium;
 
   // Chat Web can use the verified local path. Other channels upload the JPEG on Send.
@@ -53,8 +53,8 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
         setValue(latest.stale || latest.error ? latest : { error: "Revisa la conversación.", retryable: true });
         return;
       }
-      if (!(models ? latest.evidence?.comparison : latest.evidence?.recognized) || latest.text !== value.text ||
-        !sameModels(value.evidence!.products, latest.evidence?.products) || latest.revision !== value.revision) {
+      if (!(models ? reviewItems(latest.evidence, latest.text) : latest.evidence?.recognized) || latest.text !== value.text ||
+        !sameModels(models ?? value.evidence!.products, models ? reviewItems(latest.evidence, latest.text) : latest.evidence?.products) || latest.revision !== value.revision) {
         setValue(latest);
         setWarning("La sugerencia cambió. Revisa los datos actualizados antes de usarla.");
         return;
@@ -128,7 +128,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
         {onUse ? <div className={styles.choices}>
           {models && onReview && <button type="button" disabled={checking} className={styles.withPhoto}
             onClick={() => onReview({ target: { channel, conversationId, messageId }, revision: value.revision, products: models })}>
-            <ImagePlus size={15} aria-hidden /> Revisar {models.length} modelos
+            <ImagePlus size={15} aria-hidden /> Revisar {models.filter(item => item.photo).length} fotos · {models.length} mensajes
           </button>}
           {showPhoto && <button type="button" disabled={checking} className={styles.withPhoto} onClick={() => void stageProduct(true)}>
             <ImagePlus size={15} aria-hidden /> Usar con foto
@@ -138,7 +138,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
           </button>
         </div> : <small>Toma el chat para usarla.</small>}
       </div>}
-      {match && !value.evidence?.selected && match.stock !== 0 && !showPhoto && <small>Sin foto disponible o desactivada en las reglas.</small>}
+      {match && !models && !value.evidence?.selected && match.stock !== 0 && !showPhoto && <small>Sin foto disponible o desactivada en las reglas.</small>}
       {(checking || warning) && <div role="status">{checking ? "Verificando precio y stock…" : warning}</div>}
       {value.text && value.evidence && <details className={styles.why}>
         <summary>Por qué se sugiere · {value.evidence.reason}

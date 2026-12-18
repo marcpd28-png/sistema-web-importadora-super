@@ -6,7 +6,7 @@ import { channelNames, channels, policySchema, type Policy, type AstraChannel, t
 import { AstraSources, peruTime } from "./AstraSources";
 import { AstraVisualLibrary } from "./AstraVisualLibrary";
 import { AstraEvidence } from "./AstraEvidence";
-import { ModelCards } from "./AstraModels";
+import { ModelCards, reviewItems } from "./AstraModels";
 import { CatalogPhotoReply } from "@/components/catalog/CatalogPhotoReply";
 import s from "./AstraStudio.module.css";
 
@@ -64,12 +64,15 @@ function Rules({ channel, p, update }: {
       <h2>Productos y catálogos</h2>
       <label className={s.check}><input type="checkbox" checked={p.matchPhoto} onChange={e => update({ matchPhoto: e.target.checked })} />
         Ofrecer la foto de cada modelo identificado</label>
-      <p>Con un producto, Astra pide confirmación. Con varios, prepara una ficha numerada por modelo con su foto disponible, precio y un detalle del catálogo. Puedes editar los mensajes antes de enviarlos.</p>
+      <label className={s.check}><input type="checkbox" disabled={!p.matchPhoto} checked={p.matchPhoto && p.allProductPhotos}
+        onChange={e => update({ allProductPhotos: e.target.checked })} />
+        Incluir todas las fotos de los modelos y variantes disponibles</label>
+      <p>«Parlantes JBL» incluye la línea completa. «JBL Boombox 4» limita la selección a esa versión y sus variantes. Puedes revisar, editar y quitar mensajes antes de enviarlos.</p>
       <div className={s.pair}>
-        <Count name="Máx. de productos" min={1} max={5} value={p.products} set={products => update({ products, photos: Math.min(p.photos, products) })} />
+        <Count name={p.matchPhoto && p.allProductPhotos ? "Máx. de alternativas" : "Máx. de productos"} min={1} max={5} value={p.products} set={products => update({ products, photos: Math.min(p.photos, products) })} />
         <Count name="Fotos de referencia" min={0} max={Math.min(3, p.products)} value={p.photos} set={photos => update({ photos })} />
       </div>
-      <p>El máximo de productos limita las opciones para el cliente. Las fotos de referencia son solo para consulta del asesor en «Por qué se sugiere».</p>
+      <p>{p.matchPhoto && p.allProductPhotos && "El máximo se aplica a las sugerencias alternativas. "}Las fotos de referencia son solo para consulta del asesor en «Por qué se sugiere».</p>
       <label>Si piden un catálogo<select value={p.catalog} onChange={e => update({ catalog: e.target.value as Policy["catalog"] })}>
         <option value="ask">Preguntar la categoría si falta</option>
         <option value="portal">Incluir el enlace oficial en el borrador</option>
@@ -125,6 +128,7 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
   const [message, setMessage] = useState("");
   const [previous, setPrevious] = useState("");
   const [answer, setAnswer] = useState<TestResult>();
+  const previewItems = reviewItems(answer?.evidence, answer?.text);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState<"test" | "save">();
@@ -188,7 +192,7 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
       {!source.available && <p className={s.error}>Motor de sugerencias en pausa o sin configurar. Revisa Configuración.</p>}
       <div className={s.tabs}>{tabs.map(t => <button type="button" key={t} onClick={() => setTab(t)} aria-pressed={tab === t}>{t}</button>)}
         {tab !== "Fotos y videos" && <a href="#astra-prueba">Probar</a>}</div>
-      {tab === "Fotos y videos" ? <AstraVisualLibrary channel={channel} result={publications} /> : <fieldset className={s.grid} disabled={!!busy}>
+      {tab === "Fotos y videos" ? <AstraVisualLibrary channel={channel} /> : <fieldset className={s.grid} disabled={!!busy}>
         <div className={s.stack}>
           {tab === "Reglas" && <Rules p={p} channel={channel} update={update} />}
           {tab === "Fuentes y decisiones" && <AstraSources channel={channel} config={p} source={source} />}
@@ -199,7 +203,7 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
               <div className={s.row}><strong>{v.revision ? "Versión " + v.revision : "Valores iniciales"}</strong>
                 <button type="button" disabled={same(v.config, p)} onClick={() => { update(v.config); setTab("Reglas"); }}>
                   <ArchiveRestore size={15} /> Recuperar</button></div>
-              <p>{v.date && peruTime(v.date) + " · "}{v.revision === active.revision ? "Vigente · " : ""}{v.config.enabled ? "Activa" : "Pausada"} · {v.config.rules.length} reglas propias · {v.config.products} productos · {v.config.photos} fotos</p>
+              <p>{v.date && peruTime(v.date) + " · "}{v.revision === active.revision ? "Vigente · " : ""}{v.config.enabled ? "Activa" : "Pausada"} · {v.config.rules.length} reglas propias · {v.config.matchPhoto && v.config.allProductPhotos ? "Todas las fotos de catálogo" : v.config.products + " productos"} · {v.config.photos} fotos internas</p>
             </div>)}
           </section>}
         </div>
@@ -208,7 +212,7 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
           <p>Usa un ejemplo sin datos personales. La prueba puede consumir tokens. No guarda el chat ni envía mensajes.</p>
           <label>Mensaje de texto del cliente<textarea value={message} rows={3} maxLength={600} placeholder="¿Cuánto cuesta la mascota inteligente?"
             onChange={e => { clear(); setMessage(e.target.value); }} /></label>
-          <div className={s.examples}>{["Algo para no perder las llaves", "Cargar mi celular sin enchufe", "Robot mascota", "Eilik"].map(m =>
+          <div className={s.examples}>{["Algo para no perder las llaves", "Cargar mi celular sin enchufe", "Robot mascota", "Eilik", "Parlantes JBL", "JBL bomboxs"].map(m =>
             <button type="button" key={m} onClick={() => { clear(); setMessage(m); }}>{m}</button>)}</div>
           {p.history > 0 && <details><summary>Mensaje anterior del cliente <ChevronDown size={14} /></summary>
             <textarea aria-label="Mensaje anterior del cliente" rows={2} maxLength={600} value={previous}
@@ -219,7 +223,7 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
           {!p.enabled && <p>Las sugerencias están pausadas en este canal.</p>}
           <div aria-live="polite">{answer && <div className={s.result}>
             <strong><Check size={16} /> Borrador de prueba</strong>
-            {answer.evidence.comparison ? <ModelCards products={answer.evidence.products} /> : answer.evidence.recognized && answer.evidence.products[0]?.photo
+            {previewItems ? <ModelCards products={previewItems} /> : answer.evidence.recognized && answer.evidence.products[0]?.photo
               ? <CatalogPhotoReply text={answer.text} photo={answer.evidence.products[0].photo} compact />
               : <div>{answer.text}</div>}
             <AstraEvidence evidence={answer.evidence} />

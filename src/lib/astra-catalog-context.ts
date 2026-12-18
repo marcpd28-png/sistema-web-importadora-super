@@ -52,7 +52,7 @@ export async function companionAnswer(message: string, p: Policy, load = robotPr
   const requested = available.filter(row => names.some(name => matching(row, name)));
   const missing = names.filter(name => !requested.some(row => matching(row, name)));
   const offerOthers = alternatives || !requested.length;
-  const choices = [...requested, ...(offerOthers ? available.filter(row => !requested.includes(row)) : [])].slice(0, p.products);
+  const choices = [...requested, ...(offerOthers ? available.filter(row => !requested.includes(row)) : [])].slice(0, p.allProductPhotos && p.matchPhoto && !missing.length ? undefined : p.products);
   const single = names.length > 0 && !missing.length && choices.length === 1 && !alternatives && requested.length === 1;
   const title = missing.length ? "No tengo stock confirmado de " + missing.join(" ni ") + "." :
     names.length ? "" : "Estos son nuestros robots de compañía.";
@@ -67,7 +67,7 @@ export async function companionAnswer(message: string, p: Policy, load = robotPr
   }
   if (!available.length && !missing.length) text = "Por ahora no tengo stock confirmado de robots de compañía. Puedo consultarlo en tienda.";
   if (text.length > 280) text = (missing.length ? title + " " : "") + "Puedo ayudarte a revisar los modelos de robots de compañía.";
-  return { facts: { text, products: choices.map(r => r.card), contextProductCode: single ? choices[0].code : null,
+  return { facts: { text, catalogGallery: p.allProductPhotos && p.matchPhoto && !missing.length, products: choices.map(r => r.card), contextProductCode: single ? choices[0].code : null,
     meta: { intent: single ? "product-detail" : missing.length ? "semantic-alternatives" : "companion-options" } }, fixed: true,
     reason: "Robots de compañía" + (missing.length ? " · Sin stock confirmado de " + missing.join(", ") : names.length ? " · " + names.join(", ") : " · Nombre popular") };
 }

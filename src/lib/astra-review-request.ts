@@ -4,6 +4,7 @@ import { requireSocialQueueAccess } from "@/lib/social-advisor-queue";
 import { createSuperBotRateLimiter } from "@/lib/super-bot-security";
 import { Prisma } from "@prisma/client";
 import { currentProduct, quoteMatch, selectMedia } from "./astra-media";
+import { galleryQuery } from "./astra-gallery";
 import { currentOptions } from "./astra-catalog-retrieval";
 import { quoteOptions } from "./astra-product-quote";
 import type { Evidence } from "./astra-policy";
@@ -76,7 +77,9 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
     // Older text drafts lack the product id required to verify and attach a photo.
     const legacyProduct = !medium && !evidence?.medium && evidence?.products.length === 1 && !evidence.products[0].id;
     const legacyList = evidence && evidence.products.length > 1 && evidence.comparison === undefined;
-    if (cached.policyRevision !== policy.revision || (cached.state === "ready" && (!evidence || needsAnalysis || legacyProduct || legacyList))) {
+    const legacyPhotos = policy.config.allProductPhotos && policy.config.matchPhoto && !evidence?.photoPolicy &&
+      !medium && !evidence?.medium && (!!evidence?.products.length || !!galleryQuery(latest.content));
+    if (cached.policyRevision !== policy.revision || (cached.state === "ready" && (!evidence || needsAnalysis || legacyProduct || legacyList || legacyPhotos))) {
       await prisma.astraDraft.updateMany({
         where: { ...target, policyRevision: cached.policyRevision, state: cached.state },
         data: { state: "pending", dueAt: new Date(), attempts: 0, text: null, evidence: Prisma.DbNull },
@@ -86,7 +89,7 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
     if (cached.state === "ready" && cached.text) {
       if (evidence?.comparison) {
         const cards = await currentOptions(evidence.products);
-        if (cards.length < 2 || cards.length !== evidence.products.length || cards.length > policy.config.products) {
+        if (cards.length < 2 || cards.length !== evidence.products.length || (!evidence.gallery && cards.length > policy.config.products)) {
           return respond({ error: "Cambió la disponibilidad de los modelos. Revisa el catálogo antes de cotizar." }, 422);
         }
         if (!await mayRead(target, session)) return unavailable();

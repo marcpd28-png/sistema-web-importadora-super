@@ -3,9 +3,10 @@ import path from "node:path";
 import sharp from "sharp";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
+import { visualSources } from "./astra-video-sources";
 import { createVisualImageHash, visualImageHashDistance } from "./product-visual-image-index";
 
-const referenceSchema = z.object({ code: z.string().min(1).max(64), file: z.string().regex(/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/), hash: z.string().regex(/^[a-f0-9]{16}$/), productId: z.string().optional(), origin: z.enum(["Facebook", "TikTok", "Foto propia"]).optional(), sourceUrl: z.string().url().optional(), reviewedAt: z.string(), searchTerms: z.array(z.string().trim().min(2).max(80)).max(12).optional() });
+const referenceSchema = z.object({ code: z.string().min(1).max(64), file: z.string().regex(/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/), hash: z.string().regex(/^[a-f0-9]{16}$/), productId: z.string().optional(), origin: z.enum(visualSources).optional(), sourceUrl: z.string().url().optional(), reviewedAt: z.string(), searchTerms: z.array(z.string().trim().min(2).max(80)).max(12).optional() });
 const manifestSchema = z.object({ version: z.literal(1), references: z.array(referenceSchema).max(10000) });
 export type AdReference = z.infer<typeof referenceSchema>;
 const directory = () => process.env.PRODUCT_AD_REFERENCES_DIR || "/home/IMPORTADORA-media/product-ad-references";
@@ -20,16 +21,21 @@ async function approvedReferences() {
   return cached.references;
 }
 
+async function eligibleReferences(includeVideo: boolean) {
+  const refs = await approvedReferences();
+  return includeVideo ? refs : refs.filter(ref => visualOrigin(ref) === "Foto propia");
+}
+
 /** Scene changes can invalidate a frame hash while its SKU is found by OCR. */
-export async function adReferencesForCodes(codes: string[]) {
-  try { const keys = new Set(codes); return (await approvedReferences()).filter(reference => keys.has(reference.code)); }
+export async function adReferencesForCodes(codes: string[], includeVideo = true) {
+  try { const keys = new Set(codes); return (await eligibleReferences(includeVideo)).filter(reference => keys.has(reference.code)); }
   catch { return []; }
 }
 
 /** Only explicitly reviewed frame-to-SKU associations enter identification. */
-export async function rankedAdReferences(hash: string, limit = 12) {
+export async function rankedAdReferences(hash: string, limit = 12, includeVideo = true) {
   try {
-    return (await approvedReferences()).map(reference => ({ ...reference, distance: visualImageHashDistance(hash, reference.hash) }))
+    return (await eligibleReferences(includeVideo)).map(reference => ({ ...reference, distance: visualImageHashDistance(hash, reference.hash) }))
       .filter(reference => reference.distance <= 22).sort((a, b) => a.distance - b.distance).slice(0, limit);
   } catch { return []; }
 }
@@ -45,7 +51,7 @@ export async function readAdReferenceImage(file: string, edge = 1024) {
   } catch { return null; }
 }
 
-export type VisualSource = "TikTok" | "Facebook" | "Foto propia";
+export type VisualSource = typeof visualSources[number];
 
 export function visualOrigin(ref: AdReference): VisualSource {
   return ref.origin ?? (ref.sourceUrl?.includes("tiktok.com/") ? "TikTok" : "Facebook");

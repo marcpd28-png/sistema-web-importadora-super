@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { catalogPhotoUrls } from "./telegram-product-image";
 import { prisma } from "./prisma";
 import { words, type Policy } from "./astra-policy";
 import { loadCatalogIdentities, productQueryTerms, type CatalogIdentity } from "./catalog-query";
@@ -125,7 +126,7 @@ async function compare(message: string, history: History, plan: Plan, rows: Entr
 
 let cached: { until: number; rows: Entry[] } | undefined;
 let loading: Promise<Entry[]> | undefined;
-async function identities() {
+export async function identities() {
   if (cached && cached.until > Date.now()) return cached.rows;
   if (!loading) {
     loading = loadCatalogIdentities().then(rows => {
@@ -136,17 +137,19 @@ async function identities() {
   return loading;
 }
 
-export async function currentOptions(records: { id?: string; code: string; name: string }[]) {
+export async function currentOptions(records: { id?: string; code: string; name: string }[]): Promise<ShopAssistantProductCard[]> {
   const ids = records.flatMap(r => r.id ? [r.id] : []);
-  if (!ids.length || ids.length !== records.length || ids.length > 5 || new Set(ids).size !== ids.length) return [];
+  if (!ids.length || ids.length !== records.length || new Set(ids).size !== ids.length) return [];
   const [items, settings] = await Promise.all([
     prisma.product.findMany({ where: { id: { in: ids }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
-      select: ASSISTANT_PRODUCT_SELECT }),
+      select: { ...ASSISTANT_PRODUCT_SELECT, media: { ...ASSISTANT_PRODUCT_SELECT.media, take: undefined, where: { type: "IMAGE" } } } }),
     prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } }),
   ]);
+  const byId = new Map(items.map(i => [i.id, i]));
   return records.flatMap(row => {
-    const item = items.find(i => i.id === row.id && i.code === row.code && i.name === row.name);
-    return item ? [mapAssistantProduct(item, settings?.currencySymbol || "S/")] : [];
+    const item = byId.get(row.id || "");
+    return item && item.code === row.code && item.name === row.name
+      ? [{ ...mapAssistantProduct(item, settings?.currencySymbol || "S/"), catalogPhotos: catalogPhotoUrls(item.code, item) }] : [];
   });
 }
 

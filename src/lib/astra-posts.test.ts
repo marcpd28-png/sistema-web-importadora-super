@@ -44,11 +44,18 @@ test("phone screenshot retrieves a private Facebook scene, without any implied p
   assert.match(found?.image || "", /^data:image\/jpeg/);
   let calls = 0;
   const r = await matchSimulatorProductImage("data:image/jpeg;base64," + screen.toString("base64"), {
-    enabled: true, apiKey: "test", findCandidates: async () => [], findVisualCandidates: async () => [],
+    enabled: true, apiKey: "test",
+    findCandidates: async (signals, scene) => {
+      assert.equal(signals.capture, "video");
+      assert.deepEqual(signals.codes, []);
+      assert.equal(scene?.title, "video de la tienda");
+      return [];
+    },
+    findVisualCandidates: async () => [],
     fetchImpl: async (_, init) => {
       calls++;
-      assert.match(String(init?.body), /video de la tienda/);
-      return Response.json({status: "completed", output_text: JSON.stringify({scene:"single", codes:[],searchTerms:[]})});
+      assert.doesNotMatch(String(init?.body), /video de la tienda/);
+      return Response.json({status: "completed", output_text: JSON.stringify({scene:"single", capture:"video", codes:[],searchTerms:[]})});
     },
   });
   assert.equal(calls, 1);

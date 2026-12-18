@@ -388,7 +388,7 @@ function hasAnyIntent(text: string, terms: string[]) {
 
 // A private suggestion also needs grounding when no product card matches.
 // Keep service facts shared with the store and avoid generating catalog PDFs.
-export async function reviewFacts(input: Parameters<typeof answerShopAssistant>[0]): Promise<ShopAssistantReply> {
+export async function reviewFacts(input: Parameters<typeof answerShopAssistant>[0] & { allProductPhotos?: boolean }): Promise<ShopAssistantReply> {
   const text = normalizeAssistantText(input.message);
   if (isSimpleGreeting(input.message) || /^(buenas|hol[ai]+|saludos)$/.test(text)) {
     return { meta: { intent: "welcome" }, text: "¡Hola! ¿En qué te puedo ayudar hoy?" };
@@ -414,6 +414,11 @@ export async function reviewFacts(input: Parameters<typeof answerShopAssistant>[
     return { meta: { intent: "human-assistance" }, text: "Con gusto te atiendo por aquí. ¿Qué necesitas revisar?" };
   }
   if (service && ["shipping", "location"].includes(service.meta?.intent ?? "")) return service;
+  if (input.allProductPhotos) {
+    const { productGallery } = await import("./astra-gallery");
+    const gallery = await productGallery(input.message);
+    if (gallery) return gallery;
+  }
   const facts = await answerShopAssistant(input);
   if (facts.meta?.requiresAdvisor || facts.text.trim()) return facts;
   if (service && !service.meta?.requiresAdvisor) return service;

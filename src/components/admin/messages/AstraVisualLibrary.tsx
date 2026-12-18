@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, Check, Eye, Images, Plus, Search, Trash2 } from "lucide-react";
 import { channelNames, type AstraChannel, type Evidence } from "@/lib/astra-policy";
+import { visualSources } from "@/lib/astra-video-sources";
 import { AstraPublications } from "./AstraPublications";
 import { AstraEvidence } from "./AstraEvidence";
 import s from "./AstraStudio.module.css";
 
 type Product = { id: string; code: string; name: string; stockUnits: number; isVisible: boolean; localImageUrl: string | null };
 type Reference = { code: string; file: string; origin: string; reviewedAt: string };
-type Library = { total: number; count: number; products: number; rows: Reference[] };
+type Library = { videoCounts: Record<string, number>; total: number; count: number; products: number; rows: Reference[] };
 type Preview = { text: string; evidence: Evidence };
 const api = "/api/admin/astra-referencias";
 
@@ -35,7 +36,7 @@ function still(source: HTMLVideoElement | HTMLImageElement) {
   return canvas.toDataURL("image/jpeg", .88);
 }
 
-export function AstraVisualLibrary({ channel, result }: { channel: AstraChannel; result?: string }) {
+export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
   const video = useRef<HTMLVideoElement>(null);
   const [clip, setClip] = useState("");
   const [question, setQuestion] = useState("");
@@ -68,6 +69,7 @@ export function AstraVisualLibrary({ channel, result }: { channel: AstraChannel;
   }
   function load(file: File) {
     void run("Abriendo archivo…", async () => {
+      setOrigin(file.type.startsWith("video/") ? "TikTok" : "Foto propia");
       setClip(""); setPhoto(""); setQuestion(""); setPreview(undefined); setProduct(undefined); setCode(""); setTerms("");
       if (file.type.startsWith("video/")) { setClip(URL.createObjectURL(file)); return; }
       if (!/^image\/(jpeg|webp|png)$/.test(file.type) || file.size > 16 * 1024 * 1024) throw new Error("Usa JPG, PNG o WebP de hasta 16 MB.");
@@ -103,7 +105,7 @@ export function AstraVisualLibrary({ channel, result }: { channel: AstraChannel;
   }
   return <fieldset className={s.grid} disabled={!!busy}>
     <div className={s.stack}>
-      <AstraPublications result={result} />
+      <AstraPublications counts={library?.videoCounts} />
       <section className={s.card}>
         <h2><Camera size={18} /> Fotos y capturas de anuncios</h2>
         <p>Biblioteca compartida por WhatsApp y Messenger. Puedes probar una imagen o añadir otra vista de un producto. Usa solo material propio y sin datos de clientes.</p>
@@ -139,7 +141,7 @@ export function AstraVisualLibrary({ channel, result }: { channel: AstraChannel;
         <p>Elige el producto exacto, incluido color y versión. Si aparecen varios, recorta la imagen antes de añadirla.</p>
         <div className={s.pair}>
           <label>Origen<select value={origin} onChange={e => setOrigin(e.target.value)}>
-            <option>TikTok</option><option>Facebook</option><option>Foto propia</option></select></label>
+            {visualSources.map(source => <option key={source} value={source}>{source === "TikTok" ? "TikTok sin identificar" : source}</option>)}</select></label>
           <label>Código del catálogo<input maxLength={64} value={code} placeholder="Ej. N1434" onChange={e => { setCode(e.target.value); setProduct(undefined); }} /></label>
         </div>
         <button className={s.secondary} disabled={!code.trim()} type="button" onClick={() => void run("Buscando…", async () => {
@@ -151,6 +153,7 @@ export function AstraVisualLibrary({ channel, result }: { channel: AstraChannel;
             {product.localImageUrl && <img src={product.localImageUrl} alt={"Catálogo " + product.code} />}
             <div><b>{product.name}</b><p>{product.isVisible ? "Visible" : "Oculto"} · Stock {product.stockUnits}</p></div>
           </div>
+          <p>{origin === "Foto propia" ? "Astra podrá usar esta foto en cualquier consulta con imagen." : "Astra usará esta referencia solo para capturas de video."}</p>
           <label>Palabras de búsqueda opcionales<input maxLength={240} placeholder="Hasta seis, separadas por comas" value={terms} onChange={e => setTerms(e.target.value)} /></label>
           <p>La referencia ayuda a identificar. El precio, el stock y la foto para enviar provienen del catálogo. Si el producto está oculto, se pedirá confirmación.</p>
           <button type="button" className={s.main} onClick={() => save(product)}><Plus size={15} /> Confirmar y vincular a {product.code}</button>

@@ -83,10 +83,7 @@ async function renderTelegramJpeg(source: Buffer) {
 export function createTelegramProductImageHandler(
   dependencies: TelegramProductImageRouteDependencies,
 ) {
-  const imageRoot = path.resolve(dependencies.productImageRoot ?? defaultProductImageRoot());
-  const getStat = dependencies.stat ?? stat;
-  const getFile = dependencies.readFile ?? readFile;
-
+  const serve = createCatalogJpegResponder(dependencies);
   return async function GET(request: Request, context: TelegramProductImageContext) {
     const { code: rawCode } = await context.params;
     const code = normalizeTelegramProductImageCode(rawCode);
@@ -99,8 +96,18 @@ export function createTelegramProductImageHandler(
       return notFound();
     }
 
-    if (!product) return notFound();
+    return serve(request, product);
+  };
+}
 
+export function createCatalogJpegResponder(
+  dependencies: Omit<TelegramProductImageRouteDependencies, "findVisibleProductByCode"> = {},
+) {
+  const imageRoot = path.resolve(dependencies.productImageRoot ?? defaultProductImageRoot());
+  const getStat = dependencies.stat ?? stat;
+  const getFile = dependencies.readFile ?? readFile;
+  return async (request: Request, product: TelegramProductImageRecord | null) => {
+    if (!product) return notFound();
     const fileName = getVerifiedLocalProductImageFileNameFromProduct(product);
     if (!fileName) return notFound();
 

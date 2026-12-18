@@ -2,7 +2,7 @@ import type { Evidence } from "@/lib/astra-policy";
 import styles from "./AstraEvidence.module.css";
 
 export function AstraEvidence({ evidence: e, revision }: { evidence: Evidence; revision?: number }) {
-  const photos = e.products.filter(p => p.photo).length;
+  const photos = e.products.reduce((sum, p) => sum + (p.photo ? 1 : 0) + (p.extraPhotos?.length ?? 0), 0);
   return <div className={styles.evidence}>
     <strong>{e.reason}</strong>
     <div>{e.writer} · {e.history} mensajes previos{revision !== undefined && " · Versión " + revision}</div>

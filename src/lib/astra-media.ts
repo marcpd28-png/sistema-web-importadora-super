@@ -1,4 +1,5 @@
 import { resolveCatalog } from "./astra-catalog-retrieval";
+import { catalogPhotoUrls } from "./telegram-product-image";
 import { companionAnswer } from "./astra-catalog-context";
 import { prisma } from "./prisma";
 import { words, type AstraChannel, type Evidence, type Policy } from "./astra-policy";
@@ -56,14 +57,14 @@ export function normalizeDictation(text: string) {
     }).trim();
 }
 
-export async function currentProduct(code: string, id?: string) {
+export async function currentProduct(code: string, id?: string): Promise<ReturnType<typeof mapAssistantProduct> | null> {
   const item = await prisma.product.findFirst({
     where: { code: { equals: code, mode: "insensitive" }, ...(id ? { id } : {}), isVisible: true, unitPrice: { gt: 0 } },
-    select: ASSISTANT_PRODUCT_SELECT,
+    select: { ...ASSISTANT_PRODUCT_SELECT, media: { ...ASSISTANT_PRODUCT_SELECT.media, take: undefined, where: { type: "IMAGE" } } },
   });
   if (!item) return null;
   const settings = await prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } });
-  return mapAssistantProduct(item, settings?.currencySymbol || "S/");
+  return { ...mapAssistantProduct(item, settings?.currencySymbol || "S/"), catalogPhotos: catalogPhotoUrls(item.code, item) };
 }
 
 export const mediaServices = {
@@ -120,6 +121,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
     }
     if (match.source === "reference") evidence.reason = "Foto comparada con el catálogo y referencias revisadas";
     if (match.source === "code") evidence.reason = "Código de la imagen verificado en el catálogo";
+    if (match.capture) evidence.reason += match.capture === "video" ? " · Captura de video" : " · Captura de " + match.capture;
     if (match.sceneOrigin) evidence.reason += " · Escena similar de " + match.sceneOrigin;
     const fresh = await media.lookup(match.product.code, match.product.id);
     return fresh ? answerForProduct(fresh, evidence, policy, { message: question, recentMessages }, deps) : ask("Producto sin ficha pública o precio confirmado");
@@ -153,9 +155,10 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
     } };
   }
   // Do not mistake the first result or a related alternative for a positive identification.
-  const facts = await deps.findFacts({ message, recentMessages, maxProductCards: 5 });
+  const facts = await deps.findFacts({ message, recentMessages, maxProductCards: 5,
+    allProductPhotos: policy.allProductPhotos && policy.matchPhoto && !protectedTurn(words(message)) });
   if (facts.meta?.requiresAdvisor) return { status: 422 as const, error: "Revisión personal necesaria." };
-  const options = !codes.length && !protectedTurn(words(message)) &&
+  const options = (!codes.length || facts.catalogGallery) && !protectedTurn(words(message)) &&
     comparisonDraft(facts, message, { ...evidence, reason: "Audio · Modelos del catálogo" }, policy);
   if (options) return options;
   const exactQuestion = hasQuestion(message) && ["product-detail", "exact-model"].includes(facts.meta?.intent || "");

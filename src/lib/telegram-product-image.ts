@@ -25,7 +25,26 @@ export function normalizeTelegramProductImageCode(value: string | null | undefin
   return PRODUCT_CODE_PATTERN.test(code) ? code : null;
 }
 
+// Use an opaque path segment for ERP codes containing spaces or slashes.
+// Only the exact local images on the visible record are eligible at delivery.
+const galleryPath = "/api/catalogo/fotos/";
+const encodedCode = (code: string) => Array.from(new TextEncoder().encode(code), b => b.toString(16).padStart(2, "0")).join("");
+
+export function catalogPhotoUrls(code: string, product: TelegramProductImageSource) {
+  if (!code || code.length > 64 || /[\r\n\0]/.test(code)) return [];
+  const files = [product.localImageUrl, ...(product.media ?? []).filter(m => m.type === "IMAGE").map(m => m.url)]
+    .map(getVerifiedLocalProductImageFileName).filter((file): file is string => !!file);
+  const prefix = galleryPath + encodedCode(code) + "/";
+  return [...new Set(files)].map(file => prefix + file);
+}
+
 export function catalogPhotoCode(url?: string | null) {
+  if (url?.startsWith(galleryPath)) {
+    const [key, file, extra] = url.slice(galleryPath.length).split("/");
+    if (extra !== undefined || !/^(?:[a-f0-9]{2}){1,256}$/.test(key) || !file) return null;
+    const code = new TextDecoder().decode(Uint8Array.from(key.match(/../g)!, b => parseInt(b, 16)));
+    return catalogPhotoUrls(code, { localImageUrl: "/uploads/products/" + file })[0] === url ? code : null;
+  }
   if (!url?.startsWith(TELEGRAM_PRODUCT_IMAGE_PATH_PREFIX)) return null;
   const code = normalizeTelegramProductImageCode(url.slice(TELEGRAM_PRODUCT_IMAGE_PATH_PREFIX.length));
   return code && url === TELEGRAM_PRODUCT_IMAGE_PATH_PREFIX + code ? code : null;

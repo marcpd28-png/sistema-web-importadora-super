@@ -47,9 +47,11 @@ function* details(product: ShopAssistantProductCard) {
   }
 }
 
-function catalogPhoto(product: ShopAssistantProductCard, policy: Policy) {
-  return product.stockUnits > 0 && policy.matchPhoto && product.telegramImageUrl &&
-    catalogPhotoCode(product.telegramImageUrl) === product.code ? product.telegramImageUrl : null;
+function catalogImages(product: ShopAssistantProductCard, policy: Policy) {
+  if (product.stockUnits <= 0 || !policy.matchPhoto) return { photo: null };
+  const links = [...new Set(product.catalogPhotos?.length ? product.catalogPhotos : [product.telegramImageUrl])]
+    .filter((url): url is string => !!url && catalogPhotoCode(url) === product.code);
+  return { photo: links[0] ?? null, ...(policy.allProductPhotos && links.length > 1 ? { extraPhotos: links.slice(1) } : {}) };
 }
 
 export function comparisonDraft(facts: ShopAssistantReply, message: string, evidence: Evidence, policy: Policy) {
@@ -57,24 +59,28 @@ export function comparisonDraft(facts: ShopAssistantReply, message: string, evid
   if (facts.meta?.requiresAdvisor || facts.searchClarification?.length || facts.contextProductCode ||
       (intent && !["semantic-options", "exact-model", "companion-options"].includes(intent)) ||
       /\b(envios?|entrega|direccion|horario|garantia|soporta|mide|incluye|compatible|funciona|sirve|cotiza|cotizacion|mayor|mayorista|unidades|docena|caja cerrada)\b/.test(words(message))) return;
+  const gallery = !!(facts.catalogGallery && policy.allProductPhotos && policy.matchPhoto);
   const cards = (facts.products ?? []).filter((p, i, all) =>
-    p.id && p.name && p.code && normalizeTelegramProductImageCode(p.code) === p.code &&
+    p.id && p.name && p.code && (normalizeTelegramProductImageCode(p.code) === p.code || (gallery && catalogPhotoCode(p.catalogPhotos?.[0]) === p.code)) &&
     p.stockUnits > 0 && p.unitPriceValue > 0 && p.unitPrice && !/https?:|www\.|[\r\n]/i.test(p.name + p.unitPrice) &&
-    all.findIndex(other => other.code === p.code || other.id === p.id) === i).slice(0, policy.products);
+    all.findIndex(other => other.code === p.code || other.id === p.id) === i).slice(0, gallery ? undefined : policy.products);
   if (cards.length < 2) return;
-  return quoteOptions(cards, evidence, policy);
+  return quoteOptions(cards, { ...evidence, gallery }, policy);
 }
 
 export function quoteOptions(cards: ShopAssistantProductCard[], evidence: Evidence, policy: Policy) {
   const specs = cards.map(card => [...new Set(details(card))]);
-  const question = policy.tone === "formal" ? "¿Cuál prefiere? Puede indicarme el número."
+  const counts = new Map<string, number>();
+  for (const spec of specs.flat()) counts.set(spec, (counts.get(spec) ?? 0) + 1);
+  const question = cards.length > Math.min(5, policy.history) ? (policy.tone === "formal" ? "¿Qué código le interesa?" : "¿Qué código te interesa?")
+    : policy.tone === "formal" ? "¿Cuál prefiere? Puede indicarme el número."
     : policy.tone === "direct" ? "¿Cuál prefieres?" : "¿Cuál te interesa? Puedes decirme el número.";
   const products = cards.map((card, i) => {
     const label = publicLabel(card);
     const suffix = " (" + card.code + ")";
     let title = label.endsWith(suffix) ? label.slice(0, -suffix.length)
       : label.split(/\s+/).filter(word => word.toLowerCase() !== card.code.toLowerCase()).join(" ") || label;
-    let detail = specs[i].find(line => !specs.some((other, j) => j !== i && other.includes(line))) ?? specs[i][0];
+    let detail = specs[i].find(line => counts.get(line) === 1) ?? specs[i][0];
     const size = /\b\d+(?:[.,]\d+)?(?:\s*[x×]\s*\d+(?:[.,]\d+)?){1,2}\s*(?:cm|mm|m)\b/i.exec(title)?.[0];
     if (size && !detail) {
       detail = "Medidas de " + size.toLowerCase().replace(/\s*[x×]\s*/g, " × ").replace(/\s*(cm|mm|m)$/, " $1") + ".";
@@ -84,13 +90,15 @@ export function quoteOptions(cards: ShopAssistantProductCard[], evidence: Eviden
     const heading = (i + 1) + ". " + short + suffix;
     const caption = [heading, detail, card.unitPrice + " por unidad", i === cards.length - 1 && question].filter(Boolean).join("\n");
     return { id: card.id, name: card.name, code: card.code, price: card.unitPrice, stock: card.stockUnits,
-      photo: catalogPhoto(card, policy), caption };
+      ...catalogImages(card, policy), caption };
   });
   // Keep the alternative single text message within the bounded history window.
   let text = products.map(p => p.caption).join("\n\n");
   if (text.length > 590) {
     text = products.map(p => p.caption.split("\n")[0] + "\n" + p.price + " por unidad").join("\n\n") + "\n" + question;
   }
+  if (text.length > 590) text = "Tenemos " + products.length + " opciones disponibles. " +
+    (policy.tone === "formal" ? "¿Qué modelo o color prefiere?" : "¿Qué modelo o color prefieres?");
   return { status: 200 as const, text, evidence: { ...evidence, comparison: true, products } satisfies Evidence };
 }
 
@@ -124,7 +132,7 @@ export function previousOption(query: string, history: Array<{ role: string; tex
 export function quoteMatch(product: ShopAssistantProductCard, evidence: Evidence, policy: Policy) {
   const stock = Math.max(0, product.stockUnits);
   const title = publicLabel(product);
-  const photo = evidence.selected ? null : catalogPhoto(product, policy);
+  const photos = evidence.selected ? { photo: null } : catalogImages(product, policy);
   const question = policy.tone === "formal" ? "¿Este es el producto que busca?" : "¿Este es el producto que buscas?";
   const min = product.wholesaleMinQty;
   const wholesale = product.wholesalePrice && Number(product.wholesalePriceValue) > 0 &&
@@ -143,7 +151,7 @@ export function quoteMatch(product: ShopAssistantProductCard, evidence: Evidence
       (policy.tone === "formal" ? "¿Cuántas unidades necesita?" : "¿Cuántas unidades necesitas?")
     : (policy.tone === "direct" ? "" : "¡Sí! ") + question + "\n" + body;
   return { status: 200 as const, text, evidence: { ...evidence, recognized: true, products: [{
-    id: product.id, name: product.name, code: product.code, price: product.unitPrice, stock, photo,
+    id: product.id, name: product.name, code: product.code, price: product.unitPrice, stock, ...photos,
   }] } satisfies Evidence };
 }
 

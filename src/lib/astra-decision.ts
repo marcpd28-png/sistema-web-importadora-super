@@ -89,7 +89,8 @@ export async function decide(context: Context, config: Policy, find: Services["f
     const companion = await companionAnswer(message, config);
     if (companion) return companion;
   }
-  const facts = await find(input);
+  const facts = await find({ ...input, allProductPhotos: config.allProductPhotos && config.matchPhoto && !protectedTurn(normalized) });
+  if (facts.catalogGallery) return { facts, reason: facts.products?.length ? "Fotos del catálogo · Modelos y variantes verificados" : "Modelo sin disponibilidad", fixed: true };
   if (!protectedTurn(normalized)) {
     const suggestion = await resolveCatalog(message, facts, config, recentMessages);
     if (suggestion) return suggestion;
@@ -130,8 +131,8 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
   const options = !protectedMessage && comparisonDraft(facts, context.message, evidenceBase, config);
   if (options) return options;
   const exactQuestion = hasQuestion(context.message) && ["product-detail", "exact-model"].includes(facts.meta?.intent || "");
-  const product = !protectedMessage && identifiedProduct(facts, exactQuestion ? "" : context.message);
-  if (product && (exactQuestion || !context.recentMessages.some(m => m.role === "assistant" &&
+  const product = !protectedMessage && identifiedProduct(facts, facts.catalogGallery || exactQuestion ? "" : context.message);
+  if (product && (facts.catalogGallery || exactQuestion || !context.recentMessages.some(m => m.role === "assistant" &&
       (" " + words(m.text) + " ").includes(" " + words(product.code) + " ")))) {
     return answerForProduct(product, evidenceBase, config, context, deps);
   }

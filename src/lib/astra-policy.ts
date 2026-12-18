@@ -17,6 +17,7 @@ export const policySchema = z.object({
   images: z.boolean().default(true),
   voice: z.boolean().default(true),
   matchPhoto: z.boolean().default(true),
+  allProductPhotos: z.boolean().default(true),
   history: z.number().int().min(0).max(12),
   products: z.number().int().min(1).max(5),
   photos: z.number().int().min(0).max(3),
@@ -36,7 +37,7 @@ export const policySchema = z.object({
   "Hay dos reglas con la misma frase.");
 export type Policy = z.infer<typeof policySchema>;
 export const defaults: Policy = {
-  enabled: true, interpretNames: true, images: true, voice: true, matchPhoto: true, history: 6, products: 3, photos: 0, catalog: "ask", tone: "natural",
+  enabled: true, interpretNames: true, images: true, voice: true, matchPhoto: true, allProductPhotos: true, history: 6, products: 3, photos: 0, catalog: "ask", tone: "natural",
   emoji: false, corrections: true, greeting: "", shipping: "", location: "", rules: [],
 };
 export type Revision = { revision: number; config: Policy; date: string | null };
@@ -53,10 +54,12 @@ export type Evidence = {
   recognized?: boolean;
   comparison?: boolean;
   selected?: boolean;
+  gallery?: boolean;
+  photoPolicy?: boolean;
   focus?: {
     topic: "spec" | "price" | "stock" | "volume" | "shipping" | "hours" | "location";
     detail?: string; quantity?: number; storeAnswer?: string;
   };
   reason: string; history: number; writer: string;
-  products: { id?: string; code: string; name: string; price: string; stock?: number; photo: string | null; caption?: string }[];
+  products: { id?: string; code: string; name: string; price: string; stock?: number; photo: string | null; extraPhotos?: string[]; caption?: string }[];
 };

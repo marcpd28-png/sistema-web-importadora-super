@@ -4,7 +4,7 @@ import { prisma } from "./prisma";
 import { webIdentity } from "./web-inbox";
 import { ConversationAssignmentError } from "./conversation-assignment";
 import { MessageTransportError } from "./message-transport-error";
-import { catalogPhotoCode, getTelegramProductImageUrl } from "./telegram-product-image";
+import { catalogPhotoCode, catalogPhotoUrls, getTelegramProductImageUrl } from "./telegram-product-image";
 
 type Control = Pick<Conversation, "botEnabled" | "assignedUserId" | "status">;
 
@@ -101,9 +101,10 @@ export async function sendWebMessage(id: string, input: {
       const product = await tx.product.findFirst({
         where: { code, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
         select: { localImageUrl: true, media: { where: { type: "IMAGE" }, orderBy: { sortOrder: "asc" },
-          take: 4, select: { type: true, url: true } } },
+          select: { type: true, url: true } } },
       });
-      if (!product || getTelegramProductImageUrl(code, product) !== input.mediaUrl) {
+      if (!product || (getTelegramProductImageUrl(code, product) !== input.mediaUrl &&
+          !catalogPhotoUrls(code, product).includes(input.mediaUrl || ""))) {
         throw new MessageTransportError("El producto o su foto ya no están disponibles. Revisa la ficha.", 409);
       }
     }

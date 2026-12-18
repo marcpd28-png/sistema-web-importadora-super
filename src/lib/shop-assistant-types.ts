@@ -44,6 +44,7 @@ export type ShopAssistantProductCard = {
   imageUrl: string | null;
   /** Legacy field name required by Messenger and TikTok for local product JPEGs. */
   telegramImageUrl?: string | null;
+  catalogPhotos?: string[];
   /** Original public image used by external channel adapters. The storefront
    * can keep using its optimized local WebP, which some providers reject. */
   outboundImageUrl?: string | null;
@@ -70,6 +71,7 @@ export type ShopAssistantReply = {
   chatCode?: string;
   /** Verified matches before slicing a catalogue down to its preview cards. */
   catalogMatchCount?: number;
+  catalogGallery?: boolean;
   text: string;
   /** A first-contact notice delivered before media/cards. */
   prelude?: string;

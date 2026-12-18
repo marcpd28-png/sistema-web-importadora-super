@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { tiktokSources, visualSources } from "@/lib/astra-video-sources";
 import { getMessagingOwnerSession } from "@/lib/auth";
 import { cleanText } from "@/lib/astra-clean-text";
 import { prisma } from "@/lib/prisma";
@@ -16,7 +17,7 @@ const input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("list"), filter: z.string().trim().max(64), page: z.number().int().min(0).max(999) }),
   z.object({ action: z.literal("lookup"), code: sku }),
   z.object({ action: z.literal("attach"), image, code: sku, id: z.string().min(1).max(128),
-    origin: z.enum(["Facebook", "TikTok", "Foto propia"]), terms: z.array(z.string().trim().min(2).max(80)).max(6), verified: z.literal(true) }),
+    origin: z.enum(visualSources), terms: z.array(z.string().trim().min(2).max(80)).max(6), verified: z.literal(true) }),
   z.object({ action: z.literal("detach"), file: z.string().max(160), reviewedAt: z.string().max(64) }),
   z.object({ action: z.literal("test"), image, question: z.string().max(600).default(""), channel: z.enum(["WHATSAPP", "MESSENGER"]) }),
 ]);
@@ -49,7 +50,8 @@ export async function POST(request: Request) {
       const all = await listVisualReferences();
       const filter = data.filter.toLowerCase();
       const filtered = all.filter(r => [r.code, visualOrigin(r), ...(r.searchTerms ?? [])].join(" ").toLowerCase().includes(filter)).reverse();
-      return json({ total: all.length, products: new Set(all.map(r => r.code)).size, count: filtered.length,
+      const videoCounts = Object.fromEntries(tiktokSources.map(name => [name, all.filter(r => visualOrigin(r) === name).length]));
+      return json({ videoCounts, total: all.length, products: new Set(all.map(r => r.code)).size, count: filtered.length,
         rows: filtered.slice(data.page * 12, data.page * 12 + 12).map(r =>
           ({ file: r.file, code: r.code, reviewedAt: r.reviewedAt, origin: visualOrigin(r) })) });
     }

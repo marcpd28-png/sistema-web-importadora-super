@@ -4,7 +4,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import sharp from "sharp";
-import { addVisualReference, detachVisualReference, listVisualReferences, rankedAdReferences,
+import { tiktokSources } from "./astra-video-sources";
+import { adReferencesForCodes, addVisualReference, detachVisualReference, listVisualReferences, rankedAdReferences,
   readAdReferenceImage, visualOrigin } from "./product-ad-references";
 import { matchSimulatorProductImage, screenshotHashes } from "./super-bot-simulator-image-match";
 import { createVisualImageHash, visualImageHashDistance } from "./product-visual-image-index";
@@ -66,19 +67,74 @@ test("reviewed additions preserve legacy frames, refuse broken manifests and res
   assert.deepEqual((await listVisualReferences())[0], original);
 }));
 
+test("the two TikTok labels only enable scene lookup on video screenshots, never on a regular photo", async () => isolate(async () => {
+  const bytes = await frame();
+  const photo = "data:image/jpeg;base64," + bytes.toString("base64");
+  const product = { ...item, slug: "camara", name: "Cámara", description: null, imageUrl: null, brand: null, category: null,
+    unitPrice: 79, stockUnits: 3, wholesalePrice: null, wholesaleMinQty: 3, boxPrice: null, unitsPerBox: null, isVisible: true };
+  const hash = await createVisualImageHash(bytes);
+  for (const label of tiktokSources) {
+    await addVisualReference(bytes, item, label, ["modelo de video"]);
+    const [ref] = await adReferencesForCodes([item.code], true);
+    assert.equal(visualOrigin(ref), label);
+    assert.deepEqual(await adReferencesForCodes([item.code], false), []);
+    assert.deepEqual(await rankedAdReferences(hash, 10, false), []);
+    for (const capture of ["none", label]) {
+      const isVideo = capture === label;
+      const requests: string[] = [];
+      let lookups = 0;
+      const flags: boolean[] = [];
+      const r = await matchSimulatorProductImage(photo, {
+        enabled: true, apiKey: "test", context: { message: "Lo vi en TikTok" },
+        findCandidates: async () => [product],
+        findScene: async () => {
+          lookups++;
+          return { origin: "Facebook", title: "pista de una escena", cover: false, image: photo };
+        },
+        findVisualCandidates: async (_, __, includeVideo) => {
+          flags.push(includeVideo);
+          return [{ candidate: { ...product, recognitionReferences: [ref.file] }, distance: 0 }];
+        },
+        readCandidateImage: async () => null, refreshCandidate: async () => product, getCurrencySymbol: async () => "S/",
+        fetchImpl: async (_, init) => {
+          requests.push(String(init?.body));
+          return Response.json({ status: "completed", output_text: JSON.stringify(requests.length === 1
+            ? { scene: "single", capture, codes: [], searchTerms: ["cámara"] }
+            : { productId: item.id, confidence: .97, ambiguous: false, evidence: "visual_reference" }) });
+        },
+      });
+      assert.equal(lookups, Number(isVideo));
+      assert.deepEqual(flags, [isVideo]);
+      assert.equal(requests.length, 2);
+      assert.equal(requests[0].includes("pista de una escena"), false);
+      assert.equal(requests[1].includes("pista de una escena"), isVideo);
+      assert.equal(requests[1].includes("fotograma revisado"), isVideo);
+      assert.equal(r.capture, isVideo ? label : undefined);
+      assert.equal(r.status, isVideo ? "matched" : "unmatched");
+      assert.equal(r.product?.stockUnits, isVideo ? 3 : undefined);
+    }
+  }
+  await addVisualReference(bytes, item, "Foto propia", []);
+  assert.equal((await rankedAdReferences(hash, 10, false)).length, 1);
+  assert.equal((await adReferencesForCodes([item.code], false)).length, 1);
+}));
+
 test("several products or unrelated receipts never yield the first matching product", async () => {
   for (const scene of ["several", "unrelated"]) {
     const bytes = await frame();
     let calls = 0;
+    let scenes = 0;
     const result = await matchSimulatorProductImage("data:image/jpeg;base64," + bytes.toString("base64"), {
+      findScene: async () => { scenes++; return undefined; },
       apiKey: "test", enabled: true, findVisualCandidates: async () => [],
       fetchImpl: async () => {
         calls++;
-        return Response.json({ status: "completed", output_text: JSON.stringify({ codes: ["O123"], searchTerms: [], scene }) });
+        return Response.json({ status: "completed", output_text: JSON.stringify({ codes: ["O123"], searchTerms: [], scene, capture: "video" }) });
       },
     });
     assert.equal(result.status, "unmatched");
     assert.equal(result.reason, scene === "several" ? "multiple_objects" : "no_candidates");
     assert.equal(calls, 1);
+    assert.equal(scenes, 0);
   }
 });
