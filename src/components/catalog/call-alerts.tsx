@@ -1,22 +1,28 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, BellOff, Check } from "lucide-react";
+import { Bell, MessageCircle, Phone } from "lucide-react";
 import { canRing, prepareRingtone } from "@/components/call-ringtone";
 import styles from "./assistant-workspace.module.css";
 
 const url = "/api/shop-assistant/call-alerts";
 const storageKey = "importaciones-super:call-alerts";
-type Preference = { session: string; binding: string; expiresAt: number };
+const workerUrl = "/asistente-sw.js?v=2";
+type Choice = { calls: boolean; messages: boolean };
+type Preference = Choice & { session: string; binding: string; expiresAt: number };
 
 function preference(): Preference | null {
-  try { return JSON.parse(localStorage.getItem(storageKey) || "null"); }
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+    // The earlier settings dialog only requested permission for calls.
+    return saved ? { calls: true, messages: false, ...saved } : null;
+  }
   catch { return null; }
 }
 
 export function notificationSession() {
   const saved = preference();
-  if (!saved || Date.now() >= saved.expiresAt || location.hash !== "#llamada=" + saved.binding) return null;
+  if (!saved || Date.now() >= saved.expiresAt || !["#llamada=", "#mensaje="].some(prefix => location.hash === prefix + saved.binding)) return null;
   history.replaceState(history.state, "", location.pathname + location.search);
   return saved.session;
 }
@@ -35,16 +41,17 @@ function supportHint() {
   return "";
 }
 
-async function register(session: string, binding: string, subscription: PushSubscription) {
+async function register(session: string, binding: string, subscription: PushSubscription, choice: Choice) {
   const result = await fetch(url, {
     method: "POST", cache: "no-store", signal: AbortSignal.timeout(10000),
     headers: { "Content-Type": "application/json", "x-web-session": session },
-    body: JSON.stringify({ action: "enable", binding, subscription: subscription.toJSON() }),
+    body: JSON.stringify({ action: "enable", binding, subscription: subscription.toJSON(),
+      calls: choice.calls, messages: choice.messages }),
   });
   if (!result.ok) throw new Error();
   const data = await result.json();
   if (!data.enabled || !Number.isFinite(data.expiresAt)) throw new Error();
-  return { session, binding, expiresAt: data.expiresAt };
+  return { session, binding, expiresAt: data.expiresAt, calls: choice.calls, messages: choice.messages };
 }
 
 async function forget(session: string) {
@@ -69,11 +76,12 @@ async function forget(session: string) {
   }
 }
 
-export function useCallAlerts(session: string | null) {
-  const [enabledFor, setEnabledFor] = useState("");
+export function useChatAlerts(session: string | null) {
+  const [active, setActive] = useState<Preference | null>(null);
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState("");
-  const enabled = !!session && session === enabledFor;
+  const current = active?.session === session ? active : null;
+  const enabled = !!current;
   useEffect(() => {
     if (!session) return;
     const saved = preference();
@@ -81,12 +89,12 @@ export function useCallAlerts(session: string | null) {
     async function restore() {
       if (!saved || saved.session !== session || supportHint() || Notification.permission !== "granted") return;
       if (saved.expiresAt <= Date.now()) { await forget(saved.session); return; }
-      const worker = await navigator.serviceWorker.register("/asistente-sw.js", { scope: "/asistente", updateViaCache: "none" });
+      const worker = await navigator.serviceWorker.register(workerUrl, { scope: "/asistente", updateViaCache: "none" });
       const subscription = await worker.pushManager.getSubscription();
       if (!subscription || cancelled || preference()?.binding !== saved.binding) return;
-      setEnabledFor(saved.session);
+      setActive(saved);
       if (saved.expiresAt < Date.now() + 82800000) {
-        const updated = await register(saved.session, saved.binding, subscription);
+        const updated = await register(saved.session, saved.binding, subscription, saved);
         if (!cancelled && preference()?.binding === saved.binding) localStorage.setItem(storageKey, JSON.stringify(updated));
       }
     }
@@ -97,35 +105,46 @@ export function useCallAlerts(session: string | null) {
       const matches = device?.session === session && device?.binding === event.data.binding;
       event.ports[0]?.postMessage(matches && (!event.data.checkSound || canRing()));
     };
+    const clearRead = () => {
+      const device = preference();
+      if (document.hidden || device?.session !== session || !device.messages) return;
+      void navigator.serviceWorker?.getRegistration("/asistente").then(async worker => {
+        const notices = await worker?.getNotifications({ tag: "super-advisor-message" });
+        notices?.forEach(notice => { if (notice.data?.binding === device.binding) notice.close(); });
+      }).catch(() => {});
+    };
+    clearRead();
+    document.addEventListener("visibilitychange", clearRead);
     navigator.serviceWorker?.addEventListener("message", receive);
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", clearRead);
       navigator.serviceWorker?.removeEventListener("message", receive);
     };
   }, [session]);
 
-  async function toggle() {
+  async function save(choice: Choice) {
     if (!session || busy) return;
     setHint("");
     setBusy(true);
     try {
-      if (enabled) {
+      if (!choice.calls && !choice.messages) {
         await forget(session);
-        setEnabledFor("");
+        setActive(null);
         setHint("Avisos desactivados en este celular.");
         return;
       }
       const message = supportHint();
       if (message) { setHint(message); return; }
       prepareRingtone();
-      if (await Notification.requestPermission() !== "granted") {
+      if (Notification.permission !== "granted" && await Notification.requestPermission() !== "granted") {
         setHint(supportHint() || "No activaste los avisos. Puedes volver a intentarlo cuando quieras.");
         return;
       }
       const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10000) });
       if (!response.ok) throw new Error();
       const { publicKey } = await response.json();
-      await navigator.serviceWorker.register("/asistente-sw.js", { scope: "/asistente", updateViaCache: "none" });
+      await navigator.serviceWorker.register(workerUrl, { scope: "/asistente", updateViaCache: "none" });
       const worker = await Promise.race([
         navigator.serviceWorker.ready, new Promise<never>((_, reject) => window.setTimeout(reject, 12000)),
       ]);
@@ -133,9 +152,9 @@ export function useCallAlerts(session: string | null) {
       const subscription = await manager.getSubscription() || await manager.subscribe({
         userVisibleOnly: true, applicationServerKey: publicKey,
       });
-      const next = await register(session, crypto.randomUUID(), subscription);
+      const next = await register(session, current?.binding || crypto.randomUUID(), subscription, choice);
       localStorage.setItem(storageKey, JSON.stringify(next));
-      setEnabledFor(session);
+      setActive(next);
       setHint("Listo. Puedes cerrar el chat y tocar la notificación para volver.");
     } catch {
       setHint(supportHint() || "No pudimos cambiar los avisos. Usa una pestaña normal, sin modo incógnito, y revisa tu conexión.");
@@ -143,22 +162,46 @@ export function useCallAlerts(session: string | null) {
       setBusy(false);
     }
   }
-  return { enabled, busy, hint, toggle, clear: () => setHint(""),
-    reset: () => { if (session) void forget(session).catch(() => {}); setEnabledFor(""); setHint(""); } };
+  return { enabled, current, busy, hint, save, clear: () => setHint(""),
+    reset: () => { if (session) void forget(session).catch(() => {}); setActive(null); setHint(""); } };
 }
 
-export function CallAlertSettings({ alerts, close }: { alerts: ReturnType<typeof useCallAlerts>; close: () => void }) {
+export function ChatAlertSettings({ alerts, close, addMessages }: {
+  alerts: ReturnType<typeof useChatAlerts>; close: () => void; addMessages: boolean;
+}) {
   const help = supportHint();
+  const [choice, setChoice] = useState<Choice>({
+    calls: alerts.current?.calls ?? true,
+    messages: addMessages || (alerts.current?.messages ?? true),
+  });
+  const any = choice.calls || choice.messages;
+  const same = alerts.current?.calls === choice.calls && alerts.current.messages === choice.messages;
+  function toggle(field: keyof Choice) {
+    alerts.clear();
+    setChoice(value => ({ ...value, [field]: !value[field] }));
+  }
+
   return <div className={styles.contactForm}>
-    <h2>{alerts.enabled ? <Check size={22} /> : <Bell size={22} />} Avisos de llamadas</h2>
-    <p>{alerts.enabled ? "Recibirás avisos de este chat en este celular." :
-      "Recibe llamadas y videollamadas del asesor incluso cuando cierres el chat."}</p>
-    <p>El sonido depende de los ajustes del celular. Los avisos duran 24 horas y se renuevan al volver al chat. Una nueva consulta los desactiva.</p>
+    <h2><Bell size={21} /> Notificaciones</h2>
+    <p>Elige qué quieres recibir en este celular aunque cierres el chat.</p>
+    <div className={styles.alertChoices}>
+      <button type="button" role="switch" aria-checked={choice.messages} disabled={alerts.busy} onClick={() => toggle("messages")}>
+        <MessageCircle size={20} /> Mensajes del asesor
+      </button>
+      <button type="button" role="switch" aria-checked={choice.calls} disabled={alerts.busy} onClick={() => toggle("calls")}>
+        <Phone size={19} /> Llamadas y videollamadas
+      </button>
+    </div>
+    <p>El texto de los mensajes es privado. Los avisos duran 24 horas y se renuevan al volver al chat. Una nueva consulta los desactiva.</p>
     {(alerts.hint || help) && <p role="status">{alerts.hint || help}</p>}
-    {(!help || alerts.enabled) && <button type="button" className={styles.primary} onClick={() => void alerts.toggle()} disabled={alerts.busy}>
-      {alerts.enabled ? <BellOff size={19} /> : <Bell size={19} />}
-      {alerts.busy ? "Guardando…" : alerts.enabled ? "Desactivar avisos" : "Activar avisos"}
+    {(!help || !any) && !same && <button type="button" className={styles.primary}
+      onClick={() => void alerts.save(choice)} disabled={alerts.busy || (!alerts.enabled && !any)}>
+      {alerts.busy ? "Guardando…" : !any && alerts.enabled ? "Desactivar avisos" : alerts.enabled ? "Guardar cambios" : "Activar avisos"}
     </button>}
-    <button type="button" onClick={close} disabled={alerts.busy}>Volver al chat</button>
+    {alerts.enabled && same && <button type="button" disabled={alerts.busy}
+      onClick={() => { const none = { calls: false, messages: false }; setChoice(none); void alerts.save(none); }}>
+      Desactivar avisos
+    </button>}
+    <button type="button" className={same ? styles.primary : undefined} onClick={close} disabled={alerts.busy}>Volver al chat</button>
   </div>;
 }

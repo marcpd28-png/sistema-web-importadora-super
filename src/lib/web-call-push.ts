@@ -36,7 +36,11 @@ const subscriptionSchema = z.object({
   }),
 });
 export const preferenceSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("enable"), binding: z.string().uuid(), subscription: subscriptionSchema }),
+  z.object({
+    action: z.literal("enable"), binding: z.string().uuid(), subscription: subscriptionSchema,
+    // Pre-upgrade clients only requested calls.
+    calls: z.boolean().default(true), messages: z.boolean().default(false),
+  }),
   z.object({ action: z.literal("disable"), binding: z.string().uuid() }),
 ]);
 
@@ -57,7 +61,7 @@ export async function saveCallPreference(session: string, input: z.infer<typeof 
   const { subscription } = input;
   const endpointHash = createHash("sha256").update(subscription.endpoint).digest("hex");
   const expiresAt = new Date(Date.now() + 86400000);
-  const data = { conversationId, binding, subscription, expiresAt };
+  const data = { conversationId, binding, subscription, expiresAt, calls: input.calls, messages: input.messages };
   await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${conversationId}, 0))`;
     await tx.webCallSubscription.deleteMany({ where: { OR: [
@@ -74,29 +78,31 @@ export async function saveCallPreference(session: string, input: z.infer<typeof 
   return { enabled: true, expiresAt: expiresAt.getTime() };
 }
 
-// Delivery failure must not prevent answering in the foreground. No session
-// token, name, SDP or TURN credentials ever enter a notification.
-export async function pushCall(id: string, deliver = sendNotification) {
-  const call = ringingCall(id);
-  if (!call) return;
+// Deliver only the alert type. Message text, chat keys and contact details
+// stay out of both the push payload and the lock screen.
+type Alert = { kind: "message"; until: number } | { kind: "call"; until: number; id: string; video: boolean };
+
+async function sendAlerts(conversationId: string, alert: Alert, deliver: typeof sendNotification) {
+  const isCall = alert.kind === "call";
   const devices = await prisma.webCallSubscription.findMany({
-    where: { conversationId: call.chat, expiresAt: { gt: new Date() } }, take: 4,
+    where: { conversationId, expiresAt: { gt: new Date() }, ...(isCall ? { calls: true } : { messages: true }) },
+    take: 4,
   });
   if (!devices.length) return;
   const vapidDetails = { subject: getPublicSiteUrl(), ...await keys() };
-  const owner = await prisma.conversation.findFirst({
-    where: { id: call.chat, channel: "WEB", botEnabled: false, assignedUserId: call.agent },
-    select: { id: true },
-  });
-  if (!owner || !ringingCall(id)) return;
   await Promise.all(devices.map(async device => {
     const parsed = subscriptionSchema.safeParse(device.subscription);
-    const remaining = Math.floor((call.until - Date.now()) / 1000);
-    if (!parsed.success || remaining < 1) return;
-    const payload = JSON.stringify({ id, binding: device.binding, video: call.video, until: call.until });
+    const until = Math.min(alert.until, device.expiresAt.getTime());
+    const remaining = Math.floor((until - Date.now()) / 1000);
+    if (!parsed.success || remaining < 1 || (isCall && !ringingCall(alert.id))) return;
+    // Keep the original call payload readable by existing service workers.
+    const payload = JSON.stringify(isCall
+      ? { id: alert.id, binding: device.binding, video: alert.video, until }
+      : { kind: "message", binding: device.binding, until });
     try {
       await deliver(parsed.data, payload, {
-        vapidDetails, TTL: Math.min(45, remaining), urgency: "high", timeout: 5000, topic: "incoming-store-call",
+        vapidDetails, TTL: isCall ? Math.min(45, remaining) : remaining, urgency: "high", timeout: 5000,
+        topic: isCall ? "incoming-store-call" : "incoming-store-message",
       });
     } catch (error) {
       const status = (error as { statusCode?: number })?.statusCode;
@@ -104,7 +110,31 @@ export async function pushCall(id: string, deliver = sendNotification) {
         await prisma.webCallSubscription.deleteMany({ where: {
           endpointHash: device.endpointHash, binding: device.binding, expiresAt: device.expiresAt,
         } });
-      } else console.warn("web_call_push_failed", status || "unavailable");
+      } else console.warn("web_alert_push_failed", status || "unavailable");
     }
   }));
+}
+
+export async function pushCall(id: string, deliver = sendNotification) {
+  const call = ringingCall(id);
+  if (!call) return;
+  const owner = await prisma.conversation.findFirst({
+    where: { id: call.chat, channel: "WEB", botEnabled: false, assignedUserId: call.agent },
+    select: { id: true },
+  });
+  if (owner) await sendAlerts(call.chat, { kind: "call", id, video: call.video, until: call.until }, deliver);
+}
+
+// Only the human send route schedules this after the first successful commit.
+// Call history entries, bot replies, drafts and duplicate retries do not schedule it.
+export async function pushAdvisorMessage(conversationId: string, messageId: string, deliver = sendNotification) {
+  const message = await prisma.chatMessage.findFirst({
+    where: {
+      id: messageId, conversationId, conversation: { channel: "WEB" }, senderType: "AGENT",
+      direction: "OUTBOUND", status: "sent", messageType: "TEXT",
+    },
+    select: { createdAt: true },
+  });
+  if (!message) return;
+  await sendAlerts(conversationId, { kind: "message", until: message.createdAt.getTime() + 86400000 }, deliver);
 }

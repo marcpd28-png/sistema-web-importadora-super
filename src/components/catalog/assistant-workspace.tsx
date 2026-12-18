@@ -17,7 +17,7 @@ import { AssistantCatalog } from "./assistant-catalog";
 import { WebVoiceControl, SentVoice, type SendVoice } from "./web-voice-control";
 import { useWebChat } from "./use-web-chat";
 import { CustomerCalls, CustomerIncomingCall } from "@/components/web-call";
-import { CallAlertSettings, notificationSession, useCallAlerts } from "./call-alerts";
+import { ChatAlertSettings, notificationSession, useChatAlerts } from "./call-alerts";
 import { webSession } from "@/lib/web-assistant-session";
 import { webPrompts } from "@/lib/web-assistant-shortcuts";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
@@ -271,7 +271,8 @@ function Composer({ busy, send, showPrompts, sendVoice, covered }: {
 export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const alerts = useCallAlerts(sessionId);
+  const alerts = useChatAlerts(sessionId);
+  const [addMessages, setAddMessages] = useState(false);
   const { timeline, label, incoming } = useWebChat(sessionId, messages);
   const [chatCode, setChatCode] = useState("");
   const [calling, setCalling] = useState(false);
@@ -625,7 +626,11 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
       <UserRound size={17} /> {hasContact ? "Actualizar mis datos" : "Compartir mis datos"} <small>Opcional</small>
     </button>
   );
-  function showAlerts() { alerts.clear(); setOverlay("alerts"); }
+  function showAlerts(messages = false) {
+    alerts.clear();
+    setAddMessages(messages);
+    setOverlay("alerts");
+  }
   function closeOverlay() { if (!sendingOrder && !alerts.busy && (overlay !== "contact" || !loading)) setOverlay(null); }
 
   return (
@@ -684,9 +689,9 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
               {(message.meta?.intent === "web-advisor" || message.meta?.intent === "human-assistance") && !hasContact && contactButton}
             </Fragment>
           ))}
-          {sessionId && !alerts.enabled && (!timeline.length || label) && (
-            <button type="button" className={styles.contactButton} onClick={showAlerts}>
-              <Bell size={17} /> Activar avisos de llamadas
+          {sessionId && !alerts.current?.messages && (!timeline.length || label) && (
+            <button type="button" className={styles.contactButton} onClick={() => showAlerts(true)}>
+              <Bell size={17} /> {alerts.enabled ? "Activar avisos de mensajes" : "Activar notificaciones"}
             </button>
           )}
           {busy && !sendingVoice && !sendingOrder && !label && <div className={styles.thinking} role="status" aria-label={loading ? "Enviando mensaje" : "Cargando conversación"}><i /><i /><i /></div>}
@@ -708,14 +713,14 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
-        <button type="button" onClick={showAlerts} disabled={!sessionId}>
-          {alerts.enabled ? <BellRing size={19} /> : <Bell size={19} />} Avisos de llamadas
+        <button type="button" onClick={() => showAlerts()} disabled={!sessionId}>
+          {alerts.enabled ? <BellRing size={19} /> : <Bell size={19} />} Notificaciones
         </button>
         <button type="button" onClick={reset} disabled={busy}><RotateCcw size={19} /> Nueva consulta</button>
         <Link href="/"><Store size={19} /> Ir a la tienda</Link>
       </Modal>}
-      {overlay === "alerts" && <Modal title="Avisos de llamadas" variant="sheet" close={closeOverlay}>
-        <CallAlertSettings alerts={alerts} close={closeOverlay} />
+      {overlay === "alerts" && <Modal title="Notificaciones" variant="sheet" close={closeOverlay}>
+        <ChatAlertSettings alerts={alerts} close={closeOverlay} addMessages={addMessages} />
       </Modal>}
       {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay}>
         <h2><UserRound size={22} /> Mis datos de contacto</h2>

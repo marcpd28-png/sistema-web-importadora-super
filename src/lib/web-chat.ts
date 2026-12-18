@@ -74,11 +74,11 @@ export async function requireWebSession(id: string, db: Prisma.TransactionClient
 
 export async function sendWebMessage(id: string, input: {
   requestId: string; content: string; type: string; mediaUrl?: string; replyToMessageId?: string;
-}, agentId: string) {
+}, agentId: string, onSent?: (messageId: string) => void) {
   if (input.type !== "TEXT" || input.mediaUrl || input.replyToMessageId || input.content.length > 4096) {
     throw new MessageTransportError("El chat web admite mensajes de texto de hasta 4096 caracteres.", 400);
   }
-  const message = await prisma.$transaction(async tx => {
+  const { message, created } = await prisma.$transaction(async tx => {
     const state = await lockWebChat(tx, id);
     if (!state || state.botEnabled || state.assignedUserId !== agentId) {
       throw new ConversationAssignmentError("Toma el chat web antes de responder.", 409);
@@ -91,7 +91,7 @@ export async function sendWebMessage(id: string, input: {
       if (previous.conversationId !== id || meta?.agentId !== agentId || previous.content !== input.content) {
         throw new MessageTransportError("Ese envío ya se procesó.");
       }
-      return previous;
+      return { message: previous, created: false };
     }
     const saved = await tx.chatMessage.create({ data: {
       conversationId: id, externalMessageId, direction: "OUTBOUND", senderType: "AGENT",
@@ -101,8 +101,9 @@ export async function sendWebMessage(id: string, input: {
     await tx.conversation.update({
       where: { id }, data: { lastMessageAt: saved.createdAt, status: "ATENDIENDO" },
     });
-    return saved;
+    return { message: saved, created: true };
   });
   notifyWebChat(id);
+  if (created) onSent?.(message.id);
   return message;
 }

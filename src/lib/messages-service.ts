@@ -718,6 +718,7 @@ export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 export type SendInternalMessageOptions = {
   /** An advisor route supplies this to close a transfer/send race. */
   expectedAssigneeId?: string;
+  onWebMessageSent?: (messageId: string) => void;
 };
 
 export { MessageTransportError };
@@ -738,7 +739,7 @@ export async function sendInternalMessage(
   if (conversation.contact.externalId?.startsWith("SIMULATOR:")) {
     throw new MessageTransportError("No se puede enviar un mensaje real a un contacto de simulación.", 400);
   }
-  if (conversation.channel === "WEB") return sendWebMessage(conversationId, parsed, agentId);
+  if (conversation.channel === "WEB") return sendWebMessage(conversationId, parsed, agentId, options.onWebMessageSent);
   if (conversation.channel === "WHATSAPP") {
     return sendWhatsAppMessage(conversation, parsed, agentId, options.expectedAssigneeId);
   }

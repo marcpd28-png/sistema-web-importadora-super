@@ -545,12 +545,14 @@ model ServiceFeedbackInternalNote {
   @@index([serviceFeedbackId, createdAt(sort: Desc)])
 }
 
-/// A browser opts into calls for one web chat. Never expose this table in the inbox.
+/// A browser opts into alerts for one web chat. Never expose this table in the inbox.
 model WebCallSubscription {
   endpointHash   String   @id @db.VarChar(64)
   conversationId String   @db.VarChar(68)
   binding        String   @db.Uuid
   subscription   Json
+  calls          Boolean  @default(true)
+  messages       Boolean  @default(false)
   expiresAt      DateTime
 
   @@index([conversationId, expiresAt])

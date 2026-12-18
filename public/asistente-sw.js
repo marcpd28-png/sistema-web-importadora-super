@@ -23,11 +23,21 @@ function matches(client, binding, checkSound = false) {
 self.addEventListener("push", event => {
   if (!event.data) return;
   event.waitUntil((async () => {
-    const { id, binding, video, until } = event.data.json();
-    if (!uuid.test(id) || !uuid.test(binding) || !Number.isFinite(until)) return;
+    const { id, binding, video, until, kind: type } = event.data.json();
+    const message = type === "message";
+    if ((!message && !uuid.test(id)) || !uuid.test(binding) || !Number.isFinite(until)) return;
     const visible = (await windows()).filter(client => client.visibilityState === "visible");
-    const foreground = (await Promise.all(visible.map(client => matches(client, binding, true)))).some(Boolean);
+    const foreground = (await Promise.all(visible.map(client => matches(client, binding, !message)))).some(Boolean);
     const expired = until <= Date.now();
+    if (message) {
+      await self.registration.showNotification("Importaciones Super", {
+        body: "Tu asesor te envió un mensaje. Toca para leerlo.",
+        icon: "/icon.png", lang: "es-PE", tag: "super-advisor-message",
+        data: { binding, kind: "message" },
+        ...(foreground || expired ? { silent: true } : { renotify: true, vibrate: [180, 100, 180] }),
+      });
+      return;
+    }
     const kind = video ? "Videollamada" : "Llamada de voz";
     await self.registration.showNotification(kind + " · Importaciones Super", {
       body: expired ? "Tienes una llamada perdida. Abre el chat para responder." : "Un asesor te está llamando. Toca para abrir el chat.",
@@ -49,6 +59,7 @@ self.addEventListener("notificationclick", event => {
       }
     }
     // This random device reference cannot authorize a history request.
-    await self.clients.openWindow("/asistente#llamada=" + binding);
+    const prefix = event.notification.data?.kind === "message" ? "mensaje" : "llamada";
+    await self.clients.openWindow("/asistente#" + prefix + "=" + binding);
   })());
 });

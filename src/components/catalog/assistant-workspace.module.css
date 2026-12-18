@@ -396,6 +396,20 @@
 .contactForm h2 { display: flex; align-items: center; gap: 9px; font-size: 1.2rem; font-weight: 600; }
 .contactForm p[role=status] { color: var(--action); padding: 12px; background: #edf8f5; border-radius: 10px; }
 .contactForm button[type=submit], .contactForm .primary { color: white; border-radius: 24px; background: var(--action); }
+.alertChoices { border-block: 1px solid var(--divider); }
+.alertChoices button {
+  width: 100%; justify-content: flex-start; min-height: 56px;
+  font-size: .94rem; text-align: left; color: var(--ink);
+}
+.alertChoices button + button { border-top: 1px solid var(--divider); }
+.alertChoices svg { color: var(--action); flex: none; }
+.alertChoices button::after {
+  content: ""; flex: 0 0 43px; height: 26px; border-radius: 14px; margin-left: auto;
+  background: radial-gradient(circle at 13px 50%, white 9px, transparent 10px) #75858c;
+}
+.alertChoices button[aria-checked=true]::after {
+  background: radial-gradient(circle at 30px 50%, white 9px, transparent 10px) var(--action);
+}
 .menu { width: fit-content; margin: calc(6px + env(safe-area-inset-top)) max(6px, env(safe-area-inset-right), (100vw - 1320px) / 2) auto auto; border-radius: 12px; }
 .menu::backdrop { background: #0b141a1f; }
 .menu > div { padding: 6px 0; }
