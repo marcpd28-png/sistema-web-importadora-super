@@ -292,11 +292,9 @@ export function SocialInbox({
     const replacePendingMessage = (message: SocialMessage) => {
       if (selectedId.current !== id) return;
       setMessages(current => {
-        const next = current.map(item => item.id === pendingId ? message : item);
-        // A provider acknowledgement and its echo can have the same id. Keep
-        // only the confirmed delivery so a fast double-click never shows twice.
-        return [...new Map(next.map(item => [item.id, item])).values()]
-          .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+        const remaining = current.filter(item => item.id !== pendingId);
+        if (remaining.length === current.length) return current;
+        return mergeSocialHistory(remaining, [message]);
       });
     };
 

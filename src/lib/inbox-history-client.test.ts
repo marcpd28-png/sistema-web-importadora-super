@@ -35,6 +35,30 @@ test("the provider echo still replaces the acknowledgment and earlier pages rema
   assert.deepEqual(mergeSocialHistory([sent], [echo, older]), [older, echo]);
 });
 
+test("Messenger adding its source id updates the same outgoing bubble through sent and read", () => {
+  const ack: SocialMessage = { ...message, messageType: "outgoing", senderType: "api", sourceId: null };
+  const sent: SocialMessage = { ...ack, sourceId: "mid.1", receipt: "sent" };
+  const read: SocialMessage = { ...sent, receipt: "read" };
+  const history = mergeSocialHistory([ack], [sent]);
+  assert.deepEqual(history, [sent]);
+  assert.equal(mergeSocialHistory(history, [{ ...sent }]), history);
+  const seen = mergeSocialHistory(history, [read]);
+  assert.deepEqual(seen, [read]);
+  assert.deepEqual(mergeSocialHistory(seen, [ack, sent]), [read], "a stale page cannot undo a receipt");
+  const failed = { ...ack, sendError: "No se pudo entregar" };
+  assert.deepEqual(mergeSocialHistory(history, [failed]), [failed]);
+  const deleted = { ...ack, text: null, deletedAt: "2026-12-17T12:10:00Z" };
+  assert.deepEqual(mergeSocialHistory(seen, [deleted]), [deleted]);
+});
+
+test("a replaced source id does not duplicate a row or hide a separate identical reply", () => {
+  const ack = { ...message, messageType: "outgoing", senderType: "api", sourceId: "local" };
+  const sent: SocialMessage = { ...ack, sourceId: "mid.1", receipt: "sent" };
+  const repeat = { ...sent, id: "2", sourceId: "mid.2" };
+  assert.deepEqual(mergeSocialHistory([ack], [sent, repeat]), [sent, repeat]);
+  assert.deepEqual(mergeSocialHistory([], [ack, sent, repeat]), [sent, repeat]);
+});
+
 test("the preceding question is computed once per row", () => {
   let calls = 0;
   const result = precedingQuestions(["A", null, null, "B", null], row => { calls++; return row; });
