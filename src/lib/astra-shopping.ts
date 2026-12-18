@@ -5,7 +5,9 @@ import { words, type ShoppingMemory } from "./astra-policy";
 
 type History = { role: string; text: string; shopping?: ShoppingMemory }[];
 const use = /\b(casa|oficina|carro|auto|uso personal|personal|trabajo|negocio|exterior|industrial)\b/;
-const room = /\b(sala|habitacion|cuarto|dormitorio|ambiente grande|ambiente pequeno|comedor|terraza|cochera|patio)\b/;
+// Measurements following the room describe the space, not the SKU.
+// Keep them for the adviser without asserting an unverified coverage area.
+const room = /\b(?:sala|habitacion|cuarto|dormitorio|living|ambiente|comedor|terraza|cochera|patio|departamento|oficina)(?: (?:muy )?(?:grande|pequen[ao]|median[ao]|ampli[ao]|chic[oa]|espacios[oa]))?(?: \d{1,3}(?: ?(?:m2|mts2|metros cuadrados|metros|mt2)| \d{1,3}(?: metros)?))?\b/;
 const features = /^(?:mesa|torre|techo|pared|pie|mano|control|portatil|inalambrico|bluetooth|recargable|usb|wifi|gaming|gamer|grande|pequeno|mediano|laptop|celular|televisor|tablet|pc|computadora|cable|talla|taman[o]|capacidad|potencia|boombox|flip|charge|partybox|xtreme|clip)(?: |$)/;
 const protectedText = /\b(pago|pagos|pague|pedido|pedidos|voucher|reclamo|devolucion|reembolso|deposito|comprobante|transferi|asesor|envios?|entregas?|delivery|garantia|mayor|docena|unidades|horario|direccion|solo texto|no quiero|no busco|sin fotos)\b/;
 const reset = /\b(olvida(?:lo)?|otra cosa|cambiando de tema|otro producto|empezar de nuevo|comenzar de nuevo|nueva consulta|ya no quiero)\b/;
@@ -50,9 +52,10 @@ function combine(value: string, prior: ShoppingMemory | undefined, inventory: Ca
   const color = terms.find(t => colors.test(t));
   const location = room.exec(terms.join(" "))?.[0];
   const purpose = use.exec(terms.join(" "))?.[0];
-  const context = location ? "casa" : purpose === "personal" ? "uso personal" : purpose === "auto" ? "carro" : purpose;
-  const detail = terms.filter(t => !colors.test(t) && !use.test(t) &&
-    !location?.split(" ").includes(t) && !(purpose === "uso personal" && t === "uso")).join(" ");
+  const context = location?.startsWith("oficina") ? "oficina" : location ? "casa" : purpose === "personal" ? "uso personal" : purpose === "auto" ? "carro" : purpose;
+  const withoutRoom = location ? terms.join(" ").replace(room, " ").trim() : terms.join(" ");
+  const detail = withoutRoom.split(/\s+/).filter(t => !colors.test(t) && !use.test(t) &&
+    !(purpose === "uso personal" && t === "uso")).join(" ");
   const prefix = /^(?:y )?(?:(?:el|la|los|las|uno|una|quiero|quiero el|quiero la) )?(?:para |de |en |con |del |que tenga |que sea )/.test(text);
   const branded = prior && detail && !catalogFamilyKey(detail) && (inventory.some(r => r.brand && normalizeModel(r.brand) === detail) ||
     /^[a-z]+\d+[a-z0-9]*$/.test(detail) && !inventory.some(r => normalizeModel(r.code) === detail));
@@ -95,12 +98,13 @@ function combine(value: string, prior: ShoppingMemory | undefined, inventory: Ca
   // A newly named product starts its own search. Keep official shelf names intact.
   const fullShelf = context && [...new Set(inventory.map(r => r.category))].some(name => name && galleryQuery(name) === direct);
   const contextual = !!context && !fullShelf && (!!location || /\bpara\b/.test(text) || context === "casa" || context === "oficina");
-  const query = direct.split(" ").filter(t => !(contextual && (use.test(t) || location?.split(" ").includes(t) ||
+  const identity = contextual && location ? direct.replace(room, " ").replace(/\s+/g, " ").trim() : direct;
+  const query = identity.split(" ").filter(t => !(contextual && (use.test(t) ||
     (purpose === "uso personal" && t === "uso"))) && !colors.test(t)).join(" ");
   if (!query) return;
   const memory: ShoppingMemory = { query };
   if (contextual) memory.use = context;
-  if (location) memory.room = location;
+  if (location && contextual) memory.room = location;
   if (color) memory.color = color;
   if (max !== undefined) memory.max = max;
   if (min !== undefined) memory.min = min;

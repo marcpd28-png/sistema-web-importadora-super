@@ -201,7 +201,9 @@ test("a hundred outbound images never replace the buyer's preferences, channel b
     assert.doesNotMatch(home.text, /oficina|carro|uso personal/);
     const cards = await live(fans.filter(f => home.codes.includes(f.code)));
     assert.equal(quoteOptions(cards, home.record, defaults).text, home.text);
-    const room = await ask("para mi sala");
+    const room = await ask("para mi sala grande");
+    assert.deepEqual(room.codes, home.codes);
+    assert.equal(room.record.shopping?.room, "sala grande");
     assert.match(room.text, /presupuesto/);
     assert.doesNotMatch(room.text, /habitación/);
     const budget = await ask("60");
@@ -230,4 +232,19 @@ test("budgets use live prices, never an expired quote, and disabled or missing h
   assert.equal(changed?.products, undefined);
   assert.match(changed!.text, /presupuesto/);
   assert.equal(await productGallery("ya pagué 50 soles", rows, live, [{ role: "user", text: "ventiladores" }]), undefined);
+});
+
+test("room size is distinct from product dimensions and the next budget remains in scope", async () => {
+  for (const space of ["sala grande", "para una habitación pequeña", "para mi dormitorio de 3 x 4",
+    "sala de 25 metros cuadrados", "una habitación de 20m2", "para un ambiente más grande"]) {
+    const history = ["¿Tienen ventiladores?", "para casa", space].map(text => ({ role: "user", text }));
+    const result = await productGallery("hasta 60 soles", async () => fans, live, history);
+    assert.deepEqual(result?.products?.map(p => p.code), ["V3", "V4"], space);
+    assert.equal(result?.shopping?.use, "casa");
+    assert.ok(result?.shopping?.room);
+  }
+  const screen = await productGallery("para mi sala grande", async () => [
+    item("TV1", "Televisor 43 pulgadas", "Televisores"), item("TV2", "Televisor 50 pulgadas", "Televisores"),
+  ], live, [{ role: "user", text: "Televisores de 43 pulgadas" }]);
+  assert.deepEqual(screen?.products?.map(p => p.code), ["TV1"]);
 });
