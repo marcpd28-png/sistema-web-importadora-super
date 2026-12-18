@@ -1,15 +1,74 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mergeSocialHistory, precedingQuestions } from "./inbox-history-client";
+import { mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "./inbox-history-client";
 import { createInboxSingleFlight } from "./inbox-single-flight";
 import { readInboxResponse } from "./inbox-response";
 import { hasContactDetails } from "./bot-studio/suggestions";
-import type { SocialMessage } from "./social-inbox";
+import { messengerActivity, messengerPreview, type SocialMessage } from "./social-inbox";
 
 const message: SocialMessage = {
   id: "1", text: "Consulta", createdAt: "2026-12-17T12:00:00Z",
   contactInboxId: "2", messageType: "incoming", deletedAt: null, sendError: null,
 };
+
+test("Messenger keeps incoming messages pending through failed sends, local drafts and provider events", () => {
+  const outgoing = { ...message, id: "2", messageType: "outgoing", createdAt: "2026-12-17T12:01:00Z", text: "Hola" };
+  for (const ignored of [
+    { ...outgoing, sendError: "Error" }, { ...outgoing, deletedAt: "today" },
+    { ...outgoing, id: "pending:1" }, { ...outgoing, messageType: "activity" },
+    { ...outgoing, text: "You took over this chat from your AI agent." },
+  ]) {
+    const row = messengerActivity([ignored, message]);
+    assert.equal(row.needsReply, true);
+    assert.equal(row.preview, "Consulta");
+  }
+  assert.equal(messengerActivity([message, outgoing]).needsReply, false);
+  assert.equal(messengerActivity([outgoing, message]).needsReply, false);
+  assert.equal(messengerActivity([{ ...message, deletedAt: "today" }]).needsReply, null);
+  assert.equal(messengerActivity([]).needsReply, null);
+});
+
+test("Messenger isolates the channel and shows an incoming file even without text", () => {
+  const row = messengerPreview({
+    id: "123", botEnabled: false,
+    contactInboxes: [{ id: "2", channel: "messenger", inboxId: "1", lastIncomingMessageAt: null, inbox: { name: "Tienda" } }],
+    messages: [
+      { ...message, id: "3", contactInboxId: "other", messageType: "outgoing", createdAt: "2026-12-17T12:01:00Z" },
+      { ...message, text: null },
+    ],
+  });
+  assert.equal(row.needsReply, true);
+  assert.equal(row.preview, "Archivo adjunto");
+});
+
+test("a list containing only a failed reply keeps the customer's chat pending after reload", () => {
+  const row = messengerPreview({
+    id: "123", botEnabled: false,
+    contactInboxes: [{ id: "2", channel: "messenger", inboxId: "1", lastIncomingMessageAt: message.createdAt, inbox: { name: "Tienda" } }],
+    messages: [{ ...message, messageType: "outgoing", sendError: "Private provider details" }],
+  });
+  assert.equal(row.needsReply, true);
+  assert.equal(row.preview, "Envío fallido");
+});
+
+test("a late refresh preserves the latest reply state but picks up the new advisor", () => {
+  const answered = { ...messengerActivity([message]), needsReply: false, assignedAdvisorName: "Ana" };
+  const question = { ...answered, activityAt: answered.activityAt + 1, needsReply: true, preview: "Precio" };
+  const result = mergeMessengerPreview(question, { ...answered, assignedAdvisorName: "Kimberlin" });
+  assert.deepEqual(result, { ...question, assignedAdvisorName: "Kimberlin" });
+  assert.equal(mergeMessengerPreview(result, { ...answered, activityAt: result.activityAt + 1 }).needsReply, false);
+});
+
+test("simultaneous new customer messages take priority over a send acknowledgement", () => {
+  const reply = { ...message, id: "2", messageType: "outgoing", text: "Respuesta" };
+  for (const messages of [[message, reply], [reply, message]]) {
+    assert.equal(messengerActivity(messages).needsReply, true);
+  }
+  const pending = messengerActivity([message]);
+  const answered = messengerActivity([reply]);
+  assert.deepEqual(mergeMessengerPreview(pending, answered), pending);
+  assert.deepEqual(mergeMessengerPreview(answered, pending), pending);
+});
 
 test("a repeated page does not repaint a long history, but receipts, edits and deletions do", () => {
   const history = Array.from({ length: 2000 }, (_, i) => ({

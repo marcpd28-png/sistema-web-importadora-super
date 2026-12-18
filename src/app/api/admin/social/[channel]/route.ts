@@ -1,7 +1,7 @@
 import { listAdvisorQueue, queueOwners, markQueueHumanReply } from "@/lib/social-advisor-queue";
 import { after, NextRequest, NextResponse } from "next/server";
 import { getMessagingOwnerSession } from "@/lib/auth";
-import { enableSocialBot, parseSocialChannel, refreshSocialConversationProfiles, socialConversationDisplayName, socialRequest, socialConnectionStatus, sendSocialReply, SocialInboxError, type SocialPage, type SocialConversation } from "@/lib/social-inbox";
+import { enableSocialBot, messengerPreview, parseSocialChannel, refreshSocialConversationProfiles, socialConversationDisplayName, socialRequest, socialConnectionStatus, sendSocialReply, SocialInboxError, type SocialPage, type SocialConversation } from "@/lib/social-inbox";
 import { socialConversationHistory } from "@/lib/social-inbox-history";
 import { z } from "zod";
 
@@ -66,9 +66,11 @@ export async function GET(request: NextRequest, context: Context) {
       // out of the active inbox until an adviser intentionally reactivates it.
       .filter(c => view === "pending" ? !c.botEnabled : true)
       .map(c => ({
-      id: c.id, assignedAdvisorName: owners.get(c.id) || null, name: socialConversationDisplayName(c, channel), botEnabled: c.botEnabled,
-      preview: c.messages?.find(m => c.contactInboxes.some(i => i.channel === channel && i.id === m.contactInboxId))?.text || "Conversación",
-    })), nextCursor: page.nextCursor }, { headers: { "Cache-Control": "no-store" } });
+        id: c.id, assignedAdvisorName: owners.get(c.id) || null, name: socialConversationDisplayName(c, channel), botEnabled: c.botEnabled,
+        ...(channel === "messenger" ? messengerPreview(c) : {
+          preview: c.messages?.find(m => c.contactInboxes.some(i => i.channel === channel && i.id === m.contactInboxId))?.text || "Conversación",
+        }),
+      })), nextCursor: page.nextCursor }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return failure(error); }
 }
 const sendSchema = z.object({ conversationId: z.string().regex(/^\d+$/), text: z.string().trim().max(1000).default(""), requestId: z.string().uuid(), mediaFileId: z.string().regex(/^\d+$/).optional() }).refine(value => value.text || value.mediaFileId);
@@ -86,7 +88,7 @@ export async function POST(request: NextRequest, context: Context) {
     if (!parsed.success) return NextResponse.json({ error: "Escribe hasta 1000 caracteres o adjunta un archivo." }, { status: 400 });
     const { conversationId, text, requestId, mediaFileId } = parsed.data;
     const message = await sendSocialReply(channel, conversationId, text, requestId, mediaFileId);
-    if (channel === "messenger") await markQueueHumanReply(conversationId, text);
+    if (channel === "messenger") await markQueueHumanReply(conversationId, message);
     return NextResponse.json({ message });
   } catch (error) { return failure(error); }
 }

@@ -1154,6 +1154,7 @@ model SocialAdvisorQueue {
   name           String
   preview        String    @default("")
   botEnabled     Boolean
+  needsReply     Boolean?
   lastActivityAt DateTime  @db.Timestamptz(6)
   assignedAt     DateTime? @db.Timestamptz(6)
   createdAt      DateTime  @db.Timestamptz(6)

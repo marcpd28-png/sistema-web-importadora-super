@@ -1,6 +1,6 @@
 import { prisma } from './prisma';
 import { nextQueueAdvisor } from './advisor-rotation';
-import { SocialInboxError, socialConversationDisplayName, type SocialConversation } from './social-inbox';
+import { messengerPreview, SocialInboxError, socialConversationDisplayName, type SocialConversation, type SocialMessage } from './social-inbox';
 
 export type QueueSource = SocialConversation & { createdAt: string; lastActivityAt: string | null };
 type QueueState = { startedAt: Date; lastSyncedAt: Date | null; lastAdvisorId: string | null };
@@ -23,16 +23,20 @@ export async function syncQueueConversations(conversations: QueueSource[]) {
     const ordered = [...conversations].sort((a,b) => Date.parse(a.createdAt)-Date.parse(b.createdAt) || (BigInt(a.id)<BigInt(b.id)?-1:1));
     for (const conversation of ordered) {
       const createdAt = new Date(conversation.createdAt);
-      const activity = new Date(conversation.lastActivityAt || conversation.createdAt);
+      const { preview, needsReply, activityAt } = messengerPreview(conversation);
+      const activity = new Date(activityAt || conversation.createdAt);
       if (!Number.isFinite(createdAt.getTime()) || !Number.isFinite(activity.getTime()) || createdAt < state.startedAt) continue;
       if (!conversation.contactInboxes.some(i => i.channel === channel)) continue;
       const name = socialConversationDisplayName(conversation, channel);
-      const preview = conversation.messages?.find(m => conversation.contactInboxes.some(i=>i.channel===channel && i.id===m.contactInboxId))?.text || 'Conversación';
-      await tx.$executeRaw`INSERT INTO "SocialAdvisorQueue" ("channel","conversationId","name","preview","botEnabled","lastActivityAt","createdAt")
-        VALUES (${channel},${conversation.id},${name},${preview},${conversation.botEnabled},${activity},${createdAt})
-        ON CONFLICT ("channel","conversationId") DO UPDATE SET "name"=EXCLUDED."name", "preview"=EXCLUDED."preview",
+      await tx.$executeRaw`INSERT INTO "SocialAdvisorQueue" ("channel","conversationId","name","preview","needsReply","botEnabled","lastActivityAt","createdAt")
+        VALUES (${channel},${conversation.id},${name},${preview},${needsReply},${conversation.botEnabled},${activity},${createdAt})
+        ON CONFLICT ("channel","conversationId") DO UPDATE SET "name"=EXCLUDED."name",
+        "preview"=CASE WHEN EXCLUDED."needsReply" IS NULL THEN "SocialAdvisorQueue"."preview" ELSE EXCLUDED."preview" END,
+        "needsReply"=COALESCE(EXCLUDED."needsReply", "SocialAdvisorQueue"."needsReply"),
         "botEnabled"=EXCLUDED."botEnabled", "lastActivityAt"=EXCLUDED."lastActivityAt"
-        WHERE "SocialAdvisorQueue"."lastActivityAt" <= EXCLUDED."lastActivityAt"`;
+        WHERE "SocialAdvisorQueue"."lastActivityAt" < EXCLUDED."lastActivityAt"
+          OR ("SocialAdvisorQueue"."lastActivityAt" = EXCLUDED."lastActivityAt"
+            AND NOT ("SocialAdvisorQueue"."needsReply" IS TRUE AND EXCLUDED."needsReply" IS FALSE))`;
     }
     // Preserve active owners. If a user is deleted or no longer an advisor, return that work to rotation.
     const unassigned = await tx.$queryRaw<{conversationId:string}[]>`SELECT q."conversationId" FROM "SocialAdvisorQueue" q
@@ -61,16 +65,29 @@ export async function listAdvisorQueue(advisorId:string, view:string, keyword:st
   if (cursor) { if (!/^\d{1,8}$/.test(cursor)) throw new SocialInboxError('Cursor no válido.',400); offset=Number(cursor); }
   const pending = view === 'pending';
   const pattern = `%${keyword.replace(/[\\%_]/g, '\\$&')}%`;
-  const rows = await prisma.$queryRaw<{id:string;name:string;preview:string;botEnabled:boolean}[]>`SELECT "conversationId" as id,"name","preview","botEnabled"
-    FROM "SocialAdvisorQueue" WHERE "channel"=${channel} AND "advisorId"=${advisorId}
-    AND (NOT ${pending} OR NOT "botEnabled") AND "name" ILIKE ${pattern}
-    ORDER BY "lastActivityAt" DESC,"conversationId" DESC LIMIT 31 OFFSET ${offset}`;
-  return {data:rows.slice(0,30),nextCursor:rows.length>30?String(offset+30):null};
+  const rows = await prisma.$queryRaw<{
+    id: string; name: string; preview: string; botEnabled: boolean; assignedAdvisorName: string;
+    needsReply: boolean | null; lastActivityAt: Date;
+  }[]>`SELECT q."conversationId" as id,q."name",q."preview",q."botEnabled",q."needsReply",q."lastActivityAt",
+    u."name" AS "assignedAdvisorName"
+    FROM "SocialAdvisorQueue" q JOIN "User" u ON u.id=q."advisorId"
+    WHERE q."channel"=${channel} AND q."advisorId"=${advisorId}
+    AND (NOT ${pending} OR NOT q."botEnabled") AND q."name" ILIKE ${pattern}
+    ORDER BY q."lastActivityAt" DESC,q."conversationId" DESC LIMIT 31 OFFSET ${offset}`;
+  return {
+    data: rows.slice(0,30).map(({ lastActivityAt, ...row }) => ({ ...row, activityAt: lastActivityAt.getTime() })),
+    nextCursor: rows.length > 30 ? String(offset + 30) : null,
+  };
 }
 
-export async function markQueueHumanReply(id:string, text:string) {
-  await prisma.$executeRaw`UPDATE "SocialAdvisorQueue" SET "botEnabled"=false,"preview"=${text || 'Archivo adjunto'}
-    WHERE "channel"=${channel} AND "conversationId"=${id}`;
+export async function markQueueHumanReply(id: string, message: SocialMessage) {
+  const sentAt = new Date(message.createdAt);
+  if (message.messageType !== "outgoing" || message.sendError || message.deletedAt || message.systemEvent || !Number.isFinite(sentAt.getTime())) return;
+  // Only supersede older activity. An incoming message may have been saved
+  // in the same millisecond while the acknowledgement was in flight.
+  await prisma.$executeRaw`UPDATE "SocialAdvisorQueue" SET "botEnabled"=false, "needsReply"=false,
+    "preview"=${message.text || 'Archivo adjunto'}, "lastActivityAt"=${sentAt}
+    WHERE "channel"=${channel} AND "conversationId"=${id} AND "lastActivityAt" < ${sentAt}`;
 }
 
 export async function queueOwners(ids:string[]) {

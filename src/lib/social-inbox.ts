@@ -21,6 +21,7 @@ export type SocialMessage = {
 };
 export type SocialConversation = {
   id: string; botEnabled: boolean;
+  lastActivityAt?: string | null;
   contact?: {
     id?: string | null;
     firstName?: string | null;
@@ -318,6 +319,46 @@ function socialSystemEvent(message: SocialMessage): SocialSystemEvent | null {
   return /^you took over this chat from your ai agent\.?$/i.test(compactText(message.text || ""))
     ? "provider_handover"
     : null;
+}
+
+// List pages and history pages can arrive in opposite orders. A handover,
+// draft or failed attempt must never count as a reply to the customer.
+export function messengerActivity(messages: readonly SocialMessage[]) {
+  let latest: SocialMessage | undefined;
+  let latestAt = 0;
+  let activityAt = 0;
+  for (const message of messages) {
+    if (message.messageType !== "incoming" && message.messageType !== "outgoing") continue;
+    if (message.systemEvent || message.senderType === "system" || message.id.startsWith("pending:") || socialSystemEvent(message)) continue;
+    const at = Date.parse(message.createdAt) || 0;
+    activityAt = Math.max(activityAt, at);
+    if (message.deletedAt || message.sendError) continue;
+    if (!latest || at > latestAt || (at === latestAt && message.messageType === "incoming")) {
+      latest = message;
+      latestAt = at;
+    }
+  }
+  return {
+    preview: latest ? latest.text || "Archivo adjunto" : "Conversación",
+    needsReply: latest ? latest.messageType === "incoming" : null,
+    activityAt,
+  };
+}
+
+export function messengerPreview(conversation: SocialConversation) {
+  const inboxes = conversation.contactInboxes.filter(inbox => inbox.channel === "messenger");
+  const messages = conversation.messages?.filter(message => inboxes.some(inbox => inbox.id === message.contactInboxId)) ?? [];
+  const activity = messengerActivity(messages);
+  // The provider normally includes just one message in the list. A failed
+  // outgoing row can be the only evidence left of a pending customer turn.
+  if (activity.needsReply == null && messages.some(message =>
+    message.messageType === "outgoing" && message.sendError && !message.deletedAt &&
+    inboxes.some(inbox => inbox.id === message.contactInboxId && inbox.lastIncomingMessageAt)
+  )) {
+    activity.needsReply = true;
+    activity.preview = "Envío fallido";
+  }
+  return { ...activity, activityAt: Math.max(Date.parse(conversation.lastActivityAt || "") || 0, activity.activityAt) };
 }
 
 function messagePriority(message: SocialMessage) {

@@ -1,4 +1,16 @@
-import { dedupeSocialMessages, type SocialMessage } from "./social-inbox";
+import { dedupeSocialMessages, type messengerActivity, type SocialMessage } from "./social-inbox";
+
+type Activity = ReturnType<typeof messengerActivity>;
+
+// Keep the new assignment from the list even if its preview predates a
+// message already shown in the open chat.
+export function mergeMessengerPreview<T extends Partial<Activity>>(previous: T, next: T): T {
+  if (previous.needsReply == null) return next;
+  const elapsed = (next.activityAt ?? 0) - (previous.activityAt ?? 0);
+  const simultaneousReply = elapsed === 0 && previous.needsReply && next.needsReply === false;
+  if (next.needsReply != null && elapsed >= 0 && !simultaneousReply) return next;
+  return { ...next, preview: previous.preview, needsReply: previous.needsReply, activityAt: previous.activityAt };
+}
 
 // API responses are plain JSON. Compare the incoming page only and retain
 // unchanged objects so an idle refresh doesn't repaint or scroll the chat.

@@ -3,9 +3,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { TagButton, CoachButton } from "./InboxBotActions";
-import { socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
-import { mergeSocialHistory, precedingQuestions } from "@/lib/inbox-history-client";
-import { ArrowLeft, RefreshCw, MessageCircle } from "lucide-react";
+import { messengerActivity, socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
+import { mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "@/lib/inbox-history-client";
+import { ArrowLeft, RefreshCw, MessageCircle, Reply } from "lucide-react";
 import { DeliveryReceipt } from "./DeliveryReceipt";
 import { SocialImageAttachment } from "./SocialImageAttachment";
 import { ChatTimeline } from "./ChatTimeline";
@@ -21,7 +21,10 @@ import { createInboxDraftStore, clearInboxDrafts } from "@/lib/inbox-drafts";
 import { connectInboxEvents, createInboxEventPump } from "@/lib/inbox-realtime-client";
 import type { InboxInvalidation } from "@/lib/inbox-realtime-events";
 
-type Conversation = { id: string; name: string; preview: string; assignedAdvisorName?: string | null; botEnabled: boolean };
+type Conversation = {
+  id: string; name: string; preview: string; assignedAdvisorName?: string | null; botEnabled: boolean;
+  needsReply?: boolean | null; activityAt?: number;
+};
 type Page<T> = { data: T[]; nextCursor: string | null };
 type InboxView = "inbox" | "pending";
 const TYPING_LEASE_INPUT_THROTTLE_MS = 3000;
@@ -67,6 +70,16 @@ export function SocialInbox({
   const base = `${apiBase}/${channel}`;
   const [conversations, setConversations] = useState<Conversation[]>(initialPage?.data ?? []);
   const [selected, setSelected] = useState<Conversation | null>(null);
+  const activeRow = selected && (conversations.find(row => row.id === selected.id) ?? selected);
+  const updatePreview = useCallback((id: string, messages: SocialMessage[]) => {
+    if (channel !== "messenger") return;
+    const activity = messengerActivity(messages);
+    if (activity.needsReply == null) return;
+    const update = (row: Conversation) => row.id === id ? mergeMessengerPreview(row, { ...row, ...activity }) : row;
+    setConversations(rows => rows.map(update));
+    // Search can temporarily filter the open chat out of the list.
+    setSelected(row => row && update(row));
+  }, [channel]);
   const [messages, setMessages] = useState<SocialMessage[]>([]);
   const lastTurn = messages.findLast(m => !m.systemEvent && ["incoming", "outgoing"].includes(m.messageType));
   const questions = useMemo(() => precedingQuestions(messages, m =>
@@ -134,8 +147,14 @@ export function SocialInbox({
       if (sessionEnded.current || listQuery.current !== queryKey || listVersion.current !== version) return true;
       setError("");
       setConversations(previous => {
-        if (!loadedMore.current) return page.data;
-        const latest = new Map(page.data.map(c => [c.id, c]));
+        const known = new Map(previous.map(row => [row.id, row]));
+        const rows = page.data.map(row => {
+          const prior = known.get(row.id);
+          if (!prior || channel !== "messenger") return row;
+          return mergeMessengerPreview(prior, row);
+        });
+        if (!loadedMore.current) return rows;
+        const latest = new Map(rows.map(c => [c.id, c]));
         for (const row of previous) if (!latest.has(row.id)) latest.set(row.id, row);
         return [...latest.values()];
       });
@@ -143,7 +162,7 @@ export function SocialInbox({
       return true;
     } catch (e) { if ((e as { status?: number }).status === 403) window.dispatchEvent(new Event("super:inbox-logout")); if (listQuery.current === queryKey && listVersion.current === version) setError((e as Error).message); return false; }
     finally { setLoading(false); }
-  }, [base, keyword, view, get, assignmentQuery]);
+  }, [base, keyword, view, get, assignmentQuery, channel]);
   useEffect(() => {
     if (seededList.current) {
       seededList.current = false;
@@ -214,6 +233,7 @@ export function SocialInbox({
     }
     if (selectedId.current !== id || messageVersion.current !== version) return;
     setMessageLoading(false);
+    if (!older) updatePreview(id, page.data);
     if (!older) setSelected(current => current?.id === id && current.botEnabled !== page.botEnabled ? { ...current, botEnabled: page.botEnabled } : current);
     setMessages(previous => {
       const merged = mergeSocialHistory(previous, page.data);
@@ -224,7 +244,7 @@ export function SocialInbox({
     });
     if (older) pagedBack.current = true;
     if (older || !pagedBack.current) setMessageCursor(page.nextCursor);
-  }, [base, get, channel, drafts]);
+  }, [base, get, channel, drafts, updatePreview]);
   useEffect(() => {
     realtimeAction.current = async event => {
       const id = selectedId.current;
@@ -315,9 +335,14 @@ export function SocialInbox({
           throw new Error(result.error || "No se pudo enviar.");
         }
 
-        const confirmed = result.message ? { ...optimisticMessage, ...result.message, sendError: null } : optimisticMessage;
+        if (result.message?.sendError) {
+          definitiveFailure = true;
+          throw new Error(result.message.sendError);
+        }
+        const confirmed = result.message ? { ...optimisticMessage, ...result.message } : optimisticMessage;
         if (selectedId.current === id) messageVersion.current++;
         replacePendingMessage(confirmed);
+        updatePreview(id, [confirmed]);
         if (channel === "messenger") setSelected(current => current?.id === id ? { ...current, botEnabled: false } : current);
         // Reconcile in the background. The acknowledgement has already made
         // the reply visible, so this must never hold up the composer.
@@ -442,13 +467,51 @@ export function SocialInbox({
               disabled={transferring || (!checked.includes(c.id) && checked.length >= 60)}
               onChange={e => setChecked(current => e.target.checked ? [...current, c.id] : current.filter(id => id !== c.id))} />
             <span className="conversation-name">{c.name}</span>
-          </label> : <button key={c.id} disabled={sending || uploading || reactivatingBot} aria-pressed={selected?.id === c.id} onClick={() => void select(c)} className={`conversation-item ${selected?.id === c.id ? "active" : ""}`}><div className="conversation-avatar"><DynamicAvatar name={c.name} /></div><div className="conversation-info"><div className="conversation-header"><strong className="conversation-name">{c.name}</strong></div><div className="conversation-preview"><span className="conversation-last-msg">{c.preview}</span></div><span className="conversation-owner">{channel === "messenger" ? `${c.assignedAdvisorName || "Messenger"} · Envío manual` : c.botEnabled ? "Bot activo" : "Pendiente"}</span></div></button>)}
+          </label> : <button
+            key={c.id}
+            type="button"
+            disabled={sending || uploading || reactivatingBot}
+            aria-pressed={selected?.id === c.id}
+            onClick={() => void select(c)}
+            className={`conversation-item ${selected?.id === c.id ? "active" : ""} ${channel === "messenger" ? styles.messengerRow : ""}`}
+            data-needs-reply={c.needsReply || undefined}
+          >
+            <div className="conversation-avatar"><DynamicAvatar name={c.name} /></div>
+            <div className="conversation-info">
+              <div className="conversation-header">
+                <strong className="conversation-name" title={c.name}>{c.name}</strong>
+                {c.needsReply && <span className={styles.needsReply}><Reply size={13} aria-hidden="true" />Por responder</span>}
+              </div>
+              <div className="conversation-preview"><span className="conversation-last-msg">{c.preview}</span></div>
+              {channel === "messenger" ? <span className={styles.owner}>
+                {c.assignedAdvisorName ? <strong className={styles.advisor}>{c.assignedAdvisorName}</strong> : "Messenger"}
+                <span>· Envío manual</span>
+              </span> : <span className="conversation-owner">{c.botEnabled ? "Bot activo" : "Pendiente"}</span>}
+            </div>
+          </button>)}
           {cursor && <button className="messages-load-older" onClick={async () => { const query = keyword; const queryKey = `${view}\u0000${query}${assignmentQuery}`; try { const page = await get<Page<Conversation>>(`${base}?keyword=${encodeURIComponent(query)}&view=${view}${assignmentQuery}&cursor=${encodeURIComponent(cursor)}`); if (listQuery.current !== queryKey) return; loadedMore.current = true; setConversations(old => [...new Map([...old, ...page.data].map(c => [c.id, c])).values()]); setCursor(page.nextCursor); } catch (e) { setError((e as Error).message); } }}>Ver más conversaciones</button>}
         </div>
       </aside>
       <section className="messages-main" aria-label="Mensajes">
         {!selected ? <div className="empty-state"><MessageCircle size={64} /><h2>Centro de Mensajes</h2><p>Selecciona una conversación de {title} para responder.</p></div> : <>
-          <div className="chat-header"><button className="icon-btn chat-header-back" aria-label="Volver a conversaciones" disabled={sending || uploading || reactivatingBot} onClick={() => { selectedId.current = null; setSelected(null); }}><ArrowLeft size={20} /></button><div className="chat-header-info"><div className="chat-header-avatar"><DynamicAvatar name={selected.name} /></div><div><h3 className="chat-header-name">{selected.name}</h3><div className="chat-header-meta">{title} · {channel === "messenger" ? "Envío manual" : selected.botEnabled ? "Super Bot activo" : "Atención humana"}</div></div></div>
+          <div className="chat-header">
+            <button className="icon-btn chat-header-back" aria-label="Volver a conversaciones"
+              disabled={sending || uploading || reactivatingBot}
+              onClick={() => { selectedId.current = null; setSelected(null); }}>
+              <ArrowLeft size={20} />
+            </button>
+            <div className="chat-header-info">
+              <div className="chat-header-avatar"><DynamicAvatar name={selected.name} /></div>
+              <div className={styles.chatIdentity}>
+                <h3 className="chat-header-name">{selected.name}</h3>
+                <div className="chat-header-meta">
+                  {channel === "messenger" ? <>
+                    {activeRow?.assignedAdvisorName ? <strong className={styles.advisor}>{activeRow.assignedAdvisorName}</strong> : title}
+                    {activeRow?.needsReply ? <span className={styles.needsReply}>Por responder</span> : " · Envío manual"}
+                  </> : `${title} · ${selected.botEnabled ? "Super Bot activo" : "Atención humana"}`}
+                </div>
+              </div>
+            </div>
             {canManageBot && <div className="chat-header-actions">
               <TagButton key={selected.id} target={{channel,conversationId:selected.id}}/>
               <Link prefetch={false} className="btn btn-outline" href={`/admin/mensajes/correcciones?channel=${channel}&conversationId=${encodeURIComponent(selected.id)}`}>Correcciones</Link>
