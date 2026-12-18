@@ -1,3 +1,5 @@
+import { currentPolicy } from "./astra-policy-store";
+import type { Evidence } from "./astra-policy";
 import type { AstraDraft, ChatMessage } from "@prisma/client";
 import { prisma } from "./prisma";
 import { draftServices, whatsappDraft, type Turn } from "./whatsapp-draft";
@@ -23,7 +25,7 @@ function describeAttachment(kind: string) {
 export function messengerTurns(messages: SocialMessage[]): Turn[] {
   return messages.filter(m => !m.systemEvent && ["incoming", "outgoing"].includes(m.messageType))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
-      b.id.localeCompare(a.id, "en", { numeric: true })).slice(0, 7)
+      b.id.localeCompare(a.id, "en", { numeric: true })).slice(0, 13)
     .map(m => ({
       id: m.id, createdAt: new Date(m.createdAt),
       direction: m.messageType === "incoming" ? "INBOUND" : "OUTBOUND",
@@ -42,7 +44,7 @@ export async function reviewThread(target: DraftTarget): Promise<Turn[] | null> 
   const conversation = await prisma.conversation.findFirst({
     where: { id: conversationId, channel, NOT: { contact: { is: { externalId: { startsWith: "SIMULATOR:" } } } } },
     select: { messages: {
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 7,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 13,
       select: { id: true, direction: true, senderType: true, messageType: true, content: true,
         status: true, createdAt: true, metadata: true },
     } },
@@ -82,10 +84,17 @@ export async function runDraft(job: AstraDraft) {
     channel: job.channel as DraftTarget["channel"], conversationId: job.conversationId, messageId: job.messageId,
   };
   const where = { ...target, state: "running", attempts: job.attempts };
+  let policyRevision = job.policyRevision;
+  let evidence: Evidence | undefined;
   const finish = (state: string, text: string | null = null, delay = 0) =>
-    prisma.astraDraft.updateMany({ where, data: { state, text, dueAt: new Date(Date.now() + delay) } });
+    prisma.astraDraft.updateMany({ where, data: { state, text, policyRevision, evidence: state === "ready" ? evidence : undefined, dueAt: new Date(Date.now() + delay) } });
   try {
-    const result = await whatsappDraft(target, { ...draftServices, readThread: () => reviewThread(target) });
+    const policy = await currentPolicy(target.channel);
+    policyRevision = policy.revision;
+    if (!policy.config.enabled) return await finish("paused");
+    const result = await whatsappDraft(target, { ...draftServices, readThread: () => reviewThread(target) },
+      policy.config, value => { evidence = value; });
+    if ((await currentPolicy(target.channel)).revision !== policyRevision) return await finish("pending");
     if (result.status === 200) return await finish("ready", result.text);
     if (result.status === 404 || result.status === 409) return await finish("stale");
     if (result.status === 422) return await finish("review");

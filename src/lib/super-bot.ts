@@ -391,34 +391,34 @@ function hasAnyIntent(text: string, terms: string[]) {
 export async function reviewFacts(input: Parameters<typeof answerShopAssistant>[0]): Promise<ShopAssistantReply> {
   const text = normalizeAssistantText(input.message);
   if (isSimpleGreeting(input.message) || /^(buenas|hol[ai]+|saludos)$/.test(text)) {
-    return { text: "¡Hola! ¿En qué te puedo ayudar hoy?" };
+    return { meta: { intent: "welcome" }, text: "¡Hola! ¿En qué te puedo ayudar hoy?" };
   }
   if (/^(muchas |mil )?gracias( por (todo|la (ayuda|informacion)))?$/.test(text)) {
-    return { text: "¡Con gusto! Si necesitas algo más, aquí estamos." };
+    return { meta: { intent: "thanks" }, text: "¡Con gusto! Si necesitas algo más, aquí estamos." };
   }
   if (/^(ok|okay|listo|perfecto|entendido|de acuerdo|dale)$/.test(text)) {
-    return { text: "¡Perfecto! Si necesitas otro detalle, avísame." };
+    return { meta: { intent: "acknowledgment" }, text: "¡Perfecto! Si necesitas otro detalle, avísame." };
   }
   if (text.startsWith("el cliente compartio ")) {
-    return { text: "Gracias por enviarlo. ¿Qué te gustaría que revisemos?" };
+    return { meta: { intent: "attachment" }, text: "Gracias por enviarlo. ¿Qué te gustaría que revisemos?" };
   }
   if (/\b(pague|ya pague|pago realizado|comprobante|voucher|ya transferi|devolucion|reembolso)\b/.test(text)) {
-    return { text: "Gracias por avisarnos. Permíteme revisar los detalles antes de confirmarte." };
+    return { meta: { intent: "payment" }, text: "Gracias por avisarnos. Permíteme revisar los detalles antes de confirmarte." };
   }
   if (isStoreHoursQuestion(text)) {
     const hours = await readSupportHours();
-    return { text: storeHoursAnswer(text, hours?.trim() || DEFAULT_STORE_HOURS) };
+    return { meta: { intent: "hours" }, text: storeHoursAnswer(text, hours?.trim() || DEFAULT_STORE_HOURS) };
   }
   const service = serviceReply(input.message, PUBLIC_MESSENGER_URL);
   if (service?.meta?.intent === "human-assistance") {
-    return { text: "Con gusto te atiendo por aquí. ¿Qué necesitas revisar?" };
+    return { meta: { intent: "human-assistance" }, text: "Con gusto te atiendo por aquí. ¿Qué necesitas revisar?" };
   }
   if (service && ["shipping", "location"].includes(service.meta?.intent ?? "")) return service;
   const facts = await answerShopAssistant(input);
   if (facts.meta?.requiresAdvisor || facts.text.trim()) return facts;
   if (service && !service.meta?.requiresAdvisor) return service;
   // Allow a clarification without giving the model any unverified commercial facts.
-  return { text: "¿Me das un detalle más para ayudarte? Si consultas por un producto, dime su nombre o código." };
+  return { meta: { intent: "clarification" }, text: "¿Me das un detalle más para ayudarte? Si consultas por un producto, dime su nombre o código." };
 }
 
 function serviceReply(message: string, messengerUrl: string): ShopAssistantReply | null {

@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { Activity, Bug, FileCode2, Inbox, ListChecks, MessageCircleMore, Settings, Users, Zap } from "lucide-react";
+import { Activity, Sparkles, Bug, FileCode2, Inbox, ListChecks, MessageCircleMore, Settings, Users, Zap } from "lucide-react";
 import { messageChannelLinks, type ChannelLink } from "../channel-navigation";
 import { useUnreadCounts } from "../use-unread-counts";
 
 const navItems: ChannelLink[] = [
   { label: "Bandeja", href: "/admin/mensajes", icon: Inbox },
   ...messageChannelLinks("admin"),
+  { label: "Reglas de Astra", href: "/admin/mensajes/astra", icon: Sparkles },
   { label: "Automatizaciones", href: "/admin/mensajes/automatizaciones", icon: Zap },
   { label: "Plantillas", href: "/admin/mensajes/plantillas", icon: FileCode2 },
   { label: "Contactos", href: "/admin/mensajes/contactos", icon: Users },

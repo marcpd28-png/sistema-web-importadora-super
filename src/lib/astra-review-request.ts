@@ -2,6 +2,8 @@ import { z } from "zod";
 import { getMessageCenterSession } from "@/lib/auth";
 import { requireSocialQueueAccess } from "@/lib/social-advisor-queue";
 import { createSuperBotRateLimiter } from "@/lib/super-bot-security";
+import { Prisma } from "@prisma/client";
+import { currentPolicy } from "./astra-policy-store";
 import { prisma } from "@/lib/prisma";
 import { draftServices } from "@/lib/whatsapp-draft";
 import { latestCustomer, queueDrafts, reviewThread, type DraftTarget } from "@/lib/astra-review";
@@ -51,7 +53,8 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
   const pending = () => respond({ pending: true }, 202);
   try {
     if (!await mayRead(target, session)) return unavailable();
-    if (!await draftServices.enabled()) return respond({ error: "Las sugerencias están en pausa." }, 503);
+    const policy = await currentPolicy(target.channel);
+    if (!policy.config.enabled || !await draftServices.enabled()) return respond({ error: "Las sugerencias están en pausa." }, 503);
     const cached = await prisma.astraDraft.findUnique({ where: { channel_conversationId_messageId: target } });
     if (cached?.state === "pending" || cached?.state === "running") return pending();
 
@@ -62,7 +65,16 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
       await queueDrafts([{ ...target, receivedAt: latest.createdAt }]);
       return pending();
     }
-    if (cached.state === "ready" && cached.text) return respond({ text: cached.text }, 200);
+    if (cached.policyRevision !== policy.revision || (cached.state === "ready" && !cached.evidence)) {
+      await prisma.astraDraft.updateMany({
+        where: { ...target, policyRevision: cached.policyRevision, state: cached.state },
+        data: { state: "pending", dueAt: new Date(), attempts: 0, text: null, evidence: Prisma.DbNull },
+      });
+      return pending();
+    }
+    if (cached.state === "ready" && cached.text) return respond({
+      text: cached.text, evidence: cached.evidence, revision: cached.policyRevision,
+    }, 200);
     if (cached.state === "review") return respond({ error: "Esta consulta necesita tu revisión personal." }, 422);
     if (cached.state === "failed" && retry && cached.attempts < 4) {
       await prisma.astraDraft.updateMany({

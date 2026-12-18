@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "./prisma";
 import { webIdentity } from "./web-inbox";
 import { claimDraft, queueDrafts, reviewThread, runDraft } from "./astra-review";
+import { currentPolicy, revisions, savePolicy } from "./astra-policy-store";
+import { defaults } from "./astra-policy";
 import { draftServices } from "./whatsapp-draft";
 
 const local = process.env.WEB_CHAT_TEST === "1" &&
@@ -17,6 +19,7 @@ test("private drafts survive duplicate notifications and worker recovery, withou
   const original = { ...draftServices };
   t.after(async () => {
     Object.assign(draftServices, original);
+    await prisma.astraPolicy.deleteMany({ where: { channel: "WEB", authorId: sessionId } });
     await prisma.astraDraft.deleteMany({ where: { conversationId } });
     await prisma.chatContact.deleteMany({ where: { externalId } });
     await prisma.shopAssistantLog.deleteMany({ where: { sessionId } });
@@ -46,6 +49,28 @@ test("private drafts survive duplicate notifications and worker recovery, withou
   const saved = await prisma.astraDraft.findFirstOrThrow({ where: { conversationId } });
   assert.equal(saved.state, "ready");
   assert.equal(saved.text, "Borrador privado");
+  assert.equal(saved.policyRevision, 0);
+  assert.ok(saved.evidence);
+  const policies = await Promise.all([1, 2].map(() => savePolicy("WEB", {
+    ...defaults, rules: [{ phrase: "hola", reply: "Saludos desde la tienda" }],
+  }, 0, sessionId)));
+  assert.equal(policies.filter(Boolean).length, 1);
+  assert.equal((await currentPolicy("WHATSAPP")).revision, 0);
+  assert.deepEqual((await revisions("WEB")).map(v => v.revision), [1, 0]);
+  const reset = () => prisma.astraDraft.updateMany({ where: { conversationId }, data: { state: "pending", dueAt: new Date(0) } });
+  await reset();
+  await runDraft(await claimDraft());
+  const revised = await prisma.astraDraft.findFirstOrThrow({ where: { conversationId } });
+  assert.equal(revised.policyRevision, 1);
+  assert.equal(revised.text, "Saludos desde la tienda");
+  assert.equal(calls, 1);
+  assert.ok(await savePolicy("WEB", { ...defaults, enabled: false }, 1, sessionId));
+  await reset();
+  await runDraft(await claimDraft());
+  const paused = await prisma.astraDraft.findFirstOrThrow({ where: { conversationId } });
+  assert.equal(paused.state, "paused");
+  assert.equal(paused.text, null);
+  assert.equal(calls, 1);
   assert.equal(await prisma.chatMessage.count({ where: { conversationId, direction: "OUTBOUND" } }), 0);
   const history = await GET(new Request("https://example.invalid/api/shop-assistant/history?sessionId=" + sessionId));
   assert.doesNotMatch(await history.text(), /Borrador privado/);

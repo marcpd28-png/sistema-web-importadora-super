@@ -51,3 +51,6 @@ button.use {
   .body p { flex-basis: 100%; max-height: 80px; }
   button.use { margin-inline-start: auto; min-height: 34px; }
 }
+
+.why { max-height: min(20dvh, 168px); overflow: auto; }
+.why summary { cursor: pointer; color: var(--primary); padding: 4px 0; font-size: 12px; overflow-wrap: anywhere; }

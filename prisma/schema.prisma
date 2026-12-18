@@ -1171,6 +1171,8 @@ model AstraDraft {
   state          String   @default("pending")
   attempts       Int      @default(0)
   text           String?
+  policyRevision Int      @default(0)
+  evidence       Json?
 
   @@id([channel, conversationId, messageId])
   @@index([state, dueAt])
@@ -1180,4 +1182,15 @@ model AstraDraft {
 model AstraDraftCursor {
   channel String @id
   since   DateTime @default(now())
+}
+
+// Append-only, independently versioned channel rules. Revision zero is the built-in default.
+model AstraPolicy {
+  channel   String
+  revision  Int
+  config    Json
+  authorId  String
+  createdAt DateTime @default(now())
+
+  @@id([channel, revision])
 }

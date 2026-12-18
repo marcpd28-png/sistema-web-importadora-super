@@ -20,11 +20,11 @@ export default async function ConfiguracionPage() {
         <div>
           <p className="messaging-settings-eyebrow">Centro de mensajes</p>
           <h1>Configuración de mensajería</h1>
-          <p>Super Bot usa el catálogo verificado y las políticas de atención en los canales conectados.</p>
+          <p>Astra prepara borradores privados para WhatsApp, Messenger y chat web. Solo tú decides si los envías.</p>
         </div>
         <span className={`messaging-settings-state ${settings.botMasterSwitch ? "is-active" : "is-paused"}`}>
           {settings.botMasterSwitch ? <CheckCircle2 size={15} /> : <PauseCircle size={15} />}
-          {settings.botMasterSwitch ? "Automatización activa" : "Automatización pausada"}
+          {settings.botMasterSwitch ? "Motor activo" : "Motor en pausa"}
         </span>
       </div>
 
@@ -33,10 +33,11 @@ export default async function ConfiguracionPage() {
           <div className="messaging-settings-toggle-row">
             <span className="messaging-settings-card-icon" aria-hidden="true"><Bot size={19} /></span>
             <div className="messaging-settings-toggle-copy">
-              <h2>Super Bot</h2>
+              <h2>Motor de atención</h2>
+              <Link className="messaging-settings-inline-link" href="/admin/mensajes/astra">Reglas de Astra</Link>
               <p>{settings.botMasterSwitch
-                ? "Los mensajes nuevos pueden consultar el mismo núcleo de catálogo y atención."
-                : "Los mensajes seguirán llegando a la bandeja, pero Super Bot no responderá automáticamente."}</p>
+                ? "Motor general habilitado. Ajusta los borradores de cada canal en Reglas de Astra."
+                : "Los mensajes seguirán llegando a la bandeja sin sugerencias."}</p>
             </div>
             <form action={toggleBotAction}>
               <button
@@ -80,8 +81,8 @@ export default async function ConfiguracionPage() {
           <div className="messaging-settings-card-heading">
             <span className="messaging-settings-card-icon is-messaging" aria-hidden="true"><Images size={19} /></span>
             <div>
-              <h2>Recomendaciones visuales</h2>
-              <p>Cuando una consulta tenga varias coincidencias, Super Bot priorizará productos con stock y enviará sus tarjetas al canal conectado.</p>
+              <h2>Tarjetas del sistema anterior</h2>
+              <p>Estos ajustes pertenecen al flujo de tarjetas. Las fotos y los productos de los borradores se configuran en Reglas de Astra.</p>
             </div>
           </div>
 
@@ -111,7 +112,7 @@ export default async function ConfiguracionPage() {
             </label>
 
             <div className="messaging-settings-card-footer">
-              <span className="messaging-settings-result"><Send size={14} /> Aplica a los canales conectados con Super Bot.</span>
+              <span className="messaging-settings-result"><Send size={14} /> Sin efecto sobre las fotos de los borradores.</span>
               <button className="btn btn-primary messaging-settings-save" type="submit">Guardar recomendaciones</button>
             </div>
           </form>

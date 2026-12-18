@@ -1,0 +1,5 @@
+.evidence { font-size: 12px; line-height: 1.5; color: var(--text-muted, #475569); overflow-wrap: anywhere; }
+.evidence strong, .product b { color: var(--text, #1e293b); }
+.product { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
+.product a { flex-shrink: 0; }
+.product img { display: block; width: 54px; height: 54px; border-radius: 8px; object-fit: contain; background: #fff; }

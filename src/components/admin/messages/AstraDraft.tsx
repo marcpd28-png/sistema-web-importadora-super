@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Loader2, Sparkles, PencilLine, X } from "lucide-react";
 import type { DraftTarget } from "@/lib/astra-review";
+import { AstraEvidence } from "./AstraEvidence";
+import type { Evidence } from "@/lib/astra-policy";
 import styles from "./AstraDraft.module.css";
 
-type Result = { text?: string; pending?: boolean; error?: string; retryable?: boolean; stale?: boolean };
+type Result = { text?: string; revision?: number; evidence?: Evidence; pending?: boolean; error?: string; retryable?: boolean; stale?: boolean };
 
 export function AstraDraft({ channel, conversationId, messageId, onUse }: DraftTarget & {
   onUse?: (text: string) => void;
@@ -57,7 +59,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse }: DraftT
     <aside className={styles.draft} aria-label="Sugerencia de Astra">
       <div className={styles.top}>
         {value.pending ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Sparkles size={15} aria-hidden />}
-        <strong>{value.pending ? "Astra está preparando una respuesta…" : "Sugerencia de Astra"}</strong>
+        <strong>{value.pending ? "Astra está preparando una respuesta…" : value.evidence?.writer === "Respaldo de la tienda" ? "Sugerencia de respaldo" : "Sugerencia de Astra"}</strong>
         {value.text && <span>Sin enviar</span>}
         <button type="button" className={styles.close} title="Descartar" aria-label="Descartar sugerencia"
           onClick={() => setHidden(true)}><X size={16} /></button>
@@ -68,6 +70,12 @@ export function AstraDraft({ channel, conversationId, messageId, onUse }: DraftT
           <PencilLine size={14} aria-hidden /> Usar y editar
         </button> : <small>Toma el chat para usarla.</small>}
       </div>}
+      {value.text && value.evidence && <details className={styles.why}>
+        <summary>Por qué se sugiere · {value.evidence.reason}
+          {value.evidence.products.some(p => p.photo) ? " · Ver fotos" : ""}
+        </summary>
+        <AstraEvidence evidence={value.evidence} revision={value.revision} />
+      </details>}
       {value.error && <div className={styles.body} role="status">{value.error}
         {value.retryable && <button type="button" className={styles.use} onClick={() => {
           setValue({ pending: true });

@@ -1,4 +1,6 @@
 import type { ChatMessage } from "@prisma/client";
+import { prepareDraft } from "./astra-decision";
+import { defaults, type Policy, type Evidence } from "./astra-policy";
 import { prisma } from "./prisma";
 import { reviewFacts } from "./super-bot";
 import { composeLiveSuperBotReply, isSuperBotLiveAiEnabled } from "./super-bot-live-ai";
@@ -24,7 +26,7 @@ async function readThread({ conversationId, advisorId }: Target): Promise<Turn[]
   return chat?.messages ?? null;
 }
 
-function cleanText(text: string) {
+export function cleanText(text: string) {
   return text.trim().slice(0, 600)
     .replace(/https?:\/\/\S+/gi, "[enlace]")
     .replace(/\S+@\S+\.\S+/g, "[correo]")
@@ -46,30 +48,27 @@ export const draftServices = {
 };
 
 // No messaging transport or write operation belongs in the drafting path.
-export async function whatsappDraft(target: Target, deps = draftServices) {
+export async function whatsappDraft(target: Target, deps = draftServices, policy: Policy = defaults, record?: (evidence: Evidence) => void) {
   const stale = { error: "La conversación cambió. Revisa el último mensaje.", status: 409 } as const;
   const thread = await deps.readThread(target);
   if (!thread) return { error: "Conversación no disponible.", status: 404 } as const;
   const [latest, ...previous] = thread;
   if (!eligible(latest, target.messageId)) return stale;
-  if (!await deps.enabled()) return { error: "Super Bot está desactivado o sin conexión.", status: 503 } as const;
+  if (!policy.enabled || !await deps.enabled()) return { error: "Super Bot está desactivado o sin conexión.", status: 503 } as const;
 
   const message = cleanText(latest.content);
-  const recentMessages = previous.reverse()
+  const recentMessages = previous.slice(0, policy.history).reverse()
     .filter(m => m.messageType === "TEXT" && ["CUSTOMER", "AGENT", "BOT"].includes(m.senderType)
       && m.status !== "deleted" && m.status !== "failed")
     .map(m => ({ role: m.senderType === "CUSTOMER" ? "user" as const : "assistant" as const, text: cleanText(m.content) }));
-  const facts = await deps.findFacts({
-    message, recentMessages, maxProductCards: 3,
+  const draft = await prepareDraft({
+    message, recentMessages, channel: target.channel ?? "WHATSAPP",
     productContextCode: latest.productContextCode, contextCategorySlug: latest.contextCategorySlug,
-  });
-  if (facts.meta?.requiresAdvisor || !facts.text.trim()) {
-    return { error: "Esta consulta requiere una respuesta personal.", status: 422 } as const;
-  }
-  const draft = await deps.compose({ message, recentMessages, verifiedReply: facts, textOnlyDraft: true, draftChannel: target.channel });
+  }, deps, policy, !!record);
+  if (draft.status !== 200) return draft;
   // Recheck ownership and freshness after the network call.
   const current = (await deps.readThread(target))?.[0];
   if (!eligible(current, latest.id) || current?.content !== latest.content || !await deps.enabled()) return stale;
-  if (draft === facts) return { error: "Astra no pudo preparar un borrador verificado. Intenta de nuevo.", status: 503 } as const;
+  record?.(draft.evidence);
   return { text: draft.text, status: 200 } as const;
 }

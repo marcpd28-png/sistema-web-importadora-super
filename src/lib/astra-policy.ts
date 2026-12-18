@@ -1,0 +1,50 @@
+import { z } from "zod";
+
+export const channels = ["MESSENGER", "WHATSAPP", "WEB"] as const;
+export type AstraChannel = typeof channels[number];
+export const channelNames = { MESSENGER: "Messenger", WHATSAPP: "WhatsApp", WEB: "Chat web" };
+
+export function words(value: string) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+const answer = z.string().trim().max(280).refine(v =>
+  !/(?:https?:|www\.|[\w-]+\.[a-z]{2,}\b|s\s*\/|\bpen\b|\bsoles\b|\$|\b(?:pago|pedido|reembolso|devolucion|deposito|transferencia)\s+(?:recibid|confirmad|aprobad|realizad|procesad))/i.test(v),
+  "Usa texto sin enlaces, importes ni confirmaciones de transacciones.");
+export const policySchema = z.object({
+  enabled: z.boolean(),
+  history: z.number().int().min(0).max(12),
+  products: z.number().int().min(1).max(5),
+  photos: z.number().int().min(0).max(3),
+  catalog: z.enum(["ask", "portal", "advisor"]),
+  tone: z.enum(["natural", "formal", "direct"]),
+  emoji: z.boolean(),
+  corrections: z.boolean(),
+  greeting: answer,
+  shipping: answer,
+  location: answer,
+  rules: z.array(z.object({
+    phrase: z.string().trim().min(2).max(80).refine(s => words(s).length >= 2, "Escribe una frase válida."),
+    reply: answer.refine(s => !!s.length, "Falta el borrador de una regla."),
+  }).strict()).max(20),
+}).strict().refine(p => p.photos <= p.products, "No puedes mostrar más fotos que productos.")
+  .refine(p => new Set(p.rules.map(r => words(r.phrase))).size === p.rules.length,
+  "Hay dos reglas con la misma frase.");
+export type Policy = z.infer<typeof policySchema>;
+export const defaults: Policy = {
+  enabled: true, history: 6, products: 3, photos: 0, catalog: "ask", tone: "natural",
+  emoji: false, corrections: true, greeting: "", shipping: "", location: "", rules: [],
+};
+export type Revision = { revision: number; config: Policy; date: string | null };
+export type StudioData = {
+  versions: Record<AstraChannel, Revision[]>;
+  source: {
+    model: string; effort: string; tokens: number; timeout: number; available: boolean;
+    products: number; sellable: number; categories: number; sync: string | null; hours: string;
+    accepted: number; pending: number; legacyCards: number;
+  };
+};
+export type Evidence = {
+  reason: string; history: number; writer: string;
+  products: { code: string; name: string; price: string; photo: string | null }[];
+};

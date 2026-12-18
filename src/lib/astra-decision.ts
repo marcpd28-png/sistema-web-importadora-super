@@ -1,0 +1,132 @@
+import { words, type Evidence, type Policy, type AstraChannel } from "./astra-policy";
+import { confirmedCorrectionCode, messengerDecision } from "./bot-corrections/service";
+import { PET_QUESTION } from "./bot-corrections/messenger-pet";
+import { getCatalogRequestScope } from "./catalog-intent";
+import type { ShopAssistantReply } from "./shop-assistant-types";
+import { catalogPortalUrl } from "./web-assistant-shortcuts";
+import { reviewFacts } from "./super-bot";
+import { composeLiveSuperBotReply, type SuperBotLiveRecentMessage } from "./super-bot-live-ai";
+import { liveSuperBotModel } from "./super-bot-model";
+
+type Context = {
+  channel: AstraChannel;
+  message: string;
+  recentMessages: SuperBotLiveRecentMessage[];
+  productContextCode?: string;
+  contextCategorySlug?: string;
+};
+type Decision = { facts: ShopAssistantReply; reason: string; fixed?: boolean };
+type Services = { findFacts: typeof reviewFacts; compose: typeof composeLiveSuperBotReply };
+export const protectedTurn = (text: string) => text.startsWith("el cliente compartio ") ||
+  /\b(pague|pago|pagos|pedido|pedidos|comprobante|voucher|transferi|deposito|devolucion|reembolso|reclamo|anulacion|cancelar|cancelacion|estafa)\b/.test(text);
+
+function template(text: string, reason: string): Decision {
+  return { facts: { text }, reason, fixed: true };
+}
+
+const reasons: Record<string, string> = {
+  welcome: "Saludo", thanks: "Agradecimiento", acknowledgment: "Cierre de conversación",
+  payment: "Comprobante o devolución pendiente de revisión", attachment: "Adjunto sin analizar",
+  hours: "Horario de atención de la tienda", shipping: "Política de envíos", location: "Dirección de tienda",
+  "human-assistance": "Solicitud de atención personal", "product-detail": "Ficha de producto",
+  "product-unavailable": "Consulta de disponibilidad", "stock-limit": "Límite de existencias",
+  "exact-model": "Modelo identificado", product_clarification: "Confirmación de producto",
+  product_type_clarification: "Aclaración de uso o tipo", "multi-product-quote": "Cotización de varios productos",
+  clarification: "Faltan datos para identificar el producto",
+};
+
+export async function decide(context: Context, config: Policy, find: Services["findFacts"] = reviewFacts): Promise<Decision> {
+  const { message, recentMessages, channel, ...page } = context;
+  const normalized = words(message);
+  const input = { message, recentMessages, ...page, maxProductCards: config.products };
+  if (!protectedTurn(normalized)) {
+    const match = config.rules.find(r => (" " + normalized + " ").includes(" " + words(r.phrase) + " "));
+    if (match) return template(match.reply, "Regla propia · " + match.phrase);
+    if (channel === "MESSENGER" && config.corrections) {
+      // No conversation id or file bytes. The matcher only sees the same bounded text as Astra.
+      const correction = await messengerDecision({ ...input, hasAttachments: false });
+      if (correction && correction !== "strip") {
+        const reason = "Corrección aprobada de Messenger";
+        if (typeof correction === "object") {
+          const result = template(correction.text, reason);
+          if ("photoCode" in correction && typeof correction.photoCode === "string" && correction.photoCode) {
+            const code = correction.photoCode;
+            const lookup = await find({ message: code, productContextCode: code, maxProductCards: 1 });
+            result.facts.products = lookup.products?.filter(p => p.code === code);
+          }
+          return result;
+        }
+        return template(correction === "acknowledge" ? "¡Gracias!" : correction === "remind"
+          ? "Para revisar el precio, ¿buscas el robot de compañía o el dispensador de alimento?" : PET_QUESTION, reason);
+      }
+      const code = await confirmedCorrectionCode("messenger", message, recentMessages.at(-1));
+      if (code) return { facts: await find({ ...input, message: code, productContextCode: code }),
+        reason: "Confirmación de una corrección aprobada · " + code };
+    }
+    const scope = getCatalogRequestScope(message);
+    if (scope !== null && !/\b(no|sin)\b.*\bcat[a-z]*\b/.test(normalized)) {
+      if (config.catalog === "portal") return template("Puedes ver nuestros catálogos por categoría aquí " + catalogPortalUrl, "Portal oficial de catálogos");
+      if (config.catalog === "advisor") return template("Permíteme revisar qué catálogo corresponde a tu consulta.", "Catálogo a cargo del asesor");
+      if (!scope || /^(de|general|completo|por favor|gracias|porfa|de productos)$/.test(scope)) {
+        return { facts: { text: "¿De qué tipo de productos te gustaría ver el catálogo?" }, reason: "Catálogo sin categoría" };
+      }
+    }
+  }
+  const facts = await find(input);
+  const intent = facts.meta?.intent || "";
+  const custom = intent === "welcome" ? config.greeting : intent === "shipping" ? config.shipping :
+    intent === "location" ? config.location : "";
+  if (custom && !protectedTurn(normalized)) return template(custom, reasons[intent] + " · texto propio");
+  return { facts, reason: reasons[intent] || (facts.products?.length ? "Búsqueda en el catálogo" : "Consulta de tienda y contexto") };
+}
+
+function backup(facts: ShopAssistantReply, p: Policy) {
+  const formal = p.tone === "formal";
+  const items = (facts.products ?? []).filter(item => item.stockUnits > 0 && item.unitPriceValue > 0 &&
+    !/https?:|www\./i.test(item.name + item.code + item.unitPrice));
+  if (items.length && facts.meta?.intent !== "product-unavailable" && !facts.searchClarification?.length) {
+    const choices = items.map(item => item.name.slice(0, 44) + " (" + item.code + ") · " + item.unitPrice);
+    const question = formal ? "¿Le interesa alguna de estas opciones?" : "¿Te interesa alguna de estas opciones?";
+    while (choices.length && choices.join("\n").length + question.length + 1 > 280) choices.pop();
+    if (choices.length) return choices.join("\n") + "\n" + question;
+  }
+  if (["welcome", "thanks", "acknowledgment", "payment", "attachment", "hours", "shipping", "location", "human-assistance"].includes(facts.meta?.intent ?? "")) {
+    const text = facts.text.split("Ubicación:")[0].trim();
+    if (text && text.length <= 280 && !/https?:|www\./i.test(text)) return text;
+  }
+  return formal ? "¿Podría indicarme el nombre o el código del producto que busca?"
+    : "¿Me indicas el nombre o el código del producto que buscas?";
+}
+
+export async function prepareDraft(context: Context, deps: Services, config: Policy, allowBackup = true) {
+  const { facts, reason, fixed } = await decide(context, config, deps.findFacts);
+  if (facts.meta?.requiresAdvisor || !facts.text.trim()) {
+    return { error: "Esta consulta requiere una respuesta personal.", status: 422 } as const;
+  }
+  const products = facts.products?.slice(0, config.products);
+  const verifiedReply = { ...facts, products };
+  if (!fixed && products && products.length > 1 && !facts.meta?.intent) {
+    // The old visual channel referred to a carousel that is absent from private drafts.
+    verifiedReply.text = "Hay varias coincidencias en el catálogo. Menciona opciones por su nombre o código y precio, sin prometer fotos ni archivos.";
+  }
+  const draft = fixed ? verifiedReply : await deps.compose({
+    message: context.message, recentMessages: context.recentMessages, verifiedReply,
+    textOnlyDraft: true, draftChannel: context.channel, style: { tone: config.tone, emoji: config.emoji },
+  });
+  const fallback = !fixed && draft === verifiedReply;
+  if (fallback && !allowBackup) {
+    return { error: "Astra no pudo preparar un borrador verificado. Intenta de nuevo.", status: 503 } as const;
+  }
+  const photos = new Set<string>();
+  const evidence: Evidence = {
+    reason, history: context.recentMessages.length, writer: fixed ? "Texto fijo" : fallback ? "Respaldo de la tienda" : liveSuperBotModel(),
+    products: (products ?? []).map(p => {
+      const url = p.telegramImageUrl;
+      const photo = url && url.startsWith("/api/telegram/product-image/") && p.stockUnits > 0 && p.unitPriceValue > 0 &&
+        !photos.has(url) && photos.size < config.photos ? url : null;
+      if (photo) photos.add(photo);
+      return { name: p.name, code: p.code, price: p.unitPrice, photo };
+    }),
+  };
+  return { status: 200, evidence, text: fallback ? backup(verifiedReply, config) : draft.text } as const;
+}
