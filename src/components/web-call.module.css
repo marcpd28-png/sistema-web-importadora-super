@@ -1,3 +1,15 @@
+.dial > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  width: 44px;
+  border-radius: 50%;
+  color: #007660;
+  background: #e5f7f2;
+}
+.dial > button:disabled { opacity: .45; cursor: default; }
+.dial > button:enabled:hover { color: white; background: #007660; }
 .incoming, .panel {
   background: #132d2a;
   color: white;

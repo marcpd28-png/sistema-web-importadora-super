@@ -16,7 +16,7 @@ import { currentCartProducts } from "./current-cart-products";
 import { AssistantCatalog } from "./assistant-catalog";
 import { WebVoiceControl, SentVoice, type SendVoice } from "./web-voice-control";
 import { useWebChat } from "./use-web-chat";
-import { CustomerCalls } from "@/components/web-call";
+import { CustomerCalls, CustomerIncomingCall } from "@/components/web-call";
 import { webSession } from "@/lib/web-assistant-session";
 import { webPrompts } from "@/lib/web-assistant-shortcuts";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
@@ -270,7 +270,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered }: {
 export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const { timeline, label } = useWebChat(sessionId, messages);
+  const { timeline, label, incoming } = useWebChat(sessionId, messages);
   const [chatCode, setChatCode] = useState("");
   const [calling, setCalling] = useState(false);
   const [contactError, setContactError] = useState("");
@@ -686,8 +686,9 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>
           <ShoppingCart size={18} /> Ver pedido ({count}) <b>{grandTotal}</b><ChevronRight size={19} />
         </button>}
-        <Composer key={sessionId} send={send} sendVoice={sendVoice} covered={!!overlay || calling} busy={busy} showPrompts={label ? undefined : () => setOverlay("prompts")} />
+        <Composer key={sessionId} send={send} sendVoice={sendVoice} covered={!!overlay || calling || !!incoming} busy={busy} showPrompts={label ? undefined : () => setOverlay("prompts")} />
       </section>
+      {sessionId && <CustomerIncomingCall key={"incoming-" + sessionId} session={sessionId} incoming={incoming} />}
 
       <aside className={styles.sidebar}>{overlay !== "order" && order}</aside>
 

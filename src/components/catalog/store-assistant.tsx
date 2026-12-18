@@ -1,5 +1,6 @@
 "use client";
 import { useWebChat } from "./use-web-chat";
+import { CustomerIncomingCall } from "@/components/web-call";
 import { trackStoreEvent } from "@/lib/store-analytics-client";
 
 import Link from "next/link";
@@ -95,7 +96,7 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
   const active = useRef<AbortController | null>(null);
   const session = useRef("");
   const [webId, setWebId] = useState<string | null>(null);
-  const { timeline, label } = useWebChat(webId, messages, open);
+  const { timeline, label, incoming } = useWebChat(webId, messages, open);
   const productCode = useRef<string | null>(null);
   const category = useRef<string | null>(null);
   const retryText = useRef("");
@@ -189,6 +190,7 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
   }
   if (!open) return null;
   return <>
+    {webId && <CustomerIncomingCall key={webId} session={webId} incoming={incoming} />}
     <div className={styles.backdrop} onClick={onClose} aria-hidden="true" />
     <section ref={panel} className={styles.panel} role="dialog" aria-modal="true" aria-labelledby="super-bot-chat-title" onKeyDown={event => {
       if (event.key === "Escape") { event.preventDefault(); onClose(); }

@@ -5,6 +5,7 @@ import type { Conversation } from "@/types/messages";
 import { ConversationStatus } from "./ConversationStatus";
 import { ArrowLeft, ArrowRightLeft, CheckCircle, PlayCircle, StopCircle, UserPlus } from "lucide-react";
 import { DynamicAvatar } from "./ConversationItem";
+import { AdvisorDial } from "@/components/web-call";
 
 type AssignmentViewer = {
   id: string;
@@ -64,7 +65,7 @@ export function ChatHeader({
     : "Sin asignar";
 
   return (
-    <div className="chat-header">
+    <div className="chat-header" data-channel={conversation.channel}>
       <button aria-label="Volver a conversaciones" className="icon-btn chat-header-back" disabled={assignmentBusy} onClick={onBack} type="button">
         <ArrowLeft size={20} />
       </button>
@@ -78,7 +79,7 @@ export function ChatHeader({
           )}
         </div>
         <div>
-          <h3 className="chat-header-name">{contact.name}</h3>
+          <h3 className="chat-header-name" title={contact.name}>{contact.name}</h3>
           <div className="chat-header-meta">
             <span>{conversation.channel === "TELEGRAM" ? "Telegram · Super Importaciones" : conversation.channel === "WEB"
               ? "Chat Web · " + (contact.phone ? contact.phone + " (sin verificar)" : "Sin teléfono")
@@ -115,6 +116,11 @@ export function ChatHeader({
 
       <ConversationStatus conversation={conversation} />
 
+      {!readOnly && conversation.channel === "WEB" && (
+        <AdvisorDial key={conversation.id + ":" + conversation.assignedUserId}
+          chat={conversation.id} name={contact.name}
+          disabled={assignmentBusy || botEnabled || conversation.assignedUserId !== viewer.id} />
+      )}
       {!readOnly && conversation.channel !== "WEB" ? <div className="chat-header-actions">
         {canManageBot && botEnabled ? (
           <button className="btn btn-outline" disabled={assignmentBusy} onClick={onToggleBot} type="button">

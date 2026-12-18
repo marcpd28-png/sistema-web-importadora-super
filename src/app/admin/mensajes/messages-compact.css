@@ -172,6 +172,15 @@
   .chat-header-assignment { grid-column: 2 / -1; grid-row: 2; flex-wrap: wrap; }
   .conversation-status-bar { grid-column: 2 / -1; grid-row: 3; }
   .chat-header-name { font-size: 14px; }
+  .chat-header[data-channel="WEB"] .chat-header-info .chat-header-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+    font-size: .9rem;
+  }
   .chat-header-meta { font-size: 11px; }
 }
 

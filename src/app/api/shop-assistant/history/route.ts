@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { webChatState, webMode, readWebAgents } from "@/lib/web-chat";
 import { webIdentity } from "@/lib/web-inbox";
 import { storedWebOrder } from "@/lib/web-order";
+import { customerInvite } from "@/lib/web-calls";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,10 @@ export async function GET(request: Request) {
   const headers = { "Cache-Control": "private, no-store" };
   const [state, agents] = await Promise.all([webChatState(parsed.data.sessionId), readWebAgents(parsed.data.sessionId)]);
   const mode = webMode(state);
-  if (new URL(request.url).searchParams.has("live")) return Response.json({ mode, messages: agents }, { headers });
+  if (new URL(request.url).searchParams.has("live")) {
+    const incoming = state && !state.botEnabled ? customerInvite(parsed.data.sessionId, state.assignedUserId) : undefined;
+    return Response.json({ mode, messages: agents, incoming }, { headers });
+  }
 
   const rows = await prisma.shopAssistantLog.findMany({
     where: { sessionId: parsed.data.sessionId },

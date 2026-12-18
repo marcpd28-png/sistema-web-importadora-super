@@ -1,11 +1,13 @@
 import { z } from "zod";
 import { getMessageCenterSession } from "@/lib/auth";
+import { ConversationAssignmentError } from "@/lib/conversation-assignment";
 import { createSuperBotRateLimiter, superBotRateLimitClientKey } from "@/lib/super-bot-security";
 import { CallError, signal, signalSchema } from "@/lib/web-calls";
 
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "private, no-store" };
 const starts = createSuperBotRateLimiter({ perClientLimit: 4, globalLimit: 40 });
+const callbacks = createSuperBotRateLimiter({ perClientLimit: 3, globalLimit: 80 });
 const signals = createSuperBotRateLimiter({ perClientLimit: 500, globalLimit: 6000 });
 const error = (message: string, status: number) => Response.json({ error: message }, { status, headers });
 
@@ -38,8 +40,12 @@ export async function POST(request: Request) {
     }
     const user = await getMessageCenterSession();
     if (!user) return error("No autorizado.", 403);
-    return Response.json(await signal(input, { agent: user.userId }), { headers });
+    if (input.action === "dial" && !callbacks.check(input.chat).allowed) {
+      return error("Espera un minuto antes de volver a llamar a este cliente.", 429);
+    }
+    return Response.json(await signal(input, { agent: user.userId, name: user.name }), { headers });
   } catch (cause) {
+    if (cause instanceof ConversationAssignmentError) return error(cause.message, cause.statusCode);
     if (cause instanceof CallError) return error(cause.message, cause.status);
     if (cause instanceof SyntaxError || cause instanceof z.ZodError) return error("Solicitud no válida.", 400);
     return error("No se pudo conectar la llamada. Intenta de nuevo.", 503);

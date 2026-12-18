@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import type { ShopAssistantReply } from "@/lib/shop-assistant-types";
 
 type AgentMessage = ShopAssistantReply & { status?: never; id: string; text: string; role: "assistant"; agent: true; createdAt: string };
-type Snapshot = { sessionId: string; mode: "bot" | "waiting" | "advisor"; messages: AgentMessage[] };
+type Snapshot = { sessionId: string; mode: "bot" | "waiting" | "advisor"; messages: AgentMessage[];
+  incoming?: { id: string; video: boolean; name: string } };
 
 // Stream frames are wakeups only. The snapshot also recovers missed messages
 // after reconnect, browser sleep or a deployment to another server process.
@@ -43,7 +44,7 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
         lastSync = Date.now();
         human = data.mode !== "bot";
         setSnapshot(previous => {
-          if (previous?.sessionId === sessionId && previous.mode === data.mode &&
+          if (previous?.sessionId === sessionId && previous.mode === data.mode && previous.incoming?.id === data.incoming?.id &&
               previous.messages.length === data.messages.length &&
               previous.messages.every((m, i) => m.id === data.messages[i].id)) return previous;
           return { ...data, sessionId: headers["x-web-session"] };
@@ -107,5 +108,5 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
   }, [messages, current]);
   const label = current?.mode === "advisor" ? "Te atiende un asesor" :
     current?.mode === "waiting" ? "Esperando asesor" : "";
-  return { timeline, label };
+  return { timeline, label, incoming: current?.incoming };
 }

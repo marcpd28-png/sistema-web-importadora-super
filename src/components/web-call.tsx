@@ -12,7 +12,7 @@ type Client = {
 };
 type Signal = {
   id: string; message: RequestMessage; chatCode: string; chat: string; error?: string;
-  waiting?: boolean; ended?: boolean; ice?: RTCIceServer; sdp?: string; incoming: Invite[];
+  waiting?: boolean; ended?: boolean; declined?: boolean; ice?: RTCIceServer; sdp?: string; incoming: Invite[];
 };
 
 async function signal(session: string | undefined, body: Record<string, unknown>, closing = false): Promise<Signal> {
@@ -42,6 +42,58 @@ export function CustomerCalls({ session, name, disabled, onRequest, onOpen }: Cl
     {invite && <CallPanel invite={invite} session={session} onRequest={onRequest}
       close={() => { setInvite(undefined); onOpen(false); }} />}
   </>;
+}
+
+export function AdvisorDial({ chat, name, disabled }: { chat: string; name: string; disabled: boolean }) {
+  const [invite, setInvite] = useState<Invite>();
+  return <div className={"chat-header-actions " + styles.dial}>
+    <button type="button" className="icon-btn" disabled={disabled} aria-label="Videollamada con el cliente"
+      title={disabled ? "Toma el chat para llamar" : "Videollamada con el cliente"}
+      onClick={() => setInvite({ video: true, name, id: "" })}><Video size={21} /></button>
+    <button type="button" className="icon-btn" disabled={disabled} aria-label="Llamada de voz al cliente"
+      title={disabled ? "Toma el chat para llamar" : "Llamada de voz al cliente"}
+      onClick={() => setInvite({ video: false, name, id: "" })}><Phone size={19} /></button>
+    {invite && !disabled && <CallPanel invite={invite} chat={chat} close={() => setInvite(undefined)} />}
+  </div>;
+}
+
+export function CustomerIncomingCall({ session, incoming }: { session: string; incoming?: Invite }) {
+  const [answering, setAnswering] = useState<Invite>();
+  const [dismissed, setDismissed] = useState("");
+  if (answering) return <CallPanel session={session} invite={answering} close={() => {
+    setDismissed(answering.id);
+    setAnswering(undefined);
+  }} />;
+  if (!incoming || incoming.id === dismissed) return null;
+  return <RingDialog key={incoming.id} invite={incoming} answer={() => setAnswering(incoming)} reject={() => {
+    setDismissed(incoming.id);
+    void signal(session, { action: "reject", id: incoming.id }).catch(() => {});
+  }} />;
+}
+
+function RingDialog({ invite, answer, reject }: { invite: Invite; answer: () => void; reject: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  const title = invite.video ? "Videollamada entrante" : "Llamada de voz entrante";
+  return <dialog ref={dialog} className={styles.panel} aria-label={title} onCancel={reject}>
+    <div className={styles.details}>
+      <small>{title}</small>
+      <strong>{invite.name}</strong>
+      <span role="alert">Te llama un asesor de la tienda</span>
+      <small>{invite.video ? "Al aceptar usarás la cámara y el micrófono." : "Al aceptar usarás el micrófono."}</small>
+    </div>
+    <div className={styles.symbol}>{invite.video ? <Video size={44} /> : <Phone size={40} />}</div>
+    <div className={styles.actions}>
+      <button type="button" className={styles.reject} onClick={reject}><PhoneOff size={20} /> Rechazar</button>
+      <button type="button" className={styles.accept} onClick={answer}>
+        {invite.video ? <Video size={20} /> : <Phone size={20} />} Aceptar
+      </button>
+    </div>
+  </dialog>;
 }
 
 export function AdvisorCalls({ onAnswer }: { onAnswer: (chat: string) => void }) {
@@ -101,13 +153,13 @@ async function gather(peer: RTCPeerConnection, caller: boolean) {
 }
 
 type Panel = {
-  invite: Invite; session?: string; close: () => void;
+  invite: Invite; session?: string; chat?: string; close: () => void;
   onRequest?: Client["onRequest"]; onAnswer?: (chat: string) => void;
 };
 
-function CallPanel({ invite, session, close, onRequest, onAnswer }: Panel) {
+function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel) {
   const { video, name } = invite;
-  const [confirmed, setConfirmed] = useState(!session);
+  const [confirmed, setConfirmed] = useState(Boolean(invite.id));
   const [status, setStatus] = useState("Preparando llamada…");
   const [done, setDone] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -131,6 +183,7 @@ function CallPanel({ invite, session, close, onRequest, onAnswer }: Panel) {
     if (!confirmed) return;
     let stopped = false;
     let id = "";
+    let requestingDevices = false;
     let peer: RTCPeerConnection | undefined;
     let timer: number;
     let clock: number;
@@ -151,6 +204,9 @@ function CallPanel({ invite, session, close, onRequest, onAnswer }: Panel) {
       peer?.close();
       if (self) self.srcObject = null;
       other.srcObject = null;
+      if (requestingDevices && session && invite.id) {
+        void signal(session, { action: "reject", id: invite.id }, true).catch(() => {});
+      }
       if (id) void signal(session, { action: "end", id, tab }, true).catch(() => {});
       if (message) { setDone(true); setStatus(message); }
     };
@@ -190,11 +246,16 @@ function CallPanel({ invite, session, close, onRequest, onAnswer }: Panel) {
         if (stopped) return;
         lastSuccess = Date.now();
         localSdp = undefined;
-        if (res.ended) return end(accepted ? "Llamada finalizada" : "No hubo respuesta. Tu solicitud quedó en el chat.");
+        if (res.declined) return end("El cliente no aceptó la llamada.");
+        if (res.ended) return end(accepted || invite.id ? "Llamada finalizada" : "No hubo respuesta. La solicitud quedó en el chat.");
         if (!res.waiting) {
           if (!accepted) { accepted = Date.now(); setStatus("Conectando…"); }
           if (!connected && Date.now() - accepted > 30000) return end("No se pudo conectar. Vuelve a llamar.");
-          if (session && !peer) localSdp = await gather(createPeer(res.ice), true);
+          // The customer is always the SDP offerer, regardless of who dialed.
+          if (!peer) {
+            const connection = createPeer(res.ice);
+            if (session) localSdp = await gather(connection, true);
+          }
           if (peer && res.sdp && !peer.remoteDescription && !stopped) {
             await peer.setRemoteDescription({ type: session ? "answer" : "offer", sdp: res.sdp });
             if (!session && !stopped) localSdp = await gather(peer, false);
@@ -207,6 +268,7 @@ function CallPanel({ invite, session, close, onRequest, onAnswer }: Panel) {
       if (!stopped) timer = window.setTimeout(sync, localSdp ? 0 : connected ? 2200 : 950);
     }
     async function begin() {
+      requestingDevices = true;
       if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === "undefined") {
         return end("Abre la tienda en un navegador compatible con llamadas por HTTPS.");
       }
@@ -215,16 +277,18 @@ function CallPanel({ invite, session, close, onRequest, onAnswer }: Panel) {
       const media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true },
         video: video ? { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } } : false });
       if (stopped) { media.getTracks().forEach(t => t.stop()); return; }
+      requestingDevices = false;
       stream.current = media;
       media.getTracks().forEach(t => { t.onended = () => end("Se desconectó un dispositivo. Vuelve a llamar."); });
       if (self) self.srcObject = media;
-      setStatus(session ? "Llamando a un asesor…" : "Conectando…");
-      const result = await signal(session, session ? { action: "start", video } : { action: "accept", id: invite.id, tab });
+      setStatus(invite.id ? "Conectando…" : chat ? "Llamando al cliente…" : "Llamando a un asesor…");
+      const result = await signal(session, invite.id ? { action: "accept", id: invite.id, tab }
+        : chat ? { action: "dial", chat, video, tab } : { action: "start", video });
       if (result.ended) return leave();
-      id = session ? result.id : invite.id;
+      id = invite.id || result.id;
       if (stopped) { void signal(session, { action: "end", id, tab }, true).catch(() => {}); return; }
-      if (session) callbacks.onRequest?.(result.message, result.chatCode);
-      else {
+      if (session && !invite.id) callbacks.onRequest?.(result.message, result.chatCode);
+      if (!session && invite.id) {
         callbacks.onAnswer?.(result.chat);
         createPeer(result.ice);
       }
@@ -234,7 +298,7 @@ function CallPanel({ invite, session, close, onRequest, onAnswer }: Panel) {
     timer = window.setTimeout(() => void begin().catch(fail), 0);
     window.addEventListener("pagehide", leave);
     return () => { window.removeEventListener("pagehide", leave); end(); };
-  }, [confirmed, session, video, invite.id, callbacks]);
+  }, [confirmed, session, video, invite.id, chat, callbacks]);
 
   const playing = video && !done && seconds !== undefined;
   const duration = seconds === undefined ? "" : Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
@@ -243,7 +307,8 @@ function CallPanel({ invite, session, close, onRequest, onAnswer }: Panel) {
     <div className={styles.details}>
       <small>{title}</small>
       <strong>{name}</strong>
-      <span role="status">{!confirmed ? "¿Quieres llamar a un asesor?" : done || !duration ? status : duration}</span>
+      <span role="status">{!confirmed ? (chat ? "El cliente debe tener abierto el chat para recibir la llamada." : "¿Quieres llamar a un asesor?")
+        : done || !duration ? status : duration}</span>
     </div>
     {!playing && <div className={styles.symbol}>{video ? <Video size={44} /> : <Phone size={40} />}</div>}
     {video && confirmed && !done && <video ref={local} className={styles.local} hidden={!camera} autoPlay muted playsInline />}

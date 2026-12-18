@@ -4,13 +4,14 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { prisma } from "./prisma";
-import { lockWebChat, notifyWebChat } from "./web-chat";
+import { lockWebChat, notifyWebChat, sendWebMessage } from "./web-chat";
 import { syncWebTurn, webIdentity } from "./web-inbox";
 
-// Only the customer's request is stored in history. Negotiation data stays in
+// Only the call request is stored in history. Negotiation data stays in
 // the single storefront process and is discarded on hangup, timeout or restart.
 type Call = {
-  id: string; chat: string; video: boolean; created: number; callerSeen: number;
+  id: string; chat: string; video: boolean; created: number; clientSeen?: number;
+  outbound?: { name: string; clientTab?: string; declined?: boolean };
   agent?: string; agentTab?: string; agentSeen?: number; offer?: string; answer?: string;
 };
 const runtime = globalThis as typeof globalThis & { webCalls?: Map<string, Call> };
@@ -44,6 +45,8 @@ export class CallError extends Error {
 export const signalSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start"), video: z.boolean() }),
   z.object({ action: z.literal("inbox") }),
+  z.object({ action: z.literal("dial"), chat: z.string().regex(/^web_[a-f0-9]{64}$/),
+    video: z.boolean(), tab: z.string().uuid() }),
   z.object({ action: z.literal("accept"), id: z.string().uuid(), tab: z.string().uuid() }),
   z.object({ action: z.literal("reject"), id: z.string().uuid() }),
   z.object({ action: z.literal("end"), id: z.string().uuid(), tab: z.string().uuid() }),
@@ -51,28 +54,72 @@ export const signalSchema = z.discriminatedUnion("action", [
     sdp: z.string().startsWith("v=0").max(32768).optional(), ready: z.boolean().optional() }),
 ]);
 
+function waiting(call: Call) {
+  return call.outbound ? !call.outbound.clientTab : !call.agent;
+}
+
+function finish(call: Call) {
+  if (calls.delete(call.id) && call.outbound) notifyWebChat(call.chat);
+}
+
 function sweep() {
   const now = Date.now();
   for (const call of calls.values()) {
-    if (now - call.created > (call.agent ? 3600000 : 50000) || now - call.callerSeen > 22000 ||
-        (call.agentSeen && now - call.agentSeen > 22000)) calls.delete(call.id);
+    if (now - call.created > (waiting(call) ? 50000 : 3600000) ||
+        (call.clientSeen && now - call.clientSeen > 22000) ||
+        (call.agentSeen && now - call.agentSeen > 22000)) finish(call);
   }
 }
 
-async function start(session: string, video: boolean) {
-  await relay();
-  const { conversationId: chat, code } = webIdentity(session, "");
-  if (calls.size >= 60 || [...calls.values()].some(c => c.chat === chat)) {
+function reserve(chat: string, video: boolean, origin: Pick<Call, "agent" | "agentTab" | "outbound"> = {}) {
+  if (calls.size >= 60 || [...calls.values()].some(c => c.chat === chat || (origin.agent && origin.agent === c.agent))) {
     throw new CallError("Hay una llamada en curso. Vuelve a intentarlo en un momento.");
   }
   const id = randomUUID();
-  const call: Call = { id, chat, video, created: Date.now(), callerSeen: Date.now() };
+  const created = Date.now();
+  const call: Call = { id, chat, video, created, ...origin, ...(origin.agent ? { agentSeen: created } : { clientSeen: created }) };
   calls.set(id, call);
   const expiry = setInterval(() => {
     sweep();
     if (!calls.has(id)) clearInterval(expiry);
   }, 25000);
   expiry.unref();
+  return call;
+}
+
+// Only the authenticated chat owner may place the call. The same transaction
+// as a text reply verifies the assignment, session and paused bot before ringing.
+async function dial(chat: string, video: boolean, tab: string, agent: string, name?: string) {
+  await relay();
+  const first = name?.trim().split(/\s+/)[0];
+  const advisor = first && /^[\p{L}\p{M}’'-]{1,40}$/u.test(first) ? first : "Asesor";
+  const call = reserve(chat, video, { agent, agentTab: tab, outbound: { name: advisor } });
+  try {
+    await sendWebMessage(chat, {
+      type: "TEXT", requestId: call.id, content: (video ? "Videollamada" : "Llamada de voz") + " de " + advisor + " · Asesor de la tienda",
+    }, agent);
+    return { id: call.id };
+  } catch (error) {
+    finish(call);
+    throw error;
+  }
+}
+
+// Called by the live history route. Never return SDP, credentials, the agent's
+// internal id or any other customer's invite in a history snapshot.
+export function customerInvite(session: string, owner?: string | null) {
+  sweep();
+  if (!owner) return;
+  const chat = webIdentity(session, "").conversationId;
+  const call = [...calls.values()].find(c => c.chat === chat && c.agent === owner);
+  if (!call?.outbound || call.outbound.declined || !waiting(call)) return;
+  return { id: call.id, video: call.video, name: call.outbound.name };
+}
+
+async function start(session: string, video: boolean) {
+  await relay();
+  const { conversationId: chat, code } = webIdentity(session, "");
+  const { id } = reserve(chat, video);
   try {
     const log = await prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${chat}, 0))`;
@@ -110,13 +157,17 @@ async function incoming(agent: string) {
   }) };
 }
 
-export async function signal(input: z.infer<typeof signalSchema>, actor: { session: string } | { agent: string }) {
+export async function signal(input: z.infer<typeof signalSchema>, actor: { session: string } | { agent: string; name?: string }) {
   sweep();
   const agent = "agent" in actor ? actor.agent : null;
   const forbidden = () => new CallError("Llamada no disponible.", 403);
   if (input.action === "start") {
     if (!("session" in actor)) throw forbidden();
     return start(actor.session, input.video);
+  }
+  if (input.action === "dial") {
+    if (!("agent" in actor)) throw forbidden();
+    return dial(input.chat, input.video, input.tab, actor.agent, actor.name);
   }
   if (input.action === "inbox") {
     if (!agent) throw forbidden();
@@ -126,6 +177,26 @@ export async function signal(input: z.infer<typeof signalSchema>, actor: { sessi
   if (!call) return { ended: true };
   if ("session" in actor && webIdentity(actor.session, "").conversationId !== call.chat) throw forbidden();
   if (input.action === "accept" || input.action === "reject") {
+    if (call.outbound) {
+      if (agent) throw forbidden();
+      const state = await prisma.conversation.findUnique({
+        where: { id: call.chat }, select: { assignedUserId: true, botEnabled: true },
+      });
+      if (!state || state.botEnabled || state.assignedUserId !== call.agent || !calls.has(call.id)) {
+        finish(call);
+        return { ended: true };
+      }
+      // Multiple open tabs share the session. Only the first to accept can
+      // exchange media or hang up, even if another tab has a stale banner.
+      if (!waiting(call) || call.outbound.declined) throw new CallError("La llamada ya se atendió o terminó.");
+      if (input.action === "reject") call.outbound.declined = true;
+      else {
+        call.outbound.clientTab = input.tab;
+        call.clientSeen = Date.now();
+      }
+      notifyWebChat(call.chat);
+      return input.action === "reject" ? { ended: true } : { accepted: true };
+    }
     if (!agent) throw forbidden();
     if (call.agent) throw new CallError("Otro asesor ya atendió esta llamada.");
     const config = await relay();
@@ -153,17 +224,22 @@ export async function signal(input: z.infer<typeof signalSchema>, actor: { sessi
     return { chat: call.chat, ice: credentials(config, call, "agent") };
   }
   if (agent && (agent !== call.agent || input.tab !== call.agentTab)) throw forbidden();
-  if (input.action === "end") { calls.delete(call.id); return { ended: true }; }
+  if (!agent && call.outbound && input.tab !== call.outbound.clientTab) throw forbidden();
+  if (input.action === "end" || call.outbound?.declined) {
+    finish(call);
+    return { ended: true, ...(call.outbound?.declined ? { declined: true } : {}) };
+  }
   if (agent) call.agentSeen = Date.now();
-  else call.callerSeen = Date.now();
+  else call.clientSeen = Date.now();
   if (!call.agent) return { waiting: true };
   const owner = await prisma.conversation.findUnique({
     where: { id: call.chat }, select: { assignedUserId: true, botEnabled: true },
   });
   if (!owner || owner.assignedUserId !== call.agent || owner.botEnabled || !calls.has(call.id)) {
-    calls.delete(call.id);
+    finish(call);
     return { ended: true };
   }
+  if (waiting(call)) return { waiting: true };
   if (input.sdp) {
     // A voice call never accepts an offer to add a video or data channel.
     if (!input.sdp.includes("m=audio ") || /\bm=application /.test(input.sdp) ||
@@ -172,7 +248,7 @@ export async function signal(input: z.infer<typeof signalSchema>, actor: { sessi
     else call.offer ??= input.sdp;
   }
   return {
-    ice: !input.ready && !agent ? credentials(await relay(), call, "client") : undefined,
+    ice: !input.ready ? credentials(await relay(), call, agent ? "agent" : "client") : undefined,
     sdp: agent ? call.offer : call.answer,
   };
 }
