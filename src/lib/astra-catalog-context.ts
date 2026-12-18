@@ -1,3 +1,4 @@
+import { catalogPhotoUrls } from "./telegram-product-image";
 import { prisma } from "./prisma";
 import { words, type Policy } from "./astra-policy";
 import { ASSISTANT_PRODUCT_SELECT, mapAssistantProduct } from "./shop-assistant";
@@ -31,13 +32,14 @@ function modelLabel(row: Product) {
 
 async function robotProducts(): Promise<Product[]> {
   const [products, settings] = await Promise.all([
-    prisma.product.findMany({ where: { category: family }, select: ASSISTANT_PRODUCT_SELECT,
+    prisma.product.findMany({ where: { category: family }, select: { ...ASSISTANT_PRODUCT_SELECT,
+      media: { ...ASSISTANT_PRODUCT_SELECT.media, take: undefined, where: { type: "IMAGE" } } },
       orderBy: [{ unitPrice: "asc" }, { code: "asc" }] }),
     prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } }),
   ]);
   return products.map(item => ({ code: item.code, name: item.name,
     sellable: item.isVisible && Number(item.unitPrice) > 0 && item.stockUnits > 0,
-    card: mapAssistantProduct(item, settings?.currencySymbol || "S/") }));
+    card: { ...mapAssistantProduct(item, settings?.currencySymbol || "S/"), catalogPhotos: catalogPhotoUrls(item.code, item) } }));
 }
 
 export async function companionAnswer(message: string, p: Policy, load = robotProducts): Promise<Answer | null> {

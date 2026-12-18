@@ -62,8 +62,9 @@ export function comparisonDraft(facts: ShopAssistantReply, message: string, evid
       /\b(envios?|entrega|direccion|horario|garantia|soporta|mide|incluye|compatible|funciona|sirve|cotiza|cotizacion|mayor|mayorista|unidades|docena|caja cerrada)\b/.test(words(message))) return;
   const gallery = !!(facts.catalogGallery && policy.allProductPhotos && policy.matchPhoto);
   const cards = (facts.products ?? []).filter((p, i, all) =>
-    p.id && p.name && p.code && (normalizeTelegramProductImageCode(p.code) === p.code || (gallery && catalogPhotoCode(p.catalogPhotos?.[0]) === p.code)) &&
-    p.stockUnits > 0 && p.unitPriceValue > 0 && p.unitPrice && !/https?:|www\.|[\r\n]/i.test(p.name + p.unitPrice) &&
+    p.id && p.name && p.code && (normalizeTelegramProductImageCode(p.code) === p.code ||
+      (gallery && (catalogPhotoCode(p.catalogPhotos?.[0]) === p.code || /^[A-Za-z0-9() _.-]{1,64}$/.test(p.code)))) &&
+    p.stockUnits > 0 && p.unitPriceValue > 0 && p.unitPrice && !/https?:|www\.|[\r\n]/i.test(p.name + p.code + p.unitPrice) &&
     all.findIndex(other => other.code === p.code || other.id === p.id) === i).slice(0, gallery ? undefined : policy.products);
   if (cards.length < 2) return;
   return quoteOptions(cards, { ...evidence, gallery }, policy);

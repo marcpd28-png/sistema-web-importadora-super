@@ -3,7 +3,7 @@ import { Loader2, Sparkles, PencilLine, ImagePlus, X } from "lucide-react";
 import type { DraftTarget } from "@/lib/astra-review";
 import { AstraEvidence } from "./AstraEvidence";
 import { CatalogPhotoReply } from "@/components/catalog/CatalogPhotoReply";
-import { catalogAttachment, ModelCards, reviewItems, sameModels, type ModelList } from "./AstraModels";
+import { catalogAttachment, checkPrice, ModelCards, reviewItems, sameModels, type ModelList } from "./AstraModels";
 import type { Evidence } from "@/lib/astra-policy";
 import styles from "./AstraDraft.module.css";
 
@@ -122,6 +122,9 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
         <button type="button" className={styles.close} title="Descartar" aria-label="Descartar sugerencia"
           onClick={() => setHidden(true)}><X size={16} /></button>
       </div>
+      {value.text && value.evidence?.products.some(checkPrice) && <div role="status" className={styles.priceAlert}>
+        El catálogo muestra S/ 1 en alguna ficha. Verifica ese precio antes de enviar.
+      </div>}
       {value.text && <div className={styles.body}>
         {models ? <ModelCards products={models} /> : showPhoto ? <CatalogPhotoReply text={value.text} photo={photo} compact onUnavailable={() => setFailedPhoto(photo)} />
           : <p role="status">{value.text}</p>}

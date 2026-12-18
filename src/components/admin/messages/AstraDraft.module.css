@@ -74,6 +74,7 @@ button.withPhoto { color: white; background: var(--primary); padding: 6px 10px; 
 .models li:first-child:nth-last-child(2), .models li:first-child:nth-last-child(2) + li {
   flex-basis: calc(50% - 4px); box-sizing: border-box;
 }
+.priceAlert { display: block; color: #793e04; background: #fff1d7; padding: 3px 6px; border-radius: 5px; font-size: 12px; }
 .models li.summary { flex-basis: min(90%, 310px); }
 .models .summary strong { display: block; margin-bottom: 6px; color: var(--primary); }
 .models .include { display: flex; align-items: center; gap: 5px; min-height: 24px; cursor: pointer; }
