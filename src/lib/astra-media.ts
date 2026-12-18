@@ -1,3 +1,4 @@
+import { resolveCatalog } from "./astra-catalog-retrieval";
 import { companionAnswer } from "./astra-catalog-context";
 import { prisma } from "./prisma";
 import { words, type AstraChannel, type Evidence, type Policy } from "./astra-policy";
@@ -159,6 +160,18 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
     (!codes.length || words(only.name + " " + only.code).split(" ").includes(words(codes[0])))) {
     const fresh = await media.lookup(only.code, only.id);
     if (fresh) return quoteMatch(fresh, evidence, policy);
+  }
+  const interpreted = !protectedTurn(words(message)) && await resolveCatalog(message, facts, policy, recentMessages);
+  if (interpreted) {
+    const cards = interpreted.facts.products ?? [];
+    if (interpreted.facts.contextProductCode && cards.length === 1) {
+      return quoteMatch(cards[0], { ...evidence, reason: "Audio · " + interpreted.reason }, policy);
+    }
+    return { status: 200 as const, text: interpreted.facts.text, evidence: {
+      ...evidence, reason: "Audio · " + interpreted.reason,
+      products: cards.map((c, i) => ({ name: c.name, code: c.code, price: c.unitPrice, stock: c.stockUnits,
+        photo: i < policy.photos && c.telegramImageUrl?.startsWith("/api/telegram/product-image/") ? c.telegramImageUrl : null })),
+    } };
   }
   if (facts.products?.length || codes.length || facts.searchClarification?.length ||
       /clarification|unavailable/.test(facts.meta?.intent || "")) return ask("Audio sin un modelo único confirmado");

@@ -44,7 +44,7 @@ function Rules({ channel, p, update }: {
         Permitir un emoji al redactar</label>
       <label className={s.check}><input type="checkbox" checked={p.interpretNames} onChange={e => update({ interpretNames: e.target.checked })} />
         Interpretar nombres populares y usos de productos</label>
-      <p>Por ejemplo, «robot mascota» busca robots de compañía. Si no hay una coincidencia literal, Astra puede consultar las categorías disponibles y pedir confirmación. Esto puede consumir tokens adicionales.</p>
+      <p>Si falla la búsqueda directa, Astra interpreta la necesidad y compara fichas de todo el catálogo. Solo propone opciones con stock y precio verificados. Puede pedir una aclaración y consumir tokens adicionales.</p>
       {channel === "MESSENGER" && <label className={s.check}><input type="checkbox" checked={p.corrections} onChange={e => update({ corrections: e.target.checked })} />
         Usar correcciones aprobadas de Messenger</label>}
     </section>
@@ -205,7 +205,7 @@ export function AstraStudio({ versions, source }: StudioData) {
           <p>Usa un ejemplo sin datos personales. La prueba puede consumir tokens. No guarda el chat ni envía mensajes.</p>
           <label>Mensaje de texto del cliente<textarea value={message} rows={3} maxLength={600} placeholder="¿Cuánto cuesta la mascota inteligente?"
             onChange={e => { clear(); setMessage(e.target.value); }} /></label>
-          <div className={s.examples}>{["Robot mascota", "Eilik", "Quiero el catálogo", "¿Hacen envíos?"].map(m =>
+          <div className={s.examples}>{["Algo para no perder las llaves", "Cargar mi celular sin enchufe", "Robot mascota", "Eilik"].map(m =>
             <button type="button" key={m} onClick={() => { clear(); setMessage(m); }}>{m}</button>)}</div>
           {p.history > 0 && <details><summary>Mensaje anterior del cliente <ChevronDown size={14} /></summary>
             <textarea aria-label="Mensaje anterior del cliente" rows={2} maxLength={600} value={previous}

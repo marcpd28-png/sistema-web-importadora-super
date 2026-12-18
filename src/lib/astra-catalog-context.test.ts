@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { companionRequest, companionAnswer, interpretCategory } from "./astra-catalog-context";
+import { companionRequest, companionAnswer } from "./astra-catalog-context";
+import { interpretCategory } from "./astra-catalog-retrieval";
 import { defaults } from "./astra-policy";
 import type { ShopAssistantProductCard } from "./shop-assistant-types";
 
@@ -42,8 +43,8 @@ test("category reasoning can only suggest an existing high-confidence category",
       const body = JSON.parse(String(opts?.body));
       assert.equal(body.store, false);
       assert.equal(body.reasoning.effort, "medium");
-      return Response.json({ status: "completed", output_text: JSON.stringify({ category, confidence }) });
+      return Response.json({ status: "completed", output_text: JSON.stringify({ category, confidence, intent: "family", terms: [] }) });
     });
-    assert.equal(result, expected);
+    assert.equal(result?.category ?? null, expected);
   }
 });

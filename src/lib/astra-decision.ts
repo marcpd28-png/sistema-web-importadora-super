@@ -1,4 +1,5 @@
-import { companionAnswer, semanticClarification } from "./astra-catalog-context";
+import { companionAnswer } from "./astra-catalog-context";
+import { resolveCatalog } from "./astra-catalog-retrieval";
 import { words, type Evidence, type Policy, type AstraChannel } from "./astra-policy";
 import { confirmedCorrectionCode, messengerDecision } from "./bot-corrections/service";
 import { PET_QUESTION } from "./bot-corrections/messenger-pet";
@@ -77,7 +78,7 @@ export async function decide(context: Context, config: Policy, find: Services["f
   }
   const facts = await find(input);
   if (!protectedTurn(normalized)) {
-    const suggestion = await semanticClarification(message, facts, config);
+    const suggestion = await resolveCatalog(message, facts, config, recentMessages);
     if (suggestion) return suggestion;
   }
   const intent = facts.meta?.intent || "";
@@ -126,7 +127,7 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
   }
   const photos = new Set<string>();
   const evidence: Evidence = {
-    reason, history: context.recentMessages.length, writer: fixed ? "Texto fijo" : fallback ? "Respaldo de la tienda" : liveSuperBotModel(),
+    reason, history: context.recentMessages.length, writer: reason.startsWith("Astra ·") || reason.includes("por Astra") ? liveSuperBotModel() + " · Catálogo" : fixed ? "Texto fijo" : fallback ? "Respaldo de la tienda" : liveSuperBotModel(),
     products: (products ?? []).map(p => {
       const url = p.telegramImageUrl;
       const photo = url && url.startsWith("/api/telegram/product-image/") && p.stockUnits > 0 && p.unitPriceValue > 0 &&

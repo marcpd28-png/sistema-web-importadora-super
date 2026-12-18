@@ -716,7 +716,7 @@ function sortProductsForBudget(
   });
 }
 
-function isAdultAssistantProduct(product: AssistantProductRecord) {
+export function isAdultAssistantProduct(product: Pick<AssistantProductRecord, "name" | "category" | "brand">) {
   const text = normalizeAssistantText(
     `${product.name} ${product.category ?? ""} ${product.brand ?? ""}`,
   );
@@ -730,7 +730,7 @@ function isAdultAssistantProduct(product: AssistantProductRecord) {
   );
 }
 
-function isAdultIntent(value: string) {
+export function isAdultIntent(value: string) {
   const text = normalizeAssistantText(value);
 
   return (
