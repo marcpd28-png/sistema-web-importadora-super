@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, MessageCircle, Minus, Package, Plus, Search, ShoppingBag, ShoppingCart, X } from "lucide-react";
-import type { CatalogProduct } from "@/lib/store-types";
+import { currentCartProducts } from "./current-cart-products";
 import { catalogKey, catalogLine, groupWebProducts, type WebProduct } from "@/lib/web-catalog";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import styles from "./assistant-catalog.module.css";
@@ -16,20 +16,6 @@ function Photo({ product }: { product: WebProduct }) {
   return product.image && !broken
     ? <Image fill unoptimized src={product.image} alt="" onError={() => setBroken(true)} />
     : <Package size={32} aria-hidden="true" />;
-}
-
-async function validateSelection(selected: WebProduct[]) {
-  const result = new Map<string, CatalogProduct>();
-  for (let i = 0; i < selected.length; i += 100) {
-    const response = await fetch("/api/catalog-live", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ codes: selected.slice(i, i + 100).map(p => p.code) }),
-    });
-    if (!response.ok) throw new Error("catalog");
-    const { products }: { products: CatalogProduct[] } = await response.json();
-    for (const product of products) result.set(product.code, product);
-  }
-  return result;
 }
 
 export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
@@ -121,7 +107,8 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
     setNotice("");
     try {
       if (!isCartStoreHydrated()) await rehydrateCartStore();
-      const live = await validateSelection(selected);
+      const freshProducts = await currentCartProducts(selected.map(p => p.code));
+      const live = new Map(freshProducts.products.map(p => [p.code, p]));
       const current = useCartStore.getState();
       const next = { ...amounts };
       const updated = products.map(p => {

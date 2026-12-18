@@ -381,13 +381,21 @@
 .delivery input { width: 18px; height: 18px; accent-color: var(--teal); flex: none; }
 .delivery b { margin-left: auto; white-space: nowrap; font-size: .9rem; }
 .note { display: block; }
-.note textarea { margin: 10px 0; padding: 10px; font-weight: 400; border: 1px solid #cad2d7; border-radius: 10px; box-shadow: none; }
+.note textarea { width: 100%; font-size: 1rem; margin: 10px 0; padding: 10px; font-weight: 400; border: 1px solid #cad2d7; border-radius: 10px; box-shadow: none; }
 .total { margin-bottom: 6px; }
 .total strong { font-size: 1.3rem; }
 .order .share { width: 100%; padding: 12px; margin-top: 16px; background: var(--teal); color: white; font-weight: 500; border-radius: 24px; }
-.shared { padding: 14px; background: var(--sent); margin-top: 12px; border-radius: 12px; }
-.shared strong { display: flex; gap: 6px; align-items: center; }
-.shared p { margin: 6px 0; }
+.fields { min-width: 0; border: 0; padding: 0; margin: 0; }
+.sheet:has(.order) { max-height: min(96dvh, var(--visible-height, 96dvh)); }
+.checkout { position: sticky; bottom: 0; padding: 8px 0 max(8px, env(safe-area-inset-bottom)); background: var(--paper); }
+.checkout .total { padding-top: 8px; margin: 0; }
+.order .share { min-height: 48px; margin-top: 8px; }
+@media (max-height: 440px) { .checkout { position: static; } }
+.order .share:disabled { opacity: .65; }
+.orderError { margin-bottom: 12px; padding: 10px; border-radius: 8px; color: #922220; background: #ffebeb; }
+.received { display: flex; align-items: center; justify-content: end; gap: 5px; color: #296256; font-size: .78rem; margin-top: 5px; }
+.received svg { color: #007b9c; }
+.outgoing:has(.received) { width: min(94%, 410px); max-width: 100%; padding: 6px 6px 5px; }
 
 @media (max-width: 360px) {
   .identity { margin-left: 6px; }

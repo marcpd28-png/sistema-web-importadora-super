@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma, ShopAssistantLog } from "@prisma/client";
 import { z } from "zod";
+import { storedWebOrder } from "./web-order";
 
 type Turn = Pick<ShopAssistantLog, "id" | "sessionId" | "createdAt" | "userMessage" | "finalReply" | "replyPayload">;
 
@@ -35,9 +36,11 @@ const product = z.object({
 export function inboxMessages(row: Turn, conversationId: string): Prisma.ChatMessageCreateManyInput[] {
   const createdAt = row.createdAt;
   const key = "shop:" + row.id;
+  const webOrder = row.id.startsWith("order-") ? storedWebOrder(row.replyPayload) : undefined;
   const messages: Prisma.ChatMessageCreateManyInput[] = [{
     id: key + ":0", externalMessageId: key + ":0", direction: "INBOUND", senderType: "CUSTOMER",
     conversationId, createdAt, content: row.userMessage,
+    ...(webOrder ? { metadata: { webOrder } } : {}),
   }];
   if (row.finalReply) {
     const reply = z.object({ products: z.array(z.unknown()) }).safeParse(row.replyPayload);

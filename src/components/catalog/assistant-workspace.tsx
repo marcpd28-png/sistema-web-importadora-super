@@ -4,17 +4,20 @@ import Link from "next/link";
 import Image from "next/image";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowLeft, ArrowUpRight, BookOpen, Check, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
+  ArrowLeft, ArrowUpRight, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
   EllipsisVertical, Headset, Maximize2, Minus, Package, Plus, RotateCcw, SendHorizontal,
   ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-assistant-types";
+import { orderUnitPrice as linePrice, webDeliveryCents, type WebOrder } from "@/lib/web-order";
+import { WebOrderReceipt } from "./web-order-receipt";
+import { currentCartProducts } from "./current-cart-products";
 import { AssistantCatalog } from "./assistant-catalog";
 import { useWebChat } from "./use-web-chat";
 import { webSession } from "@/lib/web-assistant-session";
 import { webPrompts } from "@/lib/web-assistant-shortcuts";
-import { isCartStoreHydrated, rehydrateCartStore, useCartStore, type CartItem } from "./cart-store";
+import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import { MessageText, ProductActions } from "./store-assistant";
 import styles from "./assistant-workspace.module.css";
 
@@ -23,6 +26,7 @@ type ChatMessage = ShopAssistantReply & {
   role: "user" | "assistant";
   createdAt: string;
   agent?: boolean;
+  webOrder?: WebOrder;
   status?: "pending" | "failed";
 };
 type AssistantWorkspaceProps = { businessName: string; currencySymbol: string };
@@ -50,12 +54,6 @@ function dayLabel(date: Date) {
   return date.toLocaleDateString("es-PE", { day: "numeric", month: "long", year: "numeric" });
 }
 
-function linePrice(item: CartItem) {
-  if (item.mode === "box" && item.boxPrice !== null) return Number(item.boxPrice);
-  if (item.wholesalePrice !== null && item.quantity >= item.wholesaleMinQty) return Number(item.wholesalePrice);
-  return Number(item.unitPrice);
-}
-
 function money(value: number, symbol: string) {
   return `${symbol} ${value.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
@@ -77,7 +75,7 @@ function Modal({ title, variant, close, children }: {
 
   return (
     <dialog ref={dialog} className={`${styles.modal} ${styles[variant]}`} aria-label={title}
-      onCancel={close} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+      onCancel={event => { event.preventDefault(); close(); }} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
       <div>
         {variant === "sheet" && (
           <div className={styles.grip} aria-hidden="true"
@@ -186,14 +184,17 @@ function Bubble({ message }: { message: ChatMessage }) {
   return (
     <article className={outgoing ? styles.outgoing : styles.incoming} aria-label={outgoing ? "Tú" : message.agent ? "Asesor" : "Super Bot"}>
       {message.agent && <strong className={styles.agent}>Asesor</strong>}
-      <MessageText text={message.text}>
+      {message.webOrder ? <WebOrderReceipt order={message.webOrder} /> : null}
+      {message.webOrder ? <div className={styles.received}>
+        <CheckCheck size={16} aria-label="Recibido por la tienda" /> Pedido enviado · {messageTime.format(new Date(message.createdAt))}
+      </div> : <MessageText text={message.text}>
         <span className={styles.stamp}>
           <time dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time>
           {outgoing && (message.status === "pending" ? <Clock3 size={13} aria-label="Enviando" />
             : message.status === "failed" ? <CircleAlert size={15} color="#ae2424" aria-label="No enviado" />
             : <CheckCheck size={17} strokeWidth={2.2} color="#159bd7" aria-label="Recibido por la tienda" />)}
         </span>
-      </MessageText>
+      </MessageText>}
     </article>
   );
 }
@@ -266,7 +267,9 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
   const [startedAt, setStartedAt] = useState("");
   const [note, setNote] = useState("");
   const [delivery, setDelivery] = useState<"pickup" | "delivery">("pickup");
-  const [shared, setShared] = useState(false);
+  const [sendingOrder, setSendingOrder] = useState(false);
+  const [orderError, setOrderError] = useState("");
+  const pendingOrder = useRef<{ signature: string; requestId: string } | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [lastReadAgent, setLastReadAgent] = useState<string>();
   const lastAgent = timeline.findLast(item => item.agent)?.id;
@@ -343,10 +346,11 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
     };
   }, []);
 
-  const total = items.reduce((sum, item) => sum + linePrice(item) * item.quantity, 0);
+  const totalCents = items.reduce((sum, item) => sum + Math.round(linePrice(item) * 100) * item.quantity,
+    delivery === "delivery" ? webDeliveryCents : 0);
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
-  const grandTotal = money(total + (delivery === "delivery" ? 10 : 0), currencySymbol);
-  const busy = loading || !sessionId;
+  const grandTotal = money(totalCents / 100, currencySymbol);
+  const busy = loading || sendingOrder || !sessionId;
 
   async function send(text: string) {
     const message = text.trim();
@@ -358,7 +362,6 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
     };
     setMessages(current => [...current, { ...userMessage, status: "pending" }]);
     setLoading(true);
-    setShared(false);
     let reply: ShopAssistantReply & { createdAt?: string };
     let failed = false;
     try {
@@ -366,7 +369,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
         method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
         body: JSON.stringify({
           message, presentation: "web-carousel", context: { sessionId },
-          recentMessages: messages.filter(item => !item.agent).slice(-24).map(item => ({ role: item.role, text: item.text.slice(0, 1600) })),
+          recentMessages: messages.filter(item => !item.agent && !item.webOrder).slice(-24).map(item => ({ role: item.role, text: item.text.slice(0, 1600) })),
         }),
       });
       if (!response.ok) throw new Error("assistant_unavailable");
@@ -387,6 +390,65 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
       return reply.text ? [...updated, answer] : updated;
     });
     setLoading(false);
+  }
+
+  async function sendOrder() {
+    if (!sessionId || !items.length || active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setSendingOrder(true);
+    setOrderError("");
+    const timeout = window.setTimeout(() => controller.abort(), 30000);
+    try {
+      const draft = {
+        sessionId, delivery, note: note.trim(), totalCents,
+        items: items.map(item => ({
+          code: item.code, mode: item.mode, quantity: item.quantity, priceCents: Math.round(linePrice(item) * 100),
+          unitsPerBox: item.mode === "box" ? item.unitsPerBox : null,
+        })),
+      };
+      const signature = JSON.stringify(draft);
+      if (pendingOrder.current?.signature !== signature) {
+        pendingOrder.current = { signature, requestId: newId() };
+      }
+      const response = await fetch("/api/shop-assistant/order", {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
+        body: JSON.stringify({ ...draft, requestId: pendingOrder.current.requestId }),
+      });
+      const result = await response.json() as { message?: ChatMessage; error?: string; chatCode?: string };
+      if (active.current !== controller) return;
+      if (!response.ok) {
+        setOrderError(result.error || "No pudimos enviar el pedido. Vuelve a intentarlo.");
+        if (response.status === 409) {
+          const latest = await currentCartProducts([...new Set(items.map(item => item.code))]);
+          const store = useCartStore.getState();
+          if (active.current === controller && store.items === items) store.reconcileProducts(latest.products);
+        }
+        return;
+      }
+      const saved = result.message;
+      if (!saved?.webOrder || !saved.id) throw new Error("order_response");
+      setMessages(history => history.some(m => m.id === saved.id) ? history : [...history, saved]);
+      if (result.chatCode) setChatCode(result.chatCode);
+      pendingOrder.current = null;
+      // Do not remove other products added while the request was in flight.
+      const submitted = new Map(items.map(item => [item.key, item.quantity]));
+      useCartStore.setState(state => ({ items: state.items.flatMap(item => {
+        const quantity = item.quantity - (submitted.get(item.key) ?? 0);
+        return quantity > 0 ? [{ ...item, quantity }] : [];
+      }) }));
+      setNote("");
+      setDelivery("pickup");
+      setOverlay(null);
+    } catch {
+      if (active.current === controller) setOrderError("No pudimos confirmar el envío. Reintenta con el mismo pedido.");
+    } finally {
+      window.clearTimeout(timeout);
+      if (active.current === controller) {
+        active.current = null;
+        setSendingOrder(false);
+      }
+    }
   }
 
   function showContact() {
@@ -442,7 +504,8 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
     setLoading(false);
     setNote("");
     setDelivery("pickup");
-    setShared(false);
+    setOrderError("");
+    pendingOrder.current = null;
   }
 
   const promptButtons = (
@@ -465,20 +528,23 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
   const order = (
     <section className={styles.order} aria-label="Pedido editable">
       <h2><ShoppingCart size={21} /> Mi pedido</h2>
+      {orderError && !items.length && <p role="alert" className={styles.orderError}>{orderError}</p>}
       {!items.length ? (
         <div className={styles.empty}>
           <Package size={36} />
           <strong>Tu pedido está vacío</strong>
           <button type="button" onClick={openCatalog}><BookOpen size={18} /> Comprar por categoría</button>
         </div>
-      ) : <>
+      ) : <fieldset disabled={sendingOrder} className={styles.fields}>
         {items.map(item => (
           <article key={item.key} className={styles.line}>
             <div>
               <strong>{item.name}</strong>
               <button type="button" onClick={() => removeItem(item.key)} aria-label={`Quitar ${item.name}`}><Trash2 size={19} /></button>
             </div>
-            <small>{money(linePrice(item), currencySymbol)} c/u</small>
+            <small>{item.code} · {money(linePrice(item), currencySymbol)} {item.mode === "box"
+              ? "por caja de " + item.unitsPerBox + " unid." : item.wholesalePrice !== null && item.quantity >= item.wholesaleMinQty
+                ? "c/u · Mayorista" : "c/u"}</small>
             <div>
               <div className={styles.stepper}>
                 <button type="button" disabled={item.quantity === 1} onClick={() => setQuantity(item.key, item.quantity - 1)} aria-label="Reducir cantidad"><Minus size={17} /></button>
@@ -493,20 +559,20 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
         <fieldset className={styles.delivery}>
           <legend>Entrega</legend>
           <label><input type="radio" name="delivery" checked={delivery === "pickup"} onChange={() => setDelivery("pickup")} /> Recojo en tienda <b>Gratis</b></label>
-          <label><input type="radio" name="delivery" checked={delivery === "delivery"} onChange={() => setDelivery("delivery")} /> Envío a domicilio <b>{money(10, currencySymbol)}</b></label>
+          <label><input type="radio" name="delivery" checked={delivery === "delivery"} onChange={() => setDelivery("delivery")} /> Envío a domicilio <b>{money(webDeliveryCents / 100, currencySymbol)}</b></label>
         </fieldset>
         <label className={styles.note}>Nota para el pedido
           <textarea value={note} onChange={event => setNote(event.target.value)} placeholder="Ej.: entregar por la tarde" maxLength={300} rows={2} />
         </label>
-        <div className={styles.total}>Total estimado <strong>{grandTotal}</strong></div>
-        <small>Se confirman el stock y el costo de envío antes del pago.</small>
-        <button type="button" className={styles.share} onClick={() => setShared(true)}><SendHorizontal size={19} /> Preparar resumen para WhatsApp</button>
-        {shared && <div className={styles.shared} role="status">
-          <strong><Check size={17} /> Resumen preparado</strong>
-          <p>{items.map(item => `${item.quantity} × ${item.name}`).join(" · ")} · {delivery === "delivery" ? "Envío por confirmar" : "Recojo en tienda"} · Total {grandTotal}{note && ` · Nota: ${note}`}</p>
-          <small>El resumen aún no se ha enviado a WhatsApp.</small>
-        </div>}
-      </>}
+        <small>Un asesor confirmará el stock y la entrega. No se realizará ningún cobro.</small>
+        <div className={styles.checkout}>
+          {orderError && <p role="alert" className={styles.orderError}>{orderError}</p>}
+          <div className={styles.total}>Total estimado <strong>{grandTotal}</strong></div>
+          <button type="button" className={styles.share} disabled={busy} onClick={() => void sendOrder()}>
+            <SendHorizontal size={19} /> {sendingOrder ? "Enviando pedido…" : "Enviar pedido por el chat"}
+          </button>
+        </div>
+      </fieldset>}
     </section>
   );
 
@@ -516,7 +582,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
       <UserRound size={17} /> {hasContact ? "Actualizar mis datos" : "Compartir mis datos"} <small>Opcional</small>
     </button>
   );
-  function closeOverlay() { if (overlay !== "contact" || !loading) setOverlay(null); }
+  function closeOverlay() { if (!sendingOrder && (overlay !== "contact" || !loading)) setOverlay(null); }
 
   return (
     <main className={styles.page} ref={page}>
@@ -565,10 +631,11 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
               {message.role === "assistant" && message.products?.length ? (
                 <ProductCarousel products={message.products} currencySymbol={currencySymbol} onPreview={setOverlay} />
               ) : null}
+              {"webOrder" in message && message.webOrder && !hasContact && i === timeline.length - 1 && contactButton}
               {(message.meta?.intent === "web-advisor" || message.meta?.intent === "human-assistance") && !hasContact && contactButton}
             </Fragment>
           ))}
-          {busy && !label && <div className={styles.thinking} role="status" aria-label={loading ? "Consultando catálogo" : "Cargando conversación"}><i /><i /><i /></div>}
+          {busy && !sendingOrder && !label && <div className={styles.thinking} role="status" aria-label={loading ? "Consultando catálogo" : "Cargando conversación"}><i /><i /><i /></div>}
         </div>
 
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>
@@ -581,12 +648,12 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
 
       <AssistantCatalog key={sessionId} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
         newReply={lastAgent !== lastReadAgent}
-        finish={() => { setShared(false); setOverlay("order"); }} />
+        finish={() => { setOrderError(""); setOverlay("order"); }} />
 
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
-        <button type="button" onClick={reset} disabled={!sessionId}><RotateCcw size={19} /> Nueva consulta</button>
+        <button type="button" onClick={reset} disabled={busy}><RotateCcw size={19} /> Nueva consulta</button>
         <Link href="/"><Store size={19} /> Ir a la tienda</Link>
       </Modal>}
       {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay}>

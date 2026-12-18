@@ -7,6 +7,8 @@ import type { ChatMessage } from "@/types/messages";
 import { DocumentAttachment } from "./DocumentAttachment";
 
 import { WebProducts } from "./WebProducts";
+import { storedWebOrder } from "@/lib/web-order";
+import { WebOrderReceipt } from "@/components/catalog/web-order-receipt";
 import { CoachButton, type CoachingContext } from "./InboxBotActions";
 interface Props { message: ChatMessage; teach?: CoachingContext; onRetry?: (message: ChatMessage) => void; onReply?: (message: ChatMessage) => void; }
 
@@ -41,6 +43,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
   const canReply = Boolean(onReply && message.status !== "deleted" && message.senderType === "CUSTOMER" && (message.externalMessageId?.startsWith("tg:") || message.externalMessageId?.startsWith("wamid.")));
   const [isMediaOpen, setIsMediaOpen] = useState(false);
   const isCustomer = message.senderType === "CUSTOMER";
+  const order = isCustomer && message.externalMessageId?.startsWith("shop:order-") ? storedWebOrder(message.metadata) : undefined;
   const isBot = message.senderType === "BOT";
   const isAgent = message.senderType === "AGENT";
   const isSending = message.status === "sending" || message.status === "pending";
@@ -69,7 +72,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
     <div className="message-sender">{senderName} {isBot ? <span className="message-bot-badge">🤖 Super Bot</span> : null}</div>
     {reply ? <div className="message-quoted-reply"><strong>{reply.senderType === "CUSTOMER" ? "Cliente" : "Asesor"}</strong><span>{reply.content}</span></div> : null}
     <div className="message-content">
-      {isTextLike ? <span>{message.content}</span> : null}
+      {order ? <WebOrderReceipt order={order} /> : isTextLike ? <span>{message.content}</span> : null}
       {isBot && message.externalMessageId?.startsWith("shop:") && <WebProducts metadata={message.metadata} />}
       {message.messageType === "IMAGE" && thumbnail ? <div className="message-media-attachment"><button aria-label="Ampliar imagen" className="message-image-preview" onClick={() => setIsMediaOpen(true)} type="button"><ChatThumbnail key={thumbnail} url={thumbnail} alt={message.content || "Imagen enviada"} recent /><span aria-hidden="true"><Expand size={16} /></span></button>{message.content ? <span>{message.content}</span> : null}</div> : null}
       {message.messageType === "IMAGE" && !mediaSource ? <span className="message-media-unavailable">Imagen sin URL disponible</span> : null}

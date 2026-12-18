@@ -1,0 +1,20 @@
+import { webOrderInput } from "@/lib/web-order";
+import { submitWebOrder, WebOrderConflict } from "@/lib/web-order-service";
+
+export async function POST(request: Request) {
+  const headers = { "Cache-Control": "private, no-store" };
+  const origin = request.headers.get("origin");
+  if (!origin || !URL.canParse(origin) || new URL(origin).host !== request.headers.get("host") ||
+      !request.headers.get("content-type")?.startsWith("application/json")) {
+    return Response.json({ error: "Origen no autorizado." }, { status: 403, headers });
+  }
+  const input = webOrderInput.safeParse(await request.json().catch(() => null));
+  if (!input.success) return Response.json({ error: "Revisa los productos y las cantidades del pedido." }, { status: 400, headers });
+  try {
+    return Response.json(await submitWebOrder(input.data), { headers });
+  } catch (error) {
+    if (error instanceof WebOrderConflict) return Response.json({ error: error.message }, { status: 409, headers });
+    console.error("[WEB_ORDER_ERROR]", error instanceof Error ? error.name : "unknown");
+    return Response.json({ error: "No pudimos confirmar el envío. Vuelve a intentarlo." }, { status: 503, headers });
+  }
+}

@@ -213,3 +213,4 @@
   font-weight: 600;
 }
 .web-chat-control .btn { flex: none; min-height: 40px; padding: 7px 12px; font-size: 13px; }
+.web-recent-order summary { cursor: pointer; padding: 12px 0; min-height: 44px; font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }

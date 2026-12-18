@@ -1,6 +1,6 @@
 "use client";
 
-import type { CatalogProduct } from "@/lib/store";
+import { currentCartProducts } from "./current-cart-products";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import {
@@ -12,10 +12,6 @@ const CATALOG_POLL_INTERVAL_MS = 10_000;
 
 type CatalogVersionPayload = {
   version: string;
-};
-
-type CatalogProductsPayload = CatalogVersionPayload & {
-  products: CatalogProduct[];
 };
 
 export function CartStoreBootstrap() {
@@ -38,20 +34,8 @@ export function CartStoreBootstrap() {
         return null;
       }
 
-      const response = await fetch("/api/catalog-live", {
-        method: "POST",
-        cache: "no-store",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ codes }),
-      });
-
-      if (!response.ok) {
-        return null;
-      }
-
-      const payload = (await response.json()) as CatalogProductsPayload;
-
-      if (!cancelled) {
+      const payload = await currentCartProducts(codes);
+      if (!cancelled && useCartStore.getState().items === state.items) {
         useCartStore.getState().reconcileProducts(payload.products);
       }
 

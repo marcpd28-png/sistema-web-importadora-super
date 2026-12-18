@@ -978,7 +978,7 @@ export function MessagesWorkspace({
             )}
           </div>
 
-          <CustomerPanel key={activeConversation.contact.id} conversation={activeConversation} />
+          <CustomerPanel key={activeConversation.contact.id} conversation={activeConversation} messages={webChat ? activeMessages : undefined} />
         </>
       ) : (
         <div className="messages-main messages-empty-main">

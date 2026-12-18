@@ -1,14 +1,25 @@
-import { useState } from "react";
-import type { Conversation } from "@/types/messages";
+import { useMemo, useState } from "react";
+import type { ChatMessage, Conversation } from "@/types/messages";
+import { storedWebOrder, webMoney } from "@/lib/web-order";
+import { WebOrderReceipt } from "@/components/catalog/web-order-receipt";
 import { messageChannelLabel } from "@/lib/message-channel-label";
 import { ProductContextCard } from "./ProductContextCard";
 
 interface Props {
   conversation: Conversation;
+  messages?: ChatMessage[];
 }
 
-export function CustomerPanel({ conversation }: Props) {
+export function CustomerPanel({ conversation, messages }: Props) {
   const { contact, channel, status, assignedUser, productContext } = conversation;
+  const orders = useMemo(() => {
+    if (channel !== "WEB" || !messages) return [];
+    return messages.filter(item => item.conversationId === conversation.id && item.senderType === "CUSTOMER" &&
+      item.externalMessageId?.startsWith("shop:order-")).slice(-3).reverse().flatMap(item => {
+      const order = storedWebOrder(item.metadata);
+      return order ? [order] : [];
+    });
+  }, [channel, conversation.id, messages]);
   const [note, setNote] = useState(() =>
     typeof window === "undefined" ? "" : localStorage.getItem(`customer_note_${contact.id}`) ?? ""
   );
@@ -64,9 +75,14 @@ export function CustomerPanel({ conversation }: Props) {
 
       <div className="panel-section">
         <h4 className="panel-section-title">Pedidos Recientes</h4>
-        <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-          No hay pedidos recientes.
-        </div>
+        {orders.length ? orders.map(order => (
+          <details key={order.number} className="web-recent-order">
+            <summary>{order.number} · {webMoney(order.totalCents, order.currency)}</summary>
+            <WebOrderReceipt order={order} />
+          </details>
+        )) : <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+          {channel === "WEB" ? "Sin pedidos en los mensajes cargados." : "No hay pedidos recientes."}
+        </div>}
       </div>
       
       <div className="panel-section" style={{ borderBottom: 'none' }}>

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { webChatState, webMode, readWebAgents } from "@/lib/web-chat";
 import { webIdentity } from "@/lib/web-inbox";
+import { storedWebOrder } from "@/lib/web-order";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,7 @@ export async function GET(request: Request) {
 
   const turns = rows.reverse().flatMap((row) => [
       { id: `${row.id}:user`, role: "user", text: row.userMessage, createdAt: row.createdAt,
+        ...(row.intent === "web-order" ? { webOrder: storedWebOrder(row.replyPayload) } : {}),
         ...(row.intent === "web-contact" ? { meta: { intent: "web-contact" } } : {}) },
       row.finalReply
         ? { ...(row.replyPayload && typeof row.replyPayload === "object" && !Array.isArray(row.replyPayload) ? row.replyPayload : {}),
