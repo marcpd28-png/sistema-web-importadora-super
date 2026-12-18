@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { latestCustomer, messengerTurns } from "./astra-review";
 import { createSuperBotReplyHandler } from "./super-bot-internal-reply";
 import type { SocialMessage } from "./social-inbox";
+import { reviewFacts } from "./super-bot";
 import { whatsappDraft } from "./whatsapp-draft";
 
 const row: SocialMessage = {
@@ -61,5 +62,14 @@ test("all channels discard in-flight wording when an agent replies or a newer me
       assert.equal(result.status, 409);
       assert.ok(!("text" in result));
     }
+  }
+});
+
+test("greetings, thanks and attachments can be drafted even without a catalog match", async () => {
+  for (const message of ["¡Hola!", "Gracias", "Ya pagué", "El cliente compartió una imagen sin contenido verificado."]) {
+    const facts = await reviewFacts({ message });
+    assert.ok(facts.text.trim());
+    assert.doesNotMatch(facts.text, /Super Bot|pago confirmado|https?:/);
+    assert.equal(facts.products, undefined);
   }
 });

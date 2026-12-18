@@ -5,9 +5,16 @@ import type { QueueSource } from "../src/lib/social-advisor-queue";
 import { draftServices } from "../src/lib/whatsapp-draft";
 import { setTimeout as sleep } from "node:timers/promises";
 
-let running = true;
-process.once("SIGTERM", () => { running = false; });
-process.once("SIGINT", () => { running = false; });
+const shutdown = new AbortController();
+const { signal } = shutdown;
+process.once("SIGTERM", () => shutdown.abort());
+process.once("SIGINT", () => shutdown.abort());
+
+async function pause(ms: number) {
+  await sleep(ms, undefined, { signal }).catch(error => {
+    if (!signal.aborted) throw error;
+  });
+}
 
 async function localQueue(since: Date) {
   const rows = await prisma.$queryRaw<Array<DraftTarget & { receivedAt: Date }>>`
@@ -24,7 +31,7 @@ async function localQueue(since: Date) {
 
 async function messengerQueue(since: Date) {
   let cursor: string | null = null;
-  for (let i = 0; i < 200 && running; i++) {
+  for (let i = 0; i < 200 && !signal.aborted; i++) {
     const params = new URLSearchParams({ channel: "messenger", botCategory: "all", perPage: "50" });
     if (cursor) params.set("cursor", cursor);
     const page: SocialPage<QueueSource> = await socialRequest("/conversations?" + params);
@@ -58,7 +65,7 @@ async function discover(channel: "store" | "messenger") {
 
 async function work() {
   if (!await draftServices.enabled()) return;
-  for (let i = 0; i < 8 && running; i++) {
+  for (let i = 0; i < 8 && !signal.aborted; i++) {
     const job = await claimDraft();
     if (!job) return;
     await runDraft(job);
@@ -66,13 +73,13 @@ async function work() {
 }
 
 async function loop(label: string, task: () => Promise<unknown>, interval: number) {
-  while (running) {
+  while (!signal.aborted) {
     try { await task(); }
     catch (error) {
       console.error("[drafts]", label, error instanceof Error ? error.name : "error");
-      await sleep(5000);
+      await pause(5000);
     }
-    if (running) await sleep(interval);
+    if (!signal.aborted) await pause(interval);
   }
 }
 

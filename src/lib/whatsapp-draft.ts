@@ -1,6 +1,6 @@
 import type { ChatMessage } from "@prisma/client";
 import { prisma } from "./prisma";
-import { answerShopAssistant } from "./shop-assistant";
+import { reviewFacts } from "./super-bot";
 import { composeLiveSuperBotReply, isSuperBotLiveAiEnabled } from "./super-bot-live-ai";
 import { getSuperBotAutomationState } from "./super-bot-automation";
 
@@ -41,7 +41,7 @@ export const draftServices = {
   readThread,
   enabled: async () => isSuperBotLiveAiEnabled() && !!process.env.OPENAI_API_KEY?.trim()
     && await getSuperBotAutomationState() === "enabled",
-  findFacts: answerShopAssistant,
+  findFacts: reviewFacts,
   compose: composeLiveSuperBotReply,
 };
 
