@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { getMessagingOwnerSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { canonical, fields } from "@/lib/bot-studio/logic";
+import { canonical, fields, segmentChannels, supportsRule } from "@/lib/bot-studio/logic";
 import { resolveText } from "@/lib/bot-studio/replies";
 import { fingerprintSuperBotEvent as digest } from "@/lib/super-bot-security";
 import { socialConversation } from "@/lib/social-inbox";
@@ -13,7 +13,6 @@ const base = {
   id: id.optional(),
   revision: z.number().int().nonnegative(),
   name: z.string().trim().min(1).max(90),
-  channel: z.enum(["all", "messenger", "tiktok"]),
   keywords: z
     .array(
       z
@@ -27,6 +26,7 @@ const base = {
 const rule = z
   .object({
     ...base,
+    channel: z.enum(["all", "messenger", "tiktok"]),
     mode: z.enum(["exact", "contains", "prefix", "welcome"]),
     text: z.string().trim().min(1).max(900),
     productCode: z.string().trim().min(1).max(64).nullable(),
@@ -36,10 +36,16 @@ const rule = z
     correctionId: id.nullable(),
   })
   .strict();
-const segment = z.object({ ...base, description: z.string().trim().max(350), automatic: z.boolean() }).strict();
+const segmentChannel = z.enum(segmentChannels);
+const segment = z.object({
+  ...base, description: z.string().trim().max(350), automatic: z.boolean(),
+  channels: z.array(segmentChannel).min(1).max(segmentChannels.length)
+    .refine(values => new Set(values).size === values.length)
+    .transform(values => segmentChannels.filter(c => values.includes(c))),
+}).strict();
 const customer = z
   .object({
-    channel: z.enum(["messenger", "tiktok"]),
+    channel: segmentChannel,
     conversationId: z.string().trim().min(1).max(160),
   })
   .strict();
@@ -92,17 +98,24 @@ export async function GET(request: Request) {
     }
     if (query.has("members")) {
       const segmentId = id.parse(query.get("members"));
+      const members = await prisma.botSegmentMember.findMany({
+        where: { segmentId }, orderBy: { createdAt: "desc" },
+        select: { conversationId: true, channel: true, source: true, createdAt: true },
+      });
+      const localIds = members.filter(m => m.channel === "web" || m.channel === "whatsapp").map(m => m.conversationId);
+      const local = localIds.length ? await prisma.conversation.findMany({
+        where: { id: { in: localIds }, channel: { in: ["WEB", "WHATSAPP"] } },
+        select: { id: true, channel: true, contact: { select: { name: true } } },
+      }) : [];
+      const names = new Map(local.map(c => [c.channel.toLowerCase() + ":" + c.id, c.contact.name]));
       return json({
-        members: await prisma.botSegmentMember.findMany({
-          where: { segmentId },
-          orderBy: { createdAt: "desc" },
-          select: { conversationId: true, channel: true, source: true, createdAt: true },
-        }),
+        members: members.map(m => ({ ...m, name: names.get(m.channel + ":" + m.conversationId) })),
       });
     }
     const target = query.has("channel") ? customer.parse(Object.fromEntries(query)) : null;
     const [segments, rules, member] = await Promise.all([
       prisma.botSegment.findMany({
+        where: target ? { channels: { has: target.channel } } : undefined,
         include: { _count: { select: { members: true, rules: true } } },
         orderBy: { name: "asc" },
       }),
@@ -134,8 +147,16 @@ export async function POST(request: Request) {
     const input = cmd.parse(await request.json().catch(() => null));
     if (input.action === "assign" && input.assigned) {
       const { channel, conversationId } = input.customer;
-      const result = await socialConversation(conversationId, channel, AbortSignal.timeout(8000));
-      if (result.conversation.id !== conversationId) throw new Invalid("Revisa el chat seleccionado.");
+      if (channel === "messenger" || channel === "tiktok") {
+        const result = await socialConversation(conversationId, channel, AbortSignal.timeout(8000));
+        if (result.conversation.id !== conversationId) throw new Invalid("Revisa el chat seleccionado.");
+      } else {
+        const local = await prisma.conversation.findFirst({
+          where: { id: conversationId, channel: channel === "web" ? "WEB" : "WHATSAPP" },
+          select: { id: true },
+        });
+        if (!local) throw new Invalid("El chat no pertenece al canal elegido.");
+      }
     }
     if (input.action === "save" || input.action === "simulate") {
       const r = input.rule;
@@ -158,10 +179,13 @@ export async function POST(request: Request) {
             if (!id) return tx.botSegment.create({ data });
             const found = await tx.botSegment.findUniqueOrThrow({
               where: { id, revision },
-              include: { _count: { select: { members: true, rules: true } } },
+              select: {
+                members: { where: { channel: { notIn: data.channels } }, take: 1, select: { channel: true } },
+                rules: { select: { channel: true } },
+              },
             });
-            if (found.channel !== data.channel && (found._count.members || found._count.rules))
-              throw new Invalid("Retira los clientes y las reglas vinculadas antes de cambiar el canal.");
+            if (found.members.length || found.rules.some(r => !supportsRule(data.channels, r.channel)))
+              throw new Invalid("Retira los chats y desvincula las respuestas de los canales que quieres quitar.");
             return tx.botSegment.update({
               where: { id, revision },
               data: { ...data, revision: { increment: 1 } },
@@ -173,10 +197,17 @@ export async function POST(request: Request) {
             });
           case "assign": {
             const key = { segmentId: input.segmentId, ...input.customer };
-            if (!input.assigned) return tx.botSegmentMember.deleteMany({ where: key });
-            await tx.botSegment.findUniqueOrThrow({
-              where: { id: input.segmentId, channel: { in: ["all", input.customer.channel] } },
+            if (!input.assigned) {
+              const removed = await tx.botSegmentMember.deleteMany({ where: key });
+              if (removed.count) await tx.botSegmentRemoval.upsert({
+                where: { segmentId_channel_conversationId: key }, create: key, update: { removedAt: new Date() },
+              });
+              return removed;
+            }
+            const group = await tx.botSegment.findFirst({
+              where: { id: input.segmentId, channels: { has: input.customer.channel } }, select: { id: true },
             });
+            if (!group) throw new Invalid("El segmento no incluye este canal.");
             return tx.botSegmentMember.upsert({
               where: { segmentId_channel_conversationId: key },
               create: key,
@@ -190,10 +221,13 @@ export async function POST(request: Request) {
             });
           case "save": {
             const { id, revision, ...data } = input.rule;
-            if (data.segmentId)
-              await tx.botSegment.findUniqueOrThrow({
-                where: { id: data.segmentId, channel: { in: ["all", data.channel] } },
+            if (data.segmentId) {
+              const group = await tx.botSegment.findUniqueOrThrow({
+                where: { id: data.segmentId }, select: { channels: true },
               });
+              if (!supportsRule(group.channels, data.channel))
+                throw new Invalid("El segmento no incluye todos los canales de la respuesta.");
+            }
             if (data.correctionId)
               await tx.superBotCorrection.findUniqueOrThrow({
                 where: { id: data.correctionId, channel: data.channel, status: { in: ["PENDING", "REVOKED"] } },

@@ -294,10 +294,47 @@ button.teach {
   min-height: 30px;
 }
 .form input[type="checkbox"] {
+  flex: none;
   height: 18px;
   width: 18px;
   accent-color: var(--brand);
   margin: 0;
+}
+.channelGrid,
+.segmentTest,
+.testFields {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+}
+.channelGrid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.channelGrid .check {
+  gap: 7px;
+  min-height: 44px;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.channelGrid .check:has(:checked) {
+  background: #f0f6ff;
+  color: var(--brand);
+  border-color: #729ae6;
+}
+.segmentTest {
+  background: #f0f6ff;
+  padding: 12px;
+  border-radius: 10px;
+  color: #234575;
+  font-size: 13px;
+}
+.testFields {
+  grid-template-columns: minmax(135px, 1fr) minmax(0, 2fr);
+}
+.match {
+  font-weight: 650;
+  color: #006843;
 }
 .info {
   padding: 13px;
@@ -342,6 +379,12 @@ p.error {
   margin-bottom: 8px;
 }
 @media (max-width: 650px) {
+  .channelGrid {
+    grid-template-columns: repeat(2, minmax(0,1fr));
+  }
+  .testFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .grid {
     grid-template-columns: minmax(0, 1fr);
   }

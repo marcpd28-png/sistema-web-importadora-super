@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Prisma, ShopAssistantLog } from "@prisma/client";
 import { z } from "zod";
 import { storedWebOrder } from "./web-order";
+import { classifyTurn } from "./bot-studio/segments";
 
 type Turn = Pick<ShopAssistantLog, "id" | "sessionId" | "createdAt" | "userMessage" | "finalReply" | "replyPayload">;
 
@@ -62,7 +63,8 @@ export function inboxMessages(row: Turn, conversationId: string): Prisma.ChatMes
 // Historical imports and live requests use the same keys. Importing a second
 // time must never reopen a chat, replace a name or change its read state.
 export async function syncWebTurn(
-  tx: Prisma.TransactionClient, row: Turn, options: { historical?: boolean; contact?: WebContact } = {},
+  tx: Prisma.TransactionClient, row: Turn,
+  options: { historical?: boolean; contact?: WebContact; customerText?: string } = {},
 ) {
   const { code, externalId, conversationId } = webIdentity(row.sessionId, row.id);
   const details = options.contact;
@@ -88,6 +90,10 @@ export async function syncWebTurn(
     data: inboxMessages(row, conversationId), skipDuplicates: true,
   });
   if (inserted.count) {
+    // Ignore historical imports and generated notices (calls, shared contact details, etc.).
+    if (!options.historical && options.customerText) {
+      await classifyTurn(tx, { channel: "web", conversationId }, options.customerText, createdAt);
+    }
     await tx.conversation.updateMany({
       where: { id: conversationId, lastMessageAt: { lte: createdAt } },
       data: { lastMessageAt: createdAt, ...(!options.historical ? { unreadCount: { increment: 1 } } : {}) },

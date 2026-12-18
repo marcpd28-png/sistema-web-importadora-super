@@ -91,7 +91,7 @@ export async function submitWebOrder(input: WebOrderInput) {
       id, sessionId, intent: "web-order", userMessage: webOrderText(webOrder),
       replyPayload: { webOrder, fingerprint }, createdAt: new Date(),
     } });
-    await syncWebTurn(tx, row);
+    await syncWebTurn(tx, row, { customerText: input.note });
     await tx.conversation.update({
       where: { id: conversationId },
       data: { botEnabled: false, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" },

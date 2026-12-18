@@ -12,7 +12,7 @@ test("los segmentos se conservan y las reglas solo funcionan al activarlas", { s
   const chat = { channel: "messenger" as const, conversationId: id };
   const input = { ...chat, message: id };
   const group = await prisma.botSegment.create({
-    data: { id, name: id, automatic: true, channel: chat.channel, keywords: ["grupo " + id] },
+    data: { id, name: id, automatic: true, channels: [chat.channel], keywords: ["grupo " + id] },
   });
   try {
     const draft = await prisma.botReplyRule.create({

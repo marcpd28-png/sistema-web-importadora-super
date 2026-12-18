@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { MessageType, Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { ycloudMediaKind } from "./ycloud-media";
+import { classifyTurn } from "./bot-studio/segments";
 
 export type RecordValue = Record<string, unknown>;
 export function record(value: unknown): RecordValue {
@@ -65,7 +66,12 @@ function render(message: RecordValue) {
       return String(item.quantity) + " × " + text(item.product_retailer_id);
     }).join("\n");
   }
-  return { messageType, mediaUrl, content: content || ("Mensaje de WhatsApp · " + (kind || "contenido no disponible")) };
+  const customerText = kind === "text" ? text(payload.body)
+    : Object.hasOwn(media, kind) ? text(payload.caption)
+    : kind === "button" ? text(payload.text)
+    : kind === "interactive" ? text(record(payload.button_reply).title) || text(record(payload.list_reply).title)
+    : "";
+  return { messageType, mediaUrl, customerText, content: content || ("Mensaje de WhatsApp · " + (kind || "contenido no disponible")) };
 }
 
 const statuses = ["pending", "uncertain", "accepted", "sent", "failed", "delivered", "read"];
@@ -179,6 +185,9 @@ export async function saveYCloudEvent(event: YCloudEvent, historical = false) {
         },
       },
     });
+    if (event.inbound && !historical && event.customerText) {
+      await classifyTurn(tx, { channel: "whatsapp", conversationId: conversation.id }, event.customerText, event.timestamp);
+    }
     if (newer || unread) {
       await tx.conversation.update({
         where: { id: conversation.id },

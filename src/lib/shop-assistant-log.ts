@@ -24,7 +24,7 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
       createdAt: new Date(), sessionId: input.sessionId, userMessage: input.userMessage,
       intent: contact ? "web-contact" : "web-human",
     } });
-    await syncWebTurn(tx, row, { contact });
+    await syncWebTurn(tx, row, { contact, customerText: contact ? undefined : row.userMessage });
     if (input.productContextCode || input.contextCategorySlug) {
       await tx.chatMessage.update({ where: { id: "shop:" + row.id + ":0" }, data: {
         metadata: { productContextCode: input.productContextCode, contextCategorySlug: input.contextCategorySlug },
