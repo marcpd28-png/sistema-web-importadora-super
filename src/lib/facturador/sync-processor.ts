@@ -69,25 +69,35 @@ export async function processSyncQueue() {
       // Buscar si el producto existe localmente
       const product = await prisma.product.findUnique({
         where: { code: event.sku },
-        select: { id: true, erpUpdatedAt: true, syncEnabled: true },
+        select: {
+          id: true, erpUpdatedAt: true, syncEnabled: true, isVisible: true,
+          externalSource: true, externalId: true,
+        },
       });
 
-      // Validación de Idempotencia y control de versiones
-      if (product && product.erpUpdatedAt) {
-        const dbUpdatedAt = new Date(product.erpUpdatedAt);
-        if (eventUpdatedAt <= dbUpdatedAt) {
-          // El evento es antiguo o duplicado. Se descarta.
-          await prisma.syncEventQueue.update({
-            where: { id: event.id },
-            data: {
-              status: "COMPLETED",
-              processedAt: new Date(),
-              errorMessage: "Omitido: Versión del evento es menor o igual a la almacenada.",
-            },
-          });
-          completed += 1;
-          continue;
-        }
+      // A late event for a retired SKU must neither republish the historical
+      // row nor change stock on its replacement. The current SKU has its own events.
+      let skipReason: string | null = null;
+      if (product?.erpUpdatedAt && eventUpdatedAt <= product.erpUpdatedAt) {
+        skipReason = "Omitido: Versión del evento es menor o igual a la almacenada.";
+      } else if (product && !product.syncEnabled && !product.isVisible &&
+        product.externalId && product.externalSource === config.source) {
+        const replacement = await prisma.product.findFirst({
+          where: {
+            externalSource: config.source, externalId: product.externalId,
+            syncEnabled: true, id: { not: product.id },
+          },
+          select: { id: true },
+        });
+        if (replacement) skipReason = "Código histórico omitido. Otro código está vinculado al ERP.";
+      }
+      if (skipReason) {
+        await prisma.syncEventQueue.update({
+          where: { id: event.id },
+          data: { status: "COMPLETED", processedAt: new Date(), errorMessage: skipReason },
+        });
+        completed += 1;
+        continue;
       }
 
       // Procesamiento según el tipo de evento

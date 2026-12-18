@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { prisma } from "../prisma";
 import { FacturadorClient } from "./client";
 import { ErpSyncAlreadyRunningError, ErpSyncCancelledError, reserveErpSync } from "./sync";
+import { enqueueSyncEvent, processSyncQueue } from "./sync-processor";
 
 test("ERP completes a queued sync before changing releases", {
   skip: process.env.ERP_WORKER_TEST !== "1",
@@ -87,6 +88,24 @@ test("ERP completes a queued sync before changing releases", {
   assert.equal(log.updatedCount, 1);
   assert.equal((await prisma.product.findUniqueOrThrow({ where: { code: "CURRENT" } })).stockUnits, 55);
   assert.equal((await prisma.product.findUniqueOrThrow({ where: { code: "HISTORICAL" } })).stockUnits, 1);
+  await t.test("late ERP events leave the archived SKU intact and current stock still updates", async () => {
+    const whereOld = { code: "HISTORICAL" };
+    const archived = await prisma.product.update({
+      where: whereOld, data: { isVisible: false, syncEnabled: false },
+    });
+    const updated_at = new Date().toISOString();
+    await enqueueSyncEvent("HISTORICAL", "PRODUCT_STOCK_UPDATED", { updated_at, stock: 999 });
+    await enqueueSyncEvent("HISTORICAL", "PRODUCT_UPDATED", {
+      updated_at, product: { id: 88, internal_id: "HISTORICAL", description: "Anterior", stock: 8, sale_unit_price: 12 },
+    });
+    await enqueueSyncEvent("CURRENT", "PRODUCT_STOCK_UPDATED", { updated_at, stock: 42 });
+    assert.deepEqual(await processSyncQueue(), { processed: 3, completed: 3, failed: 0 });
+    assert.deepEqual(await prisma.product.findUniqueOrThrow({ where: whereOld }), archived);
+    assert.equal((await prisma.product.findUniqueOrThrow({ where: { code: "CURRENT" } })).stockUnits, 42);
+    assert.equal(await prisma.syncEventQueue.count({
+      where: { sku: "HISTORICAL", status: "COMPLETED", errorMessage: { contains: "histórico" } },
+    }), 2);
+  });
   const pending = await reserveErpSync(client, request);
   await prisma.erpSyncLog.update({ where: pending, data: { status: "CANCELED", cancelRequestedAt: new Date() } });
   await assert.rejects(reserveErpSync(client, { ...request, worker: { resumeId: pending.id } }), ErpSyncCancelledError);
