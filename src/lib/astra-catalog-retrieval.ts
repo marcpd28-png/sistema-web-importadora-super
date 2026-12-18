@@ -1,3 +1,4 @@
+import { reviewedArtwork } from "./astra-catalog-evidence";
 import { publishedFields, productSources } from "./astra-fact-sheet";
 import { z } from "zod";
 import { catalogPhotoUrls } from "./telegram-product-image";
@@ -11,7 +12,7 @@ import type { SuperBotLiveRecentMessage } from "./super-bot-live-ai";
 import { galleryQuery, galleryRows } from "./astra-gallery-filter";
 import { cleanText } from "./astra-clean-text";
 
-type Entry = CatalogIdentity;
+type Entry = CatalogIdentity & { wholesaleMinQty?: number; unitsPerBox?: number | null; boxPrice?: unknown; wholesalePrice?: unknown };
 type Answer = { facts: ShopAssistantReply; reason: string; fixed: true };
 type History = SuperBotLiveRecentMessage[];
 const boundedPlan = z.object({
@@ -163,7 +164,7 @@ export async function currentOptions(records: { id?: string; code: string; name:
   return records.flatMap(row => {
     const item = byId.get(row.id || "");
     return item && item.code === row.code && item.name === catalogTitle(row).name
-      ? [{ ...mapAssistantProduct(item, settings?.currencySymbol || "S/"), ...productSources(item), catalogPhotos: catalogPhotoUrls(item.code, item) }] : [];
+      ? [{ ...mapAssistantProduct(item, settings?.currencySymbol || "S/"), ...productSources(item), artwork: reviewedArtwork(item), catalogPhotos: catalogPhotoUrls(item.code, item) }] : [];
   });
 }
 

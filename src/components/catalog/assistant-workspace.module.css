@@ -234,6 +234,10 @@
 .navigation button:disabled, .stepper button:disabled { color: #a8b2b5; }
 .navigation span { min-width: 44px; text-align: center; }
 
+.photoConfirm { flex: 0 0 100%; padding: 10px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-radius: 16px; background: var(--paper); }
+.photoConfirm small { overflow-wrap: anywhere; width: 100%; }
+.photoConfirm button { padding: 8px 12px; color: var(--teal); font-weight: 600; }
+.inputBar input[hidden] { display: none; }
 .composer {
   display: flex;
   flex-wrap: wrap;

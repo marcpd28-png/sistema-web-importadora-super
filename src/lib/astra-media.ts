@@ -4,6 +4,7 @@ import { prepareBundle } from "./astra-bundle";
 import { catalogTitle, resolveCatalog } from "./astra-catalog-retrieval";
 import { catalogPhotoUrls } from "./telegram-product-image";
 import { companionAnswer } from "./astra-catalog-context";
+import { reviewedArtwork } from "./astra-catalog-evidence";
 import { prisma } from "./prisma";
 import { words, type AstraChannel, type Evidence, type Policy } from "./astra-policy";
 import { protectedTurn, prepareDraft, type Context, type Services } from "./astra-decision";
@@ -21,7 +22,7 @@ type MediaTurn = Turn & { media: TurnMedia };
 export type MediaContext = Context & { conversationId: string; messageId: string; source: Pick<MediaTurn, "id" | "media">; caption: string; priorQuestion?: string };
 
 export function selectMedia(latest: Turn, previous: Turn[], policy: Policy, channel: AstraChannel): MediaTurn | undefined {
-  if (channel === "WEB" || !policy.enabled) return;
+  if (!policy.enabled) return;
   let turn = latest;
   if (!turn.media) {
     if (!policy.history) return;
@@ -38,6 +39,7 @@ export function selectMedia(latest: Turn, previous: Turn[], policy: Policy, chan
   if (!turn.media || turn.senderType !== "CUSTOMER" || turn.direction !== "INBOUND" ||
     ["deleted", "failed"].includes(turn.status ?? "") || (turn.media.kind === "audio" && !policy.voice) ||
     (turn.media.kind === "image" && !policy.images)) return;
+  if (channel==="WEB" && (turn.media.kind!=="image" || turn.media.id!==turn.id || !/^shop:photo-[a-f0-9]{64}:0$/.test(turn.id))) return;
   return { ...turn, media: turn.media };
 }
 
@@ -67,7 +69,7 @@ export async function currentProduct(code: string, id?: string): Promise<ReturnT
   });
   if (!item) return null;
   const settings = await prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } });
-  return { ...mapAssistantProduct(catalogTitle(item), settings?.currencySymbol || "S/"), ...productSources(item), catalogPhotos: catalogPhotoUrls(item.code, item) };
+  return { ...mapAssistantProduct(catalogTitle(item), settings?.currencySymbol || "S/"), ...productSources(item), artwork: reviewedArtwork(item), catalogPhotos: catalogPhotoUrls(item.code, item) };
 }
 
 export const mediaServices = {
@@ -91,7 +93,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
       : "¿Me indicas el código o modelo del producto para confirmar el precio y el stock?"),
     evidence: { ...evidence, writer: "Solicitud de aclaración", reason },
   });
-  if (channel === "WEB" || !policy.enabled || (voice ? !policy.voice : !policy.images)) {
+  if ((channel==="WEB" && (kind!=="image" || !/^shop:photo-[a-f0-9]{64}:0$/.test(source.id))) || !policy.enabled || (voice ? !policy.voice : !policy.images)) {
     return { status: 422 as const, error: "El análisis está en pausa." };
   }
   if (kind === "multiple") return ask("Varios adjuntos en un mensaje", "¿Qué producto de los archivos te interesa consultar primero?");

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { webSession } from "@/lib/web-assistant-session";
 import s from "./page.module.css";
 const endpoint = "/api/shop-assistant/after-sales";
-type Case = { number: string; status: string };
+type Case = { number: string; status: string; verified?: boolean; next?: string };
 export default function AfterSalesPage() {
   const [session, setSession] = useState("");
   const [last, setLast] = useState<Case | null>(null);
@@ -40,6 +40,8 @@ export default function AfterSalesPage() {
               Guarda este número. Puedes revisar la respuesta en el chat de este navegador. El registro queda pendiente de
               evaluación técnica.
             </p>
+            <p>{last.verified ? "Tu compra web está verificada. El cambio sigue pendiente de evaluación." : "La compra aún requiere verificación del comprobante."}</p>
+            {last.next && <p>{last.next}</p>}
             <Link href="/asistente">Abrir mi chat →</Link>
           </aside>
         )}
@@ -62,14 +64,14 @@ export default function AfterSalesPage() {
                   const response = await fetch(endpoint, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ ...data, sessionId: session, requestId: request.current }),
+                    body: JSON.stringify({ ...data, source: new URLSearchParams(location.search).get("origen") || "web", sessionId: session, requestId: request.current }),
                   });
                   const value = await response.json();
                   if (!response.ok || !value.number) {
                     setError(value.error || "No se pudo confirmar el registro. Reintenta en un momento.");
                     return;
                   }
-                  setLast({ number: value.number, status: "Registrado" });
+                  setLast({ number: value.number, status: "Registrado",verified:value.verified,next:value.next });
                   setSent(true);
                 } catch {
                   setError("No se pudo confirmar el registro. Reintenta con los mismos datos.");
@@ -85,6 +87,16 @@ export default function AfterSalesPage() {
               <label>
                 Número de pedido o comprobante
                 <input name="receipt" required minLength={2} maxLength={96} />
+              </label>
+              <label>
+                Tipo de falla
+                <select name="issue" defaultValue="other">
+                  <option value="other">Otro problema de funcionamiento</option>
+                  <option value="power">No enciende</option>
+                  <option value="charge">Carga o batería</option>
+                  <option value="connection">Conexión</option>
+                  <option value="damage">Daño o sobrecalentamiento</option>
+                </select>
               </label>
               <label>
                 ¿Qué falla has observado?

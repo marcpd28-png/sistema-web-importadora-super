@@ -1,3 +1,6 @@
+import { validPackage } from "./astra-package";
+import { explicitModel } from "./astra-continuity";
+import { reviewedArtwork } from "./astra-catalog-evidence";
 import type { Context } from "./astra-decision";
 import { words, type Policy } from "./astra-policy";
 import type { Requests } from "./astra-requests";
@@ -11,7 +14,7 @@ import { matchPublication, offerNotice } from "./astra-publication";
 
 type Row = Awaited<ReturnType<typeof identities>>[number];
 type Line = Requests["lines"][number];
-type Advice = { cards: Card[]; notice: string; alternative?: boolean; ceiling?: number; exact?: boolean };
+type Advice = { cards: Card[]; notice: string; alternative?: boolean; ceiling?: number; exact?: boolean; offer?: Parameters<typeof offerNotice>[0] };
 const robots = /\brobots? (?:con )?(?:ia|inteligencia artificial|inteligentes?)\b/;
 const agricultural = /\b(?:dron|drone|drones) (?:para |de )?(?:fumiga|agricol)/;
 const vehicle = /\b(?:vehiculo|coche|auto|carro|automovil)s?\b/;
@@ -93,10 +96,11 @@ export function guidancePlan(plan: Requests | undefined, context: Context, p: Po
     pack.test(s) ||
     (screen.test(s) && /\btablet?\b/.test(s) && /\bpulgadas\b/.test(s)) ||
     !!context.publications?.length;
+  const clarification = explicitModel(raw);
   const onlyCode = /^(?:(?:precio|stock|del|de|modelo|codigo|tienes|hay|tienen) )*[a-z]{1,6}[-_]\d{2,6}[a-z]?\??$/i.exec(
     raw.trim(),
   );
-  if (!single && !gift && !onlyCode) return plan;
+  if (!single && !gift && !onlyCode && !clarification) return plan;
   const next = plan ?? {
     lines: [],
     topics: [],
@@ -108,6 +112,7 @@ export function guidancePlan(plan: Requests | undefined, context: Context, p: Po
     shippingCost: false,
     other: false,
   };
+  if (clarification && next.lines.length <= 1) next.lines = [{query:clarification,code:clarification}];
   if (onlyCode && !next.lines.length) {
     const code = onlyCode[0].replace(/\?$/, "").split(" ").at(-1)!.toUpperCase();
     next.lines.push({ query: code, code });
@@ -161,7 +166,8 @@ export async function guide(
     );
   };
   const only = (notice: string): Advice => ({ cards: [], notice });
-  if (!code && (ids.length || box)) {
+  const ad = solo && (screen.test(s) || /\b(?:tik ?tok|facebook|instagram)\b/.test(s));
+  if (!code && (ids.length || box || ad)) {
     const hit = matchPublication(await source.refs(), ids, raw);
     if (hit) {
       const row = rows.find((r) => r.code === hit.code && (!hit.productId || r.id === hit.productId));
@@ -174,8 +180,18 @@ export async function guide(
         return {
           cards: live,
           exact: true,
-          notice: ids.length ? offerNotice(hit.offer) : "La descripción coincide con una referencia de empaque verificada.",
+          offer: ids.length || (ad && !box) ? hit.offer : undefined,
+          notice: ids.length || (ad && !box) ? hit.offer ? "" : offerNotice(undefined) : "La descripción coincide con una referencia de empaque verificada.",
         };
+      }
+    }
+    if (box && /\bconsolas?\b/.test(s)) {
+      const color = /\b(?:caja|empaque|envoltura) (?:de color |color )?([a-z]+)/.exec(s)?.[1];
+      const options = eligible(matches(/\bconsolas?\b/)).filter(row=>color && reviewedArtwork(row)?.packaging === color);
+      if (options.length === 1) {
+        const candidate = await cards(options);
+        if (candidate.length) return {cards:candidate,alternative:true,
+          notice:"Es una posible coincidencia por el empaque. "+reviewedArtwork(options[0])!.note+" ¿Es esa la consola que viste?"};
       }
     }
     if (box)
@@ -184,7 +200,7 @@ export async function guide(
           (/\bconsola\b/.test(s) ? " y la memoria en GB de la consola" : "") +
           "?",
       );
-    if (!ports && !adSize)
+    if (ids.length && !ports && !adSize)
       return only(
         "No pude vincular esa publicación con un modelo único. Para cotizar" +
           (plan.bulk ? " por mayor" : "") +
@@ -194,6 +210,12 @@ export async function guide(
   if (code) {
     if (rows.some((r) => r.code.toUpperCase() === code.toUpperCase() && available(r))) return;
     const records = await source.alternateRows(code, rows);
+    if (!records.length && explicitModel(raw) && !line.fullDetails && /[-_]/.test(code)) {
+      const seen = context.recentMessages.some(m=>m.role==="user" && (" "+words(m.text)+" ").includes(" "+words(code)+" "));
+      return only("No encontré una ficha verificada para "+code+". "+(seen||/etiqueta/i.test(raw)
+        ? "Conservo esa referencia. ¿Qué marca figura en el producto? Si no aparece, no puedo confirmar sus características."
+        : "¿Qué marca o código de la tienda figura en el producto?"));
+    }
     if (records.length !== 1)
       return records.length > 1
         ? only("Hay varias referencias para " + code + ". ¿Qué marca y versión indica la etiqueta?")
@@ -214,6 +236,14 @@ export async function guide(
       " no está disponible para cotizar" +
       (line.quantity ? " " + line.quantity + " unidades" : "") +
       ".";
+    if (plan.topics.includes("discount") || line.quantity || plan.bulk || /\b(?:caja|docena)\b/.test(s)) {
+      const min = r.wholesaleMinQty;
+      const tier = min && min > 1 && Number(r.wholesalePrice)>0 && Number(r.wholesalePrice)<Number(r.unitPrice)
+        ? " El precio mayorista de este modelo aplica desde "+min+" unidades del mismo código." : "";
+      const box = validPackage(r);
+      return only(notice + tier + (box ? " El siguiente tramo registrado es la caja completa de "+box.count+" unidades." : "")+
+        " No puedo ofrecer un descuento ni confirmar una entrega sin existencias.");
+    }
     // Require the same product family and a shared purpose for substitutes.
     const family = [
       /\baire acondicionado\b/,
@@ -268,6 +298,11 @@ export async function guide(
   if (adSize) {
     const screens = eligible(matches(/\bpantalla interactiv[oa]\b/));
     const full = screens.filter((r) => new RegExp("\\b" + adSize + '\\s*(?:["”]|pulgadas|inch)', "i").test(r.name));
+    const archived = matches(/\bpantalla interactiv[oa]\b/).filter(r=>!available(r) && new RegExp("\\b"+adSize+'\\s*(?:["”]|pulgadas|inch)',"i").test(r.name));
+    if (!full.length && archived.length) {
+      const models=archived.flatMap(r=>r.name.match(/\b[A-Z]{2,5}-?\d{2,4}[A-Z]?\b/gi)?.filter(token=>token!==r.code)??[]).slice(0,3);
+      return only("Las pantallas interactivas de "+adSize+" pulgadas"+(models.length?" ("+models.join(", ")+")":"")+" figuran sin disponibilidad. No pude verificar la promoción. ¿Tienes el enlace del anuncio o el modelo?");
+    }
     const other = screens.filter((r) => /\d+\s*(?:"|”|pulgadas|inch)/i.test(r.name));
     const sizesSeen = new Set<string>();
     const distinct = other.filter((r) => {
@@ -315,7 +350,14 @@ export async function guide(
   }
   if (ports) {
     const variants = matches(/\bcargador(?:es)?\b/).filter((r) => charger.exec(words(r.name))?.[1] === ports);
-    const picks = await cards(eligible(variants));
+    const wanted = /\binalambric[oa]\b/.test(s) ? "inalámbrico" : vehicle.test(s) ? "para auto" : "";
+    const matching = variants.filter(r => !wanted || (wanted==="inalámbrico" ? /inalambric/.test(words(r.name)) : vehicle.test(words(r.name))));
+    const picks = await cards(eligible(matching));
+    if (wanted) {
+      const label = "cargador "+wanted+" "+ports+" en 1";
+      if (!picks.length) return only("El "+label+" no está disponible para cotizar"+(plan.bulk?" por mayor":"")+". ¿Quieres revisar otro modelo de ese tipo?");
+      return { cards:picks, alternative:matching.length>1, notice: matching.length===1 ? "Coincide con el tipo solicitado." : "¿Cuál modelo del "+label+" viste?" };
+    }
     const types = [
       ...new Set(
         variants.flatMap((r) =>
@@ -341,13 +383,15 @@ export async function guide(
       : matches(/\b(?:ninos?|ninas?|infantil(?:es)?)\b/).filter((r) =>
           /\b(?:camara|smart ?watch|reloj|tablet|auricular|juego educativo|robot|audifono)\b/.test(words(r.name)),
         );
-    const picks = await cards(eligible(candidates).filter((r) => !max || Number(r.unitPrice) <= max));
+    const within = eligible(candidates).filter(r=>!max || Number(r.unitPrice)<=max);
+    const verified = robot ? within.filter(r=>reviewedArtwork(r)?.ai) : [];
+    const picks = await cards(verified.length ? verified : within);
     if (!picks.length) return;
     return {
       cards: picks,
       ceiling: max || undefined,
       notice: robot
-        ? "Son robots de compañía. La ficha no confirma todas las funciones de IA. ¿Qué función te interesa?"
+        ? verified.length ? "Estas funciones de IA figuran en las fichas comerciales de cada modelo." : "Son robots de compañía. La ficha no confirma todas las funciones de IA. ¿Qué función te interesa?"
         : "Son opciones infantiles. Para afinar la recomendación, ¿qué edad tiene" +
           (max ? "" : " y qué presupuesto tienes") +
           "?",

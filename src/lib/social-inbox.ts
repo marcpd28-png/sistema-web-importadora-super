@@ -25,6 +25,8 @@ export type SocialMessage = {
 };
 export type SocialConversation = {
   id: string; botEnabled: boolean;
+  assignedUserId?: string | null;
+  archivedAt?: string | null;
   lastActivityAt?: string | null;
   contact?: {
     id?: string | null;

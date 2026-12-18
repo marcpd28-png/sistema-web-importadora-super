@@ -1,3 +1,4 @@
+import { continueInquiry } from "./astra-continuity";
 import { companionAnswer } from "./astra-catalog-context";
 import { prepareBundle } from "./astra-bundle";
 import { resolveCatalog } from "./astra-catalog-retrieval";
@@ -142,6 +143,7 @@ function referenceQuestion(context: Context, config: Policy, message: string) {
 }
 
 export async function prepareDraft(context: Context, deps: Services, config: Policy, allowBackup = true) {
+  context = continueInquiry(context, config);
   const comment = words(context.message);
   if (!context.pending?.length && !/[?¿]/.test(context.message) &&
     /^(?:muy )?(?:buen[oa]s?|excelentes?|geniales?) (?:buenos |buenas )?(?:productos?|precios?|atencion|servicio)(?: (?:y |el |los |la )?(?:precio[s]?|productos?|atencion|servicio)(?: tambien)?)?$/.test(comment)) {

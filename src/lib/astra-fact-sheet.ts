@@ -50,6 +50,7 @@ export function factSheet(item: Card) {
   const lines: string[] = [];
   if (model) lines.push("Modelo " + model + ".");
   if (title.length) lines.push("Datos del producto · " + title.join(" · ") + ".");
+  if (item.artwork) lines.push(item.artwork.note);
   if (item.manual) lines.push("Documento del producto " + item.manual);
   for (const detail of details) {
     if (lines.join("\n").length + detail.length > 430) {
@@ -58,6 +59,6 @@ export function factSheet(item: Card) {
     }
     lines.push(detail);
   }
-  if (!details.length && !item.manual) lines.push("La tienda no tiene más especificaciones publicadas para este modelo.");
+  if (!details.length && !item.manual && !item.artwork) lines.push("La tienda no tiene más especificaciones publicadas para este modelo.");
   return lines.join("\n");
 }

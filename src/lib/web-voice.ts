@@ -27,20 +27,29 @@ export async function voiceResponse(id: string, request: Request) {
   return new Response(new Uint8Array(bytes.subarray(start, end + 1)), { status: range ? 206 : 200, headers });
 }
 
+export async function webPhoto(id: string) {
+  if (!/^photo-[a-f0-9]{64}$/.test(id)) throw new Error("Invalid image");
+  return readFile(path.join(voiceDirectory(), id+".jpg"));
+}
+
 export async function saveVoice(sessionId: string, requestId: string, mp3: Buffer) {
+  return saveWebAttachment(sessionId,requestId,mp3,false);
+}
+export async function saveWebAttachment(sessionId:string,requestId:string,bytes:Buffer,photo:boolean){
+
   const { conversationId, code } = webIdentity(sessionId, "");
-  const id = "voice-" + createHash("sha256").update(conversationId + ":" + requestId).digest("hex");
+  const id = (photo?"photo-":"voice-") + createHash("sha256").update(conversationId + ":" + requestId).digest("hex");
   await mkdir(voiceDirectory(), { recursive: true, mode: 0o700 });
   const tmp = path.join(voiceDirectory(), randomUUID() + ".tmp");
   try {
-    await writeFile(tmp, mp3, { flag: "wx", mode: 0o600 });
+    await writeFile(tmp, bytes, { flag: "wx", mode: 0o600 });
     const row = await prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${conversationId}, 0))`;
       const state = await lockWebChat(tx, conversationId);
       const previous = await tx.shopAssistantLog.findUnique({ where: { id } });
       if (previous) return previous;
       const log = await tx.shopAssistantLog.create({ data: {
-        id, sessionId, intent: "web-voice", userMessage: "Nota de voz", createdAt: new Date(),
+        id, sessionId, intent: photo?"web-photo":"web-voice", userMessage: photo?"Foto de producto":"Nota de voz", createdAt: new Date(),
       } });
       await syncWebTurn(tx, log);
       await tx.conversation.update({
@@ -48,12 +57,12 @@ export async function saveVoice(sessionId: string, requestId: string, mp3: Buffe
         data: { botEnabled: false, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" },
       });
       // No advisor can see a committed message until its audio is ready.
-      await rename(tmp, voiceFile(id));
+      await rename(tmp, photo ? path.join(voiceDirectory(),id+".jpg") : voiceFile(id));
       return log;
     });
     notifyWebChat(conversationId);
     return { chatCode: code, message: {
-      id: id + ":user", role: "user", voiceId: id, createdAt: row.createdAt, text: row.userMessage,
+      id: id + ":user", role: "user", voiceId: photo ? undefined : id, createdAt: row.createdAt, text: row.userMessage,
     } };
   } finally {
     await unlink(tmp).catch(() => {});

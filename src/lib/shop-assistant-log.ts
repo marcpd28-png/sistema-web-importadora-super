@@ -20,9 +20,11 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
     // Serialize first-contact creation too. Never hold locks during inference.
     if (id) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
     const state = id ? await lockWebChat(tx, id) : null;
+    const auto = id && !contact && !state?.assignedUserId && (!state || state.botEnabled)
+      ? !!(await tx.astraDeliveryChannel.findUnique({where:{channel:"WEB"}}))?.enabledFrom : false;
     const row = await tx.shopAssistantLog.create({ data: {
       createdAt: new Date(), sessionId: input.sessionId, userMessage: input.userMessage,
-      intent: contact ? "web-contact" : "web-human",
+      intent: contact ? "web-contact" : auto ? "web-astra" : "web-human",
     } });
     await syncWebTurn(tx, row, { contact, customerText: contact ? undefined : row.userMessage });
     if (input.productContextCode || input.contextCategorySlug) {
@@ -31,7 +33,7 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
       } });
     }
     if (id) await tx.conversation.update({
-      where: { id }, data: { status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR", botEnabled: false },
+      where: { id }, data: { status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR", botEnabled: auto },
     });
     return { answered: false, queued: !state?.assignedUserId, createdAt: row.createdAt };
   });

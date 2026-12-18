@@ -1196,6 +1196,23 @@ model SocialAdvisorQueue {
 }
 
 // Private, short-lived review queue. Never part of a customer transcript.
+// Opt-in per channel. A new activation never replays the prior backlog.
+model AstraDeliveryChannel {
+  channel     String @id
+  enabledFrom DateTime?
+}
+
+model AstraDispatch {
+  channel        String
+  conversationId String
+  messageId      String
+  state          String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@id([channel, conversationId, messageId])
+  @@index([createdAt])
+}
+
 model AstraDraft {
   channel        String
   conversationId String

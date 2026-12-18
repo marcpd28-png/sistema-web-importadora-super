@@ -32,7 +32,7 @@ function Rules({ channel, p, update }: {
   return <>
     <section className={s.card}>
       <div className={s.row}>
-        <div><h2>Sugerencias automáticas</h2><p>Para el último mensaje sin responder.</p></div>
+        <div><h2>Astra en este canal</h2><p>{channel==="WHATSAPP"?"Solo sugerencias privadas. El envío requiere aprobación.":"Controla las sugerencias y permite pausar las respuestas verificadas. Las conversaciones en atención humana quedan excluidas."}</p></div>
         <button type="button" role="switch" aria-label="Sugerencias automáticas" aria-checked={p.enabled}
           className={s.toggle} onClick={() => update({ enabled: !p.enabled })}><i /></button>
       </div>
@@ -51,6 +51,9 @@ function Rules({ channel, p, update }: {
       {channel === "MESSENGER" && <label className={s.check}><input type="checkbox" checked={p.corrections} onChange={e => update({ corrections: e.target.checked })} />
         Usar correcciones aprobadas de Messenger</label>}
     </section>
+    {channel==="WEB" && <section className={s.card}><h2>Fotos de productos</h2>
+      <label className={s.check}><input type="checkbox" checked={p.images} onChange={e=>update({images:e.target.checked})}/>Analizar fotos enviadas desde el chat web</label>
+    </section>}
     {channel !== "WEB" && <section className={s.card}>
       <h2>Fotos y audios de clientes</h2>
       <p>Astra compara las fotos con el catálogo. Las notas de voz se transcriben para identificar el modelo o atender la pregunta.</p>

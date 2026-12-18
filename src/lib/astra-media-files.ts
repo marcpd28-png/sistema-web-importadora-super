@@ -45,6 +45,13 @@ export async function downloadIncoming({ channel, conversationId, source }: Medi
     if (!file || socialAttachmentKind(file) !== kind) throw new Error("Adjunto no disponible");
     return readBounded(await fetchAttachment(file, null, signal));
   }
+  if (channel==="WEB" && kind==="image" && id===source.id) {
+    const photo=/^shop:(photo-[a-f0-9]{64}):0$/.exec(id);
+    if (!photo || !await prisma.chatMessage.findFirst({where:{conversationId,id,direction:"INBOUND",senderType:"CUSTOMER",messageType:"IMAGE",conversation:{channel:"WEB"}},select:{id:true}}))
+      throw new Error("Imagen no disponible");
+    const {webPhoto}=await import("./web-voice");
+    return webPhoto(photo[1]);
+  }
   if (channel !== "WHATSAPP" || id !== source.id) throw new Error("Canal no permitido");
   const row = await prisma.chatMessage.findFirst({
     where: { id, conversationId, direction: "INBOUND", senderType: "CUSTOMER",

@@ -237,6 +237,7 @@ export function matchesProductQuery(product: { name: string; code?: string; exte
 }
 
 export type CatalogIdentity = {
+  localImageUrl?: string | null;
   id: string; name: string; code: string; externalCode: string | null;
   brand: string | null; category: string | null; description?: string | null; technicalSpecs?: string | null;
   isVisible: boolean; stockUnits: number; unitPrice: unknown;
@@ -459,6 +460,7 @@ export function resolveCatalogQuery(query: string, rows: CatalogIdentity[]) {
 }
 
 const CATALOG_IDENTITY_SELECT = {
+  localImageUrl: true, wholesaleMinQty: true, unitsPerBox: true, boxPrice: true, wholesalePrice: true,
   id: true,
   name: true,
   code: true,

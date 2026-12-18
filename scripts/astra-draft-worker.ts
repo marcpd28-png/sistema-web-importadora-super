@@ -1,3 +1,4 @@
+import { dispatchLoop } from "../src/lib/astra-dispatch";
 import { prisma } from "../src/lib/prisma";
 import { claimDraft, draftLifetime, queueDrafts, runDraft, type DraftTarget } from "../src/lib/astra-review";
 import { socialRequest, type SocialPage } from "../src/lib/social-inbox";
@@ -85,12 +86,13 @@ async function loop(label: string, task: () => Promise<unknown>, interval: numbe
 }
 
 async function main() {
-  console.log("[drafts] Inicio de sugerencias privadas");
+  console.log("[drafts] Inicio de Astra y entregas verificadas por canal");
   await Promise.all([
     loop("store", () => discover("store"), 2500),
     loop("messenger", () => discover("messenger"), 6000),
     loop("segments-messenger", () => syncSocialSegments("messenger"), 15000),
     loop("segments-tiktok", () => syncSocialSegments("tiktok"), 15000),
+    loop("verified", dispatchLoop, 2000),
     loop("expiry", () => prisma.astraDraft.deleteMany({
       where: { receivedAt: { lte: new Date(Date.now() - draftLifetime) } },
     }), 300_000),

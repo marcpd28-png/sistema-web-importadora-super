@@ -6,7 +6,7 @@ import { isAdvisorConversationAccessible } from "@/lib/messages-service";
 import { prisma } from "@/lib/prisma";
 import { inboxPreviewResponse } from "@/lib/inbox-preview-response";
 import { ycloudMediaKind } from "@/lib/ycloud-media";
-import { voiceResponse } from "@/lib/web-voice";
+import { voiceResponse, webPhoto } from "@/lib/web-voice";
 
 export const runtime = "nodejs";
 
@@ -36,6 +36,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: "Vista previa no disponible" }, { status: 404 });
     }
     const canStillRead = async () => session.role !== "ASESOR" || isAdvisorConversationAccessible(message.conversation.id, session.userId);
+    const image = id.match(/^shop:(photo-[a-f0-9]{64}):0$/);
+    if (image && message.conversation.channel === "WEB" && message.direction === "INBOUND" && message.messageType === "IMAGE") {
+      const bytes = await webPhoto(image[1]).catch(()=>null);
+      if (!bytes || !(await canStillRead())) return new Response(null,{status:404});
+      return new Response(new Uint8Array(bytes),{headers:{"Content-Type":"image/jpeg","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+    }
     const voice = id.match(/^shop:(voice-[a-f0-9]{64}):0$/);
     if (voice && message.conversation.channel === "WEB" && message.direction === "INBOUND" && message.messageType === "AUDIO") {
       return voiceResponse(voice[1], request);

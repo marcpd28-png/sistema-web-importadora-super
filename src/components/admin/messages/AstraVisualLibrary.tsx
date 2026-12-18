@@ -47,6 +47,7 @@ export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
   const [sourceUrl, setSourceUrl] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
+  const [price,setPrice] = useState("");
   const [minimum, setMinimum] = useState("1");
   const [origin, setOrigin] = useState("Foto propia");
   const [busy, setBusy] = useState("");
@@ -75,7 +76,7 @@ export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
     void run("Abriendo archivo…", async () => {
       setOrigin(file.type.startsWith("video/") ? "TikTok" : "Foto propia");
       setClip(""); setPhoto(""); setQuestion(""); setPreview(undefined); setProduct(undefined); setCode(""); setTerms("");
-      setSourceUrl(""); setStart(""); setEnd(""); setMinimum("1");
+      setSourceUrl(""); setStart(""); setEnd(""); setPrice(""); setMinimum("1");
       if (file.type.startsWith("video/")) { setClip(URL.createObjectURL(file)); return; }
       if (!/^image\/(jpeg|webp|png)$/.test(file.type) || file.size > 16 * 1024 * 1024) throw new Error("Usa JPG, PNG o WebP de hasta 16 MB.");
       const img = new Image();
@@ -97,7 +98,7 @@ export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
     void run("Guardando referencia…", async () => {
       await request({ action: "attach", code: p.code, id: p.id, verified: true, origin, image: photo,
         sourceUrl: sourceUrl.trim() || undefined,
-        offer: sourceUrl && (start || end) ? { start, end, minUnits: Number(minimum) } : undefined,
+        offer: sourceUrl && (start || end || price) ? { start, end, price: price ? Number(price) : undefined, minUnits: Number(minimum) } : undefined,
         terms: terms.split(",").map(t => t.trim()).filter(Boolean) });
       setPhoto(""); setPreview(undefined); setFilter(""); setQuery({ filter: "", page: 0 });
       setNotice("Referencia vinculada a " + p.code + ". Se aplicará en ambos canales en unos segundos.");
@@ -166,6 +167,7 @@ export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
             <p>Completa las fechas solo si comprobaste la vigencia de la oferta. Astra cotizará el precio actual de la tienda.</p>
             <label>Desde<input type="date" value={start} onChange={e=>setStart(e.target.value)} /></label>
             <label>Hasta<input type="date" min={start} value={end} onChange={e=>setEnd(e.target.value)} /></label>
+            <label>Precio anunciado por unidad en S/ (opcional)<input type="number" step="0.01" min="0.01" value={price} onChange={e=>setPrice(e.target.value)} /></label>
             <label>Unidades mínimas<input type="number" min={1} max={9999} value={minimum} onChange={e=>setMinimum(e.target.value)} /></label>
           </>}
           <label>Palabras de búsqueda opcionales<input maxLength={240} placeholder="Hasta seis, separadas por comas" value={terms} onChange={e => setTerms(e.target.value)} /></label>

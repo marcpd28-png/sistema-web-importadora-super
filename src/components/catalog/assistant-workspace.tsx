@@ -5,7 +5,7 @@ import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
-  EllipsisVertical, Headset, Minus, Package, Plus, RotateCcw, SendHorizontal,
+  EllipsisVertical, Headset, ImagePlus, Minus, Package, Plus, RotateCcw, SendHorizontal,
   ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
@@ -210,6 +210,9 @@ function Composer({ busy, send, showPrompts, sendVoice, covered }: {
   send: (text: string) => void;
   showPrompts?: () => void;
 }) {
+  const attachment=useRef<HTMLInputElement>(null);
+  const [file,setFile]=useState<File | null>(null);
+  const [uploadError,setUploadError]=useState("");
   const [draft, setDraft] = useState("");
   const [emojisOpen, setEmojisOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -242,7 +245,27 @@ function Composer({ busy, send, showPrompts, sendVoice, covered }: {
           }}>{emoji}</button>
         ))}
       </div>}
+      {(file || uploadError) && <section className={styles.photoConfirm}>
+        {file && <small>¿Enviar «{file.name}» para identificar el producto? Evita compartir datos personales y comprobantes.</small>}
+        {uploadError && <small role="alert">{uploadError}</small>}
+        {file && <button type="button" disabled={busy} onClick={async()=>{
+          setUploadError("");
+          try { await sendVoice(file,newId()); setFile(null); }
+          catch (e) { setUploadError(e instanceof Error ? e.message : "No se pudo enviar la foto."); }
+        }}>Enviar foto</button>}
+        <button type="button" disabled={busy} onClick={()=>{setFile(null);setUploadError("");}}>Cancelar</button>
+      </section>}
       <div className={styles.inputBar}>
+        <input type="file" ref={attachment} hidden accept="image/jpeg,image/webp,image/png" onChange={e=>{
+          const selected=e.currentTarget.files?.[0];
+          e.currentTarget.value="";
+          if (!selected)return;
+          if (selected.size>6*1024*1024 || !/^image\/(?:png|webp|jpeg)$/.test(selected.type)){
+            setFile(null);setUploadError("Elige una foto JPG, PNG o WebP de hasta 6 MB.");return;
+          }
+          setUploadError("");setFile(selected);
+        }}/>
+        {!draft.trim() && <button type="button" disabled={busy} aria-label="Adjuntar foto de producto" onClick={()=>{setEmojisOpen(false);attachment.current?.click();}}><ImagePlus size={21}/></button>}
         <button type="button" aria-label="Emojis" aria-expanded={emojisOpen}
           onPointerDown={event => { if (input.current === document.activeElement) event.preventDefault(); }}
           onClick={() => setEmojisOpen(!emojisOpen)}><Smile size={25} /></button>
@@ -425,13 +448,14 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
     setSendingVoice(true);
     const timeout = window.setTimeout(() => controller.abort(), 45000);
     try {
-      const response = await fetch("/api/shop-assistant/voice", {
+      const photo=file.type.startsWith("image/");
+      const response = await fetch(photo ? "/api/shop-assistant/photo" : "/api/shop-assistant/voice", {
         method: "POST", body: file, signal: controller.signal,
         headers: { "Content-Type": file.type, "x-web-session": sessionId, "x-web-request-id": requestId },
       }).catch(() => null);
       const result = await response?.json().catch(() => null) as { error?: string; message?: ChatMessage; chatCode?: string } | null;
       const saved = result?.message;
-      if (!response?.ok || !saved?.voiceId || !saved.id) {
+      if (!response?.ok || !saved?.id || (!photo && !saved.voiceId)) {
         throw new Error(result?.error || "No se pudo enviar. Revisa tu conexión y vuelve a intentarlo.");
       }
       if (active.current !== controller) return;

@@ -1,3 +1,4 @@
+import { offerNotice } from "./astra-publication";
 import type { Context, Services } from "./astra-decision";
 import { words, type Evidence, type Policy } from "./astra-policy";
 import { identifiedProduct, publicLabel, quoteMatch } from "./astra-product-quote";
@@ -8,6 +9,7 @@ import { requests, type ServiceTopic } from "./astra-requests";
 import type { ShopAssistantProductCard as Card, ShopAssistantReply } from "./shop-assistant-types";
 import { paymentMethods, warrantyCoverage, whatsappContact, reviewFacts } from "./super-bot";
 import { customerRequest, guide, guidancePlan, guidanceSources, wantsCatalog } from "./astra-guidance";
+import { packageTerms } from "./astra-package";
 import { factSheet } from "./astra-fact-sheet";
 import { catalogInstructions } from "./web-assistant-shortcuts";
 import { formatCurrency } from "./utils";
@@ -15,6 +17,7 @@ import { formatCurrency } from "./utils";
 // Persist only catalog identifiers, quantities, verified detail references and
 // server-generated notices. Never persist customer text or model wording here.
 type Quote = {
+  offer?: Parameters<typeof offerNotice>[0];
   code: string;
   quantity?: number;
   option?: boolean;
@@ -29,6 +32,7 @@ export type Bundle = {
   notices: string[];
   bulk: boolean;
   complete: boolean;
+  packageInquiry?: boolean;
   expires?: number;
 };
 type Source = (query: string, code?: string) => Promise<ShopAssistantReply>;
@@ -50,7 +54,7 @@ const topics: Record<ServiceTopic, string> = {
   discount: "Descuento",
 };
 
-async function serviceText(topic: ServiceTopic, deps: Services, policy: Policy) {
+export async function serviceText(topic: ServiceTopic, deps: Services, policy: Policy) {
   switch (topic) {
     case "human":
       return "Entiendo que solicitas atención de una asesora. Podemos continuar por aquí.";
@@ -167,6 +171,10 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
     ) {
       text += priceForQuantity(item, 1).terms;
     }
+    if (bundle.bulk || bundle.packageInquiry || (q && item.unitsPerBox && q >= item.unitsPerBox))
+      text += packageTerms(item, q);
+    if (item.artwork?.ai && line.option && !line.fullDetails) text += "\n"+item.artwork.note;
+    if (line.offer) text += "\n"+offerNotice(line.offer,Date.now(),item);
     if (line.fullDetails) text += "\n" + factSheet(item);
     for (const spec of line.details) {
       const detail = detailById(item, spec.id);
@@ -174,7 +182,7 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
     }
     lines.push(text);
     products.push(
-      cards.length === 1
+      cards.length === 1 && !item.artwork?.conflict
         ? quoteMatch(item, { ...evidence, products: [] }, policy).evidence.products[0]
         : { id: item.id, code: item.code, name: item.name, price: item.unitPrice, stock: item.stockUnits, photo: null },
     );
@@ -214,13 +222,14 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
   const base = requests(context, policy);
   const plan = sources && media?.medium !== "image" ? guidancePlan(base, context, policy) : base;
   if (!plan) return;
-  const { topics: requested, lines, details, quantityUnclear, other } = plan;
+  const { topics: requested, lines, details, quantityUnclear } = plan;
   if (!requested.includes("catalog") && wantsCatalog(customerRequest(context, policy))) requested.push("catalog");
   const detailsFor = (code: string) => details.filter((d) => !d.code || d.code === code.toUpperCase());
   // Bound work per message. An oversized request goes to the adviser in full.
   if (lines.length > 12 || details.length * lines.length > 12) return review;
   if (plan.summary && !lines.length && !requested.length) return;
   const bundle: Bundle = { lines: [], topics: requested, notices: [], bulk: plan.bulk, complete: !quantityUnclear };
+  bundle.packageInquiry = requested.includes("discount") || /\b(?:caja|docena)s?\b/.test(words(customerRequest(context,policy)));
   const cards: Card[] = [];
   const answers = new Set<string>();
   const needsReview = new Set<string>();
@@ -254,6 +263,7 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
           option: true,
           alternative: advice.alternative,
           ceiling: advice.ceiling,
+          offer: advice.offer,
           details: references,
         });
       }
@@ -365,10 +375,16 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
     bundle.lines.push(quote);
   }
   if (guidedGift) requested.splice(requested.indexOf("gift"), 1);
+  if (requested.includes("discount") && answers.size && [...answers].some(a=>a.includes("sin existencias")))
+    requested.splice(requested.indexOf("discount"),1);
   const replies = await Promise.all(requested.map((topic) => serviceText(topic, deps, policy)));
   for (const [i, topic] of requested.entries()) {
     if (!replies[i]?.trim()) return review;
-    answers.add(replies[i]);
+    if (topic==="returns") {
+      const input=words(customerRequest(context,policy));
+      const extra=/\bpower band\b/.test(input) ? " ¿Se trata de una pulsera o una batería portátil? Indica el modelo del comprobante." : "";
+      answers.add(replies[i].replace("/posventa","/posventa?origen="+context.channel.toLowerCase())+extra);
+    } else answers.add(replies[i]);
     if (topic === "shipping" && plan.shippingTime) answers.add("El plazo de entrega queda por confirmar con la agencia.");
     if (topic === "shipping" && plan.shippingCost && !/costo|tarifa/i.test(replies[i]))
       answers.add("Necesito confirmar el costo del envío según el destino.");
@@ -376,7 +392,7 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
   }
   if (quantityUnclear) needsReview.add("¿Qué cantidad exacta deseas cotizar?");
   if (choices.size && !bundle.expires && !requested.includes("purchase")) answers.add("¿Qué modelo te interesa?");
-  if (other) needsReview.add("Necesito revisar la consulta adicional con una asesora.");
+  if (plan.other) needsReview.add("Necesito revisar la consulta adicional con una asesora.");
   if (needsReview.size) labels.push("Aclaración pendiente");
   bundle.notices = [...answers, ...needsReview];
   if (
