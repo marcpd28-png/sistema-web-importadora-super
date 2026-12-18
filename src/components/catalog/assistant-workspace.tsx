@@ -33,7 +33,7 @@ type ChatMessage = ShopAssistantReply & {
   voiceId?: string;
   status?: "pending" | "failed";
 };
-type AssistantWorkspaceProps = { businessName: string; currencySymbol: string };
+type AssistantWorkspaceProps = { businessName: string; currencySymbol: string; initialCatalog: boolean };
 type Overlay = "catalog" | "order" | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
 const promptIcons = [BookOpen, Truck, Headset];
@@ -276,7 +276,7 @@ function latestPosition(body: HTMLElement) {
   return Math.max(0, Math.min(bottom, top - 5));
 }
 
-export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWorkspaceProps) {
+export function AssistantWorkspace({ businessName, currencySymbol, initialCatalog }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const alerts = useChatAlerts(sessionId);
@@ -293,7 +293,9 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
   const [sendingOrder, setSendingOrder] = useState(false);
   const [orderError, setOrderError] = useState("");
   const pendingOrder = useRef<{ signature: string; requestId: string } | null>(null);
-  const [overlay, setOverlay] = useState<Overlay | null>(null);
+  const [overlay, setOverlay] = useState<Overlay | null>(initialCatalog ? "catalog" : null);
+  // Opening a shared catalog can precede history loading. Only reset the selection on a new chat.
+  const [catalogKey, setCatalogKey] = useState(0);
   const [lastReadAgent, setLastReadAgent] = useState<string>();
   const lastAgent = timeline.findLast(item => item.agent)?.id;
   function openCatalog() { setLastReadAgent(lastAgent); setOverlay("catalog"); }
@@ -329,10 +331,11 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
       if (history.signal.aborted) return;
       setStartedAt(restored[0]?.createdAt || new Date().toISOString());
       setMessages(restored);
+      if (initialCatalog) setLastReadAgent(restored.findLast(item => item.agent)?.id);
       setSessionId(id);
     })();
     return () => { history.abort(); active.current?.abort(); };
-  }, []);
+  }, [initialCatalog]);
 
   useEffect(() => {
     const body = chatBody.current!;
@@ -550,6 +553,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
     window.history.replaceState(null, "", "/asistente");
     setStartedAt(new Date().toISOString());
     setOverlay(null);
+    setCatalogKey(key => key + 1);
     setSessionId(next);
     setChatCode("");
     setMessages([]);
@@ -715,7 +719,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
 
       <aside className={styles.sidebar}>{overlay !== "order" && order}</aside>
 
-      <AssistantCatalog key={sessionId} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
+      <AssistantCatalog key={catalogKey} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
         newReply={lastAgent !== lastReadAgent}
         finish={() => { setOrderError(""); setOverlay("order"); }} />
 

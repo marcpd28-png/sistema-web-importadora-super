@@ -67,7 +67,17 @@
   min-width: 0;
 }
 .category strong { font-size: .93rem; font-weight: 600; line-height: 1.24; overflow-wrap: anywhere; }
-.cover { display: grid; place-items: center; position: relative; overflow: hidden; color: var(--teal); height: 96px; margin-bottom: 4px; }
+.cover {
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: hidden;
+  color: var(--teal);
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  max-height: clamp(128px, 100dvh - 16rem, 248px);
+  margin-bottom: 4px;
+}
 .catalog img { object-fit: contain; }
 .badge { position: absolute; top: 7px; right: 7px; display: flex; align-items: center; gap: 3px; color: white; background: var(--teal); border-radius: 16px; padding: 4px 8px; font-size: .78rem; }
 .caption { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: .8rem; margin-top: auto; }
