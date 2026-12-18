@@ -323,26 +323,43 @@ function socialSystemEvent(message: SocialMessage): SocialSystemEvent | null {
 
 // List pages and history pages can arrive in opposite orders. A handover,
 // draft or failed attempt must never count as a reply to the customer.
-export function messengerActivity(messages: readonly SocialMessage[]) {
+export function messengerTurn(messages: readonly SocialMessage[]) {
   let latest: SocialMessage | undefined;
   let latestAt = 0;
   let activityAt = 0;
+  let lastReplyAt = 0;
+  const incoming: number[] = [];
   for (const message of messages) {
     if (message.messageType !== "incoming" && message.messageType !== "outgoing") continue;
     if (message.systemEvent || message.senderType === "system" || message.id.startsWith("pending:") || socialSystemEvent(message)) continue;
     const at = Date.parse(message.createdAt) || 0;
     activityAt = Math.max(activityAt, at);
     if (message.deletedAt || message.sendError) continue;
+    if (message.messageType === "outgoing") lastReplyAt = Math.max(lastReplyAt, at);
+    else if (at) incoming.push(at);
     if (!latest || at > latestAt || (at === latestAt && message.messageType === "incoming")) {
       latest = message;
       latestAt = at;
     }
   }
+  // Provider pages can be in either order. An incoming message tied with
+  // the last confirmed reply starts a new wait, just like the preview.
+  let pendingSince: number | null = null;
+  for (const at of incoming) {
+    if (at >= lastReplyAt && (pendingSince == null || at < pendingSince)) pendingSince = at;
+  }
   return {
     preview: latest ? latest.text || "Archivo adjunto" : "Conversación",
     needsReply: latest ? latest.messageType === "incoming" : null,
+    pendingSince,
+    lastReplyAt,
     activityAt,
   };
+}
+
+export function messengerActivity(messages: readonly SocialMessage[]) {
+  const { needsReply, pendingSince, activityAt, preview } = messengerTurn(messages);
+  return { needsReply, pendingSince, activityAt, preview };
 }
 
 export function messengerPreview(conversation: SocialConversation) {
@@ -357,6 +374,7 @@ export function messengerPreview(conversation: SocialConversation) {
   )) {
     activity.needsReply = true;
     activity.preview = "Envío fallido";
+    activity.pendingSince = Math.max(0, ...inboxes.map(i => Date.parse(i.lastIncomingMessageAt || "") || 0)) || null;
   }
   return { ...activity, activityAt: Math.max(Date.parse(conversation.lastActivityAt || "") || 0, activity.activityAt) };
 }

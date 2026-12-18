@@ -1,4 +1,4 @@
-import { countMessengerReplies, listAdvisorQueue, queueOwners, markQueueHumanReply } from "@/lib/social-advisor-queue";
+import { countMessengerReplies, listAdvisorQueue, queueDetails, markQueueHumanReply } from "@/lib/social-advisor-queue";
 import { after, NextRequest, NextResponse } from "next/server";
 import { getMessagingOwnerSession } from "@/lib/auth";
 import { enableSocialBot, messengerPreview, parseSocialChannel, refreshSocialConversationProfiles, socialConversationDisplayName, socialRequest, socialConnectionStatus, sendSocialReply, SocialInboxError, type SocialPage, type SocialConversation } from "@/lib/social-inbox";
@@ -58,22 +58,25 @@ export async function GET(request: NextRequest, context: Context) {
     // adapter applies its own cooldown and the helper caps concurrent calls.
     const conversations = page.data;
     after(async () => { await refreshSocialConversationProfiles(conversations, channel); });
-    const [owners, replyCounts] = channel === "messenger" ? await Promise.all([
-      queueOwners(conversations.map(c => c.id)),
+    const [queue, replyCounts] = channel === "messenger" ? await Promise.all([
+      queueDetails(conversations.map(c => c.id)),
       countMessengerReplies(keyword, null),
-    ]) : [new Map<string, string>(), undefined];
+    ]) : [undefined, undefined];
     // Only expose display fields, never provider auth or contact attributes.
     return NextResponse.json({ replyCounts, data: conversations
       .filter(c => c.contactInboxes.some(i => i.channel === channel))
       // A disabled ChatbotX conversation is a durable human handoff. Keep it
       // out of the active inbox until an adviser intentionally reactivates it.
       .filter(c => view === "pending" ? !c.botEnabled : true)
-      .map(c => ({
-        id: c.id, assignedAdvisorName: owners.get(c.id) || null, name: socialConversationDisplayName(c, channel), botEnabled: c.botEnabled,
-        ...(channel === "messenger" ? messengerPreview(c) : {
-          preview: c.messages?.find(m => c.contactInboxes.some(i => i.channel === channel && i.id === m.contactInboxId))?.text || "Conversación",
-        }),
-      })), nextCursor: page.nextCursor }, { headers: { "Cache-Control": "no-store" } });
+      .map(c => {
+        const detail = queue?.get(c.id);
+        const row = { id: c.id, assignedAdvisorName: detail?.name || null, name: socialConversationDisplayName(c, channel), botEnabled: c.botEnabled };
+        if (channel === "messenger") {
+          const activity = messengerPreview(c);
+          return { ...row, ...activity, pendingSince: activity.needsReply ? detail?.pendingSince?.getTime() ?? activity.pendingSince : null };
+        }
+        return { ...row, preview: c.messages?.find(m => c.contactInboxes.some(i => i.channel === channel && i.id === m.contactInboxId))?.text || "Conversación" };
+      }), nextCursor: page.nextCursor }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return failure(error); }
 }
 const sendSchema = z.object({ conversationId: z.string().regex(/^\d+$/), text: z.string().trim().max(1000).default(""), requestId: z.string().uuid(), mediaFileId: z.string().regex(/^\d+$/).optional() }).refine(value => value.text || value.mediaFileId);

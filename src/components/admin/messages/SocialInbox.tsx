@@ -3,9 +3,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { TagButton, CoachButton } from "./InboxBotActions";
-import { messengerActivity, socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
-import { mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "@/lib/inbox-history-client";
-import { ArrowLeft, RefreshCw, MessageCircle, Reply } from "lucide-react";
+import { messengerTurn, socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
+import { formatMessengerWait, mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "@/lib/inbox-history-client";
+import { ArrowLeft, Clock3, RefreshCw, MessageCircle, Reply } from "lucide-react";
 import { DeliveryReceipt } from "./DeliveryReceipt";
 import { SocialImageAttachment } from "./SocialImageAttachment";
 import { ChatTimeline } from "./ChatTimeline";
@@ -23,12 +23,24 @@ import type { InboxInvalidation } from "@/lib/inbox-realtime-events";
 
 type Conversation = {
   id: string; name: string; preview: string; assignedAdvisorName?: string | null; botEnabled: boolean;
-  needsReply?: boolean | null; activityAt?: number;
+  needsReply?: boolean | null; activityAt?: number; pendingSince?: number | null;
 };
 type Page<T> = { data: T[]; nextCursor: string | null };
 type ReplyCounts = { total: number; byAdvisor?: Record<string, number> };
 type ConversationPage = Page<Conversation> & { replyCounts?: ReplyCounts };
 type InboxView = "inbox" | "pending" | "unanswered";
+
+const waitStart = new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Lima" });
+function WaitTime({ chat, now }: { chat: Conversation; now: number }) {
+  const since = chat.pendingSince ?? chat.activityAt;
+  if (!chat.needsReply || !since || !now) return null;
+  const duration = formatMessengerWait(since, now);
+  return <time className={styles.waitTime} dateTime={new Date(since).toISOString()}
+    title={`Pendiente desde el ${waitStart.format(since)} (Lima)`} aria-label={`En espera ${duration}`}>
+    <Clock3 size={14} aria-hidden="true" />{duration}
+  </time>;
+}
+
 const TYPING_LEASE_INPUT_THROTTLE_MS = 3000;
 async function readInbox<T>(inboxReads: ReturnType<typeof createInboxSingleFlight>, url: string, fresh = false): Promise<T> {
   return inboxReads.run(url.replace(/&fresh=1$/, ""), async () => {
@@ -72,12 +84,31 @@ export function SocialInbox({
   const base = `${apiBase}/${channel}`;
   const [conversations, setConversations] = useState<Conversation[]>(initialPage?.data ?? []);
   const [selected, setSelected] = useState<Conversation | null>(null);
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (channel !== "messenger") return;
+    const tick = () => { if (!document.hidden) setNow(Date.now()); };
+    const first = window.setTimeout(tick, 0);
+    const timer = window.setInterval(tick, 15000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [channel]);
   const activeRow = selected && (conversations.find(row => row.id === selected.id) ?? selected);
   const updatePreview = useCallback((id: string, messages: SocialMessage[]) => {
     if (channel !== "messenger") return;
-    const activity = messengerActivity(messages);
+    const { lastReplyAt, ...activity } = messengerTurn(messages);
     if (activity.needsReply == null) return;
-    const update = (row: Conversation) => row.id === id ? mergeMessengerPreview(row, { ...row, ...activity }) : row;
+    const update = (row: Conversation) => {
+      if (row.id !== id) return row;
+      // The open history may only contain the latest 50 incoming messages.
+      const pendingSince = !lastReplyAt && row.needsReply && row.pendingSince && activity.pendingSince
+        ? Math.min(row.pendingSince, activity.pendingSince) : activity.pendingSince;
+      return mergeMessengerPreview(row, { ...row, ...activity, pendingSince });
+    };
     setConversations(rows => rows.map(update));
     // Search can temporarily filter the open chat out of the list.
     setSelected(row => row && update(row));
@@ -531,7 +562,7 @@ export function SocialInbox({
             </select>
             <button type="button" className="btn btn-primary" disabled={!targetId || !checked.length || transferring} onClick={() => void transferSelected()}>Transferir ({checked.length})</button>
           </div>}
-          <span role="status">{notice}</span>
+          <span role="status" className={styles.orderNote}>{notice || (view === "unanswered" ? "Mayor tiempo de espera primero" : "")}</span>
         </div>}
         <div className="messages-list">
           {loading ? <p className="messages-list-loader">Cargando…</p> : visibleConversations.length === 0 ? <p className="messages-list-hint">{view === "unanswered" ? "No hay conversaciones por responder." : view === "pending" ? "No hay conversaciones en atención." : canManageBot ? "No hay conversaciones para esta búsqueda." : "Los chats nuevos asignados aparecerán aquí."}</p> : visibleConversations.map(c => selecting ? <label className="conversation-item" key={c.id}>
@@ -539,6 +570,7 @@ export function SocialInbox({
               disabled={transferring || (!checked.includes(c.id) && checked.length >= 60)}
               onChange={e => setChecked(current => e.target.checked ? [...current, c.id] : current.filter(id => id !== c.id))} />
             <span className="conversation-name">{c.name}</span>
+            <WaitTime chat={c} now={now} />
           </label> : <button
             key={c.id}
             type="button"
@@ -557,7 +589,7 @@ export function SocialInbox({
               <div className="conversation-preview"><span className="conversation-last-msg">{c.preview}</span></div>
               {channel === "messenger" ? <span className={styles.owner}>
                 {c.assignedAdvisorName ? <strong className={styles.advisor}>{c.assignedAdvisorName}</strong> : "Messenger"}
-                <span>· Envío manual</span>
+                {c.needsReply ? <WaitTime chat={c} now={now} /> : <span>· Envío manual</span>}
               </span> : <span className="conversation-owner">{c.botEnabled ? "Bot activo" : "Pendiente"}</span>}
             </div>
           </button>)}
@@ -580,6 +612,7 @@ export function SocialInbox({
                   {channel === "messenger" ? <>
                     {activeRow?.assignedAdvisorName ? <strong className={styles.advisor}>{activeRow.assignedAdvisorName}</strong> : title}
                     {activeRow?.needsReply ? <span className={styles.needsReply}>Por responder</span> : " · Envío manual"}
+                    {activeRow?.needsReply && <WaitTime chat={activeRow} now={now} />}
                   </> : `${title} · ${selected.botEnabled ? "Super Bot activo" : "Atención humana"}`}
                 </div>
               </div>

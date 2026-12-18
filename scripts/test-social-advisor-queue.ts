@@ -12,7 +12,7 @@ async function main() {
   try {
     await prisma.$executeRawUnsafe(`CREATE TYPE "UserRole" AS ENUM ('ADMIN','ASESOR','USERSHOP','PROMOTOR')`);
     await prisma.$executeRawUnsafe(`CREATE TABLE "User" (id TEXT PRIMARY KEY,email TEXT,name TEXT,role "UserRole","createdAt" TIMESTAMPTZ)`);
-    for (const migration of ['20261204193000_social_advisor_queue', '20261218150000_messenger_needs_reply']) {
+    for (const migration of ['20261204193000_social_advisor_queue', '20261218150000_messenger_needs_reply', '20261218154000_messenger_wait_time']) {
       const sql = await readFile(`prisma/migrations/${migration}/migration.sql`, 'utf8');
       for(const statement of sql.split(';').filter(s=>s.trim())) await prisma.$executeRawUnsafe(statement);
     }
@@ -49,12 +49,17 @@ async function main() {
     assert.equal((await firstRow())?.assignedAdvisorName, 'Candy');
     assert.equal((await firstRow())?.needsReply, true);
     const reply = { ...incoming, id: '102', text: 'Test', messageType: 'outgoing', createdAt: '2026-12-05T00:02:00Z' };
+    const followUp = { ...incoming, id: '104', createdAt: '2026-12-05T00:01:30Z' };
+    await q.syncQueueConversations([{ ...make(1), messages: [followUp] }]);
+    assert.equal((await firstRow())?.pendingSince, Date.parse(incoming.createdAt));
     await q.markQueueHumanReply('1', { ...reply, sendError: 'Error' });
+    assert.equal((await firstRow())?.pendingSince, Date.parse(incoming.createdAt));
     assert.equal((await mine('c')).data.length, 1);
     assert.equal((await firstRow())?.needsReply, true);
     await q.markQueueHumanReply('1', reply);
     await q.syncQueueConversations([{ ...make(1), messages: [incoming] }]);
     assert.equal((await firstRow())?.needsReply, false);
+    assert.equal((await firstRow())?.pendingSince, null);
     assert.deepEqual((await team()).replyCounts, { total: 0, byAdvisor: {} });
     assert.equal((await mine('c')).data.length, 0);
     assert.equal((await q.listAdvisorQueue('c','pending','',null)).data.length,1);
@@ -71,11 +76,36 @@ async function main() {
     assert.equal(await firstRow(), undefined);
     assert.equal((await firstRow('k'))?.assignedAdvisorName, 'Kimberlin');
     assert.equal((await firstRow('k'))?.needsReply, true);
+    assert.equal((await firstRow('k'))?.pendingSince, Date.parse(newer.createdAt));
+    const { reconcileMessengerWaits } = await import('../src/lib/messenger-wait');
+    const originalFetch = global.fetch;
+    const originalToken = process.env.SOCIAL_INBOX_API_TOKEN;
+    process.env.SOCIAL_INBOX_API_TOKEN = 'test';
+    const earlier = { ...newer, id: '105', createdAt: '2026-12-05T00:02:15Z' };
+    try {
+      // A preview with just one message can hide an older unanswered question.
+      global.fetch = async input => {
+        const url = new URL(String(input));
+        if (!url.pathname.endsWith('/messages')) return Response.json({ data: make(1) });
+        return Response.json(url.searchParams.has('cursor')
+          ? { data: [earlier, reply, incoming], nextCursor: 'unneeded' }
+          : { data: [newer, { ...reply, contactInboxId: 'other' }], nextCursor: 'older' });
+      };
+      assert.deepEqual(await reconcileMessengerWaits('', 5), { next: '', failed: 0 });
+      assert.equal((await firstRow('k'))?.pendingSince, Date.parse(earlier.createdAt));
+      await q.syncQueueConversations([{ ...make(1), messages: [newer] }]);
+      assert.equal((await firstRow('k'))?.pendingSince, Date.parse(earlier.createdAt));
+      assert.equal((await q.queueDetails(['1'])).get('1')?.pendingSince?.getTime(), Date.parse(earlier.createdAt));
+    } finally {
+      global.fetch = originalFetch;
+      if (originalToken == null) delete process.env.SOCIAL_INBOX_API_TOKEN;
+      else process.env.SOCIAL_INBOX_API_TOKEN = originalToken;
+    }
     assert.deepEqual((await team()).replyCounts, { total: 1, byAdvisor: { k: 1 } });
     assert.equal((await mine('c')).data.length, 0);
     assert.equal((await mine('k')).data.length, 1);
     const extra = Array.from({ length: 36 }, (_, i) => ({
-      ...make(100 + i), messages: [newer, incoming], botEnabled: i % 2 === 0,
+      ...make(100 + i), messages: [newer, { ...incoming, createdAt: new Date(Date.parse(incoming.createdAt) + i * 1000).toISOString() }], botEnabled: i % 2 === 0,
     }));
     await q.syncQueueConversations(extra);
     const page1 = await team();
@@ -86,6 +116,8 @@ async function main() {
     assert.equal(page2.nextCursor, null);
     assert.deepEqual(page2.replyCounts, page1.replyCounts);
     const all = [...page1.data, ...page2.data];
+    assert.deepEqual(all.map(r => r.id), [...extra.map(r => r.id), '1']);
+    assert.ok(all.every((r, i) => !i || r.pendingSince! > all[i-1].pendingSince!));
     assert.equal(new Set(all.map(row => row.id)).size, 37);
     assert.ok(all.every(row => row.needsReply === true));
     const selected = await team('k');
@@ -93,6 +125,7 @@ async function main() {
     assert.equal(selected.data.length, selected.replyCounts.byAdvisor?.k);
     assert.ok(selected.data.every(row => row.assignedAdvisorName === 'Kimberlin'));
     assert.deepEqual((await mine('k')).data, selected.data);
+    assert.equal(selected.data.at(-1)?.id, '1');
     assert.equal((await team(null, 'test 12')).replyCounts.total, 10);
     assert.equal((await team(null, '%')).replyCounts.total, 0);
     await assert.rejects(team(null, '', 'bad'), /Cursor/);

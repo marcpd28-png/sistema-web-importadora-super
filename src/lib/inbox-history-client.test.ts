@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "./inbox-history-client";
+import { formatMessengerWait, mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "./inbox-history-client";
 import { createInboxSingleFlight } from "./inbox-single-flight";
 import { readInboxResponse } from "./inbox-response";
 import { hasContactDetails } from "./bot-studio/suggestions";
@@ -10,6 +10,30 @@ const message: SocialMessage = {
   id: "1", text: "Consulta", createdAt: "2026-12-17T12:00:00Z",
   contactInboxId: "2", messageType: "incoming", deletedAt: null, sendError: null,
 };
+
+test("the wait starts at the first incoming message after the latest successful reply", () => {
+  const reply = { ...message, id: "2", messageType: "outgoing", createdAt: "2026-12-17T12:01:00Z" };
+  const next = { ...message, id: "3", createdAt: "2026-12-17T12:02:00Z" };
+  const followUp = { ...message, id: "4", createdAt: "2026-12-17T12:08:00Z" };
+  const failed = { ...reply, id: "5", sendError: "error", createdAt: "2026-12-17T12:09:00Z" };
+  const messages = [message, reply, next, followUp, failed];
+  assert.equal(messengerActivity(messages).pendingSince, Date.parse(next.createdAt));
+  assert.equal(messengerActivity(messages.reverse()).pendingSince, Date.parse(next.createdAt));
+  assert.equal(messengerActivity([message, reply]).pendingSince, null);
+  assert.equal(messengerActivity([message, reply, { ...next, createdAt: reply.createdAt }]).pendingSince, Date.parse(reply.createdAt));
+});
+
+test("wait labels include elapsed days and never show negative minutes", () => {
+  const since = Date.parse(message.createdAt);
+  const label = (minutes: number) => formatMessengerWait(since, since + minutes * 60000);
+  assert.equal(label(-1), "< 1 min");
+  assert.equal(label(0.99), "< 1 min");
+  assert.equal(label(1), "1 min");
+  assert.equal(label(60), "1 h");
+  assert.equal(label(135), "2 h 15 min");
+  assert.equal(label(1440), "1 d");
+  assert.equal(label(1592), "1 d 2 h 32 min");
+});
 
 test("Messenger keeps incoming messages pending through failed sends, local drafts and provider events", () => {
   const outgoing = { ...message, id: "2", messageType: "outgoing", createdAt: "2026-12-17T12:01:00Z", text: "Hola" };
@@ -49,6 +73,7 @@ test("a list containing only a failed reply keeps the customer's chat pending af
   });
   assert.equal(row.needsReply, true);
   assert.equal(row.preview, "Envío fallido");
+  assert.equal(row.pendingSince, Date.parse(message.createdAt));
 });
 
 test("a late refresh preserves the latest reply state but picks up the new advisor", () => {

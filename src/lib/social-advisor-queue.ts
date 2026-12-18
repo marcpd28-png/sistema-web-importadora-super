@@ -23,20 +23,32 @@ export async function syncQueueConversations(conversations: QueueSource[]) {
     const ordered = [...conversations].sort((a,b) => Date.parse(a.createdAt)-Date.parse(b.createdAt) || (BigInt(a.id)<BigInt(b.id)?-1:1));
     for (const conversation of ordered) {
       const createdAt = new Date(conversation.createdAt);
-      const { preview, needsReply, activityAt } = messengerPreview(conversation);
+      const { preview, needsReply, activityAt, pendingSince } = messengerPreview(conversation);
       const activity = new Date(activityAt || conversation.createdAt);
       if (!Number.isFinite(createdAt.getTime()) || !Number.isFinite(activity.getTime()) || createdAt < state.startedAt) continue;
       if (!conversation.contactInboxes.some(i => i.channel === channel)) continue;
       const name = socialConversationDisplayName(conversation, channel);
-      await tx.$executeRaw`INSERT INTO "SocialAdvisorQueue" ("channel","conversationId","name","preview","needsReply","botEnabled","lastActivityAt","createdAt")
-        VALUES (${channel},${conversation.id},${name},${preview},${needsReply},${conversation.botEnabled},${activity},${createdAt})
+      const since = needsReply && pendingSince ? new Date(pendingSince) : null;
+      await tx.$executeRaw`INSERT INTO "SocialAdvisorQueue" AS q
+        ("channel","conversationId","name","preview","needsReply","botEnabled","lastActivityAt","createdAt","pendingSince","waitNeedsSync")
+        VALUES (${channel},${conversation.id},${name},${preview},${needsReply},${conversation.botEnabled},${activity},${createdAt},${since},${needsReply === true})
         ON CONFLICT ("channel","conversationId") DO UPDATE SET "name"=EXCLUDED."name",
-        "preview"=CASE WHEN EXCLUDED."needsReply" IS NULL THEN "SocialAdvisorQueue"."preview" ELSE EXCLUDED."preview" END,
-        "needsReply"=COALESCE(EXCLUDED."needsReply", "SocialAdvisorQueue"."needsReply"),
+        "preview"=CASE WHEN EXCLUDED."needsReply" IS NULL THEN q."preview" ELSE EXCLUDED."preview" END,
+        "needsReply"=COALESCE(EXCLUDED."needsReply", q."needsReply"),
+        "pendingSince"=CASE
+          WHEN EXCLUDED."needsReply" IS FALSE THEN NULL
+          WHEN EXCLUDED."needsReply" IS NULL THEN q."pendingSince"
+          WHEN q."needsReply" IS TRUE THEN LEAST(q."pendingSince", EXCLUDED."pendingSince")
+          ELSE EXCLUDED."pendingSince" END,
+        "waitNeedsSync"=CASE
+          WHEN EXCLUDED."needsReply" IS FALSE THEN false
+          WHEN EXCLUDED."needsReply" IS NULL THEN q."waitNeedsSync"
+          ELSE q."waitNeedsSync" OR q."needsReply" IS NOT TRUE OR q."pendingSince" IS NULL
+            OR q."lastActivityAt" < EXCLUDED."lastActivityAt" END,
         "botEnabled"=EXCLUDED."botEnabled", "lastActivityAt"=EXCLUDED."lastActivityAt"
-        WHERE "SocialAdvisorQueue"."lastActivityAt" < EXCLUDED."lastActivityAt"
-          OR ("SocialAdvisorQueue"."lastActivityAt" = EXCLUDED."lastActivityAt"
-            AND NOT ("SocialAdvisorQueue"."needsReply" IS TRUE AND EXCLUDED."needsReply" IS FALSE))`;
+        WHERE q."lastActivityAt" < EXCLUDED."lastActivityAt"
+          OR (q."lastActivityAt" = EXCLUDED."lastActivityAt"
+            AND NOT (q."needsReply" IS TRUE AND EXCLUDED."needsReply" IS FALSE))`;
     }
     // Preserve active owners. If a user is deleted or no longer an advisor, return that work to rotation.
     const unassigned = await tx.$queryRaw<{conversationId:string}[]>`SELECT q."conversationId" FROM "SocialAdvisorQueue" q
@@ -94,19 +106,23 @@ export async function listAdvisorQueue(
   const [rows, replyCounts] = await Promise.all([
     prisma.$queryRaw<{
       id: string; name: string; preview: string; botEnabled: boolean; assignedAdvisorName: string | null;
-      needsReply: boolean | null; lastActivityAt: Date;
+      needsReply: boolean | null; lastActivityAt: Date; pendingSince: Date | null;
     }[]>`SELECT q."conversationId" as id,q."name",q."preview",q."botEnabled",q."needsReply",q."lastActivityAt",
-        u."name" AS "assignedAdvisorName"
+        q."pendingSince", u."name" AS "assignedAdvisorName"
       FROM "SocialAdvisorQueue" q LEFT JOIN "User" u ON u.id=q."advisorId"
       WHERE q."channel"=${channel} AND (${advisorId}::text IS NULL OR q."advisorId"=${advisorId})
         AND (NOT ${pending} OR NOT q."botEnabled") AND q."name" ILIKE ${namePattern(keyword)}
         AND (NOT ${unanswered} OR q."needsReply" IS TRUE)
-      ORDER BY q."lastActivityAt" DESC,q."conversationId" DESC LIMIT 31 OFFSET ${offset}`,
+      ORDER BY CASE WHEN ${unanswered} THEN COALESCE(q."pendingSince", q."lastActivityAt") END ASC,
+        q."lastActivityAt" DESC,q."conversationId" DESC LIMIT 31 OFFSET ${offset}`,
     countMessengerReplies(keyword, typeof scope === 'string' ? scope : null),
   ]);
   return {
     replyCounts,
-    data: rows.slice(0,30).map(({ lastActivityAt, ...row }) => ({ ...row, activityAt: lastActivityAt.getTime() })),
+    data: rows.slice(0,30).map(({ lastActivityAt, pendingSince, ...row }) => ({
+      ...row, activityAt: lastActivityAt.getTime(),
+      pendingSince: row.needsReply ? (pendingSince ?? lastActivityAt).getTime() : null,
+    })),
     nextCursor: rows.length > 30 ? String(offset + 30) : null,
   };
 }
@@ -117,15 +133,17 @@ export async function markQueueHumanReply(id: string, message: SocialMessage) {
   // Only supersede older activity. An incoming message may have been saved
   // in the same millisecond while the acknowledgement was in flight.
   await prisma.$executeRaw`UPDATE "SocialAdvisorQueue" SET "botEnabled"=false, "needsReply"=false,
+    "pendingSince"=NULL, "waitNeedsSync"=false,
     "preview"=${message.text || 'Archivo adjunto'}, "lastActivityAt"=${sentAt}
     WHERE "channel"=${channel} AND "conversationId"=${id} AND "lastActivityAt" < ${sentAt}`;
 }
 
-export async function queueOwners(ids:string[]) {
-  if (!ids.length) return new Map<string,string>();
-  const rows = await prisma.$queryRaw<{conversationId:string;name:string}[]>`SELECT q."conversationId",u.name FROM "SocialAdvisorQueue" q
-    JOIN "User" u ON u.id=q."advisorId" WHERE q.channel=${channel} AND q."conversationId"=ANY(${ids}::text[])`;
-  return new Map(rows.map(r=>[r.conversationId,r.name]));
+export async function queueDetails(ids:string[]) {
+  type Detail = { conversationId: string; name: string | null; pendingSince: Date | null };
+  if (!ids.length) return new Map<string, Detail>();
+  const rows = await prisma.$queryRaw<Detail[]>`SELECT q."conversationId",u.name,q."pendingSince" FROM "SocialAdvisorQueue" q
+    LEFT JOIN "User" u ON u.id=q."advisorId" WHERE q.channel=${channel} AND q."conversationId"=ANY(${ids}::text[])`;
+  return new Map(rows.map(r=>[r.conversationId,r]));
 }
 
 export async function transferQueueConversations(ids: string[], sourceId: string, advisorId: string) {

@@ -9,7 +9,15 @@ export function mergeMessengerPreview<T extends Partial<Activity>>(previous: T, 
   const elapsed = (next.activityAt ?? 0) - (previous.activityAt ?? 0);
   const simultaneousReply = elapsed === 0 && previous.needsReply && next.needsReply === false;
   if (next.needsReply != null && elapsed >= 0 && !simultaneousReply) return next;
-  return { ...next, preview: previous.preview, needsReply: previous.needsReply, activityAt: previous.activityAt };
+  return { ...next, preview: previous.preview, needsReply: previous.needsReply, activityAt: previous.activityAt, pendingSince: previous.pendingSince };
+}
+
+export function formatMessengerWait(since: number, now: number) {
+  const minutes = Math.max(0, Math.floor((now - since) / 60000));
+  if (minutes < 1) return "< 1 min";
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor(minutes / 60) % 24;
+  return [days && `${days} d`, hours && `${hours} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(" ");
 }
 
 // API responses are plain JSON. Compare the incoming page only and retain

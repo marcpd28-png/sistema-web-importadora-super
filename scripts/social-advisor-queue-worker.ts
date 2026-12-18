@@ -1,6 +1,7 @@
 import { prisma } from '../src/lib/prisma';
 import { socialRequest, type SocialPage } from '../src/lib/social-inbox';
 import { queueState, syncQueueConversations, type QueueSource } from '../src/lib/social-advisor-queue';
+import { reconcileMessengerWaits } from '../src/lib/messenger-wait';
 
 let running = true;
 process.on('SIGTERM',()=>{running=false;});
@@ -31,11 +32,26 @@ async function tick() {
   throw new Error('Queue sync exceeded page limit; watermark preserved');
 }
 
+// Keep history lookups independent of the five-second assignment loop.
+async function checkWaits() {
+  let cursor = '';
+  while (running) {
+    try {
+      const batch = await reconcileMessengerWaits(cursor, 5);
+      cursor = batch.next;
+      if (batch.failed) console.warn('[advisor-queue] Wait history unavailable for', batch.failed, 'chats');
+    } catch { console.error('[advisor-queue] Could not check wait times'); }
+    if (running) await new Promise(resolve => setTimeout(resolve, cursor ? 1000 : 5000));
+  }
+}
+
 async function main() {
+  const waits = checkWaits();
   while(running) {
     try { await tick(); } catch(e) { console.error('[advisor-queue]',e instanceof Error?e.message:'Sync failed'); }
     if(running) await new Promise(resolve=>setTimeout(resolve,5000));
   }
+  await waits;
   await prisma.$disconnect();
 }
 void main();
