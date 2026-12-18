@@ -4,12 +4,13 @@ import { useState, useEffect } from "react";
 import { ArchiveRestore, Check, ChevronDown, FlaskConical, Globe, MessageCircle, MessagesSquare, Plus, Save, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { channelNames, channels, policySchema, type Policy, type AstraChannel, type StudioData, type Revision, type Evidence } from "@/lib/astra-policy";
 import { AstraSources, peruTime } from "./AstraSources";
+import { AstraVisualLibrary } from "./AstraVisualLibrary";
 import { AstraEvidence } from "./AstraEvidence";
 import { CatalogPhotoReply } from "@/components/catalog/CatalogPhotoReply";
 import s from "./AstraStudio.module.css";
 
 const icons = { MESSENGER: MessagesSquare, WEB: Globe, WHATSAPP: MessageCircle };
-const tabs = ["Reglas", "Fuentes y decisiones", "Versiones"] as const;
+const tabs = ["Reglas", "Fotos y videos", "Fuentes y decisiones", "Versiones"] as const;
 const templates = [
   ["greeting", "Saludo inicial", "¡Hola! ¿En qué te puedo ayudar hoy?"],
   ["location", "Dirección", "Av. Abancay 752, Cercado de Lima."],
@@ -185,8 +186,8 @@ export function AstraStudio({ versions, source }: StudioData) {
       </div>
       {!source.available && <p className={s.error}>Motor de sugerencias en pausa o sin configurar. Revisa Configuración.</p>}
       <div className={s.tabs}>{tabs.map(t => <button type="button" key={t} onClick={() => setTab(t)} aria-pressed={tab === t}>{t}</button>)}
-        <a href="#astra-prueba">Probar</a></div>
-      <fieldset className={s.grid} disabled={!!busy}>
+        {tab !== "Fotos y videos" && <a href="#astra-prueba">Probar</a>}</div>
+      {tab === "Fotos y videos" ? <AstraVisualLibrary channel={channel} /> : <fieldset className={s.grid} disabled={!!busy}>
         <div className={s.stack}>
           {tab === "Reglas" && <Rules p={p} channel={channel} update={update} />}
           {tab === "Fuentes y decisiones" && <AstraSources channel={channel} config={p} source={source} />}
@@ -224,7 +225,7 @@ export function AstraStudio({ versions, source }: StudioData) {
           </div>}</div>
           <div className={s.foot}>{source.model} · {dirty ? "Cambios sin guardar" : "Reglas vigentes"}</div>
         </section>
-      </fieldset>
+      </fieldset>}
     </div>
   </div>;
 }

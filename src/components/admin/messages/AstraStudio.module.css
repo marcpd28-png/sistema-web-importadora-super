@@ -112,3 +112,12 @@
   .pair { gap: 8px; }
   .shell label { font-size: 12px; }
 }
+
+.visual { display: block; width: 100%; height: auto; max-height: 320px; object-fit: contain; border-radius: 10px; margin: 14px 0; background: #eff3f8; }
+.refSearch, .refRow { display: flex; gap: 12px; align-items: center; margin: 12px 0; }
+.refRow { border-top: 1px solid var(--line-color); padding-top: 12px; }
+.refRow img { width: 68px; height: 88px; object-fit: contain; border-radius: 6px; background: #eff3f8; }
+.refRow button { margin-left: auto; }
+.refRow div { min-width: 0; }
+.refRow b { font-size: 14px; }
+.tabs { flex-wrap: wrap; }

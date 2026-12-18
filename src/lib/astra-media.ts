@@ -19,9 +19,15 @@ export function selectMedia(latest: Turn, previous: Turn[], policy: Policy, chan
   if (channel === "WEB" || !policy.enabled) return;
   let turn = latest;
   if (!turn.media) {
-    // A frequent pattern is a photo immediately followed by "¿precio?".
-    if (!policy.history || !/^(?:y |el |su |tiene |tienen )?(?:precio|precios|costo|cuanto cuesta|cuanto esta|cuanto vale|cuanto sale|cuanto|stock|hay stock|disponible|disponibilidad|lo tienen|tienen|este|esta|info|informacion)(?: por favor| porfa)?$/.test(words(latest.content))) return;
+    if (!policy.history) return;
+    const target = words(latest.content);
+    const detail = /^(?:(?:quiero|precio de|me interesa) )?(?:(?:el|la) )?(?:(?:de la|de|del|color|de color) )?(?:izquierda|derecha|medio|centro|arriba|abajo|primer[oa]|segund[oa]|tercer[oa]|roj[oa]|azul|verde|amarill[oa]|naranja|negr[oa]|blanc[oa]|rosa(?:d[oa])?|morado|gris|dorado|plateado)(?: por favor| porfa)?$/.test(target);
+    if (!detail && !/^(?:y |el |su |tiene |tienen )?(?:precio|precios|costo|cuanto cuesta|cuanto esta|cuanto vale|cuanto sale|cuanto|stock|hay stock|disponible|disponibilidad|lo tienen|tienen|este|esta|info|informacion)(?: por favor| porfa)?$/.test(words(latest.content))) return;
     turn = previous[0];
+    // Only bridge our own explicit disambiguation question, never unrelated turns.
+    if (detail && policy.history >= 2 && turn?.direction === "OUTBOUND" &&
+        /^que producto de la imagen (te|le) interesa /.test(words(turn.content))) turn = previous[1];
+    if (detail && turn?.media?.kind !== "image") return;
     if (!turn || latest.createdAt.getTime() - turn.createdAt.getTime() > 180_000) return;
   }
   if (!turn.media || turn.senderType !== "CUSTOMER" || turn.direction !== "INBOUND" ||
@@ -102,8 +108,16 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
       return ask("Foto no legible");
     }
     if (match.status !== "matched" || !match.product || (match.confidence ?? 0) < 0.9) {
-      return ask(match.status === "unavailable" ? "Análisis visual no disponible" : "Foto sin coincidencia única");
+      if (match.reason === "multiple_objects") return ask("Varios productos en la captura", formal
+        ? "¿Qué producto de la imagen le interesa? Puede indicarme el color o la posición, o enviarme un recorte."
+        : "¿Qué producto de la imagen te interesa? Puedes indicarme el color o la posición, o enviarme un recorte.");
+      if (match.status === "unavailable") return ask("Análisis visual no disponible");
+      return ask("Foto sin coincidencia única", formal
+        ? "¿Podría enviar una foto más cercana del producto o una captura donde se vea el modelo?"
+        : "¿Me envías una foto más cercana del producto o una captura donde se vea el modelo?");
     }
+    if (match.source === "reference") evidence.reason = "Foto comparada con el catálogo y referencias revisadas";
+    if (match.source === "code") evidence.reason = "Código de la imagen verificado en el catálogo";
     const fresh = await media.lookup(match.product.code, match.product.id);
     return fresh ? quoteMatch(fresh, evidence, policy) : ask("Producto sin ficha pública o precio confirmado");
   }

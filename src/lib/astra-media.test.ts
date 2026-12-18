@@ -63,6 +63,11 @@ test("a caption or a short consecutive price question keeps the previous photo s
   assert.equal(selectMedia(turns[0], turns.slice(1), { ...defaults, history: 0 }, "MESSENGER"), undefined);
   assert.equal(selectMedia(turns[0], turns.slice(1), { ...defaults, images: false }, "MESSENGER"), undefined);
   assert.equal(selectMedia(turns[0], turns.slice(1), defaults, "WEB"), undefined);
+  const ask = { ...turns[0], direction: "OUTBOUND" as const, content: "¿Qué producto de la imagen te interesa? Puedes indicarme el color o la posición." };
+  const answer = { ...turns[0], content: "El de la izquierda" };
+  assert.equal(selectMedia(answer, [ask, turns[1]], defaults, "MESSENGER")?.media.id, "f");
+  assert.equal(selectMedia(answer, [{ ...ask, content: "¿Qué color?" }, turns[1]], defaults, "MESSENGER"), undefined);
+  assert.equal(selectMedia({ ...answer, content: "El rojo" }, turns.slice(1), defaults, "WHATSAPP")?.media.id, "f");
   assert.equal(selectMedia({ ...turns[0], content: "otro producto" }, turns.slice(1), defaults, "MESSENGER"), undefined);
   assert.equal(selectMedia(turns[0], [{ ...turns[1], createdAt: new Date(0) }], defaults, "MESSENGER"), undefined);
 });
