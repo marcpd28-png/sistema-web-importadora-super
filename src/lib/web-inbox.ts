@@ -36,10 +36,12 @@ const product = z.object({
 export function inboxMessages(row: Turn, conversationId: string): Prisma.ChatMessageCreateManyInput[] {
   const createdAt = row.createdAt;
   const key = "shop:" + row.id;
+  const voice = /^voice-[a-f0-9]{64}$/.test(row.id);
   const webOrder = row.id.startsWith("order-") ? storedWebOrder(row.replyPayload) : undefined;
   const messages: Prisma.ChatMessageCreateManyInput[] = [{
     id: key + ":0", externalMessageId: key + ":0", direction: "INBOUND", senderType: "CUSTOMER",
     conversationId, createdAt, content: row.userMessage,
+    ...(voice ? { messageType: "AUDIO" as const, mediaUrl: "/api/admin/messages/" + encodeURIComponent(key + ":0") + "/media" } : {}),
     ...(webOrder ? { metadata: { webOrder } } : {}),
   }];
   if (row.finalReply) {

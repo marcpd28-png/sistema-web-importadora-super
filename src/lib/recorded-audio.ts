@@ -9,16 +9,17 @@ import ffmpegPath from "ffmpeg-static";
 const run = promisify(execFile);
 
 /** Browser recorders use WebM or OGG/Opus; Messenger accepts MP3 reliably. */
-export async function convertRecordedAudio(buffer: Buffer, format: "ogg" | "mp3" = "ogg") {
+export async function convertRecordedAudio(buffer: Buffer, format: "ogg" | "mp3" = "ogg", container?: "webm" | "ogg" | "mp4") {
   const executable = typeof ffmpegPath === "string" && existsSync(ffmpegPath) ? ffmpegPath : "ffmpeg";
   const directory = await mkdtemp(path.join(tmpdir(), "chat-audio-"));
   try {
-    // Do not force the Matroska demuxer: Firefox records OGG while Chromium
-    // usually records WebM. FFmpeg detects either safely from this local file.
+    // Public voice notes use a verified input container. Existing authenticated
+    // uploaders can leave the browser format unspecified.
     const input = path.join(directory, "recording");
     const output = path.join(directory, `recording.${format}`);
     await writeFile(input, buffer);
-    await run(executable, ["-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-i", input,
+    await run(executable, ["-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe",
+      ...(container ? ["-f", container, "-threads", "1"] : []), "-i", input, "-map_metadata", "-1",
       "-map", "0:a:0", "-vn", "-t", "300", "-ac", "1", "-c:a", format === "mp3" ? "libmp3lame" : "libopus", "-b:a", "64k", "-f", format, output],
     { timeout: 30_000, maxBuffer: 1024 * 1024, windowsHide: true });
     return await readFile(output);

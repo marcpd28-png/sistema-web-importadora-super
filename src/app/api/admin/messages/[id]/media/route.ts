@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { telegramBridgeHeaders, telegramBridgeUrl } from "@/lib/telegram-bridge";
 import { inboxPreviewResponse } from "@/lib/inbox-preview-response";
 import { ycloudMediaKind } from "@/lib/ycloud-media";
+import { voiceResponse } from "@/lib/web-voice";
 
 export const runtime = "nodejs";
 
@@ -36,6 +37,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: "Vista previa no disponible" }, { status: 404 });
     }
     const canStillRead = async () => session.role !== "ASESOR" || isAdvisorConversationAccessible(message.conversation.id, session.userId);
+    const voice = id.match(/^shop:(voice-[a-f0-9]{64}):0$/);
+    if (voice && message.conversation.channel === "WEB" && message.direction === "INBOUND" && message.messageType === "AUDIO") {
+      return voiceResponse(voice[1], request);
+    }
     const upload = message.mediaUrl?.match(/^\/uploads\/documents\/([\w-]+\.(?:jpe?g|png|webp|gif))$/i);
     if (preview && upload && message.direction === "OUTBOUND" && message.conversation.channel === "WHATSAPP") {
       return await inboxPreviewResponse(request, ["sent", id, upload[1]], async () => {

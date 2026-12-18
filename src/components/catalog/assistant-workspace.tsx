@@ -14,6 +14,7 @@ import { orderUnitPrice as linePrice, webDeliveryCents, type WebOrder } from "@/
 import { WebOrderReceipt } from "./web-order-receipt";
 import { currentCartProducts } from "./current-cart-products";
 import { AssistantCatalog } from "./assistant-catalog";
+import { WebVoiceControl, SentVoice, type SendVoice } from "./web-voice-control";
 import { useWebChat } from "./use-web-chat";
 import { webSession } from "@/lib/web-assistant-session";
 import { webPrompts } from "@/lib/web-assistant-shortcuts";
@@ -27,6 +28,7 @@ type ChatMessage = ShopAssistantReply & {
   createdAt: string;
   agent?: boolean;
   webOrder?: WebOrder;
+  voiceId?: string;
   status?: "pending" | "failed";
 };
 type AssistantWorkspaceProps = { businessName: string; currencySymbol: string };
@@ -179,14 +181,15 @@ function ProductCarousel({ products, currencySymbol, onPreview }: {
   );
 }
 
-function Bubble({ message }: { message: ChatMessage }) {
+function Bubble({ message, sessionId }: { message: ChatMessage; sessionId?: string | null }) {
   const outgoing = message.role === "user";
   return (
     <article className={outgoing ? styles.outgoing : styles.incoming} aria-label={outgoing ? "Tú" : message.agent ? "Asesor" : "Super Bot"}>
       {message.agent && <strong className={styles.agent}>Asesor</strong>}
       {message.webOrder ? <WebOrderReceipt order={message.webOrder} /> : null}
-      {message.webOrder ? <div className={styles.received}>
-        <CheckCheck size={16} aria-label="Recibido por la tienda" /> Pedido enviado · {messageTime.format(new Date(message.createdAt))}
+      {message.voiceId && sessionId && <SentVoice sessionId={sessionId} voiceId={message.voiceId} />}
+      {message.webOrder || message.voiceId ? <div className={styles.received}>
+        <CheckCheck size={16} aria-label="Recibido por la tienda" /> {message.voiceId ? "Nota de voz enviada" : "Pedido enviado"} · {messageTime.format(new Date(message.createdAt))}
       </div> : <MessageText text={message.text}>
         <span className={styles.stamp}>
           <time dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time>
@@ -199,7 +202,9 @@ function Bubble({ message }: { message: ChatMessage }) {
   );
 }
 
-function Composer({ busy, send, showPrompts }: {
+function Composer({ busy, send, showPrompts, sendVoice, covered }: {
+  sendVoice: SendVoice;
+  covered: boolean;
   busy: boolean;
   send: (text: string) => void;
   showPrompts?: () => void;
@@ -250,9 +255,13 @@ function Composer({ busy, send, showPrompts }: {
           rows={1} maxLength={1200} placeholder="Mensaje" aria-label={showPrompts ? "Mensaje para el asistente" : "Mensaje para el asesor"} enterKeyHint="send" />
         {showPrompts && <button type="button" aria-label="Consultas rápidas" disabled={busy} onClick={() => { setEmojisOpen(false); showPrompts(); }}><Zap size={22} /></button>}
       </div>
-      <button className={styles.send} type="submit" disabled={!draft.trim() || busy} aria-label="Enviar mensaje">
-        <SendHorizontal size={24} />
-      </button>
+      {draft.trim() ? (
+        <button className={styles.send} type="submit" disabled={busy} aria-label="Enviar mensaje">
+          <SendHorizontal size={24} />
+        </button>
+      ) : (
+        <WebVoiceControl busy={busy} covered={covered} send={sendVoice} newId={newId} closeEmojis={() => setEmojisOpen(false)} />
+      )}
     </form>
   );
 }
@@ -267,6 +276,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
   const [startedAt, setStartedAt] = useState("");
   const [note, setNote] = useState("");
   const [delivery, setDelivery] = useState<"pickup" | "delivery">("pickup");
+  const [sendingVoice, setSendingVoice] = useState(false);
   const [sendingOrder, setSendingOrder] = useState(false);
   const [orderError, setOrderError] = useState("");
   const pendingOrder = useRef<{ signature: string; requestId: string } | null>(null);
@@ -350,7 +360,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
     delivery === "delivery" ? webDeliveryCents : 0);
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
   const grandTotal = money(totalCents / 100, currencySymbol);
-  const busy = loading || sendingOrder || !sessionId;
+  const busy = loading || sendingVoice || sendingOrder || !sessionId;
 
   async function send(text: string) {
     const message = text.trim();
@@ -369,7 +379,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
         method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
         body: JSON.stringify({
           message, presentation: "web-carousel", context: { sessionId },
-          recentMessages: messages.filter(item => !item.agent && !item.webOrder).slice(-24).map(item => ({ role: item.role, text: item.text.slice(0, 1600) })),
+          recentMessages: messages.filter(item => !item.agent && !item.voiceId && !item.webOrder).slice(-24).map(item => ({ role: item.role, text: item.text.slice(0, 1600) })),
         }),
       });
       if (!response.ok) throw new Error("assistant_unavailable");
@@ -391,6 +401,34 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
     });
     setLoading(false);
   }
+
+  const sendVoice: SendVoice = async (file, requestId) => {
+    if (!sessionId || active.current) throw new Error("Espera a que termine el envío anterior.");
+    const controller = new AbortController();
+    active.current = controller;
+    setSendingVoice(true);
+    const timeout = window.setTimeout(() => controller.abort(), 45000);
+    try {
+      const response = await fetch("/api/shop-assistant/voice", {
+        method: "POST", body: file, signal: controller.signal,
+        headers: { "Content-Type": file.type, "x-web-session": sessionId, "x-web-request-id": requestId },
+      }).catch(() => null);
+      const result = await response?.json().catch(() => null) as { error?: string; message?: ChatMessage; chatCode?: string } | null;
+      const saved = result?.message;
+      if (!response?.ok || !saved?.voiceId || !saved.id) {
+        throw new Error(result?.error || "No se pudo enviar. Revisa tu conexión y vuelve a intentarlo.");
+      }
+      if (active.current !== controller) return;
+      if (result?.chatCode) setChatCode(result.chatCode);
+      setMessages(current => current.some(m => m.id === saved.id) ? current : [...current, saved]);
+    } finally {
+      window.clearTimeout(timeout);
+      if (active.current === controller) {
+        active.current = null;
+        setSendingVoice(false);
+      }
+    }
+  };
 
   async function sendOrder() {
     if (!sessionId || !items.length || active.current) return;
@@ -614,7 +652,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
             <Fragment key={message.id}>
               {new Date(message.createdAt).toDateString() !== new Date(timeline[i - 1]?.createdAt || startedAt).toDateString()
                 && <div className={styles.day}>{dayLabel(new Date(message.createdAt))}</div>}
-              <Bubble message={message} />
+              <Bubble message={message} sessionId={sessionId} />
               {message.meta?.intent === "web-contact" && i === timeline.length - 1 && !label && promptButtons}
               {message.role === "assistant" && message.quickActions?.some(action => action.href.startsWith("https://")) && (
                 <div className={styles.prompts}>
@@ -635,13 +673,13 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
               {(message.meta?.intent === "web-advisor" || message.meta?.intent === "human-assistance") && !hasContact && contactButton}
             </Fragment>
           ))}
-          {busy && !sendingOrder && !label && <div className={styles.thinking} role="status" aria-label={loading ? "Consultando catálogo" : "Cargando conversación"}><i /><i /><i /></div>}
+          {busy && !sendingVoice && !sendingOrder && !label && <div className={styles.thinking} role="status" aria-label={loading ? "Consultando catálogo" : "Cargando conversación"}><i /><i /><i /></div>}
         </div>
 
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>
           <ShoppingCart size={18} /> Ver pedido ({count}) <b>{grandTotal}</b><ChevronRight size={19} />
         </button>}
-        <Composer key={sessionId} send={send} busy={busy} showPrompts={label ? undefined : () => setOverlay("prompts")} />
+        <Composer key={sessionId} send={send} sendVoice={sendVoice} covered={!!overlay} busy={busy} showPrompts={label ? undefined : () => setOverlay("prompts")} />
       </section>
 
       <aside className={styles.sidebar}>{overlay !== "order" && order}</aside>

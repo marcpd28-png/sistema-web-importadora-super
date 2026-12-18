@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Mic, Square, X } from "lucide-react";
 
 interface Props {
   disabled: boolean;
+  covered?: boolean;
   onRecorded: (file: File) => void;
   onBusyChange: (busy: boolean) => void;
   onError: (message: string | null) => void;
 }
 
-export function AudioRecorder({ disabled, onRecorded, onBusyChange, onError }: Props) {
+export function AudioRecorder({ disabled, covered, onRecorded, onBusyChange, onError }: Props) {
   const [phase, setPhase] = useState<"idle" | "permission" | "recording" | "stopping">("idle");
   const [seconds, setSeconds] = useState(0);
   const session = useRef(0);
@@ -40,12 +41,22 @@ export function AudioRecorder({ disabled, onRecorded, onBusyChange, onError }: P
     onBusyChange(false);
   }
 
-  function stop() {
+  const stop = useCallback(() => {
     if (recorder.current?.state !== "recording") return;
     setPhase("stopping");
     recorder.current.stop();
     release();
-  }
+  }, []);
+
+  // The web shop can open a catalog sheet over the composer. Stop capturing
+  // when the controls are no longer visible, and leave the note unsent.
+  useEffect(() => {
+    if (covered === undefined || phase !== "recording") return;
+    const check = () => { if (covered || document.hidden) stop(); };
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, [covered, phase, stop]);
 
   async function start() {
     if (disabled || phase !== "idle") return;
