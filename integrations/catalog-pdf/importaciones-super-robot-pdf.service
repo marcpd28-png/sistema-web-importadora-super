@@ -1,0 +1,10 @@
+[Unit]
+Description=Preparar el catálogo vigente de robots para Messenger
+After=pm2-root.service
+
+[Service]
+Type=oneshot
+Environment=PM2_HOME=/root/.pm2
+ExecStart=/bin/sh -ec 'cd "/proc/$$(/usr/bin/pm2 pid importadora)/cwd"; exec /usr/bin/node --env-file=.env --import tsx scripts/prepare-robot-catalog.mjs'
+Nice=10
+TimeoutStartSec=180

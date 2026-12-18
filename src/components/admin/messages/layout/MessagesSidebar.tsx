@@ -16,6 +16,7 @@ const navItems: ChannelLink[] = [
   { label: "Contactos", href: "/admin/mensajes/contactos", icon: Users },
   { label: "Actividad", href: "/admin/mensajes/actividad", icon: Activity },
   { label: "Correcciones", href: "/admin/mensajes/correcciones", icon: ListChecks },
+  { label: "Comentarios FB (demo)", href: "/admin/mensajes/facebook-comentarios", icon: MessageCircleMore },
   { label: "Simulador", href: "/admin/mensajes/simulador", icon: Bug },
   { label: "Configuración", href: "/admin/mensajes/configuracion", icon: Settings },
 ];
