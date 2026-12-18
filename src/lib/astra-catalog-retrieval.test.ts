@@ -17,7 +17,7 @@ const inventory = [
   item("D24", "Auriculares inalámbricos", "Audífonos"),
 ];
 const base = { text: "¿Qué modelo?", meta: { intent: "clarification" } };
-function setup(category: string | null, codes: string[], intent = "family", kind = "options", terms = ["dispositivo"]) {
+function setup(category: string | null, codes: string[], intent = "family", kind = "options", terms = ["dispositivo"], galleryQuery = "") {
   const log: { input: { candidates?: { code: string; price: number | null }[]; history: unknown[] } }[] = [];
   const services = {
     identities: async () => inventory,
@@ -31,7 +31,7 @@ function setup(category: string | null, codes: string[], intent = "family", kind
       const data = JSON.parse(body.input);
       log.push({ input: data });
       const response = data.categories
-        ? { intent, confidence: .97, category: data.categories.findIndex((c: string[]) => c[1] === category), terms }
+        ? { intent, confidence: .97, category: data.categories.findIndex((c: string[]) => c[1] === category), terms, galleryQuery }
         : { kind, confidence: .95, picks: codes.map(code => data.candidates.findIndex((p: { code: string }) => p.code === code)) };
       return Response.json({ status: "completed", output_text: JSON.stringify(response) });
     },
@@ -102,4 +102,17 @@ test("a large catalog never sends more than 36 candidates and retains direct ide
   const matches = shortlist(rows, { intent: "model", category: "Audio", confidence: .9, terms: ["audio"] }, "ABC999");
   assert.ok(matches.length <= 36);
   assert.equal(matches[0]?.code, "ABC999");
+});
+
+test("a confirmed family alias can expand beyond the candidate limit but cannot discard an explicit constraint", async () => {
+  const { services } = setup("Localizadores", ["M10"], "family", "options", ["rastreador"], "rastreadores");
+  services.identities = async () => [...inventory, ...Array.from({ length: 39 }, (_, i) =>
+    item("R" + i, "Rastreador bluetooth", "Localizadores"))];
+  const all = await resolveCatalog("busco localizadores", base, defaults, [], services);
+  assert.ok(all?.facts.catalogGallery);
+  assert.equal(all.facts.products?.length, 40);
+  const specific = await resolveCatalog("busco localizadores M10", base, defaults, [], services);
+  assert.ok(!specific?.facts.catalogGallery);
+  const disabled = await resolveCatalog("busco localizadores", base, { ...defaults, allProductPhotos: false }, [], services);
+  assert.ok(!disabled?.facts.catalogGallery);
 });

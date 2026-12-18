@@ -49,12 +49,15 @@ export type StudioData = {
     accepted: number; pending: number; legacyCards: number;
   };
 };
+export const galleryVersion = 2;
 export type Evidence = {
   medium?: "image" | "audio";
   recognized?: boolean;
   comparison?: boolean;
   selected?: boolean;
   gallery?: boolean;
+  gallerySummary?: boolean;
+  galleryVersion?: number;
   photoPolicy?: boolean;
   focus?: {
     topic: "spec" | "price" | "stock" | "volume" | "shipping" | "hours" | "location";

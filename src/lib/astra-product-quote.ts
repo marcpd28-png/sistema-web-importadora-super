@@ -1,5 +1,6 @@
 import { words, type Evidence, type Policy } from "./astra-policy";
 import type { Context, Services } from "./astra-decision";
+import { gallerySummary } from "./astra-gallery-summary";
 import { focusedAnswer, questionFocus } from "./astra-question";
 import { getPublicProductName } from "./product-name";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "./shop-assistant-types";
@@ -69,6 +70,7 @@ export function comparisonDraft(facts: ShopAssistantReply, message: string, evid
 }
 
 export function quoteOptions(cards: ShopAssistantProductCard[], evidence: Evidence, policy: Policy) {
+  const summary = evidence.gallery && policy.matchPhoto && policy.allProductPhotos ? gallerySummary(cards, policy) : undefined;
   const specs = cards.map(card => [...new Set(details(card))]);
   const counts = new Map<string, number>();
   for (const spec of specs.flat()) counts.set(spec, (counts.get(spec) ?? 0) + 1);
@@ -88,7 +90,7 @@ export function quoteOptions(cards: ShopAssistantProductCard[], evidence: Eviden
     }
     const short = title.length > 70 ? title.slice(0, 67).trimEnd() + "…" : title;
     const heading = (i + 1) + ". " + short + suffix;
-    const caption = [heading, detail, card.unitPrice + " por unidad", i === cards.length - 1 && question].filter(Boolean).join("\n");
+    const caption = [heading, detail, card.unitPrice + " por unidad", !summary && i === cards.length - 1 && question].filter(Boolean).join("\n");
     return { id: card.id, name: card.name, code: card.code, price: card.unitPrice, stock: card.stockUnits,
       ...catalogImages(card, policy), caption };
   });
@@ -99,7 +101,7 @@ export function quoteOptions(cards: ShopAssistantProductCard[], evidence: Eviden
   }
   if (text.length > 590) text = "Tenemos " + products.length + " opciones disponibles. " +
     (policy.tone === "formal" ? "¿Qué modelo o color prefiere?" : "¿Qué modelo o color prefieres?");
-  return { status: 200 as const, text, evidence: { ...evidence, comparison: true, products } satisfies Evidence };
+  return { status: 200 as const, text: summary ?? text, evidence: { ...evidence, comparison: true, gallerySummary: !!summary, products } satisfies Evidence };
 }
 
 // Read only a complete, consecutive list from the adviser. Never infer a SKU

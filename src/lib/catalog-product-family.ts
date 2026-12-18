@@ -85,6 +85,12 @@ function primaryFamily(text: string, field: "query" | "name") {
   return best?.family;
 }
 
+// Let the inbox distinguish a device from a compatible accessory without
+// changing the wider collection returned by the storefront and PDF catalog.
+export function catalogFamilyKey(text: string, field: "query" | "name" = "query") {
+  return primaryFamily(normalize(text), field)?.key;
+}
+
 export function matchesCatalogProductFamily(product: ProductIdentity, query: string): boolean {
   const queryText = normalize(query);
   let requested = primaryFamily(queryText, "query");

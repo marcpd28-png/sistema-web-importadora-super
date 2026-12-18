@@ -416,7 +416,7 @@ export async function reviewFacts(input: Parameters<typeof answerShopAssistant>[
   if (service && ["shipping", "location"].includes(service.meta?.intent ?? "")) return service;
   if (input.allProductPhotos) {
     const { productGallery } = await import("./astra-gallery");
-    const gallery = await productGallery(input.message);
+    const gallery = await productGallery(input.message, undefined, undefined, input.recentMessages);
     if (gallery) return gallery;
   }
   const facts = await answerShopAssistant(input);

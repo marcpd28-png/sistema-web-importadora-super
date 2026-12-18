@@ -5,16 +5,20 @@ import type { Evidence } from "@/lib/astra-policy";
 import type { DraftTarget } from "@/lib/astra-review";
 import styles from "./AstraDraft.module.css";
 
-type Item = Evidence["products"][number];
+type Item = Evidence["products"][number] & { summary?: boolean };
 export type ModelList = { target: DraftTarget; revision?: number; products: Item[] };
 export type Photo = File | string;
 
 export function reviewItems(evidence?: Evidence, text?: string): Item[] | undefined {
   if (!evidence || !(evidence.comparison || (evidence.recognized && evidence.products[0]?.extraPhotos?.length))) return;
-  return evidence.products.flatMap(item => [
+  const items: Item[] = evidence.products.flatMap(item => [
     { ...item, caption: item.caption ?? text },
     ...(item.extraPhotos ?? []).map((photo, i) => ({ ...item, photo, caption: item.code + " · Vista " + (i + 2) })),
   ]);
+  if (evidence.gallerySummary && text) {
+    items.unshift({ summary: true, name: "Resumen", code: "Resumen", caption: text, price: "", photo: null });
+  }
+  return items;
 }
 
 export async function catalogAttachment(item: Item, channel: DraftTarget["channel"], signal: AbortSignal) {
@@ -38,17 +42,17 @@ export function ModelCards({ products, captions, edit, disabled, included, toggl
 }) {
   const [unavailable, setUnavailable] = useState<string[]>([]);
   return <ol className={styles.models} aria-label="Modelos del catálogo">
-    {products.map((p, i) => <li key={p.code + ":" + (p.photo ?? "")}>
+    {products.map((p, i) => <li className={p.summary ? styles.summary : undefined} key={p.summary ? "summary" : p.code + ":" + (p.photo ?? "")}>
       {toggle && included && <label className={styles.include}><input type="checkbox" checked={included[i]} disabled={disabled}
         onChange={() => toggle(i)} /> Incluir {p.code}</label>}
-      {p.photo && catalogPhotoCode(p.photo) === p.code && !unavailable.includes(p.photo)
+      {p.summary ? (!toggle && <strong>Respuesta sugerida</strong>) : p.photo && catalogPhotoCode(p.photo) === p.code && !unavailable.includes(p.photo)
         ? <a href={p.photo} target="_blank" rel="noopener noreferrer" title={"Ampliar foto de " + p.code}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img loading="lazy" src={p.photo} alt={"Foto de " + p.code} onError={() => setUnavailable(prev => [...prev, p.photo!])} />
         </a>
         : <small>{p.photo ? "Foto no disponible" : "Solo texto"}</small>}
-      {edit && captions ? <textarea aria-label={"Mensaje del modelo " + (i + 1)} value={captions[i]}
-        rows={5} maxLength={1000} disabled={disabled || included?.[i] === false} onChange={e => edit(i, e.target.value)} />
+      {edit && captions ? <textarea aria-label={p.summary ? "Resumen de la consulta" : "Mensaje de " + p.code + " · " + (i + 1)} value={captions[i]}
+        rows={p.summary ? 8 : 5} maxLength={1000} disabled={disabled || included?.[i] === false} onChange={e => edit(i, e.target.value)} />
         : <span>{p.caption}</span>}
     </li>)}
   </ol>;

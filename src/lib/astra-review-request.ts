@@ -1,3 +1,4 @@
+import { galleryVersion } from "./astra-policy";
 import { z } from "zod";
 import { getMessageCenterSession } from "@/lib/auth";
 import { requireSocialQueueAccess } from "@/lib/social-advisor-queue";
@@ -77,7 +78,7 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
     // Older text drafts lack the product id required to verify and attach a photo.
     const legacyProduct = !medium && !evidence?.medium && evidence?.products.length === 1 && !evidence.products[0].id;
     const legacyList = evidence && evidence.products.length > 1 && evidence.comparison === undefined;
-    const legacyPhotos = policy.config.allProductPhotos && policy.config.matchPhoto && !evidence?.photoPolicy &&
+    const legacyPhotos = policy.config.allProductPhotos && policy.config.matchPhoto && (!evidence?.photoPolicy || evidence.galleryVersion !== galleryVersion) &&
       !medium && !evidence?.medium && (!!evidence?.products.length || !!galleryQuery(latest.content));
     if (cached.policyRevision !== policy.revision || (cached.state === "ready" && (!evidence || needsAnalysis || legacyProduct || legacyList || legacyPhotos))) {
       await prisma.astraDraft.updateMany({

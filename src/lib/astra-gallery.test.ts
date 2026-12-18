@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { productGallery } from "./astra-gallery";
+import { galleryQuery, galleryRows, productGallery } from "./astra-gallery";
 import { prepareDraft } from "./astra-decision";
-import { channels, defaults } from "./astra-policy";
+import { channels, defaults, type Evidence } from "./astra-policy";
 import { catalogPhotoCode, catalogPhotoUrls } from "./telegram-product-image";
 import { mapAssistantProduct } from "./shop-assistant";
 import type { CatalogIdentity } from "./catalog-query";
@@ -79,4 +79,73 @@ test("multiple local photos remain tied to the same SKU, excluding URLs, generic
   for (const bad of [urls[0] + "?download", urls[0] + "/b.jpg", urls[0].replace("a.webp","%2e%2e%2fb.jpg"), "/api/catalogo/fotos/ff/a.webp"]) {
     assert.equal(catalogPhotoCode(bad), null);
   }
+});
+
+const fan = (code: string, name: string, unitPrice: number) =>
+  ({ ...item(code, name, "Ventiladores y climatización"), unitPrice });
+const fans = [
+  fan("V1", "Ventilador de mano blanco", 15),
+  fan("V2", "Ventilador para carro", 20),
+  fan("V3", "Ventilador de mesa", 59),
+  fan("V4", "Ventilador desktop fan", 29),
+  fan("V5", "Ventilador torre", 72),
+  fan("V6", "Ventilador industrial", 289),
+  fan("V7", "Ventilador para carro negro", 24),
+  fan("C1", "Soporte con ventilador para laptop", 5),
+  item("C2", "Cooler para laptop", "Bases refrigerantes"),
+  item("C3", "Cooler para celular", "Accesorios para celular"),
+  fan("C4", "Calefactor con ventilador", 9),
+  fan("C5", "Foco tipo ventilador", 9),
+  fan("C6", "Batería para ventilador", 9),
+  fan("C7", "Fan heater", 4),
+  { ...fan("C8", "Ventilador de torre", 1), stockUnits: 0 },
+  { ...fan("C9", "Ventilador de mano", 2), isVisible: false },
+];
+const live = async (rows: CatalogIdentity[]) => (await refresh(rows)).map((c, i) => ({
+  ...c, unitPriceValue: Number(rows[i].unitPrice), unitPrice: "S/ " + Number(rows[i].unitPrice).toFixed(2),
+  catalogPhotos: catalogPhotoUrls(c.code, { localImageUrl: "/uploads/products/a.jpg",
+    media: [{ type: "IMAGE", url: "/uploads/products/b.jpg" }] }),
+}));
+
+test("all sales channels draft a priced overview and every view without compatible accessories or inactive stock", async () => {
+  for (const channel of channels) {
+    const draft = await prepareDraft({ message: "Hola, ¿tiene ventiladores disponibles?", channel, recentMessages: [] }, {
+      findFacts: async ({ message }) => (await productGallery(message, async () => fans, live))!,
+      compose: async () => assert.fail("prices must come from the refreshed cards"),
+    }, { ...defaults, corrections: false, products: 1 });
+    assert.equal(draft.status, 200);
+    assert.ok(draft.evidence.gallerySummary);
+    assert.match(draft.text, /ventiladores desde S\/ 15\./);
+    assert.match(draft.text, /De escritorio desde S\/ 29/);
+    assert.match(draft.text, /Industriales desde S\/ 289/);
+    assert.deepEqual(draft.evidence.products.map(p => p.code), fans.slice(0, 7).map(p => p.code));
+    const items: Evidence["products"] = draft.evidence.products;
+    assert.equal(items.flatMap(p => [p.photo, ...(p.extraPhotos ?? [])]).length, 14);
+    assert.ok(items.every(p => !p.caption?.includes("¿")));
+  }
+});
+
+test("use and colour can narrow a previous request, or the buyer can change departments", async () => {
+  const run = async (message: string, history: string[] = ["¿Tienen ventiladores?"]) =>
+    (await productGallery(message, async () => [...fans, ...inventory], live,
+      history.map(text => ({ role: "user", text }))))?.products?.map(p => p.code);
+  assert.deepEqual(await run("para laptop"), ["C1", "C2"]);
+  assert.deepEqual(await run("para el carro"), ["V2", "V7"]);
+  assert.deepEqual(await run("el negro", ["ventiladores", "para carro"]), ["V7"]);
+  assert.deepEqual(await run("de escritorio"), ["V3", "V4"]);
+  assert.deepEqual(await run("para oficina"), ["V3", "V4", "V5"]);
+  assert.deepEqual(await run("para uso personal"), ["V1"]);
+  assert.deepEqual(await run("¿y teclados Logitech azules?"), ["K - AZUL"]);
+  assert.equal(await run("ventiladores de pie"), undefined);
+  assert.deepEqual(await run("JBL boombox 4 red"), ["O494-ROJO"]);
+});
+
+test("new departments come from the catalogue and an accessory never establishes device identity", async () => {
+  const records = [...Array.from({ length: 18 }, (_, i) => item("Q" + i, "Equipo Q" + i, "Climatizadores evaporativos")),
+    item("E1", "Cable para climatizador", "Cables"), item("E2", "Funda para climatizador", "Fundas")];
+  assert.equal(galleryRows(galleryQuery("¿Tienen climatizadores evaporativos?")!, records).length, 18);
+  assert.equal(galleryRows("climatizador", records.slice(18)).length, 0);
+  const result = await productGallery("¿Tienen ventiladores?", async () => fans.slice(7), live);
+  assert.equal(result?.products, undefined);
+  assert.equal(result?.meta?.intent, "product_clarification");
 });

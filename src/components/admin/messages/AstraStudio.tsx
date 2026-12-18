@@ -67,7 +67,7 @@ function Rules({ channel, p, update }: {
       <label className={s.check}><input type="checkbox" disabled={!p.matchPhoto} checked={p.matchPhoto && p.allProductPhotos}
         onChange={e => update({ allProductPhotos: e.target.checked })} />
         Incluir todas las fotos de los modelos y variantes disponibles</label>
-      <p>«Parlantes JBL» incluye la línea completa. «JBL Boombox 4» limita la selección a esa versión y sus variantes. Puedes revisar, editar y quitar mensajes antes de enviarlos.</p>
+      <p>Por categoría, Astra prepara un resumen de precios y las fotos disponibles. «Parlantes JBL» incluye la línea completa. «JBL Boombox 4» limita la selección a esa versión y sus variantes. Puedes revisar, editar y quitar mensajes antes de enviarlos.</p>
       <div className={s.pair}>
         <Count name={p.matchPhoto && p.allProductPhotos ? "Máx. de alternativas" : "Máx. de productos"} min={1} max={5} value={p.products} set={products => update({ products, photos: Math.min(p.photos, products) })} />
         <Count name="Fotos de referencia" min={0} max={Math.min(3, p.products)} value={p.photos} set={photos => update({ photos })} />
@@ -212,7 +212,7 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
           <p>Usa un ejemplo sin datos personales. La prueba puede consumir tokens. No guarda el chat ni envía mensajes.</p>
           <label>Mensaje de texto del cliente<textarea value={message} rows={3} maxLength={600} placeholder="¿Cuánto cuesta la mascota inteligente?"
             onChange={e => { clear(); setMessage(e.target.value); }} /></label>
-          <div className={s.examples}>{["Algo para no perder las llaves", "Cargar mi celular sin enchufe", "Robot mascota", "Eilik", "Parlantes JBL", "JBL bomboxs"].map(m =>
+          <div className={s.examples}>{["¿Tienen ventiladores?", "Algo para no perder las llaves", "Cargar mi celular sin enchufe", "Robot mascota", "Eilik", "Parlantes JBL", "JBL bomboxs"].map(m =>
             <button type="button" key={m} onClick={() => { clear(); setMessage(m); }}>{m}</button>)}</div>
           {p.history > 0 && <details><summary>Mensaje anterior del cliente <ChevronDown size={14} /></summary>
             <textarea aria-label="Mensaje anterior del cliente" rows={2} maxLength={600} value={previous}

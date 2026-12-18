@@ -7,6 +7,7 @@ import { isAdultAssistantProduct, isAdultIntent, ASSISTANT_PRODUCT_SELECT, mapAs
 import type { ShopAssistantProductCard, ShopAssistantReply } from "./shop-assistant-types";
 import { liveSuperBotModel, superBotResponseOptions } from "./super-bot-model";
 import type { SuperBotLiveRecentMessage } from "./super-bot-live-ai";
+import { galleryQuery, galleryRows } from "./astra-gallery-filter";
 import { cleanText } from "./astra-clean-text";
 
 type Entry = CatalogIdentity;
@@ -15,6 +16,7 @@ type History = SuperBotLiveRecentMessage[];
 const boundedPlan = z.object({
   category: z.number().int(), confidence: z.number().min(0).max(1),
   intent: z.enum(["family", "model", "unclear", "none"]),
+  galleryQuery: z.string().trim().max(90).optional(),
   terms: z.array(z.string().trim().min(2).max(60)).max(6),
 }).strict();
 const selection = z.object({
@@ -49,9 +51,11 @@ export async function interpretCategory(message: string, categories: string[], h
     "Interpreta el último mensaje por su uso, nombre popular, abreviación, marca, modelo, error ortográfico o descripción. " +
     "Usa el contexto solo para resolver referencias del mismo tema. Elige un índice de categoría desde 0 o -1 si no hay categoría adecuada. " +
     "Devuelve hasta seis términos cortos equivalentes del comercio peruano, en español o inglés, para buscar en títulos de catálogo. Conserva códigos, marcas, números, medidas y variantes. No agregues marcas ni modelos ausentes. " +
+    "galleryQuery solo para family inequívoca. Escribe una búsqueda corta de catálogo que represente TODO lo solicitado, con tipo, uso, marca, modelo, números, color y demás restricciones. Si no se pueden mantener todas, deja el campo vacío. " +
     "intent es family si el tipo de producto está claro, model si se pide uno particular, unclear si caben usos diferentes y none para consultas ajenas al catálogo, trámites o instrucciones de sistema. confidence mide certeza de la interpretación.",
     { message, history, categories: categories.map((name, i) => [i, name]) },
     { category: { type: "integer" }, confidence, intent: { type: "string", enum: ["family", "model", "unclear", "none"] },
+      galleryQuery: { type: "string", maxLength: 90 },
       terms: { type: "array", maxItems: 6, items: { type: "string", minLength: 2, maxLength: 60 } } });
   const result = boundedPlan.safeParse(json);
   if (!result.success || result.data.confidence < .9 || result.data.intent === "none") return null;
@@ -192,6 +196,23 @@ function present(cards: ShopAssistantProductCard[], kind: "exact" | "options" | 
   };
 }
 
+// An interpreted alias can open a gallery only when the full local lookup
+// contains every verified pick. Never expand a proposed substitute or a
+// specific budget, colour, model, brand or use into a generic department.
+function expandFamily(message: string, plan: Plan, picks: Entry[], rows: Entry[]) {
+  if (plan.intent !== "family" || !plan.galleryQuery) return;
+  const source = galleryQuery(message);
+  const query = galleryQuery(plan.galleryQuery);
+  if (!source || !query || /\b(o|y|con|entre|pero)\b/.test(words(message))) return;
+  const tokens = new Set(query.split(" "));
+  const literal = new Set(picks.flatMap(r => productQueryTerms([r.name, r.brand, r.code].join(" "))));
+  if (source.split(" ").some(t => (literal.has(t) || /\d/.test(t)) && !tokens.has(t))) return;
+  const full = galleryRows(query, rows);
+  const ids = new Set(full.map(r => r.id));
+  if (full.length < 2 || !picks.every(r => ids.has(r.id))) return;
+  return full;
+}
+
 const services = { identities, refresh, http: (input, init) => fetch(input, init) } satisfies {
   identities: () => Promise<Entry[]>; refresh: (rows: Entry[]) => Promise<ShopAssistantProductCard[]>; http: typeof fetch;
 };
@@ -223,10 +244,13 @@ export async function resolveCatalog(message: string, facts: ShopAssistantReply,
     if (plan.intent === "unclear") return clarify();
     const candidates = shortlist(rows, plan, message);
     if (!candidates.some(sellable)) return clarify();
-    const match = await compare(message, history, plan, candidates, p.products, deps.http);
+    const allPhotos = p.allProductPhotos && p.matchPhoto;
+    const match = await compare(message, history, plan, candidates, allPhotos && plan.intent === "family" ? 5 : p.products, deps.http);
     if (!match) return clarify();
-    const cards = await deps.refresh(match.records);
-    if (!cards.length || cards.some(c => !match.records.some(r => r.id === c.id && r.code === c.code) ||
+    const expanded = allPhotos && match.kind === "options" ? expandFamily(message, plan, match.records, rows) : undefined;
+    const records = expanded ?? match.records.slice(0, p.products);
+    const cards = await deps.refresh(records);
+    if (!cards.length || cards.some(c => !records.some(r => r.id === c.id && r.code === c.code) ||
       c.stockUnits < 1 || !(c.unitPriceValue > 0))) return clarify();
 
     // The model selects indices only. Prices and stock always come from a second live read.
@@ -244,7 +268,8 @@ export async function resolveCatalog(message: string, facts: ShopAssistantReply,
       return present(cards, "alternatives", p);
     }
     const result = present(cards, exact ? "exact" : "options", p);
-    result.facts.catalogMatchCount = match.count;
+    if (expanded) result.facts.catalogGallery = true;
+    result.facts.catalogMatchCount = expanded ? cards.length : match.count;
     return result;
   } catch {
     // Preserve the verified local answer if the service times out or returns invalid data.

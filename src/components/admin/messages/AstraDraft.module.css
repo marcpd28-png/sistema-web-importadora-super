@@ -74,6 +74,8 @@ button.withPhoto { color: white; background: var(--primary); padding: 6px 10px; 
 .models li:first-child:nth-last-child(2), .models li:first-child:nth-last-child(2) + li {
   flex-basis: calc(50% - 4px); box-sizing: border-box;
 }
+.models li.summary { flex-basis: min(90%, 310px); }
+.models .summary strong { display: block; margin-bottom: 6px; color: var(--primary); }
 .models .include { display: flex; align-items: center; gap: 5px; min-height: 24px; cursor: pointer; }
 .models .include input { width: 15px; height: 15px; accent-color: var(--primary); }
 .models li:has(.include input:not(:checked)) { opacity: .65; }
