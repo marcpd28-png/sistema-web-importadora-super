@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, MessageCircle, Minus, Package, Plus, Search, ShoppingBag, ShoppingCart, X } from "lucide-react";
 import { currentCartProducts } from "./current-cart-products";
+import { ProductPhoto } from "./product-photo";
 import { catalogKey, catalogLine, groupWebProducts, type WebProduct } from "@/lib/web-catalog";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import styles from "./assistant-catalog.module.css";
@@ -31,7 +32,6 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
   const [limit, setLimit] = useState(pageSize);
   const [amounts, setAmounts] = useState<Record<string, number>>({});
   const [review, setReview] = useState(false);
-  const [photo, setPhoto] = useState<WebProduct>();
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const cart = useCartStore(state => state.items);
@@ -44,8 +44,8 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
   const hits = (category ? groups.find(g => g.name === category)?.items || [] : products)
     .filter(p => matches(p.name + " " + p.code + " " + p.category));
   const visible = review ? selected : hits;
-  const showCategories = !photo && !category && !review;
-  const showProducts = !photo && (review || category || terms.length > 0);
+  const showCategories = !category && !review;
+  const showProducts = review || category || terms.length > 0;
   const lines = selected.map(p => catalogLine(p, cart, amounts[p.id]));
   const count = lines.reduce((sum, l) => sum + l.quantity, 0);
   const total = lines.reduce((sum, l) => sum + l.subtotal, 0);
@@ -81,13 +81,12 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
 
   function exit() {
     if (saving) return;
-    setQuery(""); setCategory(""); setPhoto(undefined); setReview(false); setLimit(pageSize);
+    setQuery(""); setCategory(""); setReview(false); setLimit(pageSize);
     close();
   }
 
   function back() {
     if (saving) return;
-    if (photo) { setPhoto(undefined); return; }
     if (review) { setReview(false); return; }
     if (!category && !query) return exit();
     setCategory(""); setQuery(""); setLimit(pageSize);
@@ -137,7 +136,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
     } finally { setSaving(false); }
   }
 
-  const title = photo ? "Vista del producto" : review ? "Tu selección" : category || "Catálogo";
+  const title = review ? "Tu selección" : category || "Catálogo";
   return (
     <dialog ref={dialog} className={styles.catalog} aria-label="Catálogo de la tienda"
       onCancel={event => { event.preventDefault(); back(); }}
@@ -145,25 +144,20 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
       {open && <div className={styles.frame}>
         <header className={styles.header}>
           <button type="button" onClick={back} disabled={saving} aria-label="Volver"><ArrowLeft /></button>
-          <div><h2>{title}</h2><small>{photo ? photo.code : review ? "Confirma las cantidades" :
+          <div><h2>{title}</h2><small>{review ? "Confirma las cantidades" :
             category ? hits.length + " productos" : groups.length + " categorías · " + products.length + " productos"}</small></div>
           <button type="button" onClick={exit} aria-label="Cerrar catálogo" disabled={saving}><X /></button>
         </header>
         {newReply && <button className={styles.alert} type="button" onClick={exit}>
           <MessageCircle size={17} /> Ver respuesta del asesor <ChevronRight size={16} />
         </button>}
-        {!review && !photo && <div className={styles.search}>
+        {!review && <div className={styles.search}>
           <Search size={20} />
           <input type="search" aria-label="Buscar en el catálogo" value={query} placeholder={category ? "Nombre o código" : "Categoría, producto o código"}
             onChange={e => { setQuery(e.target.value); setLimit(pageSize); }} />
         </div>}
         {notice && <p role="alert" className={styles.notice}>{notice}</p>}
-        {photo && <div className={styles.zoom}>
-          <div><Photo key={photo.id} product={photo} /></div>
-          <h3>{photo.name}</h3>
-          <button type="button" onClick={back}>Volver a la selección</button>
-        </div>}
-        <div ref={body} className={styles.body} hidden={Boolean(photo)}>
+        <div ref={body} className={styles.body}>
           {loadError ? <div className={styles.empty}>No hay productos disponibles ahora.
             <button type="button" onClick={() => { setLoadError(false); setRequest(v => v + 1); }}>Volver a cargar</button></div>
             : !products.length ? <p className={styles.empty} role="status">Cargando catálogo…</p> : <>
@@ -191,7 +185,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
               {(review ? visible : visible.slice(0, limit)).map(p => {
                 const line = catalogLine(p, cart, amounts[p.id] || 0);
                 return <article className={styles.item} key={p.id} data-selected={line.quantity > 0}>
-                  <button type="button" className={styles.thumb} aria-label={"Ampliar " + p.name} onClick={() => setPhoto(p)}><Photo product={p} /></button>
+                  <ProductPhoto variant="thumb" src={p.image} title={p.name} code={p.code} />
                   <div className={styles.info}>
                     <small>{p.code}{line.units > 0 && " · " + line.units + " en el carrito"}</small>
                     <h4>{p.name}</h4>
@@ -218,7 +212,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
             </>}
           </>}
         </div>
-        {!photo && !!selected.length && <footer className={styles.footer}>
+        {!!selected.length && <footer className={styles.footer}>
           <div aria-live="polite"><span>{count} {count === 1 ? "unidad" : "unidades"}</span><strong>{money(total)}</strong></div>
           <button type="button" disabled={saving} onClick={() => review ? void confirm() : setReview(true)}>
             {review ? <ShoppingCart size={18} /> : <ShoppingBag size={18} />}

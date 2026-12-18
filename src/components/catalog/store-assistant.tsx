@@ -1,6 +1,7 @@
 "use client";
 import { useWebChat } from "./use-web-chat";
 import { CatalogPhotoReply } from "./CatalogPhotoReply";
+import type { PhotoDetails } from "./product-photo";
 import { CustomerIncomingCall } from "@/components/web-call";
 import { trackStoreEvent } from "@/lib/store-analytics-client";
 
@@ -20,8 +21,10 @@ type Message = ShopAssistantReply & { agent?: boolean; createdAt?: string; id: s
 const newId = () => crypto.randomUUID();
 const safeHref = (href: string) => /^(https?:\/\/|\/(?!\/))/.test(href) ? href : null;
 
-export function MessageText({ text, photo, children }: { text: string; photo?: string; children?: ReactNode }) {
-  if (photo) return <CatalogPhotoReply photo={photo} text={text}>{children}</CatalogPhotoReply>;
+export function MessageText({ text, photo, children, onPreview }: {
+  text: string; photo?: string; children?: ReactNode; onPreview?: (details: PhotoDetails) => void;
+}) {
+  if (photo) return <CatalogPhotoReply photo={photo} text={text} onPreview={onPreview}>{children}</CatalogPhotoReply>;
   return <p>{text.split(/(https?:\/\/[^\s<>]+)/g).map((part, i) => /^https?:\/\//.test(part)
     ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part)}{children}</p>;
 }

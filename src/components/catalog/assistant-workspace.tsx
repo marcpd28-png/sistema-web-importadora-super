@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
+import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
-  EllipsisVertical, Headset, Maximize2, Minus, Package, Plus, RotateCcw, SendHorizontal,
+  EllipsisVertical, Headset, Minus, Package, Plus, RotateCcw, SendHorizontal,
   ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
@@ -34,7 +34,7 @@ type ChatMessage = ShopAssistantReply & {
   status?: "pending" | "failed";
 };
 type AssistantWorkspaceProps = { businessName: string; currencySymbol: string };
-type Overlay = "catalog" | "order" | "menu" | "prompts" | "contact" | "alerts" | ShopAssistantProductCard;
+type Overlay = "catalog" | "order" | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
 const promptIcons = [BookOpen, Truck, Headset];
 const messageTime = new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -64,7 +64,7 @@ function money(value: number, symbol: string) {
 
 function Modal({ title, variant, close, children }: {
   title: string;
-  variant: "sheet" | "preview" | "menu";
+  variant: "sheet" | "menu";
   close: () => void;
   children: ReactNode;
 }) {
@@ -87,7 +87,7 @@ function Modal({ title, variant, close, children }: {
             onTouchEnd={event => { if (event.changedTouches[0].clientY - startY.current > 42) close(); }} />
         )}
         {variant !== "menu" && (
-          <button type="button" className={styles.close} onClick={close} aria-label={variant === "preview" ? "Cerrar imagen" : "Cerrar"}>
+          <button type="button" className={styles.close} onClick={close} aria-label="Cerrar">
             <X size={22} />
           </button>
         )}
@@ -97,10 +97,11 @@ function Modal({ title, variant, close, children }: {
   );
 }
 
-function ProductCarousel({ products, currencySymbol, onPreview }: {
+function ProductCarousel({ products, currencySymbol, onPreview, latest }: {
   products: ShopAssistantProductCard[];
   currencySymbol: string;
-  onPreview: (product: ShopAssistantProductCard) => void;
+  onPreview: (photo: PhotoDetails) => void;
+  latest: boolean;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
@@ -135,19 +136,14 @@ function ProductCarousel({ products, currencySymbol, onPreview }: {
   }
 
   return (
-    <section className={styles.carousel} aria-label="Productos disponibles" aria-roledescription="carrusel">
+    <section className={styles.carousel} aria-label="Productos disponibles" aria-roledescription="carrusel"
+      data-latest-photo={latest || undefined}>
       <div className={styles.track} ref={track}>
         {products.map((product) => {
           const name = getPublicProductName(product.name);
           return (
             <article key={product.id} className={styles.card}>
-              <button type="button" className={styles.photo} disabled={!product.imageUrl}
-                onClick={() => onPreview(product)} aria-label={`Ampliar imagen de ${name}`}>
-                {product.imageUrl ? <>
-                  <Image unoptimized fill src={product.imageUrl} alt={product.imageAlt || name} />
-                  <Maximize2 size={17} />
-                </> : <Package size={42} />}
-              </button>
+              <ProductPhoto variant="card" src={product.imageUrl} title={name} code={product.code} onPreview={onPreview} />
               <ProductActions product={product} carousel>
                 {quantity => {
                   const wholesale = product.wholesalePriceValue !== null && product.wholesalePriceValue > 0
@@ -183,16 +179,19 @@ function ProductCarousel({ products, currencySymbol, onPreview }: {
   );
 }
 
-function Bubble({ message, sessionId }: { message: ChatMessage; sessionId?: string | null }) {
+function Bubble({ message, sessionId, onPreview, latest }: {
+  message: ChatMessage; sessionId?: string | null; onPreview?: (photo: PhotoDetails) => void; latest?: boolean;
+}) {
   const outgoing = message.role === "user";
   return (
-    <article className={outgoing ? styles.outgoing : styles.incoming} aria-label={outgoing ? "Tú" : message.agent ? "Asesor" : "Super Bot"}>
+    <article className={outgoing ? styles.outgoing : styles.incoming} aria-label={outgoing ? "Tú" : message.agent ? "Asesor" : "Super Bot"}
+      data-latest-photo={latest && message.agent && message.catalogPhoto ? true : undefined}>
       {message.agent && <strong className={styles.agent}>Asesor</strong>}
       {message.webOrder ? <WebOrderReceipt order={message.webOrder} /> : null}
       {message.voiceId && sessionId && <SentVoice sessionId={sessionId} voiceId={message.voiceId} />}
       {message.webOrder || message.voiceId ? <div className={styles.received}>
         <CheckCheck size={16} aria-label="Recibido por la tienda" /> {message.voiceId ? "Nota de voz enviada" : "Pedido enviado"} · {messageTime.format(new Date(message.createdAt))}
-      </div> : <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined}>
+      </div> : <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined} onPreview={onPreview}>
         <span className={styles.stamp}>
           <time dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time>
           {outgoing && (message.status === "pending" ? <Clock3 size={13} aria-label="Enviando" />
@@ -268,6 +267,15 @@ function Composer({ busy, send, showPrompts, sendVoice, covered }: {
   );
 }
 
+// On short screens, scrolling all the way to the cart controls hides the top of the poster.
+function latestPosition(body: HTMLElement) {
+  const bottom = body.scrollHeight - body.clientHeight;
+  const photo = body.querySelector("[data-latest-photo]");
+  if (!photo) return bottom;
+  const top = body.scrollTop + photo.getBoundingClientRect().top - body.getBoundingClientRect().top;
+  return Math.max(0, Math.min(bottom, top - 5));
+}
+
 export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -328,7 +336,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
 
   useEffect(() => {
     const body = chatBody.current!;
-    body.scrollTop = body.scrollHeight;
+    body.scrollTop = latestPosition(body);
   }, [timeline, loading]);
 
   useEffect(() => {
@@ -338,10 +346,10 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
     const body = chatBody.current!;
     let atBottom = true;
     function rememberPosition() {
-      atBottom = body.scrollHeight - body.clientHeight - body.scrollTop < 48;
+      atBottom = body.scrollHeight - body.clientHeight - body.scrollTop < 48 || Math.abs(latestPosition(body) - body.scrollTop) < 2;
     }
     const observer = new ResizeObserver(() => {
-      if (atBottom) body.scrollTop = body.scrollHeight;
+      if (atBottom) body.scrollTop = latestPosition(body);
     });
     observer.observe(body);
     body.addEventListener("scroll", rememberPosition);
@@ -668,7 +676,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
             <Fragment key={message.id}>
               {new Date(message.createdAt).toDateString() !== new Date(timeline[i - 1]?.createdAt || startedAt).toDateString()
                 && <div className={styles.day}>{dayLabel(new Date(message.createdAt))}</div>}
-              <Bubble message={message} sessionId={sessionId} />
+              <Bubble message={message} sessionId={sessionId} onPreview={setOverlay} latest={i === timeline.length - 1} />
               {message.meta?.intent === "web-contact" && i === timeline.length - 1 && !label && promptButtons}
               {message.role === "assistant" && message.quickActions?.some(action => action.href.startsWith("https://")) && (
                 <div className={styles.prompts}>
@@ -683,7 +691,8 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
                 </div>
               )}
               {message.role === "assistant" && message.products?.length ? (
-                <ProductCarousel products={message.products} currencySymbol={currencySymbol} onPreview={setOverlay} />
+                <ProductCarousel products={message.products} currencySymbol={currencySymbol} onPreview={setOverlay}
+                  latest={i === timeline.length - 1} />
               ) : null}
               {"webOrder" in message && message.webOrder && !hasContact && i === timeline.length - 1 && contactButton}
               {(message.meta?.intent === "web-advisor" || message.meta?.intent === "human-assistance") && !hasContact && contactButton}
@@ -743,14 +752,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
         <h2>Consultas rápidas</h2>
         {promptButtons}
       </Modal>}
-      {overlay && typeof overlay === "object" && overlay.imageUrl && (
-        <Modal title={`Imagen de ${overlay.name}`} variant="preview" close={closeOverlay}>
-          <div className={styles.zoom}>
-            <Image unoptimized fill src={overlay.imageUrl} alt={overlay.imageAlt || overlay.name} />
-          </div>
-          <strong>{getPublicProductName(overlay.name)}</strong>
-        </Modal>
-      )}
+      {overlay && typeof overlay === "object" && <PhotoViewer photo={overlay} close={closeOverlay} />}
     </main>
   );
 }

@@ -8,13 +8,14 @@
   overflow-wrap: anywhere;
 }
 .preview { flex: 1 1 250px; font-size: 13px; line-height: 1.35; }
-.reply { gap: 8px; }
-.preview a, .reply a { max-width: 100%; line-height: 0; }
-.preview img, .reply img {
+.reply { gap: 6px; width: min(78vw, 376px); max-width: 100%; grid-template-columns: minmax(0, 1fr); }
+.reply > span::after { content: ""; display: inline-block; width: 2.4rem; }
+.preview a { max-width: 100%; line-height: 0; }
+.preview img {
   object-fit: contain;
-  max-width: 100%;
+  width: auto;
+  max-width: min(100%, 200px);
+  height: clamp(84px, 17dvh, 148px);
   background: white;
   border-radius: 9px;
 }
-.preview img { width: auto; max-width: 200px; height: clamp(84px, 17dvh, 148px); }
-.reply img { height: auto; max-height: 260px; }

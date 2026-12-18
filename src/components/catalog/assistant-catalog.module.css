@@ -67,21 +67,19 @@
   min-width: 0;
 }
 .category strong { font-size: .93rem; font-weight: 600; line-height: 1.24; overflow-wrap: anywhere; }
-.cover, .thumb, .zoom > div { display: grid; place-items: center; position: relative; overflow: hidden; color: var(--teal); }
-.cover { height: 96px; margin-bottom: 4px; }
+.cover { display: grid; place-items: center; position: relative; overflow: hidden; color: var(--teal); height: 96px; margin-bottom: 4px; }
 .catalog img { object-fit: contain; }
 .badge { position: absolute; top: 7px; right: 7px; display: flex; align-items: center; gap: 3px; color: white; background: var(--teal); border-radius: 16px; padding: 4px 8px; font-size: .78rem; }
 .caption { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: .8rem; margin-top: auto; }
 .caption svg { color: var(--teal); }
 .item { margin-bottom: 10px; padding: 12px; display: grid; align-items: start; grid-template-columns: 30% minmax(0, 1fr); gap: 12px; }
 .item[data-selected="true"] { border-color: var(--teal); }
-.catalog .thumb { width: 100%; aspect-ratio: 1; border-radius: 10px; padding: 0; }
 .info { display: flex; align-items: flex-start; flex-direction: column; gap: 4px; }
 .info small, .footer span { font-size: .78rem; color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
 .info h4 { overflow-wrap: anywhere; max-width: 100%; font-size: .91rem; font-weight: 600; line-height: 1.25; margin: 0 0 3px; }
 .info b { font-size: 1.03rem; }
 .tier { color: var(--action); font-weight: 500; font-size: .82rem; }
-.catalog .choose, .catalog .more, .catalog .zoom button { color: var(--action); font-weight: 600; font-size: .9rem; border-radius: 24px; }
+.catalog .choose, .catalog .more { color: var(--action); font-weight: 600; font-size: .9rem; border-radius: 24px; }
 .catalog .choose { background: #e1f6ee; padding: 0 16px; margin-top: 5px; }
 .catalog .more { width: 100%; margin: 0 0 9px; }
 .row { width: 100%; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px; margin-top: 4px; color: var(--action); font-size: .86rem; }
@@ -103,9 +101,6 @@
 .empty { display: grid; place-items: center; text-align: center; margin: 42px 12px; gap: 14px; color: var(--muted); }
 .notice, .alert { margin: 0; background: #fff3ce; padding: 10px 16px; font-size: .9rem; color: #795113; }
 .catalog .alert { background: #ddf8e7; color: var(--action); }
-.zoom { padding: 18px; flex: 1; min-height: 0; display: flex; flex-direction: column; text-align: center; background: white; }
-.zoom div { flex: 1; }
-.zoom h3 { font-size: 1.04rem; margin: 16px 0; }
 @media (max-width: 680px) {
   .catalog { inset: var(--visible-top, 0px) 0 auto; margin: 0; border-radius: 0; height: var(--visible-height, 100dvh); }
 }

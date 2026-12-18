@@ -183,7 +183,7 @@
   position: relative;
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: min(78%, 294px);
+  grid-auto-columns: min(84%, 316px);
   gap: 9px;
   margin-inline: calc(0px - var(--gutter));
   padding: 0 var(--gutter) 3px;
@@ -203,28 +203,6 @@
   overflow: hidden;
   border-radius: 12px;
   scroll-snap-align: start;
-}
-.card .photo {
-  position: relative;
-  margin: 5px;
-  height: clamp(146px, 22dvh, 204px);
-  border-radius: 9px;
-  color: var(--muted);
-  background: #f6f7f7;
-  cursor: zoom-in;
-}
-.photo img, .zoom img { object-fit: contain; }
-.photo img { padding: 5px; border-radius: inherit; mix-blend-mode: multiply; }
-.photo img + svg {
-  position: absolute;
-  right: 7px;
-  top: 7px;
-  width: 30px;
-  height: 30px;
-  padding: 6px;
-  border-radius: 50%;
-  background: #ffffffed;
-  box-shadow: 0 1px 4px #0001;
 }
 .productInfo { flex: 1; padding: 4px 13px 10px; }
 .productInfo h2 {
@@ -415,11 +393,6 @@
 .menu > div { padding: 6px 0; }
 .menu :is(button, a) { display: flex; justify-content: start; gap: 15px; align-items: center; width: 100%; padding: 14px 22px; }
 .menu svg, .order h2 svg { color: var(--action); }
-.preview { width: min(680px, 94%); text-align: center; }
-.preview::backdrop { background: #0b141ada; }
-.preview > div { padding: 12px; }
-.zoom { position: relative; height: min(64dvh, 590px); margin-bottom: 14px; }
-.preview strong { display: block; overflow-wrap: anywhere; }
 
 .order { overflow-wrap: anywhere; }
 .order small { display: block; color: var(--muted); font-size: .85rem; }
@@ -469,7 +442,6 @@
   .composer { padding-block: 3px max(4px, env(safe-area-inset-bottom)); }
   .track { grid-auto-columns: min(90%, 426px); }
   .card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(258px, 62%); }
-  .card .photo { grid-row: span 2; height: auto; }
   .productInfo { padding-top: 9px; }
 }
 @media (min-width: 851px) {
