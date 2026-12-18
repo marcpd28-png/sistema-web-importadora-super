@@ -100,6 +100,7 @@ export async function PATCH(request: NextRequest, context: Context) {
   if (!sameOrigin(request)) return NextResponse.json({ error: "Origen no autorizado." }, { status: 403 });
   try {
     const channel = parseSocialChannel((await context.params).channel);
+    if (channel === "messenger") return NextResponse.json({ error: "Messenger requiere revisión humana." }, { status: 409 });
     const parsed = enableBotSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: "Solicitud de reactivación no válida." }, { status: 400 });
     await enableSocialBot(channel, parsed.data.conversationId, parsed.data.requestId);

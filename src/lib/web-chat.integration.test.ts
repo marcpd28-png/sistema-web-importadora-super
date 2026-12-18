@@ -13,7 +13,7 @@ import {
 const db = new URL(process.env.DATABASE_URL || "http://invalid");
 const local = process.env.WEB_CHAT_TEST === "1" && ["localhost", "127.0.0.1"].includes(db.hostname);
 
-test("web handoff gates stale answers, agent ownership, retries, transfer and resumption", { skip: !local }, async t => {
+test("web never auto-replies, including after agent transfer and release", { skip: !local }, async t => {
   const { createShopAssistantLog } = await import("./shop-assistant-log");
   const sessionId = randomUUID();
   const { conversationId: id, externalId } = webIdentity(sessionId, "");
@@ -31,9 +31,8 @@ test("web handoff gates stale answers, agent ownership, retries, transfer and re
     id: uid, role: "ASESOR", name: "Test", email: uid + "@example.invalid", passwordHash: "disabled",
   } });
   const [a, b] = users;
-  await createShopAssistantLog({ sessionId, userMessage: "Hola", finalReply: "Hola" });
-  assert.equal(await isAdvisorConversationAccessible(id, a), false);
-  await assert.rejects(claimConversation(id, a));
+  assert.equal((await createShopAssistantLog({ sessionId, userMessage: "Hola", finalReply: "Hola" })).answered, false);
+  assert.equal(await isAdvisorConversationAccessible(id, a), true);
   const inFlight = { sessionId, userMessage: "¿Cuánto cuestan tres?", finalReply: "respuesta desactualizada" };
   await createShopAssistantLog({ sessionId, userMessage: "Asesor", finalReply: "En cola", intent: "web-advisor" });
   assert.equal(webMode(await webChatState(sessionId)), "waiting");
@@ -60,8 +59,9 @@ test("web handoff gates stale answers, agent ownership, retries, transfer and re
   await assert.rejects(send(owner));
   await send(other);
   await releaseWebChat(id, other);
-  assert.equal(webMode(await webChatState(sessionId)), "bot");
+  assert.equal(webMode(await webChatState(sessionId)), "waiting");
   await assert.rejects(send(other));
-  assert.equal((await createShopAssistantLog({ sessionId, userMessage: "Hola", finalReply: "De vuelta" })).answered, true);
+  assert.equal((await createShopAssistantLog({ sessionId, userMessage: "Hola", finalReply: "De vuelta" })).answered, false);
+  assert.equal(await isAdvisorConversationAccessible(id, a), true);
   assert.ok(changes >= 6);
 });

@@ -3,10 +3,11 @@ import type { KeyboardEvent, ChangeEvent, ClipboardEvent } from "react";
 import { Paperclip, Send, Loader2, X } from "lucide-react";
 import type { MessageReply } from "@/lib/message-reply";
 import { AudioRecorder } from "./AudioRecorder";
-import { WhatsAppDraft } from "./WhatsAppDraft";
+import { AstraDraft } from "./AstraDraft";
+import type { DraftTarget } from "@/lib/astra-review";
 
 interface Props {
-  whatsappDraft?: { conversationId: string; messageId: string };
+  astraDraft?: DraftTarget;
   initialDraft?: string;
   onDraftChange?: (text: string) => void;
   initialAttachment?: File | null;
@@ -29,7 +30,7 @@ interface Props {
   releaseDraftOnSend?: boolean;
 }
 
-export function MessageInput({ whatsappDraft, initialDraft = "", onDraftChange, initialAttachment = null, onAttachmentChange, onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
+export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, initialAttachment = null, onAttachmentChange, onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const draftActivityRef = useRef(onDraftActivity);
   useEffect(() => { if (replyTo) textareaRef.current?.focus(); }, [replyTo]);
@@ -193,9 +194,9 @@ export function MessageInput({ whatsappDraft, initialDraft = "", onDraftChange, 
 
   return (
     <div className="chat-input-container">
-      {whatsappDraft && !message && !attachment && !disabled && !isUploading && !isRecording
-        && (!replyTo || replyTo.id === whatsappDraft.messageId) && (
-        <WhatsAppDraft key={whatsappDraft.messageId} {...whatsappDraft} onUse={text => {
+      {astraDraft && !message && !attachment && !disabled && !isUploading && !isRecording
+        && (!replyTo || replyTo.id === astraDraft.messageId) && (
+        <AstraDraft key={astraDraft.messageId} {...astraDraft} onUse={text => {
           setMessage(text);
           onDraftChange?.(text);
           textareaRef.current?.focus();

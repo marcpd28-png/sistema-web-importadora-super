@@ -637,7 +637,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
             <span className={styles.avatar} />
             <span className={styles.identity}>
               <strong>{businessName}</strong>
-              <span role="status">{label || (loading ? "escribiendo…" : chatCode ? "Chat " + chatCode : "Asistente virtual")}</span>
+              <span role="status">{label || (loading ? "Enviando…" : chatCode ? "Chat " + chatCode : "Atención de la tienda")}</span>
             </span>
           </button>
           <CustomerCalls key={sessionId} name={businessName} session={sessionId || ""} disabled={busy}
@@ -656,7 +656,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
           {startedAt && <>
             <div className={styles.day}>{dayLabel(new Date(startedAt))}</div>
             <Bubble message={{ id: "welcome", role: "assistant", createdAt: startedAt,
-              text: "¡Hola! 👋 Soy Super Bot, tu asistente de compras. ¿Qué estás buscando hoy?" }} />
+              text: "¡Hola! 👋 Cuéntanos qué estás buscando y un asesor te responderá por aquí." }} />
             {!messages.length && <>{promptButtons}{contactButton}</>}
           </>}
           {timeline.map((message, i) => (
@@ -689,7 +689,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
               <Bell size={17} /> Activar avisos de llamadas
             </button>
           )}
-          {busy && !sendingVoice && !sendingOrder && !label && <div className={styles.thinking} role="status" aria-label={loading ? "Consultando catálogo" : "Cargando conversación"}><i /><i /><i /></div>}
+          {busy && !sendingVoice && !sendingOrder && !label && <div className={styles.thinking} role="status" aria-label={loading ? "Enviando mensaje" : "Cargando conversación"}><i /><i /><i /></div>}
         </div>
 
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>

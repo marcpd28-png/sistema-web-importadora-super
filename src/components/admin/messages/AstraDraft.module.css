@@ -1,0 +1,53 @@
+.draft {
+  flex: 0 0 auto;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 10px 7px 12px;
+  margin-bottom: 6px;
+  border: 1px solid var(--border-color);
+  border-inline-start: 3px solid var(--primary);
+  border-radius: 10px;
+  background: var(--bg-alt);
+  font-size: 13px;
+  line-height: 1.42;
+  text-align: left;
+}
+.top, .body, .draft button { display: flex; align-items: center; gap: 7px; }
+.top { color: var(--primary); }
+.top strong { font-size: 12px; font-weight: 650; }
+.top span, .body small { color: var(--text-muted); font-size: 12px; }
+.body { justify-content: space-between; flex-wrap: wrap; }
+.body p {
+  flex: 1 1 220px;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: min(16dvh, 104px);
+  overflow: auto;
+}
+.draft button {
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  min-height: 30px;
+  border-radius: 7px;
+}
+button.close { margin-inline-start: auto; color: var(--text-muted); min-width: 30px; }
+button.use {
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 650;
+  border: 1px solid var(--border-color);
+  background: var(--surface-bg);
+  padding: 6px 10px;
+}
+.draft button:hover { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+@media (max-width: 600px) {
+  .draft { padding: 4px 8px 6px; }
+  .body { gap: 4px; }
+  .body p { flex-basis: 100%; max-height: 80px; }
+  button.use { margin-inline-start: auto; min-height: 34px; }
+}

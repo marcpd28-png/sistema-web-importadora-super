@@ -22,13 +22,9 @@ export async function POST(request: Request) {
   // Contact fields belong only in the private contact record. This event is
   // safe to replay in the browser and is excluded from model context.
   const userMessage = "Compartí mis datos de contacto.";
-  const text = "¡Gracias! El equipo puede encontrar esta conversación con el código " + code + ".";
   try {
-    const saved = await createShopAssistantLog({
-      sessionId, userMessage, finalReply: text, intent: "web-contact",
-      replyPayload: { text, meta: { intent: "web-contact" } },
-    }, contact);
-    return Response.json({ chatCode: code, userMessage, text: saved.answered ? text : "", createdAt: saved.createdAt }, { headers });
+    const saved = await createShopAssistantLog({ sessionId, userMessage }, contact);
+    return Response.json({ chatCode: code, userMessage, text: "", createdAt: saved.createdAt }, { headers });
   } catch {
     return Response.json({ error: "No pudimos guardar tus datos. Inténtalo de nuevo." }, { status: 503, headers });
   }

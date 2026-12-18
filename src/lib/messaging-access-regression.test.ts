@@ -24,13 +24,15 @@ test("los controles sensibles de mensajería continúan bajo el guard de adminis
   }
 });
 
-test("la reactivación de Messenger es manual y conserva los controles de acceso", () => {
+test("Messenger bloquea la reactivación y conserva los controles de acceso", () => {
   const handler = readFileSync(new URL("../app/api/admin/social/[channel]/route.ts", import.meta.url), "utf8");
   const patchHandler = handler.slice(handler.indexOf("export async function PATCH"));
   const inbox = readFileSync(new URL("../components/admin/messages/SocialInbox.tsx", import.meta.url), "utf8");
 
   assert.match(patchHandler, /getMessagingOwnerSession/);
   assert.match(patchHandler, /sameOrigin\(request\)/);
+  assert.match(patchHandler, /if \(channel === "messenger"\) return .*409/);
+  assert.match(inbox, /channel !== "messenger" && !selected.botEnabled/);
   assert.match(patchHandler, /enableSocialBot/);
   assert.match(inbox, /method: "PATCH"/);
   assert.match(inbox, /Reactivar Super Bot/);

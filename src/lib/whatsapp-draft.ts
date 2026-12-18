@@ -4,8 +4,11 @@ import { answerShopAssistant } from "./shop-assistant";
 import { composeLiveSuperBotReply, isSuperBotLiveAiEnabled } from "./super-bot-live-ai";
 import { getSuperBotAutomationState } from "./super-bot-automation";
 
-type Turn = Pick<ChatMessage, "id" | "direction" | "senderType" | "messageType" | "content" | "status" | "createdAt">;
-type Target = { conversationId: string; messageId: string; advisorId?: string };
+export type Turn = Pick<ChatMessage, "id" | "direction" | "senderType" | "messageType" | "content" | "status" | "createdAt"> & {
+  productContextCode?: string;
+  contextCategorySlug?: string;
+};
+type Target = { channel?: "WHATSAPP" | "WEB" | "MESSENGER"; conversationId: string; messageId: string; advisorId?: string };
 
 async function readThread({ conversationId, advisorId }: Target): Promise<Turn[] | null> {
   const chat = await prisma.conversation.findFirst({
@@ -34,7 +37,7 @@ function eligible(turn: Turn | undefined, messageId: string) {
     && Date.now() - turn.createdAt.getTime() < 86_400_000;
 }
 
-const services = {
+export const draftServices = {
   readThread,
   enabled: async () => isSuperBotLiveAiEnabled() && !!process.env.OPENAI_API_KEY?.trim()
     && await getSuperBotAutomationState() === "enabled",
@@ -43,7 +46,7 @@ const services = {
 };
 
 // No messaging transport or write operation belongs in the drafting path.
-export async function whatsappDraft(target: Target, deps = services) {
+export async function whatsappDraft(target: Target, deps = draftServices) {
   const stale = { error: "La conversación cambió. Revisa el último mensaje.", status: 409 } as const;
   const thread = await deps.readThread(target);
   if (!thread) return { error: "Conversación no disponible.", status: 404 } as const;
@@ -56,11 +59,14 @@ export async function whatsappDraft(target: Target, deps = services) {
     .filter(m => m.messageType === "TEXT" && ["CUSTOMER", "AGENT", "BOT"].includes(m.senderType)
       && m.status !== "deleted" && m.status !== "failed")
     .map(m => ({ role: m.senderType === "CUSTOMER" ? "user" as const : "assistant" as const, text: cleanText(m.content) }));
-  const facts = await deps.findFacts({ message, recentMessages, maxProductCards: 3 });
+  const facts = await deps.findFacts({
+    message, recentMessages, maxProductCards: 3,
+    productContextCode: latest.productContextCode, contextCategorySlug: latest.contextCategorySlug,
+  });
   if (facts.meta?.requiresAdvisor || !facts.text.trim()) {
     return { error: "Esta consulta requiere una respuesta personal.", status: 422 } as const;
   }
-  const draft = await deps.compose({ message, recentMessages, verifiedReply: facts, textOnlyDraft: true });
+  const draft = await deps.compose({ message, recentMessages, verifiedReply: facts, textOnlyDraft: true, draftChannel: target.channel });
   // Recheck ownership and freshness after the network call.
   const current = (await deps.readThread(target))?.[0];
   if (!eligible(current, latest.id) || current?.content !== latest.content || !await deps.enabled()) return stale;

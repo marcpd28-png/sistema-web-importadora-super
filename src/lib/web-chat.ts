@@ -8,9 +8,7 @@ import { MessageTransportError } from "./message-transport-error";
 type Control = Pick<Conversation, "botEnabled" | "assignedUserId" | "status">;
 
 export function webMode(state: Control | null) {
-  if (state?.assignedUserId) return "advisor";
-  if (state && (!state.botEnabled || state.status === "REQUIERE_ASESOR")) return "waiting";
-  return "bot";
+  return state?.assignedUserId ? "advisor" : "waiting";
 }
 
 const runtime = globalThis as typeof globalThis & { webChatListeners?: Map<string, Set<() => void>> };

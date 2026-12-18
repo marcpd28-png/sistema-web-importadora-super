@@ -480,12 +480,12 @@ export async function claimConversation(
 export async function releaseWebChat(id: string, agentId: string) {
   const result = await prisma.conversation.updateMany({
     where: { id, channel: "WEB", assignedUserId: agentId, botEnabled: false },
-    data: { assignedUserId: null, botEnabled: true, status: "AUTOMATICO" },
+    data: { assignedUserId: null, botEnabled: false, status: "ESPERANDO_CLIENTE" },
   });
   if (!result.count) throw new ConversationAssignmentError("Ya no tienes asignado este chat.", 409);
   notifyWebChat(id);
   // The advisor loses access on release. Do not send another owner's data.
-  return { id, assignedUser: null, assignedUserId: null, botEnabled: true, status: "AUTOMATICO" };
+  return { id, assignedUser: null, assignedUserId: null, botEnabled: false, status: "ESPERANDO_CLIENTE" };
 }
 
 export async function getAssignableAdvisors() {
@@ -759,7 +759,7 @@ export async function updateConversation(id: string, input: UpdateConversationIn
   const { markAsRead, ...conversationChanges } = parsed;
   const existing = await prisma.conversation.findUniqueOrThrow({ where: { id } });
   if (existing.channel === "WEB" && Object.keys(conversationChanges).length) {
-    throw new ConversationAssignmentError("Usa Tomar chat o Devolver al bot para cambiar la atención web.", 409);
+    throw new ConversationAssignmentError("Usa Tomar chat o Finalizar atención para cambiar la atención web.", 409);
   }
   if (existing.channel === "WHATSAPP" && (parsed.botEnabled || parsed.status === "AUTOMATICO")) {
     throw new ConversationAssignmentError("WhatsApp está configurado para atención manual.", 409);

@@ -7,4 +7,4 @@ export const runtime = "nodejs";
  * Channel adapters call this endpoint to obtain a verified reply only. The
  * adapter remains responsible for its own Messenger/TikTok transport rules.
  */
-export const POST = createSuperBotReplyHandler();
+export const POST = createSuperBotReplyHandler({ humanReview: true });

@@ -1160,3 +1160,24 @@ model SocialAdvisorQueue {
   @@index([channel, advisorId, lastActivityAt(sort: Desc), conversationId(sort: Desc)], map: "SocialAdvisorQueue_advisor_activity_idx")
   @@index([channel, lastActivityAt(sort: Desc), conversationId(sort: Desc)], map: "SocialAdvisorQueue_activity_idx")
 }
+
+// Private, short-lived review queue. Never part of a customer transcript.
+model AstraDraft {
+  channel        String
+  conversationId String
+  messageId      String
+  receivedAt     DateTime
+  dueAt          DateTime @default(now())
+  state          String   @default("pending")
+  attempts       Int      @default(0)
+  text           String?
+
+  @@id([channel, conversationId, messageId])
+  @@index([state, dueAt])
+  @@index([receivedAt])
+}
+
+model AstraDraftCursor {
+  channel String @id
+  since   DateTime @default(now())
+}

@@ -123,6 +123,7 @@ const durableSuperBotTelemetry: SuperBotTelemetry = {
 };
 
 export type SuperBotReplyHandlerDependencies = {
+  humanReview?: boolean;
   automaticReply?: typeof automaticReply;
   messengerDecision?: typeof messengerDecision;
   reviewPhoto?: typeof reviewPhotoFailure;
@@ -342,6 +343,10 @@ export function createSuperBotReplyHandler(dependencies: SuperBotReplyHandlerDep
     }
 
     const input = parsed.data;
+    // Stop legacy bridges before replay, rule evaluation, model usage or sending.
+    if (dependencies.humanReview && (input.channel === "messenger" || input.channel === "web")) {
+      return response({ automated: false, error: "Human review required" }, 409);
+    }
     const fingerprint = fingerprintSuperBotEvent(canonicalEventPayload(input), eventHashKey);
     const scopedEventId = eventStoreKey(input, eventHashKey);
     const handoffRequestKey = scopedEventId ?? fingerprint;

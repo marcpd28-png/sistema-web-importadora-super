@@ -10,6 +10,7 @@ import { ChatHeader } from "./ChatHeader";
 import { ConversationList, type ConversationFilters } from "./ConversationList";
 import { CustomerPanel } from "./CustomerPanel";
 import { MessageBubble } from "./MessageBubble";
+import { AstraDraft } from "./AstraDraft";
 import { MessageInput } from "./MessageInput";
 import type { ChatMessage, Conversation, MessageType } from "@/types/messages";
 import { createMessageReply, readMessageReply, type MessageReply } from "@/lib/message-reply";
@@ -696,7 +697,7 @@ export function MessagesWorkspace({
     if (!activeId || !webOwner || assignmentBusy) return;
     if (await claimConversation(activeId, "release")) {
       if (!viewer.isMessagingOwner) handleBackToConversations();
-      setAssignmentAnnouncement("Super Bot responderá a la próxima consulta.");
+      setAssignmentAnnouncement("Atención finalizada. La próxima consulta quedará en la bandeja.");
       setRefreshNonce(value => value + 1);
     }
   };
@@ -835,7 +836,7 @@ export function MessagesWorkspace({
             <ChatHeader
               advisorTargets={advisorTargets}
               assignmentBusy={assignmentBusy}
-              canManageBot={canManageBot && !whatsapp}
+              canManageBot={canManageBot && !whatsapp && !webChat}
               conversation={activeConversation}
               readOnly={readOnly}
               onBack={handleBackToConversations}
@@ -870,14 +871,19 @@ export function MessagesWorkspace({
                   : "WhatsApp oficial · Respondes desde el número de Super Importaciones."}
               </p>
             )}
+            {webChat && !webOwner && !readOnly && viewer.isMessagingOwner &&
+              lastTurn?.conversationId === activeConversation.id && lastTurn.direction === "INBOUND" &&
+              lastTurn.senderType === "CUSTOMER" && lastTurn.status !== "deleted" && (
+                <AstraDraft key={lastTurn.id} channel="WEB" conversationId={activeConversation.id} messageId={lastTurn.id} />
+              )}
             {webChat && !readOnly && (
               <div className="web-chat-control">
-                <span role="status">{webOwner ? "Tú atiendes · Bot en pausa" :
+                <span role="status">{webOwner ? "Tú atiendes · Envío manual" :
                   activeConversation.assignedUser ? "Atiende " + activeConversation.assignedUser.name :
-                  activeConversation.status === "REQUIERE_ASESOR" ? "Esperando asesor" : "Super Bot activo"}</span>
+                  activeConversation.status === "REQUIERE_ASESOR" ? "Esperando asesor" : "Atención manual"}</span>
                 <button className={webOwner ? "btn btn-outline" : "btn btn-primary"} type="button"
                   disabled={assignmentBusy} onClick={webOwner ? handleReleaseWebChat : handleTakeConversation}>
-                  {webOwner ? "Devolver al bot" : "Tomar chat"}
+                  {webOwner ? "Finalizar atención" : "Tomar chat"}
                 </button>
               </div>
             )}
@@ -886,11 +892,11 @@ export function MessagesWorkspace({
             ) : !historyOnly && (
               <MessageInput
                 key={activeId}
-                whatsappDraft={whatsapp && !whatsappExpired && lastTurn?.conversationId === activeConversation.id
+                astraDraft={(whatsapp || webChat) && !whatsappExpired && lastTurn?.conversationId === activeConversation.id
                   && lastTurn.direction === "INBOUND" && lastTurn.senderType === "CUSTOMER"
-                  && lastTurn.messageType === "TEXT" && lastTurn.status !== "deleted"
+                  && lastTurn.status !== "deleted"
                   && (viewer.isMessagingOwner || activeConversation.assignedUserId === viewer.id)
-                  ? { conversationId: activeConversation.id, messageId: lastTurn.id } : undefined}
+                  ? { channel: whatsapp ? "WHATSAPP" : "WEB", conversationId: activeConversation.id, messageId: lastTurn.id } : undefined}
                 attachmentsEnabled={!webChat}
                 maxLength={whatsapp || webChat ? 4096 : undefined}
                 disabled={assignmentBusy || whatsappExpired}

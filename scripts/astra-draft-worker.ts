@@ -1,0 +1,92 @@
+import { prisma } from "../src/lib/prisma";
+import { claimDraft, draftLifetime, queueDrafts, runDraft, type DraftTarget } from "../src/lib/astra-review";
+import { socialRequest, type SocialPage } from "../src/lib/social-inbox";
+import type { QueueSource } from "../src/lib/social-advisor-queue";
+import { draftServices } from "../src/lib/whatsapp-draft";
+import { setTimeout as sleep } from "node:timers/promises";
+
+let running = true;
+process.once("SIGTERM", () => { running = false; });
+process.once("SIGINT", () => { running = false; });
+
+async function localQueue(since: Date) {
+  const rows = await prisma.$queryRaw<Array<DraftTarget & { receivedAt: Date }>>`
+    SELECT c.channel::text AS channel, c.id AS "conversationId", m.id AS "messageId", m."createdAt" AS "receivedAt"
+    FROM "Conversation" c CROSS JOIN LATERAL (
+      SELECT id, "senderType", "direction", "createdAt", status FROM "ChatMessage"
+      WHERE "conversationId"=c.id ORDER BY "createdAt" DESC,id DESC LIMIT 1
+    ) m
+    WHERE c.channel IN ('WHATSAPP','WEB') AND c."lastMessageAt">=${since}
+      AND m.direction='INBOUND' AND m."senderType"='CUSTOMER' AND m.status IS DISTINCT FROM 'deleted'
+      AND NOT EXISTS (SELECT 1 FROM "ChatContact" cc WHERE cc.id=c."contactId" AND cc."externalId" LIKE 'SIMULATOR:%')`;
+  await queueDrafts(rows);
+}
+
+async function messengerQueue(since: Date) {
+  let cursor: string | null = null;
+  for (let i = 0; i < 200 && running; i++) {
+    const params = new URLSearchParams({ channel: "messenger", botCategory: "all", perPage: "50" });
+    if (cursor) params.set("cursor", cursor);
+    const page: SocialPage<QueueSource> = await socialRequest("/conversations?" + params);
+    await queueDrafts(page.data.flatMap(c => {
+      const message = c.messages?.find(m => c.contactInboxes.some(inbox =>
+        inbox.channel === "messenger" && inbox.id === m.contactInboxId));
+      if (!message || message.deletedAt || message.messageType !== "incoming" ||
+        !(Date.parse(message.createdAt) >= since.getTime())) return [];
+      return [{ channel: "MESSENGER" as const, conversationId: c.id,
+        messageId: message.id, receivedAt: new Date(message.createdAt) }];
+    }));
+    const oldest = page.data.at(-1);
+    if (!page.nextCursor || !oldest || Date.parse(oldest.lastActivityAt || oldest.createdAt) < since.getTime()) return;
+    if (cursor === page.nextCursor) break;
+    cursor = page.nextCursor;
+  }
+  throw new Error("Partial scan");
+}
+
+// An overlap covers new arrivals while paging. A failed scan preserves its cursor.
+async function discover(channel: "store" | "messenger") {
+  const cursor = await prisma.astraDraftCursor.findUniqueOrThrow({ where: { channel } });
+  const start = new Date();
+  const since = new Date(Math.max(start.getTime() - draftLifetime, cursor.since.getTime() - 90_000));
+  if (channel === "store") await localQueue(since);
+  else await messengerQueue(since);
+  await prisma.astraDraftCursor.updateMany({
+    where: { channel, since: { lt: start } }, data: { since: start },
+  });
+}
+
+async function work() {
+  if (!await draftServices.enabled()) return;
+  for (let i = 0; i < 8 && running; i++) {
+    const job = await claimDraft();
+    if (!job) return;
+    await runDraft(job);
+  }
+}
+
+async function loop(label: string, task: () => Promise<unknown>, interval: number) {
+  while (running) {
+    try { await task(); }
+    catch (error) {
+      console.error("[drafts]", label, error instanceof Error ? error.name : "error");
+      await sleep(5000);
+    }
+    if (running) await sleep(interval);
+  }
+}
+
+async function main() {
+  console.log("[drafts] Inicio de sugerencias privadas");
+  await Promise.all([
+    loop("store", () => discover("store"), 2500),
+    loop("messenger", () => discover("messenger"), 6000),
+    loop("expiry", () => prisma.astraDraft.deleteMany({
+      where: { receivedAt: { lte: new Date(Date.now() - draftLifetime) } },
+    }), 300_000),
+    loop("generation", work, 1300), loop("generation", work, 1600),
+  ]);
+  await prisma.$disconnect();
+}
+
+void main();
