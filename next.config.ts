@@ -16,7 +16,17 @@ const nextConfig: NextConfig = {
   // Both packages are only used by Node.js server routes. Keeping them out of
   // the web bundle avoids Webpack trying to emit PDFKit's ICC profile as a
   // browser asset during the production build.
-  serverExternalPackages: ["ffmpeg-static", "pdfkit", "ws"],
+  serverExternalPackages: ["ffmpeg-static", "pdfkit", "ws", "web-push"],
+  async headers() {
+    return [{
+      source: "/asistente-sw.js",
+      headers: [
+        { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+        { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'; connect-src 'self'" },
+        { key: "Service-Worker-Allowed", value: "/asistente" },
+      ],
+    }];
+  },
   outputFileTracingIncludes: {
     // PDFKit opens its standard fonts at render time, after Next traces the server.
     "/**": ["./node_modules/pdfkit/js/standard-fonts/**/*", "./node_modules/pdfkit/js/pdfkit.js"],

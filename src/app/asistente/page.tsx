@@ -11,7 +11,12 @@ export const viewport: Viewport = {
   interactiveWidget: "resizes-content",
   themeColor: "#008069",
 };
-export const metadata: Metadata = { title: "Asistente con IA", description: "Asistente de compra y pedido editable." };
+export const metadata: Metadata = {
+  title: "Asistente con IA", description: "Asistente de compra y pedido editable.",
+  manifest: "/asistente.webmanifest",
+  appleWebApp: { capable: true, title: "Chat Super" },
+  icons: { apple: "/icon.png", icon: "/icon.png" },
+};
 
 export default async function AssistantPage() {
   const settings = await getStoreSettings();

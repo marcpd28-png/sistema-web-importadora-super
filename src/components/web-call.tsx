@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Phone, PhoneOff, Video, VideoOff, Volume2, X } from "lucide-react";
 import styles from "./web-call.module.css";
+import { prepareRingtone, ringPhone } from "./call-ringtone";
 
 type Invite = { id: string; video: boolean; name: string };
 type RequestMessage = { id: string; text: string; role: "user"; createdAt: string; meta: { intent: string } };
@@ -58,6 +59,14 @@ export function AdvisorDial({ chat, name, disabled }: { chat: string; name: stri
 }
 
 export function CustomerIncomingCall({ session, incoming }: { session: string; incoming?: Invite }) {
+  useEffect(() => {
+    window.addEventListener("click", prepareRingtone, { once: true });
+    window.addEventListener("keydown", prepareRingtone, { once: true });
+    return () => {
+      window.removeEventListener("click", prepareRingtone);
+      window.removeEventListener("keydown", prepareRingtone);
+    };
+  }, []);
   const [answering, setAnswering] = useState<Invite>();
   const [dismissed, setDismissed] = useState("");
   if (answering) return <CallPanel session={session} invite={answering} close={() => {
@@ -73,6 +82,16 @@ export function CustomerIncomingCall({ session, incoming }: { session: string; i
 
 function RingDialog({ invite, answer, reject }: { invite: Invite; answer: () => void; reject: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const stop = ringPhone();
+    return () => {
+      stop();
+      void navigator.serviceWorker?.getRegistration("/asistente").then(async worker => {
+        const notices = await worker?.getNotifications({ tag: "super-incoming-call" });
+        notices?.forEach(notice => { if (notice.data?.id === invite.id) notice.close(); });
+      }).catch(() => {});
+    };
+  }, [invite.id]);
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -307,7 +326,7 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
     <div className={styles.details}>
       <small>{title}</small>
       <strong>{name}</strong>
-      <span role="status">{!confirmed ? (chat ? "El cliente debe tener abierto el chat para recibir la llamada." : "¿Quieres llamar a un asesor?")
+      <span role="status">{!confirmed ? (chat ? "El cliente podrá responder en el chat o desde el aviso si lo activó." : "¿Quieres llamar a un asesor?")
         : done || !duration ? status : duration}</span>
     </div>
     {!playing && <div className={styles.symbol}>{video ? <Video size={44} /> : <Phone size={40} />}</div>}

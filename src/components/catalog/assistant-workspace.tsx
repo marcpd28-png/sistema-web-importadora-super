@@ -4,7 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowLeft, ArrowUpRight, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
+  ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
   EllipsisVertical, Headset, Maximize2, Minus, Package, Plus, RotateCcw, SendHorizontal,
   ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
@@ -17,6 +17,7 @@ import { AssistantCatalog } from "./assistant-catalog";
 import { WebVoiceControl, SentVoice, type SendVoice } from "./web-voice-control";
 import { useWebChat } from "./use-web-chat";
 import { CustomerCalls, CustomerIncomingCall } from "@/components/web-call";
+import { CallAlertSettings, notificationSession, useCallAlerts } from "./call-alerts";
 import { webSession } from "@/lib/web-assistant-session";
 import { webPrompts } from "@/lib/web-assistant-shortcuts";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
@@ -33,7 +34,7 @@ type ChatMessage = ShopAssistantReply & {
   status?: "pending" | "failed";
 };
 type AssistantWorkspaceProps = { businessName: string; currencySymbol: string };
-type Overlay = "catalog" | "order" | "menu" | "prompts" | "contact" | ShopAssistantProductCard;
+type Overlay = "catalog" | "order" | "menu" | "prompts" | "contact" | "alerts" | ShopAssistantProductCard;
 
 const promptIcons = [BookOpen, Truck, Headset];
 const messageTime = new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -270,6 +271,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered }: {
 export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const alerts = useCallAlerts(sessionId);
   const { timeline, label, incoming } = useWebChat(sessionId, messages);
   const [chatCode, setChatCode] = useState("");
   const [calling, setCalling] = useState(false);
@@ -299,7 +301,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
       if (!isCartStoreHydrated()) await rehydrateCartStore();
       if (history.signal.aborted) return;
       const fromUrl = new URLSearchParams(window.location.search).get("s");
-      const id = webSession(newId, fromUrl);
+      const id = webSession(newId, fromUrl || notificationSession());
 
       let restored: ChatMessage[] = [];
       try {
@@ -532,6 +534,7 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
   }
 
   function reset() {
+    alerts.reset();
     active.current?.abort();
     active.current = null;
     const next = webSession(newId, null, true);
@@ -622,7 +625,8 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
       <UserRound size={17} /> {hasContact ? "Actualizar mis datos" : "Compartir mis datos"} <small>Opcional</small>
     </button>
   );
-  function closeOverlay() { if (!sendingOrder && (overlay !== "contact" || !loading)) setOverlay(null); }
+  function showAlerts() { alerts.clear(); setOverlay("alerts"); }
+  function closeOverlay() { if (!sendingOrder && !alerts.busy && (overlay !== "contact" || !loading)) setOverlay(null); }
 
   return (
     <main className={styles.page} ref={page}>
@@ -680,6 +684,11 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
               {(message.meta?.intent === "web-advisor" || message.meta?.intent === "human-assistance") && !hasContact && contactButton}
             </Fragment>
           ))}
+          {sessionId && !alerts.enabled && (!timeline.length || label) && (
+            <button type="button" className={styles.contactButton} onClick={showAlerts}>
+              <Bell size={17} /> Activar avisos de llamadas
+            </button>
+          )}
           {busy && !sendingVoice && !sendingOrder && !label && <div className={styles.thinking} role="status" aria-label={loading ? "Consultando catálogo" : "Cargando conversación"}><i /><i /><i /></div>}
         </div>
 
@@ -699,8 +708,14 @@ export function AssistantWorkspace({ businessName, currencySymbol }: AssistantWo
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
+        <button type="button" onClick={showAlerts} disabled={!sessionId}>
+          {alerts.enabled ? <BellRing size={19} /> : <Bell size={19} />} Avisos de llamadas
+        </button>
         <button type="button" onClick={reset} disabled={busy}><RotateCcw size={19} /> Nueva consulta</button>
         <Link href="/"><Store size={19} /> Ir a la tienda</Link>
+      </Modal>}
+      {overlay === "alerts" && <Modal title="Avisos de llamadas" variant="sheet" close={closeOverlay}>
+        <CallAlertSettings alerts={alerts} close={closeOverlay} />
       </Modal>}
       {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay}>
         <h2><UserRound size={22} /> Mis datos de contacto</h2>

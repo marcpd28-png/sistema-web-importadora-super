@@ -1,0 +1,12 @@
+{
+  "id": "/asistente",
+  "name": "Importaciones Super · Chat",
+  "short_name": "Chat Super",
+  "start_url": "/asistente",
+  "scope": "/asistente",
+  "display": "standalone",
+  "lang": "es-PE",
+  "background_color": "#efeae2",
+  "theme_color": "#008069",
+  "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png" }]
+}

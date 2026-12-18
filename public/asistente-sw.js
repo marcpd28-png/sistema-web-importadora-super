@@ -1,0 +1,54 @@
+// Notification delivery only. Never intercept requests or cache private chats.
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
+
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+const windows = async () => (await self.clients.matchAll({ type: "window", includeUncontrolled: true }))
+  .filter(client => new URL(client.url).pathname === "/asistente");
+
+function matches(client, binding, checkSound = false) {
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const finish = result => {
+      clearTimeout(timeout);
+      channel.port1.close();
+      resolve(result);
+    };
+    const timeout = setTimeout(() => finish(false), 450);
+    channel.port1.onmessage = event => finish(event.data === true);
+    client.postMessage({ type: "call-device", binding, checkSound }, [channel.port2]);
+  });
+}
+
+self.addEventListener("push", event => {
+  if (!event.data) return;
+  event.waitUntil((async () => {
+    const { id, binding, video, until } = event.data.json();
+    if (!uuid.test(id) || !uuid.test(binding) || !Number.isFinite(until)) return;
+    const visible = (await windows()).filter(client => client.visibilityState === "visible");
+    const foreground = (await Promise.all(visible.map(client => matches(client, binding, true)))).some(Boolean);
+    const expired = until <= Date.now();
+    const kind = video ? "Videollamada" : "Llamada de voz";
+    await self.registration.showNotification(kind + " · Importaciones Super", {
+      body: expired ? "Tienes una llamada perdida. Abre el chat para responder." : "Un asesor te está llamando. Toca para abrir el chat.",
+      icon: "/icon.png", lang: "es-PE", tag: "super-incoming-call",
+      data: { id, binding },
+      ...(foreground || expired ? { silent: true } : { renotify: true, vibrate: [350, 200, 350, 500, 350] }),
+    });
+  })());
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const binding = event.notification.data?.binding;
+  if (!uuid.test(binding)) return;
+  event.waitUntil((async () => {
+    for (const client of await windows()) {
+      if (await matches(client, binding)) {
+        try { await client.focus(); return; } catch { /* Open a fresh window below. */ }
+      }
+    }
+    // This random device reference cannot authorize a history request.
+    await self.clients.openWindow("/asistente#llamada=" + binding);
+  })());
+});

@@ -71,6 +71,13 @@ function sweep() {
   }
 }
 
+export function ringingCall(id: string) {
+  sweep();
+  const call = calls.get(id);
+  if (!call?.agent || !call.outbound || call.outbound.declined || !waiting(call)) return;
+  return { chat: call.chat, agent: call.agent, video: call.video, until: call.created + 50000 };
+}
+
 function reserve(chat: string, video: boolean, origin: Pick<Call, "agent" | "agentTab" | "outbound"> = {}) {
   if (calls.size >= 60 || [...calls.values()].some(c => c.chat === chat || (origin.agent && origin.agent === c.agent))) {
     throw new CallError("Hay una llamada en curso. Vuelve a intentarlo en un momento.");

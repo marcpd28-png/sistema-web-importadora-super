@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { after } from "next/server";
+import { pushCall } from "@/lib/web-call-push";
 import { getMessageCenterSession } from "@/lib/auth";
 import { ConversationAssignmentError } from "@/lib/conversation-assignment";
 import { createSuperBotRateLimiter, superBotRateLimitClientKey } from "@/lib/super-bot-security";
@@ -43,7 +45,11 @@ export async function POST(request: Request) {
     if (input.action === "dial" && !callbacks.check(input.chat).allowed) {
       return error("Espera un minuto antes de volver a llamar a este cliente.", 429);
     }
-    return Response.json(await signal(input, { agent: user.userId, name: user.name }), { headers });
+    const result = await signal(input, { agent: user.userId, name: user.name });
+    if (input.action === "dial" && "id" in result) {
+      after(() => pushCall(result.id).catch(() => console.warn("web_call_push_unavailable")));
+    }
+    return Response.json(result, { headers });
   } catch (cause) {
     if (cause instanceof ConversationAssignmentError) return error(cause.message, cause.statusCode);
     if (cause instanceof CallError) return error(cause.message, cause.status);
