@@ -213,8 +213,14 @@ test("a hundred outbound images never replace the buyer's preferences, channel b
     assert.deepEqual(update.codes, ["V4"]);
     const switched = await ask("parlantes JBL");
     assert.equal(switched.codes.length, 45);
+    assert.equal(switched.record.catalogLink?.url, "https://tiendavirtualsuper.com/?q=parlantes%20jbl");
+    assert.ok(switched.text.includes(switched.record.catalogLink.url));
+    assert.ok(switched.record.products.every(p => !p.photo && !p.extraPhotos && !p.caption));
     assert.equal(switched.record.shopping?.use, undefined);
     assert.equal(switched.record.shopping?.max, undefined);
+    assert.equal((await ask("parlantes")).record.catalogLink?.url, "https://tiendavirtualsuper.com/?category=parlantes");
+    const byBrand = await ask("de la marca JBL");
+    assert.equal(byBrand.record.catalogLink?.url, "https://tiendavirtualsuper.com/?q=parlantes%20jbl");
     assert.equal((await ask("Boombox 4")).codes.length, 4);
     assert.deepEqual((await ask("el negro")).codes, ["O494-NEGRO"]);
     assert.deepEqual((await ask("mejor en rojo")).codes, ["O494-ROJO"]);

@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { tiktokSources, visualSources } from "@/lib/astra-video-sources";
 import { getMessagingOwnerSession } from "@/lib/auth";
+import { photoDelivery } from "@/lib/astra-photo-delivery";
+import { applyPhotoFilter } from "@/lib/astra-sent-photos";
+import { photoIntent } from "@/lib/astra-photo-request";
 import { cleanText } from "@/lib/astra-clean-text";
 import { prisma } from "@/lib/prisma";
 import { createSuperBotRateLimiter } from "@/lib/super-bot-security";
@@ -66,7 +69,9 @@ export async function POST(request: Request) {
       const result = await prepareMediaDraft({ channel: data.channel, conversationId: "preview", messageId: "preview", message: "",
         recentMessages: [], caption: cleanText(data.question), source: { id: "preview", media: { kind: "image", id: "preview" } } },
         config, draftServices, { ...mediaServices, download: async () => photo });
-      return json(result, result.status);
+      if (result.status !== 200) return json(result, result.status);
+      const evidence = applyPhotoFilter({ ...result.evidence, photoIntent: photoIntent(cleanText(data.question)) });
+      return json({ status: 200, ...photoDelivery(result.text, evidence) }, 200);
     }
     const rows = await prisma.product.findMany({ where: { code: { equals: data.code, mode: "insensitive" } }, take: 2,
       select: { id: true, code: true, name: true, isVisible: true, stockUnits: true, localImageUrl: true } });

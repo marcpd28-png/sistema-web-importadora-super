@@ -11,6 +11,9 @@ export type ModelList = { target: DraftTarget; revision?: number; products: Item
 export type Photo = File | string;
 
 export function reviewItems(evidence?: Evidence, text?: string): Item[] | undefined {
+  if (evidence?.catalogLink && text) {
+    return [{ summary: true, name: "Catálogo", code: "Catálogo", caption: text, price: "", photo: null }];
+  }
   if (!evidence || !(evidence.comparison || (evidence.recognized && evidence.products[0]?.extraPhotos?.length))) return;
   const items: Item[] = evidence.products.flatMap(item => !item.photo && item.omitted ? [] : [
     { ...item, caption: item.caption ?? text },

@@ -40,7 +40,7 @@ for (const word of ["comprar", "compra", "cotizar", "cotizacion"]) FILLER.add(wo
 for (const word of ["todavia", "aun", "venta", "venden", "vende", "vender", "siguen", "sigue", "actualmente"]) FILLER.add(word);
 for (const word of ["electrico", "electrica", "electricos", "electricas"]) FILLER.delete(word);
 const CORRECTIONS: Record<string, string> = {
-  maquinade: "maquina", televiores: "televisores", televisore: "televisores", televisorres: "televisores",
+  maquinade: "maquina", televidosres: "televisores", televiores: "televisores", televisore: "televisores", televisorres: "televisores",
   selular: "celular", selulares: "celulares", parlnte: "parlante", parlates: "parlantes",
   repedidor: "repetidor", repetdor: "repetidor", repetidorw: "repetidor", wfi: "wifi",
   audiphono: "audifono", audiphonos: "audifonos", aurikular: "auricular", teklado: "teclado", teklados: "teclados",

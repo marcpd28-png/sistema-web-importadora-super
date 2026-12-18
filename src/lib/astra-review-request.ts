@@ -1,3 +1,4 @@
+import { photoDelivery } from "./astra-photo-delivery";
 import { applyPhotoFilter } from "./astra-sent-photos";
 import { withinBudget } from "./astra-shopping";
 import { galleryVersion } from "./astra-policy";
@@ -97,7 +98,7 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
         const visible = target.channel === "MESSENGER" || fresh.photoIntent === "request" ||
           !fresh.products.some(p => p.photo) ? applyPhotoFilter(fresh) : (await localSentPhotos(target)).filter(fresh);
         if (!await mayRead(target, session)) return unavailable();
-        return respond({ text: draft.text, evidence: visible, revision: cached.policyRevision }, 200);
+        return respond({ ...photoDelivery(draft.text, visible), revision: cached.policyRevision }, 200);
       };
       if (evidence?.comparison) {
         const cards = await currentOptions(evidence.products);

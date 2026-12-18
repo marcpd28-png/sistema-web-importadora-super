@@ -72,6 +72,7 @@ export type Evidence = {
   gallerySummary?: boolean;
   galleryVersion?: number;
   photoPolicy?: boolean;
+  catalogLink?: { url: string; photos: number };
   photoIntent?: "request" | "avoid" | "normal";
   hiddenPhotos?: string[];
   focus?: {
