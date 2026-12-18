@@ -28,7 +28,11 @@ function describeAttachment(kind: string) {
 function messengerMedia(m: SocialMessage): Turn["media"] {
   if (m.messageType !== "incoming" || m.deletedAt || !m.attachments?.length) return;
   const file = m.attachments[0];
-  if (m.attachments.length > 1) return { kind: "multiple", id: "" };
+  if (m.attachments.length > 1) {
+    const images = m.attachments.every(f => socialAttachmentKind(f)==="image" && !!f.id)
+      ? m.attachments.map(f=>f.id) : undefined;
+    return { kind:"multiple", id:"", ...(images ? {images} : {}) };
+  }
   const kind = socialAttachmentKind(file);
   return kind === "image" || kind === "audio" ? { kind, id: file.id } : undefined;
 }
@@ -41,6 +45,7 @@ export function messengerTurns(messages: SocialMessage[]): Turn[] {
       id: m.id, createdAt: new Date(m.createdAt),
       direction: m.messageType === "incoming" ? "INBOUND" : "OUTBOUND",
       senderType: m.messageType === "incoming" ? "CUSTOMER" : "AGENT",
+      ...(m.messageType === "outgoing" && m.authorName==="Astra"?{astraReply:true}:{}),
       messageType: "TEXT", status: m.deletedAt ? "deleted" : m.sendError ? "failed" : "sent",
       media: messengerMedia(m), outgoingPhoto: m.messageType === "outgoing" && !!m.attachments?.length,
       content: m.text?.trim() || describeAttachment("un adjunto"),
@@ -123,7 +128,7 @@ export async function reviewThread(target: DraftTarget, history = 0,
     const imageCaption = ["IMAGE", "VIDEO"].includes(m.messageType) &&
       !["Imagen", "Video", "Sticker"].includes(caption) ? caption : "";
     return {
-      ...m, messageType: "TEXT" as const, outgoingPhoto: m.direction === "OUTBOUND" && !!label,
+      ...m, messageType: "TEXT" as const, ...(m.senderType==="BOT"&&m.id.startsWith("astra-")?{astraReply:true}:{}), outgoingPhoto: m.direction === "OUTBOUND" && !!label,
       content: label ? imageCaption || describeAttachment(label) : caption,
       media: (channel === "WHATSAPP" || (channel==="WEB" && m.messageType==="IMAGE" && /^shop:photo-[a-f0-9]{64}:0$/.test(m.id))) && m.direction === "INBOUND" && m.status !== "deleted" &&
         (m.messageType === "IMAGE" || m.messageType === "AUDIO") && caption !== "Sticker"

@@ -46,6 +46,8 @@ export async function saveWebAttachment(sessionId:string,requestId:string,bytes:
     const row = await prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${conversationId}, 0))`;
       const state = await lockWebChat(tx, conversationId);
+      const auto = photo && !state?.assignedUserId && (!state || state.botEnabled) &&
+        !!(await tx.astraDeliveryChannel.findUnique({where:{channel:"WEB"}}))?.enabledFrom;
       const previous = await tx.shopAssistantLog.findUnique({ where: { id } });
       if (previous) return previous;
       const log = await tx.shopAssistantLog.create({ data: {
@@ -54,7 +56,7 @@ export async function saveWebAttachment(sessionId:string,requestId:string,bytes:
       await syncWebTurn(tx, log);
       await tx.conversation.update({
         where: { id: conversationId },
-        data: { botEnabled: false, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" },
+        data: { botEnabled: auto, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" },
       });
       // No advisor can see a committed message until its audio is ready.
       await rename(tmp, photo ? path.join(voiceDirectory(),id+".jpg") : voiceFile(id));

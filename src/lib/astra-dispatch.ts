@@ -1,7 +1,19 @@
 import { createHash } from "node:crypto";
 import type { AstraDraft } from "@prisma/client";
 import { prisma } from "./prisma";
-import { batchDigest, unanswered } from "./astra-conversation";
+import { unanswered } from "./astra-conversation";
+import {
+  inquiryTurns,
+  inquiryDigest,
+  plainCustomer,
+  catalogKind,
+  catalogAnswer,
+  protectedInquiry,
+  windowMs,
+} from "./astra-sales-context";
+import { refreshResolution } from "./astra-sales-resolution";
+import { prepareCatalogUpload, type CatalogUpload } from "./astra-catalog-upload";
+import { photoIntent } from "./astra-photo-request";
 import { currentPolicy } from "./astra-policy-store";
 import { words, type Policy, type Evidence } from "./astra-policy";
 import { currentOptions } from "./astra-catalog-retrieval";
@@ -37,21 +49,35 @@ export function currentBatch(
     last.direction !== "INBOUND" ||
     last.status === "deleted" ||
     last.status === "failed" ||
-    last.media ||
+    (last.media && !ev.resolution?.visual) ||
     !(now - last.createdAt.getTime() >= 5000 && now - last.createdAt.getTime() < ageLimit)
   )
     return;
   const pending = unanswered(turns!.slice(1), history, last);
-  const batch = [...pending, last];
+  const batch = ev.resolution ? inquiryTurns(turns!, history) : [...pending, last];
   if (
-    batch.some((t) => t.createdAt < enabledFrom || t.content.startsWith("El cliente compartió ")) ||
-    batchDigest(batch) !== ev.batchDigest
+    !batch.length ||
+    batch.some(
+      (t) =>
+        t.createdAt < enabledFrom ||
+        (!ev.resolution?.visual && (t.media || t.content.startsWith("El cliente compartió "))),
+    ) ||
+    inquiryDigest(turns!, history, ev) !== ev.batchDigest
   )
     return;
   // When a batch is larger than the analysis window, leave it intact for review.
   const before = turns![batch.length];
   if (before?.direction === "INBOUND" && last.createdAt.getTime() - before.createdAt.getTime() < ageLimit) return;
-  const raw = batch.map((t) => t.content).join(" ");
+  if (
+    !ev.resolution &&
+    turns!.slice(0, history + 1).some((t) => t.media && last.createdAt.getTime() - t.createdAt.getTime() < windowMs) &&
+    !catalogKind(batch.map(plainCustomer).join(" "))
+  )
+    return;
+  const raw =
+    batch.map(plainCustomer).join(" ").trim() ||
+    (ev.resolution?.visual && ev.resolution.groups.length > 1 ? "Precios de las fotos" : "");
+  if (ev.resolution && protectedInquiry(raw)) return;
   const query = words(raw);
   if (
     !query ||
@@ -67,14 +93,16 @@ export function currentBatch(
 // Never forward a generated draft verbatim. Only deterministic templates or
 // offers re-rendered from the live inventory can enter the delivery queue.
 export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = Date.now()) {
-  if (
-    !p.enabled ||
-    ev.medium ||
-    ev.photoIntent === "request" ||
-    ev.products.length > 12 ||
-    p.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " "))
-  )
-    return;
+  if (!p.enabled || p.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " "))) return;
+  if (ev.resolution) {
+    if (protectedInquiry(raw)) return;
+    return (await refreshResolution(ev, p))?.text;
+  }
+  if (ev.catalogRequested && p.catalog !== "advisor" && !ev.medium && !ev.products.length && !ev.bundle) {
+    const kind = catalogKind(raw);
+    if (kind) return catalogAnswer(kind);
+  }
+  if (ev.medium || ev.photoIntent === "request" || ev.products.length > 12 || photoIntent(raw) === "request") return;
   const query = words(raw)
     .replace(/^(?:hola|buenos dias|buenas tardes|buenas noches|buenas) /, "")
     .replace(/ (?:por favor|porfa|gracias)$/, "");
@@ -115,6 +143,9 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
         (t) => !["catalog", "hours", "location", "shipping", "discount", "purchase", "gift", "returns"].includes(t),
       ) ||
       (b.topics.includes("catalog") && p.catalog === "advisor") ||
+      b.notices.some((n) =>
+        /no pude confirmar el modelo|no tengo disponibilidad confirmada del producto|producto [0-9]+[.?]/i.test(n),
+      ) ||
       b.lines.some((l) => l.details.some((d) => !d.id))
     )
       return;
@@ -141,9 +172,14 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
     )
   ) {
     const [card] = await currentOptions(ev.products);
-    if (card && (" " + words(raw) + " ").endsWith(" " + words(card.code) + " ") && !/[\r\n]|https?:|www\./i.test(card.name) && card.unitPriceValue>1) {
+    if (
+      card &&
+      (" " + words(raw) + " ").endsWith(" " + words(card.code) + " ") &&
+      !/[\r\n]|https?:|www\./i.test(card.name) &&
+      card.unitPriceValue > 1
+    ) {
       // Only text is delivered. A conflicting price printed on an old image is never sent.
-      return quoteMatch(card, { ...ev, shopping: {query:card.code,specific:true} }, p).text;
+      return quoteMatch(card, { ...ev, shopping: { query: card.code, specific: true } }, p).text;
     }
   }
 }
@@ -153,8 +189,13 @@ export const deliveryIO = {
   read: reviewThread,
   policy: currentPolicy,
   conversation: socialConversation,
-  async post(conversationId: string, inboxId: string, text: string, id: string) {
-    return socialRequest<SocialMessage>("/conversations/" + conversationId + "/messages", { inboxId, text }, id);
+  upload: prepareCatalogUpload,
+  async post(conversationId: string, inboxId: string, text: string, id: string, mediaFile?: CatalogUpload) {
+    return socialRequest<SocialMessage>(
+      "/conversations/" + conversationId + "/messages",
+      { inboxId, text, ...(mediaFile ? { mediaFile } : {}) },
+      id,
+    );
   },
   author: saveSocialAuthor,
 };
@@ -179,7 +220,15 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     data: [{ ...key, state: "checking", createdAt: new Date() }],
     skipDuplicates: true,
   });
-  if (!claimed.count) return;
+  if (!claimed.count) {
+    // A recovery can only claim its own new draft generation. Never reuse a
+    // reservation once a provider call could have happened.
+    const retry = await prisma.astraDispatch.updateMany({
+      where: { ...key, state: "regenerated-" + job.attempts },
+      data: { state: "checking" },
+    });
+    if (!retry.count) return;
+  }
   let status = "review";
   try {
     const policy = await io.policy(channel);
@@ -189,7 +238,14 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     const raw = await check();
     if (!raw) return;
     const text = await verifiedText(ev, policy.config, raw);
-    if (!text || text.length > 1000 || !(await io.enabled())) return;
+    if (!text || text.length > 1000) {
+      if (job.attempts < 2) status = "deferred";
+      return;
+    }
+    if (!(await io.enabled())) return;
+    const photos = ev.resolution?.photos ? ev.products.map((p) => p.photo) : [];
+    if (ev.resolution?.photos && !photos.length) return;
+    if (photos.some((p) => !p) || photos.length > 5) return;
     const id = "astra-" + createHash("sha256").update(JSON.stringify(key)).digest("hex");
     if (channel === "WEB") {
       const sent = await prisma.$transaction(async (tx) => {
@@ -204,7 +260,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
           last.id !== messageId ||
           last.direction !== "INBOUND" ||
           last.senderType !== "CUSTOMER" ||
-          last.messageType !== "TEXT" ||
+          !(last.messageType === "TEXT" || (last.messageType === "IMAGE" && ev.resolution?.visual)) ||
           last.status === "deleted" ||
           !messageId.startsWith("shop:")
         )
@@ -229,6 +285,24 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
             metadata: { astra: true },
           },
         });
+        for (const [i, url] of photos.entries()) {
+          const photoId = id + "-photo-" + i;
+          await tx.chatMessage.create({
+            data: {
+              id: photoId,
+              externalMessageId: photoId,
+              conversationId,
+              createdAt,
+              messageType: "IMAGE",
+              mediaUrl: url,
+              content: ev.products[i].code,
+              direction: "OUTBOUND",
+              senderType: "BOT",
+              status: "sent",
+              metadata: { astra: true },
+            },
+          });
+        }
         await tx.conversation.update({
           where: { id: conversationId },
           data: { status: "ESPERANDO_CLIENTE", lastMessageAt: createdAt, unreadCount: 0 },
@@ -240,7 +314,14 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
       return;
     }
     if (channel !== "MESSENGER" || !/^\d+$/.test(conversationId)) return;
-    if ((await io.policy(channel)).revision !== policy.revision || !(await check())) return;
+    const uploads: CatalogUpload[] = [];
+    for (const [index, url] of photos.entries()) uploads.push(await io.upload(ev.products[index].code, url!));
+    if (
+      (await io.policy(channel)).revision !== policy.revision ||
+      !(await check()) ||
+      (uploads.length && (await verifiedText(ev, policy.config, raw)) !== text)
+    )
+      return;
     const { conversation, inbox } = await io.conversation(conversationId, "messenger");
     const recent = conversation.messages
       ?.filter((m) => m.contactInboxId === inbox.id && !m.deletedAt)
@@ -269,13 +350,39 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     // Persist BEFORE the provider call. Never retry an ambiguous acceptance.
     await prisma.astraDispatch.update({ where, data: { state: "sending" } });
     status = "unknown";
-    const reply = await io.post(conversationId, inbox.inboxId, text, id);
+    const reply = await io.post(conversationId, inbox.inboxId, text, id, uploads[0]);
     if (!reply?.id || reply.sendError) return;
     status = "accepted";
     await io.author("messenger", conversationId, reply.id, "Astra");
+    let lastSent = reply.id;
+    for (let i = 1; i < uploads.length; i++) {
+      status = "partial";
+      const next = await io.conversation(conversationId, "messenger");
+      if (
+        !next.conversation.botEnabled ||
+        next.conversation.assignedUserId ||
+        next.conversation.archivedAt ||
+        next.inbox.id !== inbox.id ||
+        next.conversation.messages?.find((m) => m.contactInboxId === inbox.id && !m.deletedAt)?.id !== lastSent ||
+        (await io.policy(channel)).revision !== policy.revision ||
+        !(await io.enabled()) ||
+        (await prisma.astraDeliveryChannel.findUnique({ where: { channel } }))?.enabledFrom?.getTime() !==
+          since.getTime()
+      )
+        return;
+      const more = await io.post(conversationId, inbox.inboxId, "", id + "-" + i, uploads[i]);
+      if (!more?.id || more.sendError) return;
+      lastSent = more.id;
+      await io.author("messenger", conversationId, lastSent, "Astra");
+      status = "accepted";
+    }
+  } catch (error) {
+    // No automatic retry after the provider request, even on a timeout.
+    if (status === "review" && job.attempts < 2) status = "deferred";
+    throw error;
   } finally {
     if (status !== "sent") await prisma.astraDispatch.update({ where, data: { state: status } });
-    if (channel === "WEB" && status === "review") {
+    if (channel === "WEB" && status === "review" && ev.medium !== "image") {
       await prisma.conversation.updateMany({
         where: {
           channel,
@@ -291,12 +398,40 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
   }
 }
 
+// Recover a bounded number of fresh unanswered jobs. The generation worker
+// re-reads the thread, then delivery verifies policy, owner and latest ID again.
+export async function recoverPending() {
+  return prisma.$executeRaw`
+    WITH candidates AS (
+      SELECT a.channel,a."conversationId",a."messageId",a.attempts FROM "AstraDraft" a
+      JOIN "AstraDeliveryChannel" c ON c.channel=a.channel
+      LEFT JOIN "AstraDispatch" d ON d.channel=a.channel AND d."conversationId"=a."conversationId" AND d."messageId"=a."messageId"
+      WHERE a.channel IN ('WEB','MESSENGER') AND a."receivedAt">=c."enabledFrom"
+        AND a."receivedAt" BETWEEN (now() AT TIME ZONE 'UTC') - interval '95 seconds'
+        AND (now() AT TIME ZONE 'UTC') - interval '15 seconds'
+        AND ((a.state='ready' AND d.state='deferred' AND a.attempts<2 AND d."updatedAt"<(now() AT TIME ZONE 'UTC')-interval '8 seconds')
+          OR (d.channel IS NULL AND a.state IN ('failed','review') AND a.attempts<3))
+        AND NOT EXISTS (SELECT 1 FROM "AstraDraft" newer WHERE newer.channel=a.channel
+          AND newer."conversationId"=a."conversationId" AND newer."receivedAt">a."receivedAt")
+      ORDER BY a."receivedAt" DESC LIMIT 6 FOR UPDATE OF a SKIP LOCKED
+    ), reserved AS (
+      UPDATE "AstraDispatch" d SET state='regenerated-'||(a.attempts+1)::text,"updatedAt"=(now() AT TIME ZONE 'UTC')
+      FROM candidates a WHERE d.channel=a.channel AND d."conversationId"=a."conversationId" AND d."messageId"=a."messageId" AND d.state='deferred'
+      RETURNING d.channel,d."conversationId",d."messageId"
+    )
+    UPDATE "AstraDraft" a SET state='pending',text=NULL,evidence=NULL,"dueAt"=(now() AT TIME ZONE 'UTC')
+    FROM candidates c WHERE a.channel=c.channel AND a."conversationId"=c."conversationId" AND a."messageId"=c."messageId"
+    AND (a.state IN ('failed','review') OR EXISTS (SELECT 1 FROM reserved r WHERE r.channel=a.channel
+       AND r."conversationId"=a."conversationId" AND r."messageId"=a."messageId"))
+  `;
+}
 export async function dispatchLoop() {
   if (!(await deliveryIO.enabled())) return;
+  await recoverPending();
   const jobs = await prisma.$queryRaw<AstraDraft[]>`
     SELECT a.* FROM "AstraDraft" a JOIN "AstraDeliveryChannel" c ON c.channel=a.channel
     LEFT JOIN "AstraDispatch" d ON d.channel=a.channel AND d."conversationId"=a."conversationId" AND d."messageId"=a."messageId"
-    WHERE a.channel IN ('WEB','MESSENGER') AND d.channel IS NULL AND a.state='ready'
+    WHERE a.channel IN ('WEB','MESSENGER') AND (d.channel IS NULL OR d.state='regenerated-'||a.attempts::text) AND a.state='ready'
       AND a."receivedAt">=c."enabledFrom" AND a."receivedAt" BETWEEN (now() AT TIME ZONE 'UTC') - interval '120 seconds'
         AND (now() AT TIME ZONE 'UTC') - interval '5 seconds'
     ORDER BY a."receivedAt" DESC LIMIT 6`;

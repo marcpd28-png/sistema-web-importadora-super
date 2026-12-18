@@ -1,0 +1,479 @@
+import {
+  catalogAnswer,
+  catalogKind,
+  inquiryTurns,
+  isGreeting,
+  normalizeRequest,
+  plainCustomer,
+  protectedInquiry,
+  windowMs,
+} from "./astra-sales-context";
+import { albumFiles, observePhoto, photoCandidates, type Observation } from "./astra-visual-inquiry";
+import { currentOptions, identities } from "./astra-catalog-retrieval";
+import { words, type AstraChannel, type Evidence, type Policy } from "./astra-policy";
+import { validCustomer } from "./astra-conversation";
+import { catalogPhotoCode } from "./telegram-product-image";
+import { getPublicProductName } from "./product-name";
+import { formatCurrency } from "./utils";
+import type { Turn } from "./whatsapp-draft";
+import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
+import { photoIntent } from "./astra-photo-request";
+
+type Row = Awaited<ReturnType<typeof identities>>[number];
+type Kind = "camera" | "carSpeaker" | "speakers" | "panel" | "code" | Observation["category"];
+type Group = { kind: Kind; codes: string[] };
+export type SalesPlan = {
+  type: "catalog" | "categories" | "greeting" | "ask" | "products";
+  groups: Group[];
+  photos?: boolean;
+  availabilityReply?: boolean;
+  bulk?: boolean;
+  pink?: boolean;
+  comas?: boolean;
+  visual?: boolean;
+};
+const sources = { identities, currentOptions, observePhoto };
+const sellable = (r: Row) =>
+  r.isVisible && r.stockUnits > 0 && Number(r.unitPrice) > 1 && !/https?:|www\.|[@\r\n<>]/i.test(r.name + r.code);
+const priceOrder = (a: Row, b: Row) => Number(a.unitPrice) - Number(b.unitPrice) || a.code.localeCompare(b.code);
+const hasCamera = (t: string) =>
+  /\bcamaras? (?:digital(?:es)? )?(?:para |de )?(?:nin[oa]s?|infantil(?:es)?|kids)\b/.test(t);
+const wantsPhotos = (t: string) =>
+  photoIntent(t) === "request" ||
+  /\b(?:me envia[nsm]?|me muestra[n]?|me manda[nst]?|me pasa[nst]?) (?:las? )?(?:fotos?|imagenes)\b/.test(t);
+const bulk = (t: string) => /\b(?:por mayor|al mayor|desde \d+ del mismo codigo|mayoristas?)\b/.test(t);
+const codeIn = (r: Row, text: string) => (" " + text + " ").includes(" " + words(r.code) + " ");
+const eligibleCode = (s: string) => /^[A-Z]{1,5}\d{2,6}(?:-[A-Z0-9]+)?$/i.test(s);
+
+function fromContext(turns: Turn[], batch: Turn[], history: number) {
+  const prev = turns.slice(batch.length, history + 1);
+  const text: string[] = [];
+  // A new greeting may offer to resume a recent quoted item. A short
+  // confirmation can only select an item from the current session.
+  const horizon = isGreeting(normalizeRequest(plainCustomer(turns[0]))) ? 48 * 3600_000 : 2 * windowMs;
+  for (const t of prev) {
+    if (
+      turns[0].createdAt.getTime() - t.createdAt.getTime() > horizon ||
+      t.status === "deleted" ||
+      t.status === "failed"
+    )
+      break;
+    if (t.outgoingPhoto && !t.astraReply) break;
+    if (t.media) {
+      if (!plainCustomer(t)) continue;
+      break;
+    }
+    if (validCustomer(t) && /\b(?:olvida|otra cosa|otro producto|cambiando de tema)\b/.test(words(t.content))) break;
+    text.push(normalizeRequest(t.content));
+    if (validCustomer(t) && !isGreeting(normalizeRequest(t.content))) break;
+  }
+  return text.join(" ");
+}
+
+// Restrict automated selections to the complete request. Composite questions
+// outside this grammar still use the existing bundle analyser.
+export function chooseText(q: string, prior: string, rows: Row[], limit: number) {
+  const photo = wantsPhotos(q) && photoIntent(q) !== "avoid";
+  const follow =
+    /^(?:(?:me )?(?:puedes? |pueden )?(?:envia(?:r|me|n|s)?|manda(?:r|me|n|s)?|muestra(?:me|n|s)?|pasa(?:me|n|s)?) )?(?:las? )?(?:fotos?|imagenes?)(?: de (?:los |las )?(?:modelos? )?disponibles?)?$/.test(
+      q,
+    );
+  const point =
+    /^(?:(?:quiero|me interesa|es) )?(?:ese|este|esa|esta|el mismo|la misma)(?: producto| modelo| articulo)?$/.test(q);
+  const intro =
+    /^(?:(?:precio|precios|de|del|la|el|los|las|cuanto|cuesta|cuestan|esta|estan|estas|tiene|tienen|hay|aun|disponibles?|quiero|busco|necesito|me interesa|me interesan|a como|venden|en|stock|me envia|me envian|enviame|fotos|fotos de|foto) )+/;
+  const subject = q.replace(intro, "").replace(/ (?:al mayor|por mayor|mayorista)$/, "");
+  const byName = (re: RegExp) => rows.filter((r) => re.test(words(r.name))).sort(priceOrder);
+  const plan: SalesPlan = { type: "products", groups: [], photos: photo, bulk: bulk(q) };
+  let found: Row[] = [],
+    kind: Kind = "code";
+  if (
+    (hasCamera(subject) &&
+      /^camaras? (?:digital(?:es)? )?(?:para |de )?(?:nin[oa]s?|infantil(?:es)?|kids)(?: (?:en )?(?:color )?(?:rosad[ao]|rosa))?$/.test(
+        subject,
+      )) ||
+    ((follow || point) && hasCamera(prior))
+  ) {
+    kind = "camera";
+    found = rows
+      .filter((r) => hasCamera(words(r.name)) && /camaras? infantiles?/.test(words(r.category ?? "")))
+      .sort(priceOrder);
+    plan.pink = /\b(?:rosad[ao]|rosa)\b/.test(q);
+    plan.bulk = plan.bulk || ((follow || point) && bulk(prior));
+  } else if (
+    /^(?:carros? parlantes?|parlantes? (?:en |con |de )?(?:forma de |diseno de |tipo )?carros?)$/.test(subject)
+  ) {
+    kind = "carSpeaker";
+    found = byName(/\bparlante\b.*\b(?:diseno|modelo|tipo|forma de) (?:de )?carro\b/);
+  } else if (/^parlantes?(?: bluetooth)?$/.test(subject) && !photo) {
+    kind = "speakers";
+    const options = byName(/\bparlante bluetooth\b/).filter(
+      (r) =>
+        /parlantes/.test(words(r.category || "")) &&
+        !/\b(?:auto|carro|repuesto|microfono|combo|adaptador)\b/.test(words(r.name)),
+    );
+    const diverse = [/\bmini\b/, /\b(?:luces|led)\b/, /\b(?:pulgadas|portatil)\b/].map((re) =>
+      options.find((o) => re.test(words(o.name))),
+    );
+    found = [...new Set([...diverse.filter((r): r is Row => !!r), ...options])];
+  } else if (follow || point) {
+    const contextCodes = rows.filter((r) => eligibleCode(r.code) && codeIn(r, prior));
+    if (contextCodes.length === 1) found = contextCodes;
+    else if (!contextCodes.length && /\b(?:panel|planel)\b.*\bled\b.*\bmatrix\b|\bled matrix\b/.test(prior)) {
+      const size = /\b(\d+) (?:x ?)?(\d+)(?: cm|cm)?\b/.exec(prior);
+      if (size)
+        found = byName(/\bled\b.*\bmatrix\b/).filter((r) =>
+          words(r.name)
+            .replaceAll(" ", "")
+            .includes(size[1] + "x" + size[2] + "cm"),
+        );
+    }
+    if (found.length !== 1) return;
+    plan.bulk = bulk(prior);
+    if (/\bled\b.*\bmatrix\b/.test(words(found[0].name))) kind = "panel";
+  } else if (photo) {
+    const m =
+      /^(?:(?:me )?(?:envia(?:r|me|n|s)?|manda(?:r|me|n|s)?|muestra(?:me|n|s)?) )?(?:las? )?(?:fotos?|imagenes?) (?:de |del )?(?:codigo )?([a-z]{1,5}\d{2,6})$/.exec(
+        q,
+      );
+    if (m) found = rows.filter((r) => r.code.toUpperCase() === m[1].toUpperCase());
+  }
+  if (!found.length) return;
+  plan.groups.push({ kind, codes: found.slice(0, limit).map((r) => r.code) });
+  return plan;
+}
+
+function verifiedName(c: Card) {
+  return getPublicProductName(c.name).replace(/\s+/g, " ").trim().slice(0, 105);
+}
+const title = (c: Card, kind: Kind) => {
+  const name = words(c.name);
+  if (kind === "carSpeaker") return "Parlante con forma de carro " + (c.name.match(/\bCH-J\d+\b/i)?.[0] ?? "");
+  if (kind === "panel") return "Panel LED Matrix flexible " + (c.name.match(/\b\d+\s*x\s*\d+\s*cm\b/i)?.[0] ?? "");
+  if (kind === "red_stick") return "Consola GameStick X2 de caja roja";
+  if (kind === "desktop_robot") return "Robot " + (name.match(/\bemo ?[12]\b/)?.[0]?.toUpperCase() ?? "EMO");
+  return verifiedName(c);
+};
+function line(c: Card, kind: Kind, volume: boolean) {
+  let body = title(c, kind).trim() + " (" + c.code + ") a " + c.unitPrice + " por unidad.";
+  const minimum = c.wholesaleMinQty,
+    price = c.wholesalePriceValue;
+  if (volume && price && price > 0 && price < c.unitPriceValue && minimum > 1 && minimum <= c.stockUnits) {
+    const symbol = c.unitPrice.replace(/[\d.,]+$/, "").trim();
+    body +=
+      " Desde " +
+      minimum +
+      " del mismo código, " +
+      c.wholesalePrice +
+      " c/u. Por " +
+      minimum +
+      " serían " +
+      formatCurrency((Math.round(price * 100) * minimum) / 100, symbol) +
+      ", sin envío.";
+  } else if (volume && price === c.unitPriceValue) body += " Precio único.";
+  else if (volume) body += " No tengo una tarifa mayorista confirmada para esta cantidad.";
+  return body;
+}
+
+export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
+  const p = ev.resolution;
+  if (!p || !policy.enabled) return;
+  if (p.type === "greeting") {
+    if (policy.greeting) return policy.greeting;
+    if (cards.length === 1 && cards[0].id === ev.products[0]?.id && p.groups[0]?.kind === "panel")
+      return (
+        "¡Hola! ¿Deseas continuar con el " +
+        title(cards[0], "panel") +
+        " (" +
+        cards[0].code +
+        ") o buscas otro producto?"
+      );
+    return "¡Hola! Soy Astra. ¿Qué producto o información buscas?";
+  }
+  if (p.type === "catalog" || p.type === "categories")
+    return policy.catalog === "advisor" ? undefined : catalogAnswer(p.type);
+  if (p.type === "ask")
+    return "¡Hola! Con gusto te doy los precios. ¿Qué productos te interesan? Puedes enviarme los nombres, códigos o fotos.";
+  if ((p.visual && !policy.images) || (p.photos && !policy.matchPhoto) || !p.groups.length) return;
+  if (
+    cards.length !== ev.products.length ||
+    cards.some(
+      (c, i) =>
+        !c.id ||
+        c.id !== ev.products[i].id ||
+        c.code !== ev.products[i].code ||
+        c.name !== ev.products[i].name ||
+        !(c.stockUnits > 0 && c.unitPriceValue > 1) ||
+        /[\r\n@<>]|https?:|www\./i.test(c.name + c.code),
+    )
+  )
+    return;
+  const out: string[] = [];
+  if (p.availabilityReply)
+    out.push(
+      cards.length === 1
+        ? "Este es el modelo que tenemos disponible."
+        : "Estos son los modelos que tenemos disponibles.",
+    );
+  const lookup = new Map(cards.map((c) => [c.code, c]));
+  for (const [i, g] of p.groups.entries()) {
+    const items = g.codes.map((s) => lookup.get(s)).filter((c): c is Card => !!c);
+    if (items.length !== g.codes.length) return;
+    const prefix = p.visual && p.groups.length > 1 ? "Foto " + (i + 1) + ". " : "";
+    if (g.kind === "unknown") {
+      out.push(prefix + "No pude identificar el modelo con seguridad. ¿Qué código o marca aparece en la etiqueta?");
+      continue;
+    }
+    if (!items.length) return;
+    if (g.kind === "kids_sphere") {
+      const versions = items.map((c) => c.unitPrice);
+      if (new Set(versions).size === 1 && !p.bulk) {
+        out.push(
+          prefix +
+            "Alexa Echo Dot Kids esférico a " +
+            versions[0] +
+            " por unidad. Diseños disponibles según catálogo, " +
+            items
+              .map((c) =>
+                c.code
+                  .replace(/^[A-Z]+\d+-/i, "")
+                  .toLowerCase()
+                  .replace("buho", "búho")
+                  .replace("rainbow", "arcoíris")
+                  .replace("dragon", "dragón"),
+              )
+              .join(", ") +
+            ".",
+        );
+        continue;
+      }
+    }
+    if (g.kind === "desktop_robot")
+      out.push(
+        prefix + "Parece un robot EMO. No se distingue la versión en la imagen. Estas son las opciones disponibles.",
+      );
+    else if (prefix) out.push(prefix.trim());
+    for (const c of items) out.push(line(c, g.kind, !!p.bulk || ["panel", "carSpeaker"].includes(g.kind)));
+    if (g.kind === "desktop_robot") out.push("¿En el video vuelve solo a su estación o se carga sobre una patineta?");
+  }
+  if (p.pink)
+    out.push(
+      "El inventario no confirma la disponibilidad en rosado. Hay que verificar el color antes de cerrar el pedido.",
+    );
+  if (p.comas)
+    out.push(
+      "Para cotizar el delivery a Comas, ¿cuántas unidades necesitas y por qué zona sería la entrega? El costo y la cobertura se verifican antes del pago.",
+    );
+  else if (p.groups.length === 1 && p.groups[0].kind === "speakers")
+    out.push("¿Te interesa uno de estos parlantes o viste otro modelo?");
+  else if (p.groups.length === 1 && !["desktop_robot", "unknown"].includes(p.groups[0].kind))
+    out.push("¿Cuántas unidades necesitas?");
+  const body = out.join("\n");
+  return body.length <= 1000 ? body : undefined;
+}
+
+export async function refreshResolution(ev: Evidence, p: Policy, load = currentOptions) {
+  const cards = ev.products.length ? await load(ev.products) : [];
+  const text = resolutionText(ev, cards, p);
+  if (!text) return;
+  const photo = ev.resolution?.photos;
+  const products = ev.products.map((r, i) => ({ ...r, price: cards[i].unitPrice, stock: cards[i].stockUnits }));
+  if (
+    photo &&
+    products.some(
+      (r, i) =>
+        !r.photo ||
+        !cards[i].catalogPhotos?.includes(r.photo) ||
+        catalogPhotoCode(r.photo) !== r.code ||
+        cards[i].artwork?.conflict ||
+        ev.products[i].price !== cards[i].unitPrice,
+    )
+  )
+    return;
+  return { text, evidence: { ...ev, products } };
+}
+
+export async function resolveSales(
+  channel: AstraChannel,
+  conversationId: string,
+  turns: Turn[],
+  policy: Policy,
+  io = sources,
+) {
+  if (!policy.enabled || !turns.length) return;
+  const batch = inquiryTurns(turns, policy.history);
+  const raw = batch.map(plainCustomer).join(" ").trim();
+  if (protectedInquiry(raw) || policy.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " ")))
+    return;
+  const q = normalizeRequest(raw);
+  const prior = fromContext(turns, batch, policy.history);
+  let plan: SalesPlan | undefined,
+    rows: Row[] = [];
+  let files = albumFiles(batch);
+  // Only bridge our own automatic response. Never use an unrelated
+  // recommendation in place of the buyer's actual attachments.
+  const subjects = [...new Set(q.match(/\b(?:alexa|robot|consola|sarten)\b/g) ?? [])];
+  const countRequest =
+    /\b(?:esos|estos|los|las|esas|estas) (2|3|4|5|dos|tres|cuatro|cinco) (?:productos|modelos|fotos|articulos)\b/.exec(
+      q,
+    );
+  const numberWords: Record<string, number> = { dos: 2, tres: 3, cuatro: 4, cinco: 5 };
+  const count = countRequest ? (numberWords[countRequest[1]] ?? Number(countRequest[1])) : 0;
+  const related =
+    subjects.length > 0 &&
+    q
+      .split(" ")
+      .every((t) =>
+        /^(?:y|precio|precios|del|de|el|la|alexa|kids|robot|mascota|consola|sarten|cuanto|cuesta|esta|los|productos|esos|estos|[2-5]|por|favor)$/.test(
+          t,
+        ),
+      );
+  const follows = files?.length === 0 && turns[batch.length]?.astraReply && (related || count > 0);
+  if (follows) {
+    const previous: Turn[] = [];
+    for (const t of turns.slice(batch.length, Math.min(13, policy.history * 2 + 1))) {
+      if (
+        turns[0].createdAt.getTime() - t.createdAt.getTime() > windowMs ||
+        t.status === "deleted" ||
+        t.status === "failed"
+      )
+        break;
+      if (t.astraReply) continue;
+      if (
+        !validCustomer(t) ||
+        previous.length + batch.length >= policy.history + 1 ||
+        protectedInquiry(plainCustomer(t)) ||
+        /\b(?:olvida|otro producto|cambiando de tema|nueva consulta)\b/.test(words(t.content))
+      )
+        break;
+      previous.push(t);
+      if (count && (albumFiles(previous)?.length ?? 0) >= count) break;
+    }
+    files = albumFiles(previous.reverse());
+  }
+  if (!files || (count && files.length !== count)) return;
+  if (files.length && /\b(?:fotos?|imagenes?)\b/.test(q) && wantsPhotos(q)) return;
+  if (files.length) {
+    if (
+      !policy.images ||
+      (!q && files.length < 2) ||
+      (q &&
+        !follows &&
+        !/\b(?:precios?|cuanto|costo|vale|cotizar|comprar|stock|disponible|tiene|tienen|quiero)\b/.test(q))
+    )
+      return;
+    if (
+      /\b(?:garantia|reparar|funciona|caracteristicas|compatib\w*|cuanto demora|envios?|horario|direccion|catalogo|oferta|descuento|talla|promocion|cuotas|original|medidas|incluye)\b/.test(
+        q,
+      )
+    )
+      return;
+    const observations: (Observation | null)[] = [];
+    for (let n = 0; n < files.length; n += 2) {
+      observations.push(
+        ...(await Promise.all(
+          files.slice(n, n + 2).map((f) => io.observePhoto(channel, conversationId, f.turn, f.id)),
+        )),
+      );
+    }
+    if (observations.some((o) => !o)) return;
+    if (
+      /\b(?:parlante|camara|auricular|televisor|tablet|ventilador|microfono|reloj|cargador|plancha|zapatilla|celular)s?\b/.test(
+        q,
+      )
+    ) {
+      const types = [
+        ...q.matchAll(
+          /\b(parlante|camara|auricular|televisor|tablet|ventilador|microfono|reloj|cargador|plancha|zapatilla|celular)s?\b/g,
+        ),
+      ];
+      if (types.some(([, type]) => !observations.some((o) => o && words(o.noun) === type))) return;
+    }
+    rows = (await io.identities()).filter(sellable);
+    plan = { type: "products", groups: [], visual: true, bulk: bulk(q), comas: /\b(?:a|en|para) comas\b/.test(q) };
+    const families: Record<string, Observation["category"]> = {
+      alexa: "kids_sphere",
+      robot: "desktop_robot",
+      consola: "red_stick",
+      sarten: "pan",
+    };
+    const requested = subjects.map((s) => families[s]);
+    if (follows && requested.some((f) => !observations.some((o) => o?.category === f))) return;
+    for (const obs of observations) {
+      if (!obs) return;
+      if (follows && requested.length && !count && !requested.includes(obs.category)) continue;
+      const found = photoCandidates(obs, rows);
+      const kind = found.length ? obs.category : "unknown";
+      if (found.length > 5 || (/^(?:red_stick|pan|other)$/.test(kind) && found.length !== 1)) return;
+      plan.groups.push({ kind, codes: found.sort(priceOrder).map((r) => r.code) });
+    }
+    if (plan.groups.every((g) => g.kind === "unknown") || (!q && plan.groups.some((g) => g.kind === "unknown"))) return;
+    if (
+      subjects.some(
+        (s) =>
+          !plan?.groups.some(
+            (g) =>
+              g.kind === families[s] ||
+              g.codes.some((code) =>
+                rows.some((r) => r.code === code && (" " + words(r.name) + " ").includes(" " + s + " ")),
+              ),
+          ),
+      )
+    )
+      return;
+  } else {
+    const catalog = catalogKind(raw);
+    if (catalog && policy.catalog !== "advisor") plan = { type: catalog, groups: [] };
+    else if (isGreeting(q)) {
+      plan = { type: "greeting", groups: [] };
+      if (/\bled matrix\b/.test(prior)) {
+        rows = (await io.identities()).filter(sellable);
+        const previous = chooseText("este producto", prior, rows, 1);
+        if (previous?.groups[0]?.kind === "panel") plan.groups = previous.groups;
+      }
+    } else if (
+      /^(?:(?:tendra|tienen|tienes|quisiera|quiero saber|me da|me das) )?(?:el |los )?precios? de (?:sus |los )?productos$/.test(
+        q,
+      ) &&
+      !turns[batch.length]?.media
+    )
+      plan = { type: "ask", groups: [] };
+    else if (
+      /^(?:de )?(?:los |las )?(?:modelos? )?disponibles?$/.test(q) &&
+      turns[batch.length]?.astraReply &&
+      turns[batch.length]?.outgoingPhoto
+    ) {
+      rows = (await io.identities()).filter(sellable);
+      plan = chooseText("este producto", prior, rows, policy.products);
+      if (plan) plan.availabilityReply = true;
+    } else if (/\b(?:camara|camaras|parlantes?|fotos?|imagenes?|este|ese|esta|esa)\b/.test(q)) {
+      rows = (await io.identities()).filter(sellable);
+      plan = chooseText(q, prior, rows, policy.products);
+    }
+  }
+  if (!plan) return;
+  const codes = [...new Set(plan.groups.flatMap((g) => g.codes))];
+  if (codes.length > 12) return;
+  const items = codes.map((code) => rows.find((r) => r.code === code)).filter((r): r is Row => !!r);
+  const cards = items.length ? await io.currentOptions(items) : [];
+  if (cards.length !== codes.length) return;
+  const evidence: Evidence = {
+    writer: "Datos verificados de la tienda",
+    history: policy.history,
+    reason: "Consulta verificada · " + plan.type,
+    resolution: plan,
+    ...(plan.visual ? { medium: "image" as const } : {}),
+    ...(plan.photos ? { photoIntent: "request" as const } : {}),
+    products: cards.map((c) => ({
+      id: c.id,
+      code: c.code,
+      name: c.name,
+      price: c.unitPrice,
+      stock: c.stockUnits,
+      photo: plan?.photos && policy.matchPhoto && !c.artwork?.conflict ? (c.catalogPhotos?.[0] ?? null) : null,
+    })),
+  };
+  if (plan.photos && evidence.products.some((r) => !r.photo)) return;
+  const text = resolutionText(evidence, cards, policy);
+  return text ? { status: 200 as const, text, evidence } : undefined;
+}

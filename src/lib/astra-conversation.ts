@@ -6,7 +6,7 @@ import type { ShoppingMemory } from "./astra-policy";
 export const validCustomer = (m: Turn) => m.senderType === "CUSTOMER" && m.direction === "INBOUND" &&
   !["deleted", "failed"].includes(m.status ?? "") && !!(m.content.trim() || m.media);
 export const turnDigest = (m: Turn) => createHash("sha256").update(JSON.stringify([
-  m.messageType, m.content, m.media?.kind, m.media?.id,
+  m.messageType, m.content, m.media?.kind, m.media?.id, ...(m.media?.images??[]),
 ])).digest("hex");
 
 // Work on the actual consecutive messages. recentTurns may remove an adviser

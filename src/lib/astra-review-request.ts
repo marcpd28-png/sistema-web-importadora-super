@@ -1,7 +1,8 @@
 import { photoDelivery } from "./astra-photo-delivery";
 import { applyPhotoFilter } from "./astra-sent-photos";
 import { renderBundle } from "./astra-bundle";
-import { batchDigest, unanswered } from "./astra-conversation";
+import { inquiryDigest } from "./astra-sales-context";
+import { refreshResolution } from "./astra-sales-resolution";
 import { withinBudget } from "./astra-shopping";
 import { galleryVersion } from "./astra-policy";
 import { z } from "zod";
@@ -86,7 +87,7 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
     const legacyPhotos = policy.config.allProductPhotos && policy.config.matchPhoto && (!evidence?.photoPolicy || evidence.galleryVersion !== galleryVersion) &&
       !medium && !evidence?.medium && (!!evidence?.products.length || !!galleryQuery(latest.content));
     const changed = (evidence?.bundle?.expires ?? Infinity) <= Date.now() ||
-      evidence?.batchDigest !== batchDigest([...unanswered(thread?.slice(1) ?? [],policy.config.history,latest),latest]);
+      evidence?.batchDigest !== inquiryDigest(thread??[],policy.config.history,evidence);
     if (cached.policyRevision !== policy.revision || (cached.state === "ready" && (!evidence || changed || needsAnalysis || legacyProduct || legacyList || legacyPhotos))) {
       await prisma.astraDraft.updateMany({
         where: { ...target, policyRevision: cached.policyRevision, state: cached.state },
@@ -104,6 +105,10 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
         if (!await mayRead(target, session)) return unavailable();
         return respond({ ...photoDelivery(draft.text, visible), revision: cached.policyRevision }, 200);
       };
+      if(evidence?.resolution){
+        const result=await refreshResolution(evidence,policy.config);
+        return result ? await preview(result) : respond({error:"Verifica la disponibilidad y la presentación del producto."},422);
+      }
       if (evidence?.bundle) {
         const cards = await currentOptions(evidence.products);
         const result = renderBundle(cards,evidence,policy.config);

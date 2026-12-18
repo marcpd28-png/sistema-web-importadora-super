@@ -129,7 +129,7 @@ function outputText(payload: OpenAIResponse) {
   return null;
 }
 
-async function responsesJson(
+export async function responsesJson(
   fetchImpl: typeof fetch,
   apiKey: string,
   model: string,

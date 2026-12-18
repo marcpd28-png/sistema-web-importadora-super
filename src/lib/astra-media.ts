@@ -17,7 +17,7 @@ import { answerForProduct, comparisonDraft, identifiedProduct } from "./astra-pr
 export { quoteMatch } from "./astra-product-quote";
 import type { Turn } from "./whatsapp-draft";
 
-export type TurnMedia = { kind: "image" | "audio" | "multiple"; id: string };
+export type TurnMedia = { kind: "image" | "audio" | "multiple"; id: string; images?: string[] };
 type MediaTurn = Turn & { media: TurnMedia };
 export type MediaContext = Context & { conversationId: string; messageId: string; source: Pick<MediaTurn, "id" | "media">; caption: string; priorQuestion?: string };
 

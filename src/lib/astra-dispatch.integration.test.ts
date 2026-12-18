@@ -12,8 +12,11 @@ import { createShopAssistantLog } from "./shop-assistant-log";
 import { webIdentity } from "./web-inbox";
 import { readWebAgents } from "./web-chat";
 import { batchDigest } from "./astra-conversation";
-import { dispatchVerified, deliveryIO } from "./astra-dispatch";
+import { recoverPending, dispatchVerified, deliveryIO } from "./astra-dispatch";
 import { defaults } from "./astra-policy";
+import { resolveSales } from "./astra-sales-resolution";
+import { inquiryDigest } from "./astra-sales-context";
+import { catalogPhotoUrls } from "./telegram-product-image";
 import { reviewThread } from "./astra-review";
 import type { AstraDraft } from "@prisma/client";
 import type { Turn } from "./whatsapp-draft";
@@ -68,6 +71,7 @@ test(
       } as AstraDraft;
     }
     const io: typeof deliveryIO = {
+      upload: async () => assert.fail("Sin imágenes en una petición de catálogo"),
       enabled: async () => true,
       policy: async () => ({ config: defaults, revision: 1, date: null }),
       read: async (target) =>
@@ -207,5 +211,185 @@ test(
       downloadIncoming({ ...context, conversationId: webIdentity(randomUUID(), "").conversationId }),
     );
     await assert.rejects(downloadIncoming({ ...context, source: { ...context.source, id: "spoof" } }));
+  },
+);
+test(
+  "Recuperación limitada al último pendiente, jamás a WhatsApp o a entregas inciertas",
+  { skip: !isolated },
+  async (t) => {
+    const then = new Date(Date.now() - 28_000);
+    await prisma.astraDeliveryChannel.updateMany({ data: { enabledFrom: new Date(Date.now() - 60_000) } });
+    const inputs = [
+      "deferred",
+      "unknown",
+      "accepted",
+      "sending",
+      "partial",
+      "older",
+      "failed",
+      "whatsapp",
+      "paused",
+      "before",
+    ];
+    for (const label of inputs) {
+      const key = {
+        channel: label === "whatsapp" ? "WHATSAPP" : "MESSENGER",
+        conversationId: "qa-" + label,
+        messageId: "900",
+      };
+      const receivedAt = label === "before" ? new Date(Date.now() - 70_000) : then;
+      const state = label === "failed" || label === "whatsapp" ? "failed" : "ready";
+      await prisma.astraDraft.create({ data: { ...key, state, receivedAt, attempts: 1 } });
+      if (state === "ready")
+        await prisma.astraDispatch.create({
+          data: {
+            ...key,
+            state: label === "older" || label === "before" ? "deferred" : label === "paused" ? "review" : label,
+            createdAt: then,
+            updatedAt: then,
+          },
+        });
+      if (label === "older")
+        await prisma.astraDraft.create({
+          data: { ...key, messageId: "901", state: "ready", receivedAt: new Date(), attempts: 1 },
+        });
+    }
+    t.after(async () => {
+      await prisma.$disconnect();
+    });
+    await Promise.all([recoverPending(), recoverPending()]);
+    const pending = await prisma.astraDraft.findMany({
+      where: { state: "pending", conversationId: { startsWith: "qa-" } },
+    });
+    assert.deepEqual(pending.map((d) => d.conversationId).sort(), ["qa-deferred", "qa-failed"]);
+    const retry = await prisma.astraDispatch.findFirstOrThrow({ where: { conversationId: "qa-deferred" } });
+    assert.equal(retry.state, "regenerated-2");
+    assert.equal(await recoverPending(), 0);
+  },
+);
+
+test(
+  "Adjunta la foto al precio mayorista, vuelve a verificar el chat y evita duplicados",
+  { skip: !isolated },
+  async (t) => {
+    const then = new Date(Date.now() - 10_000);
+    const item = {
+      id: randomUUID(),
+      slug: randomUUID(),
+      name: "Cámara para niños multimedia",
+      category: "Cámaras infantiles",
+      code: "CA324",
+      localImageUrl: "/uploads/products/camara-prueba.png",
+      isVisible: true,
+      stockUnits: 20,
+      unitPrice: 45,
+      wholesalePrice: 36,
+      wholesaleMinQty: 3,
+    };
+    await prisma.product.create({ data: item });
+    t.after(async () => {
+      await prisma.product.delete({ where: { id: item.id } });
+      await prisma.$disconnect();
+    });
+    const inbound = (id: string, content: string): Turn => ({
+      id,
+      content,
+      direction: "INBOUND",
+      senderType: "CUSTOMER",
+      messageType: "TEXT",
+      createdAt: then,
+      status: "sent",
+    });
+    const turns: Turn[] = [
+      inbound("304", "De los modelos disponibles por favor"),
+      inbound("303", "Me envía fotos"),
+      { ...inbound("302", "Cámara infantil (CA324)"), direction: "OUTBOUND", senderType: "AGENT" },
+      inbound("301", "Cámara de niña x mayor"),
+    ];
+    const result = await resolveSales("MESSENGER", "9100", turns, defaults);
+    assert.ok(result);
+    assert.equal(result.evidence.products[0].photo, catalogPhotoUrls(item.code, item)[0]);
+    const job = {
+      channel: "MESSENGER",
+      conversationId: "9100",
+      messageId: "304",
+      state: "ready",
+      attempts: 1,
+      receivedAt: then,
+      policyRevision: 0,
+      evidence: { ...result.evidence, batchDigest: inquiryDigest(turns, 6, result.evidence) },
+    } as unknown as AstraDraft;
+    let pause = false,
+      uploads = 0,
+      posts = 0;
+    const io: typeof deliveryIO = {
+      enabled: async () => true,
+      policy: async () => ({ config: defaults, revision: 0, date: null }),
+      read: async () => turns,
+      upload: async (code, url) => {
+        assert.equal(code, item.code);
+        assert.equal(url, result.evidence.products[0].photo);
+        uploads++;
+        return { path: "qa.jpg", name: "qa.jpg", mimeType: "image/jpeg", size: 3456, url: "https://qa.test/qa.jpg" };
+      },
+      conversation: async (id) => {
+        const inbox = {
+          id: "7",
+          channel: "messenger",
+          inboxId: "9",
+          lastIncomingMessageAt: then.toISOString(),
+          inbox: { name: "qa" },
+        };
+        return {
+          conversation: {
+            id,
+            botEnabled: !pause,
+            contactInboxes: [inbox],
+            messages: [
+              {
+                id: "304",
+                contactInboxId: "7",
+                text: turns[0].content,
+                createdAt: then.toISOString(),
+                messageType: "incoming",
+                deletedAt: null,
+                sendError: null,
+              },
+            ],
+          },
+          inbox,
+        };
+      },
+      post: async (_id, _inbox, body, _key, media) => {
+        posts++;
+        assert.match(body, /36.00/);
+        assert.match(body, /108.00/);
+        assert.equal(media?.mimeType, "image/jpeg");
+        return {
+          id: "306",
+          contactInboxId: "7",
+          text: body,
+          messageType: "outgoing",
+          createdAt: new Date().toISOString(),
+          deletedAt: null,
+          sendError: null,
+        };
+      },
+      author: async () => "Astra",
+    };
+    await Promise.all([dispatchVerified(job, io), dispatchVerified(job, io)]);
+    assert.equal(uploads, 1);
+    assert.equal(posts, 1);
+    pause = true;
+    await dispatchVerified({ ...job, conversationId: "9101" }, io);
+    assert.equal(uploads, 2);
+    assert.equal(posts, 1);
+    pause = false;
+    await prisma.product.update({ where: { id: item.id }, data: { stockUnits: 0 } });
+    await dispatchVerified({ ...job, conversationId: "9102" }, io);
+    assert.equal(uploads, 2);
+    assert.equal(posts, 1);
+    await dispatchVerified({ ...job, channel: "WHATSAPP" }, io);
+    assert.equal(uploads, 2);
   },
 );
