@@ -166,7 +166,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   if (only &&
     (!codes.length || words(only.name + " " + only.code).split(" ").includes(words(codes[0])))) {
     const fresh = await media.lookup(only.code, only.id);
-    if (fresh) return answerForProduct(fresh, evidence, policy, { message, recentMessages }, deps);
+    if (fresh) return answerForProduct(fresh, { ...evidence, ...(facts.shopping ? { shopping: facts.shopping } : {}) }, policy, { message, recentMessages }, deps);
   }
   const interpreted = !protectedTurn(words(message)) && await resolveCatalog(message, facts, policy, recentMessages);
   if (interpreted) {

@@ -125,7 +125,7 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
   if (facts.meta?.requiresAdvisor || !facts.text.trim()) {
     return { error: "Esta consulta requiere una respuesta personal.", status: 422 } as const;
   }
-  const evidenceBase = { reason, history: context.recentMessages.length, writer: "Ficha del catálogo", products: [] };
+  const evidenceBase: Evidence = { ...(facts.shopping ? { shopping: facts.shopping } : {}), reason, history: context.recentMessages.length, writer: "Ficha del catálogo", products: [] };
   if (selected) return quoteMatch(facts.products![0], { ...evidenceBase, selected }, config);
   const protectedMessage = protectedTurn(words(context.message));
   const options = !protectedMessage && comparisonDraft(facts, context.message, evidenceBase, config);
@@ -152,7 +152,7 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
   }
   const photos = new Set<string>();
   const evidence: Evidence = {
-    reason, history: context.recentMessages.length, writer: reason.startsWith("Astra ·") || reason.includes("por Astra") ? liveSuperBotModel() + " · Catálogo" : fixed ? "Texto fijo" : fallback ? "Respaldo de la tienda" : liveSuperBotModel(),
+    ...(facts.shopping ? { shopping: facts.shopping } : {}), reason, history: context.recentMessages.length, writer: reason.startsWith("Astra ·") || reason.includes("por Astra") ? liveSuperBotModel() + " · Catálogo" : fixed ? "Texto fijo" : fallback ? "Respaldo de la tienda" : liveSuperBotModel(),
     products: (products ?? []).map(p => {
       const url = p.telegramImageUrl;
       const photo = url && url.startsWith("/api/telegram/product-image/") && p.stockUnits > 0 && p.unitPriceValue > 0 &&

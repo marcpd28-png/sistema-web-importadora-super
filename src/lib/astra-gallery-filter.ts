@@ -3,7 +3,7 @@ import { matchesProductQuery, normalizeProductQuery, productQueryTerms, productT
 import { isAdultAssistantProduct, isAdultIntent } from "./shop-assistant";
 
 const accessory = /\b(fundas?|estuches?|repuestos?|adaptador(?:es)?|protector(?:es)?|soportes?|holders?|tripodes?|bases?|baterias?|battery|cargador(?:es)?|correas?|almohadillas?|cables?|accesorios?|filtros?|carcasas?|mandos?|controles?|estabilizadores?|mousepads?|alfombrillas?|convertidores?|pedestales?|antenas?|cuchillas?|helices?)\b/;
-const colors = /\b(roj[oa]|azul|verde|negr[oa]|blanc[oa]|amarill[oa]|gris|rosad[oa]|rosa|purpura|dorad[oa]|morado|celeste|naranja|plateado|camuflado|lila|black|white|red|blue|pink|green|gold)\b/;
+export const colors = /\b(roj[oa]|azul|verde|negr[oa]|blanc[oa]|amarill[oa]|gris|rosad[oa]|rosa|purpura|dorad[oa]|morado|celeste|naranja|plateado|camuflado|lila|black|white|red|blue|pink|green|gold)\b/;
 const colorWords: Record<string, string> = {
   azules: "azul", verdes: "verde", negros: "negro", negras: "negro", blancos: "blanco", blancas: "blanco",
   rojos: "rojo", rojas: "rojo", amarillos: "amarillo", grises: "gris", rosados: "rosado", rosadas: "rosado",
@@ -22,7 +22,7 @@ const aliases: Record<string, string> = {
   ...colorWords,
 };
 const alias = (token: string) => Object.hasOwn(aliases, token) ? aliases[token] : token;
-function normalizeModel(value: string) {
+export function normalizeModel(value: string) {
   return normalizeProductQuery(value)
     .replace(/\b(?:bombo(?:xs?)?|booms? ?boxs?)(?=\d|\b)/g, "boombox")
     .replace(/\b(boombox|flip|charge|partybox|clip|go)(\d+)\b/g, "$1 $2")
@@ -40,25 +40,6 @@ export function galleryQuery(message: string) {
   if (terms.every(t => modifiers.test(t) || colors.test(t))) return;
   if (!terms.length || terms.length > 14 || !terms.some(t => /[a-z]/.test(t))) return;
   return terms.join(" ");
-}
-
-// A short answer to a question about type, use or colour can narrow the last
-// request. Never replace a new named product with an older product.
-export function contextualGalleryQuery(message: string, recent: { role: string; text: string }[]): string | undefined {
-  const text = normalizeModel(message);
-  const direct = galleryQuery(message);
-  if (!recent.length || text.length > 65 || /\b(no|sin|precio|envio|pago|pedido|asesor|garantia)\b/.test(text)) return direct;
-  const details = productQueryTerms(text).filter(t => !modifiers.test(t));
-  if (!details.length || details.length > 4 || !(details.every(t => colors.test(t)) ||
-      /^(?:casa|oficina|carro|auto|uso personal|personal|mesa|torre)$/.test(text) ||
-      /^(?:y )?(?:(?:el|la|los|las|uno|una) )?(?:para |de |en color |con control|industrial|portatil)/.test(text))) return direct;
-  const history = recent.slice(-6);
-  const i = history.findLastIndex(t => t.role === "user");
-  if (i < 0) return direct;
-  const base = contextualGalleryQuery(history[i].text, history.slice(0, i));
-  if (!base) return direct;
-  const previous = base.split(" ").filter(t => !colors.test(t) || !details.some(d => colors.test(d)));
-  return galleryQuery([...previous, ...details].join(" ")) || direct;
 }
 
 const techTarget = /\b(laptops?|notebooks?|computadora|cpu|pc|celular|telefonos?|smartphones?|tablet|consolas?)\b/;

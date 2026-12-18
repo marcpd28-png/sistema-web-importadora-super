@@ -268,7 +268,11 @@ export async function resolveCatalog(message: string, facts: ShopAssistantReply,
       return present(cards, "alternatives", p);
     }
     const result = present(cards, exact ? "exact" : "options", p);
-    if (expanded) result.facts.catalogGallery = true;
+    if (expanded && plan.galleryQuery) {
+      result.facts.catalogGallery = true;
+      const query = galleryQuery(plan.galleryQuery);
+      if (query) result.facts.shopping = { query };
+    }
     result.facts.catalogMatchCount = expanded ? cards.length : match.count;
     return result;
   } catch {

@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { galleryQuery, galleryRows, productGallery } from "./astra-gallery";
+import { quoteOptions } from "./astra-product-quote";
+import { whatsappDraft, type Turn } from "./whatsapp-draft";
 import { prepareDraft } from "./astra-decision";
 import { channels, defaults, type Evidence } from "./astra-policy";
 import { catalogPhotoCode, catalogPhotoUrls } from "./telegram-product-image";
@@ -164,4 +166,68 @@ test("a one-sol catalogue price stays visible for review without advertising it 
   assert.equal(result.evidence.products[0].price, "S/ 1.00");
   assert.equal(result.evidence.products[0].photo, null);
   assert.ok(result.evidence.products[1].photo);
+});
+
+test("a hundred outbound images never replace the buyer's preferences, channel boundaries or approval", async () => {
+  for (const channel of channels) {
+    const inbound = (id: string, content: string): Turn => ({ id, content, messageType: "TEXT", direction: "INBOUND",
+      senderType: "CUSTOMER", status: "sent", createdAt: new Date() });
+    let seq = 0;
+    let thread: Turn[] = [inbound("first", "¿Tiene ventiladores?")];
+    const ask = async (content: string) => {
+      const latest = inbound("in-" + (++seq), content);
+      thread = [latest, ...Array.from({ length: 110 }, (_, i): Turn => ({
+        ...inbound("pic-" + seq + "-" + i, "Parlante JBL (XX99)"), senderType: "AGENT", direction: "OUTBOUND", outgoingPhoto: true,
+      })), ...thread];
+      let record: Evidence | undefined;
+      const result = await whatsappDraft({ messageId: latest.id, conversationId: "example", channel }, {
+        readThread: async () => thread,
+        enabled: async () => true,
+        findFacts: async input => {
+          assert.ok(!input.recentMessages?.some(m => m.text.includes("XX99")));
+          return (await productGallery(input.message, async () => [...fans, ...inventory], live, input.recentMessages))!;
+        },
+        compose: async () => assert.fail(),
+      }, { ...defaults, history: 1, corrections: false }, e => { record = e; });
+      assert.equal(result.status, 200);
+      assert.ok(record);
+      latest.shopping = record.shopping;
+      return { text: result.text, record, codes: record.products.map(p => p.code) };
+    };
+    const home = await ask("para casa");
+    assert.deepEqual(home.codes, ["V3", "V4", "V5"]);
+    assert.match(home.text, /Para casa/);
+    assert.match(home.text, /habitación/);
+    assert.doesNotMatch(home.text, /oficina|carro|uso personal/);
+    const cards = await live(fans.filter(f => home.codes.includes(f.code)));
+    assert.equal(quoteOptions(cards, home.record, defaults).text, home.text);
+    const room = await ask("para mi sala");
+    assert.match(room.text, /presupuesto/);
+    assert.doesNotMatch(room.text, /habitación/);
+    const budget = await ask("60");
+    assert.deepEqual(budget.codes, ["V3", "V4"]);
+    assert.doesNotMatch(budget.text, /presupuesto|habitación|oficina/);
+    const update = await ask("mejor hasta S/ 40");
+    assert.deepEqual(update.codes, ["V4"]);
+    const switched = await ask("parlantes JBL");
+    assert.equal(switched.codes.length, 45);
+    assert.equal(switched.record.shopping?.use, undefined);
+    assert.equal(switched.record.shopping?.max, undefined);
+    assert.equal((await ask("Boombox 4")).codes.length, 4);
+    assert.deepEqual((await ask("el negro")).codes, ["O494-NEGRO"]);
+    assert.deepEqual((await ask("mejor en rojo")).codes, ["O494-ROJO"]);
+  }
+});
+
+test("budgets use live prices, never an expired quote, and disabled or missing history cannot borrow a topic", async () => {
+  const rows = async () => fans;
+  assert.equal(await productGallery("para casa", rows, live), undefined);
+  const r = await productGallery("entre 25 y 60 soles", rows, live,
+    [{ role: "user", text: "ventiladores" }, { role: "user", text: "para casa" }]);
+  assert.deepEqual(r?.products?.map(p => p.code), ["V3", "V4"]);
+  const changed = await productGallery("hasta S/ 50", rows, async records =>
+    (await live(records)).map(c => ({ ...c, unitPriceValue: 100 })), [{ role: "user", text: "ventiladores" }]);
+  assert.equal(changed?.products, undefined);
+  assert.match(changed!.text, /presupuesto/);
+  assert.equal(await productGallery("ya pagué 50 soles", rows, live, [{ role: "user", text: "ventiladores" }]), undefined);
 });

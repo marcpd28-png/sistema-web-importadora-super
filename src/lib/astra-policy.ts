@@ -49,8 +49,21 @@ export type StudioData = {
     accepted: number; pending: number; legacyCards: number;
   };
 };
-export const galleryVersion = 2;
+export type ShoppingMemory = {
+  query: string;
+  use?: string;
+  room?: string;
+  color?: string;
+  max?: number;
+  min?: number;
+  specific?: boolean;
+  asked?: string[];
+  next?: string;
+};
+export const galleryVersion = 3;
 export type Evidence = {
+  shopping?: ShoppingMemory;
+  turnDigest?: string;
   medium?: "image" | "audio";
   recognized?: boolean;
   comparison?: boolean;

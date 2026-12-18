@@ -1,3 +1,4 @@
+import { mergeCustomers, recentTurns } from "./astra-conversation";
 import { cleanText } from "./astra-clean-text";
 import { prepareMediaDraft, selectMedia, type TurnMedia } from "./astra-media";
 export { cleanText } from "./astra-clean-text";
@@ -11,12 +12,14 @@ import { getSuperBotAutomationState } from "./super-bot-automation";
 
 export type Turn = Pick<ChatMessage, "id" | "direction" | "senderType" | "messageType" | "content" | "status" | "createdAt"> & {
   media?: TurnMedia;
+  outgoingPhoto?: boolean;
+  shopping?: Evidence["shopping"];
   productContextCode?: string;
   contextCategorySlug?: string;
 };
 type Target = { channel?: "WHATSAPP" | "WEB" | "MESSENGER"; conversationId: string; messageId: string; advisorId?: string };
 
-async function readThread({ conversationId, advisorId }: Target): Promise<Turn[] | null> {
+async function readThread({ conversationId, advisorId }: Target, history = 0): Promise<Turn[] | null> {
   const chat = await prisma.conversation.findFirst({
     where: {
       id: conversationId, channel: "WHATSAPP",
@@ -27,7 +30,17 @@ async function readThread({ conversationId, advisorId }: Target): Promise<Turn[]
       select: { id: true, direction: true, senderType: true, messageType: true, content: true, status: true, createdAt: true },
     } },
   });
-  return chat?.messages ?? null;
+  if (!chat) return null;
+  if (!history || !chat.messages.length) return chat.messages;
+  const incoming = await prisma.chatMessage.findMany({
+    where: { conversationId, direction: "INBOUND", senderType: "CUSTOMER", messageType: "TEXT",
+      OR: [{ status: null }, { status: { notIn: ["failed", "deleted"] } }],
+      createdAt: { lte: chat.messages[0].createdAt } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: history + 1,
+    select: { id: true, direction: true, senderType: true, messageType: true, content: true, status: true, createdAt: true },
+  });
+  return mergeCustomers(chat.messages, incoming);
+
 }
 
 function eligible(turn: Turn | undefined, messageId: string) {
@@ -47,17 +60,14 @@ export const draftServices = {
 // No messaging transport or write operation belongs in the drafting path.
 export async function whatsappDraft(target: Target, deps = draftServices, policy: Policy = defaults, record?: (evidence: Evidence) => void) {
   const stale = { error: "La conversación cambió. Revisa el último mensaje.", status: 409 } as const;
-  const thread = await deps.readThread(target);
+  const thread = await deps.readThread(target, policy.history);
   if (!thread) return { error: "Conversación no disponible.", status: 404 } as const;
   const [latest, ...previous] = thread;
   if (!eligible(latest, target.messageId)) return stale;
   if (!policy.enabled || !await deps.enabled()) return { error: "Super Bot está desactivado o sin conexión.", status: 503 } as const;
 
   const message = cleanText(latest.content);
-  const recentMessages = previous.slice(0, policy.history).reverse()
-    .filter(m => m.messageType === "TEXT" && ["CUSTOMER", "AGENT", "BOT"].includes(m.senderType)
-      && m.status !== "deleted" && m.status !== "failed")
-    .map(m => ({ role: m.senderType === "CUSTOMER" ? "user" as const : "assistant" as const, text: cleanText(m.content) }));
+  const recentMessages = recentTurns(previous, policy.history);
   const context = {
     message, recentMessages, channel: target.channel ?? "WHATSAPP",
     productContextCode: latest.productContextCode, contextCategorySlug: latest.contextCategorySlug,

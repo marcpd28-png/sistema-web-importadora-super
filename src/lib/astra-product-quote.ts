@@ -1,6 +1,6 @@
 import { words, type Evidence, type Policy } from "./astra-policy";
 import type { Context, Services } from "./astra-decision";
-import { gallerySummary } from "./astra-gallery-summary";
+import { gallerySummary, nextTopic } from "./astra-gallery-summary";
 import { focusedAnswer, questionFocus } from "./astra-question";
 import { getPublicProductName } from "./product-name";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "./shop-assistant-types";
@@ -67,11 +67,12 @@ export function comparisonDraft(facts: ShopAssistantReply, message: string, evid
     p.stockUnits > 0 && p.unitPriceValue > 0 && p.unitPrice && !/https?:|www\.|[\r\n]/i.test(p.name + p.code + p.unitPrice) &&
     all.findIndex(other => other.code === p.code || other.id === p.id) === i).slice(0, gallery ? undefined : policy.products);
   if (cards.length < 2) return;
-  return quoteOptions(cards, { ...evidence, gallery }, policy);
+  const shopping = facts.shopping && { ...facts.shopping, next: nextTopic(facts.shopping, cards) };
+  return quoteOptions(cards, { ...evidence, ...(shopping ? { shopping } : {}), gallery }, policy);
 }
 
 export function quoteOptions(cards: ShopAssistantProductCard[], evidence: Evidence, policy: Policy) {
-  const summary = evidence.gallery && policy.matchPhoto && policy.allProductPhotos ? gallerySummary(cards, policy) : undefined;
+  const summary = evidence.gallery && policy.matchPhoto && policy.allProductPhotos ? gallerySummary(cards, policy, evidence.shopping) : undefined;
   const specs = cards.map(card => [...new Set(details(card))]);
   const counts = new Map<string, number>();
   for (const spec of specs.flat()) counts.set(spec, (counts.get(spec) ?? 0) + 1);
@@ -152,8 +153,10 @@ export function quoteMatch(product: ShopAssistantProductCard, evidence: Evidence
     : evidence.focus ? focusedAnswer(evidence.focus, product, policy, title)
     : evidence.selected ? label + " · " + product.unitPrice + " por unidad.\n" +
       (policy.tone === "formal" ? "¿Cuántas unidades necesita?" : "¿Cuántas unidades necesitas?")
-    : (policy.tone === "direct" ? "" : "¡Sí! ") + question + "\n" + body;
-  return { status: 200 as const, text, evidence: { ...evidence, recognized: true, products: [{
+    : evidence.shopping && (evidence.shopping.specific || evidence.shopping.use || evidence.shopping.color || evidence.shopping.max !== undefined)
+      ? body : (policy.tone === "direct" ? "" : "¡Sí! ") + question + "\n" + body;
+  const shopping = evidence.shopping ?? (evidence.medium || evidence.selected ? { query: words(product.code), specific: true } : undefined);
+  return { status: 200 as const, text, evidence: { ...evidence, ...(shopping ? { shopping } : {}), recognized: true, products: [{
     id: product.id, name: product.name, code: product.code, price: product.unitPrice, stock, ...photos,
   }] } satisfies Evidence };
 }

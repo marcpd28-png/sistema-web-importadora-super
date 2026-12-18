@@ -1,15 +1,17 @@
 import { currentOptions, identities } from "./astra-catalog-retrieval";
 import { matchesProductQuery, type CatalogIdentity } from "./catalog-query";
-import { contextualGalleryQuery, galleryRows } from "./astra-gallery-filter";
+import { shoppingSearch, withinBudget } from "./astra-shopping";
+import { galleryRows } from "./astra-gallery-filter";
 export { galleryQuery, galleryRows } from "./astra-gallery-filter";
 import type { ShopAssistantReply, ShopAssistantProductCard } from "./shop-assistant-types";
 
 export async function productGallery(message: string, load = identities,
   refresh: (rows: CatalogIdentity[]) => Promise<ShopAssistantProductCard[]> = currentOptions,
   recent: { role: string; text: string }[] = []): Promise<ShopAssistantReply | undefined> {
-  const query = contextualGalleryQuery(message, recent);
-  if (!query) return;
   const inventory = await load();
+  const search = shoppingSearch(message, recent, inventory);
+  if (!search) return;
+  const { query, memory, follow } = search;
   const rows = galleryRows(query, inventory);
   if (!rows.length) {
     const generation = /\bboombox (\d{1,2})\b/.exec(query)?.[1];
@@ -19,19 +21,25 @@ export async function productGallery(message: string, load = identities,
     }
     // Do not let the more permissive storefront search substitute a
     // compatible accessory, a different generation or a different use.
-    if (/\b(ventilador(?:es)?|boombox)\b/.test(query) ||
+    if (follow || /\b(ventilador(?:es)?|boombox)\b/.test(query) ||
         inventory.some(r => r.isVisible && matchesProductQuery({ ...r, description: null, technicalSpecs: null }, query))) {
-      return { text: "No pude confirmar esa opción en el catálogo. ¿Tienes una foto o el modelo exacto?",
+      return { text: follow
+        ? "No encontré una opción que coincida con esas preferencias. Puedo revisar otras alternativas."
+        : "No pude confirmar esa opción en el catálogo. ¿Tienes una foto o el modelo exacto?",
         catalogGallery: true, meta: { intent: "product_clarification" } };
     }
     return;
   }
-  const products = await refresh(rows);
+  const products = (await refresh(rows)).filter(p => withinBudget(p.unitPriceValue, memory));
+  if (!products.length && memory.max !== undefined) return {
+    text: "Por ahora no encontré opciones disponibles dentro de ese presupuesto. Puedo revisar alternativas.",
+    shopping: memory, catalogGallery: true, meta: { intent: "product-unavailable" },
+  };
   if (!products.length) return { text: "Déjame verificar la disponibilidad de ese producto.",
     catalogGallery: true, meta: { intent: "product-unavailable" } };
   const only = products.length === 1 ? products[0] : null;
   return {
-    text: only?.name || "Hay " + products.length + " opciones disponibles.", products, catalogGallery: true,
+    text: only?.name || "Hay " + products.length + " opciones disponibles.", products, catalogGallery: true, shopping: memory,
     contextProductCode: only?.code ?? null, catalogMatchCount: products.length,
     meta: { intent: only ? "product-detail" : "exact-model" },
   };

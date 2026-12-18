@@ -1,0 +1,57 @@
+import { createHash } from "node:crypto";
+import { cleanText } from "./astra-clean-text";
+import type { Turn } from "./whatsapp-draft";
+import type { ShoppingMemory } from "./astra-policy";
+
+export const validCustomer = (m: Turn) => m.senderType === "CUSTOMER" && m.direction === "INBOUND" &&
+  !["deleted", "failed"].includes(m.status ?? "") && !!(m.content.trim() || m.media);
+export const turnDigest = (m: Turn) => createHash("sha256").update(JSON.stringify([
+  m.messageType, m.content, m.media?.kind, m.media?.id,
+])).digest("hex");
+
+function photo(m: Turn) {
+  return m.direction === "OUTBOUND" && (m.outgoingPhoto || m.messageType === "IMAGE" ||
+    /^El cliente compartió /.test(m.content) || / · Vista \d+$/.test(m.content.trim()));
+}
+
+// Keep the immediate turns intact for attachment proximity checks. This
+// compact view is only used for sales context, in chronological order.
+export function recentTurns(previous: Turn[], limit: number) {
+  if (!limit) return [];
+  const turns = previous.filter(m => m.messageType === "TEXT" && !photo(m) &&
+    (validCustomer(m) || (m.direction === "OUTBOUND" && ["AGENT", "BOT"].includes(m.senderType) &&
+      !["deleted", "failed"].includes(m.status ?? "") && !!m.content.trim())));
+  const selected = new Set(turns.filter(validCustomer).slice(0, limit));
+  // Preserve a short numbered comparison for "el segundo", without letting
+  // a long series of captions crowd out customer preferences.
+  const leading = turns.slice(0, limit);
+  if (leading.some(validCustomer) && leading[0]?.direction === "OUTBOUND" &&
+      /\n¿Cuál [^\n]+$/.test(leading[0].content)) {
+    selected.clear();
+    leading.forEach(m => selected.add(m));
+  }
+  for (const m of turns) {
+    if (selected.size >= limit) break;
+    selected.add(m);
+  }
+  return turns.filter(t => selected.has(t)).reverse().map(t => ({
+    role: t.senderType === "CUSTOMER" ? "user" as const : "assistant" as const,
+    text: cleanText(t.content),
+    ...(t.shopping && validCustomer(t) ? { shopping: t.shopping } : {}),
+  }));
+}
+
+export function mergeCustomers(raw: Turn[], older: Turn[]) {
+  const existing = new Set(raw.map(m => m.id));
+  return [...raw, ...older.filter(m => !existing.has(m.id) && validCustomer(m))];
+}
+
+export type SavedSearch = { messageId: string; digest: string; shopping: ShoppingMemory | null };
+export function restoreSearch(turns: Turn[], saved: SavedSearch[]) {
+  for (const m of turns.slice(1)) {
+    if (!validCustomer(m)) continue;
+    const prior = saved.find(row => row.messageId === m.id);
+    if (prior?.shopping && prior.digest === turnDigest(m)) m.shopping = prior.shopping;
+  }
+  return turns;
+}

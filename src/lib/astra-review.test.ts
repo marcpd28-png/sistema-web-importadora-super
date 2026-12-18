@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { latestCustomer, messengerTurns } from "./astra-review";
+import { recentTurns } from "./astra-conversation";
+import { latestCustomer, messengerHistory, messengerTurns } from "./astra-review";
 import { createSuperBotReplyHandler } from "./super-bot-internal-reply";
 import type { SocialMessage } from "./social-inbox";
 import { reviewFacts } from "./super-bot";
@@ -72,4 +73,22 @@ test("greetings, thanks and attachments can be drafted even without a catalog ma
     assert.doesNotMatch(facts.text, /Super Bot|pago confirmado|https?:/);
     assert.equal(facts.products, undefined);
   }
+});
+
+test("Messenger walks older photo pages without crossing a repeated cursor or reusing deleted requests", async () => {
+  const images: SocialMessage[] = Array.from({ length: 125 }, (_, i) => ({ ...row, id: String(200 - i), text: "Otra ficha",
+    messageType: "outgoing", attachments: [{ id: "3", name: "foto.jpg", url: null }] }));
+  const page = { data: [{ ...row, id: "201", text: "para casa" }, ...images.slice(0, 49)], nextCursor: "a" };
+  let reads = 0;
+  const turns = await messengerHistory(page, 6, async cursor => {
+    reads++;
+    return cursor === "a" ? { data: images.slice(49, 99), nextCursor: "b" } :
+      { data: [...images.slice(99), { ...row, id: "75", text: "privado", deletedAt: "deleted" },
+        { ...row, id: "74", text: "ventiladores" }], nextCursor: "b" };
+  });
+  assert.equal(reads, 2);
+  assert.equal(turns[0].id, "201");
+  assert.deepEqual(recentTurns(turns.slice(1), 6), [{ role: "user", text: "ventiladores" }]);
+  assert.deepEqual(recentTurns(turns.slice(1), 0), []);
+  assert.equal((await messengerHistory(page, 0, async () => assert.fail())).length, 13);
 });

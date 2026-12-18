@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { prisma } from "./prisma";
+import { turnDigest } from "./astra-conversation";
 import { webIdentity } from "./web-inbox";
 import { claimDraft, queueDrafts, reviewThread, runDraft } from "./astra-review";
 import { currentPolicy, revisions, savePolicy } from "./astra-policy-store";
@@ -51,7 +52,8 @@ test("private drafts survive duplicate notifications and worker recovery, withou
   assert.equal((await response.json()).text, "");
   const turn = await prisma.chatMessage.findFirstOrThrow({ where: { conversationId } });
   const target = { channel: "WEB" as const, conversationId, messageId: turn.id, receivedAt: turn.createdAt };
-  assert.equal((await reviewThread(target))?.[0].productContextCode, "T1");
+  const firstTurn = (await reviewThread(target))![0];
+  assert.equal(firstTurn.productContextCode, "T1");
   await Promise.all([queueDrafts([target]), queueDrafts([target])]);
   let calls = 0;
   draftServices.enabled = async () => true;
@@ -94,4 +96,22 @@ test("private drafts survive duplicate notifications and worker recovery, withou
   assert.equal(await prisma.chatMessage.count({ where: { conversationId, direction: "OUTBOUND" } }), 0);
   const history = await GET(new Request("https://example.invalid/api/shop-assistant/history?sessionId=" + sessionId));
   assert.doesNotMatch(await history.text(), /Borrador privado/);
+
+  // Model a long batch of outgoing images, without contacting any channel.
+  const last = randomUUID();
+  const start = Date.now() + 10;
+  await prisma.astraDraft.updateMany({ where: { conversationId, messageId: turn.id },
+    data: { state: "ready", evidence: { shopping: { query: "ventiladores" }, turnDigest: turnDigest(firstTurn) } } });
+  await prisma.chatMessage.createMany({ data: Array.from({ length: 110 }, (_, i) => ({
+    conversationId, content: "Modelo del catálogo", messageType: "IMAGE" as const, direction: "OUTBOUND" as const,
+    senderType: "AGENT" as const, createdAt: new Date(start + i),
+  })) });
+  await prisma.chatMessage.create({ data: { id: last, conversationId, content: "Para casa", direction: "INBOUND",
+    senderType: "CUSTOMER", createdAt: new Date(start + 111) } });
+  const remembered = await reviewThread({ ...target, messageId: last }, 6);
+  assert.equal(remembered?.at(-1)?.shopping?.query, "ventiladores");
+  assert.equal(remembered?.[0].id, last);
+  assert.equal((await reviewThread({ ...target, messageId: last }, 0))?.some(t => t.id === turn.id), false);
+  await prisma.chatMessage.update({ where: { id: turn.id }, data: { content: "Consulta editada" } });
+  assert.equal((await reviewThread({ ...target, messageId: last }, 6))?.at(-1)?.shopping, undefined);
 });

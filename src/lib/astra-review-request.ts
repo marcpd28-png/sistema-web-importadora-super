@@ -1,3 +1,4 @@
+import { withinBudget } from "./astra-shopping";
 import { galleryVersion } from "./astra-policy";
 import { z } from "zod";
 import { getMessageCenterSession } from "@/lib/auth";
@@ -90,7 +91,7 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
     if (cached.state === "ready" && cached.text) {
       if (evidence?.comparison) {
         const cards = await currentOptions(evidence.products);
-        if (cards.length < 2 || cards.length !== evidence.products.length || (!evidence.gallery && cards.length > policy.config.products)) {
+        if (cards.some(c => !withinBudget(c.unitPriceValue, evidence.shopping)) || cards.length < 2 || cards.length !== evidence.products.length || (!evidence.gallery && cards.length > policy.config.products)) {
           return respond({ error: "Cambió la disponibilidad de los modelos. Revisa el catálogo antes de cotizar." }, 422);
         }
         if (!await mayRead(target, session)) return unavailable();
@@ -99,7 +100,7 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
       if (evidence?.recognized) {
         const item = evidence.products[0];
         const product = item?.id && await currentProduct(item.code, item.id);
-        if (!product) return respond({ error: "La ficha o el precio cambiaron. Revisa el catálogo antes de cotizar." }, 422);
+        if (!product || !withinBudget(product.unitPriceValue, evidence.shopping)) return respond({ error: "La ficha o el precio cambiaron. Revisa el catálogo antes de cotizar." }, 422);
         if (!await mayRead(target, session)) return unavailable();
         return respond({ ...quoteMatch(product, evidence, policy.config), revision: cached.policyRevision }, 200);
       }
