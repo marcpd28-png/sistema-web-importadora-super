@@ -1,5 +1,8 @@
 import { getPublicProductName } from "@/lib/product-name";
 
+import { REVIEWED_STOREFRONT_CATEGORIES } from "./storefront-category-review";
+import { REVIEWED_PUBLIC_CATEGORIES } from "./storefront-public-review";
+
 // Commercial navigation is independent of ERP category labels and synchronization.
 export const STOREFRONT_FAMILIES = [
   ["audio", "Audio"], ["moviles", "Celulares, tablets y wearables"],
@@ -11,6 +14,8 @@ export const STOREFRONT_FAMILIES = [
   ["bolsos", "Bolsos y accesorios"], ["intimo", "Bienestar íntimo"],
   ["moda", "Moda y accesorios"],
   ["deportes", "Deportes y fitness"],
+  ["robotica", "Robótica"],
+  ["combos-ofertas", "Combos y ofertas"],
 ] as const;
 
 export const STOREFRONT_CATEGORIES = [
@@ -40,6 +45,27 @@ export const STOREFRONT_CATEGORIES = [
   ["bolsos", "Mochilas, carteras y bolsos", "bolsos"], ["bienestar-intimo", "Bienestar íntimo", "intimo"],
   ["ropa", "Ropa y accesorios", "moda"],
   ["fitness", "Fitness y accesorios deportivos", "deportes"],
+  ["enchufes-adaptadores", "Tomacorrientes y adaptadores de enchufe", "carga"],
+  ["sillas-gamer", "Sillas gamer", "computacion"],
+  ["cintas-adhesivas", "Cintas adhesivas y de embalaje", "hogar"],
+  ["griferia", "Grifería y calentadores de agua", "hogar"],
+  ["encendedores", "Encendedores y mecheros", "hogar"],
+  ["control-insectos", "Control de insectos", "hogar"],
+  ["robots-compania", "Robots de compañía", "robotica"],
+  ["robots-servicio", "Robots de servicio", "robotica"],
+  ["mezcladoras-audio", "Mezcladoras e interfaces de audio", "audio"],
+  ["accesorios-audio", "Accesorios y repuestos de audio", "audio"],
+  ["reproductores-audio", "Reproductores de CD y cassette", "audio"],
+  ["protectores-celular", "Fundas y protección para celular", "carga"],
+  ["relojes-convencionales", "Relojes de pulsera", "relojes"],
+  ["computadoras", "Computadoras y mini PC", "computacion"],
+  ["impresoras", "Impresoras", "computacion"],
+  ["mascotas", "Productos para mascotas", "hogar"],
+  ["cerraduras", "Cerraduras y candados inteligentes", "seguridad"],
+  ["localizadores", "Localizadores de objetos", "seguridad"],
+  ["sombreros-gorras", "Sombreros y gorras", "moda"],
+  ["combos", "Combos de productos", "combos-ofertas"],
+  ["lotes-oferta", "Lotes surtidos en oferta", "combos-ofertas"],
   ["otros", "Más productos", "hogar"],
 ] as const;
 
@@ -88,8 +114,28 @@ export function getCuratedRelatedProductCodes(categorySlug: string): readonly st
 }
 
 type Classifiable = { code: string; name: string; category?: string | null };
+function reviewedCategory(product: Classifiable) {
+  const code = product.code.trim().toUpperCase();
+  const decision = REVIEWED_PUBLIC_CATEGORIES.get(code);
+  if (decision) {
+    const [model, slug] = decision;
+    const name = normalizeCatalogText(getPublicProductName(product.name));
+    if (typeof model === "string" ? name === normalizeCatalogText(model) : model.test(name)) return slug;
+  }
+  const reviewed = REVIEWED_STOREFRONT_CATEGORIES[code];
+  if (reviewed && normalizeCatalogText(product.name) === normalizeCatalogText(reviewed[0])) return reviewed[1];
+}
+
+export function getReviewedCategoryName(product: Classifiable) {
+  const slug = reviewedCategory(product);
+  return slug && STOREFRONT_CATEGORIES.find(([key]) => key === slug)?.[1];
+}
+
 export function getStorefrontCategorySlug(product: Classifiable): string {
-  const override = OVERRIDES[product.code.trim().toUpperCase()];
+  const reviewed = reviewedCategory(product);
+  if (reviewed) return reviewed;
+  const key = product.code.trim().toUpperCase();
+  const override = !REVIEWED_PUBLIC_CATEGORIES.has(key) && OVERRIDES[key];
   if (override) return override;
   const code = product.code.trim();
   const readableCode = code.replace(/^[^a-z0-9]+/i, "");
@@ -181,6 +227,7 @@ export function getStorefrontCategorySlug(product: Classifiable): string {
 }
 
 export const LEGACY_CATEGORY_ALIASES: Record<string, string> = {
+  planchado: "lavanderia", climatizacion: "ventiladores", deporte: "fitness",
   auriculares: "audifonos", "audio-y-sonido": "familia-audio", "parlante-inteligentes": "alexas",
   "dispositivos-portatiles": "familia-moviles", perifericos: "familia-computacion", baterias: "power-banks",
   "accesorios-para-celulares": "familia-carga", "dispositivos-de-almacenamiento": "memorias",

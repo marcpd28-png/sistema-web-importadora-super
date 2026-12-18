@@ -104,7 +104,7 @@ test("cuatro bandejas, varias etiquetas, exclusiones, reintentos y retiro manual
   assert.deepEqual(await members(manual.id), []);
   const key = { segmentId: all.id, channel: "messenger", conversationId };
   await prisma.botSegmentMember.deleteMany({ where: key });
-  await prisma.botSegmentRemoval.create({ data: key });
+  await prisma.botSegmentRemoval.create({ data: { ...key, removedAt: new Date() } });
   await sync();
   assert.deepEqual(await members(all.id), ["tiktok", "web", "whatsapp"]);
   at = new Date().toISOString();

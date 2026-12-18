@@ -641,7 +641,7 @@ export function MessagesWorkspace({
       );
       throw new Error(reason);
     }
-  }, [activeId, assignmentBusy, replyTo]);
+  }, [activeId, assignmentBusy, replyTo, viewer.name]);
 
   const replyToMessage = useCallback((message: ChatMessage) => setReplyTo(createMessageReply(message)), []);
   const retryMessage = useCallback((failed: ChatMessage) => {

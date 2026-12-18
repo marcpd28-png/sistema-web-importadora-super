@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getPreferredProductImageUrl } from "@/lib/product-media";
 import { getPublicProductName } from "@/lib/product-name";
 import { buildSellableProductWhere } from "@/lib/store-shared";
+import { getReviewedCategoryName } from "@/lib/storefront-taxonomy";
 import type { WebProduct } from "@/lib/web-catalog";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,7 @@ export async function GET() {
   });
   const products: WebProduct[] = rows.map(row => ({
     id: row.id, code: row.code, name: getPublicProductName(row.name),
-    category: row.categoryRef?.name.trim() || row.category?.trim() || "Otros productos",
+    category: getReviewedCategoryName(row) || row.categoryRef?.name.trim() || row.category?.trim() || "Otros productos",
     image: getPreferredProductImageUrl(row), stock: row.stockUnits, price: Number(row.unitPrice),
     wholesale: row.wholesalePrice === null ? null : Number(row.wholesalePrice), min: row.wholesaleMinQty,
   }));

@@ -9,14 +9,16 @@ export async function classifyTurn(
 ) {
   if (!message.trim()) return;
   const { channel, conversationId } = target;
+  // Prisma stores DateTime as UTC without a zone. Compare in UTC even on
+  // PostgreSQL sessions configured for the store's local time.
   const groups = await tx.$queryRaw<{ id: string; keywords: string[] }[]>`
     SELECT s.id, s.keywords FROM "BotSegment" s
     WHERE s.automatic AND ${channel} = ANY(s.channels)
-      AND s."updatedAt" <= ${receivedAt}
+      AND s."updatedAt" <= (${receivedAt}::timestamptz AT TIME ZONE 'UTC')
       AND NOT EXISTS (
         SELECT 1 FROM "BotSegmentRemoval" r WHERE r."segmentId" = s.id
         AND r.channel = ${channel} AND r."conversationId" = ${conversationId}
-        AND r."removedAt" >= ${receivedAt}
+        AND r."removedAt" >= (${receivedAt}::timestamptz AT TIME ZONE 'UTC')
       )
     ORDER BY s.id FOR SHARE OF s`;
   const data = groups.filter(g => matches(message, g.keywords, "contains"))

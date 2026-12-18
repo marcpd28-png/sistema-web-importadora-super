@@ -200,7 +200,7 @@ export async function POST(request: Request) {
             if (!input.assigned) {
               const removed = await tx.botSegmentMember.deleteMany({ where: key });
               if (removed.count) await tx.botSegmentRemoval.upsert({
-                where: { segmentId_channel_conversationId: key }, create: key, update: { removedAt: new Date() },
+                where: { segmentId_channel_conversationId: key }, create: { ...key, removedAt: new Date() }, update: { removedAt: new Date() },
               });
               return removed;
             }

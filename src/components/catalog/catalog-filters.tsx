@@ -29,7 +29,6 @@ export function CatalogFilters(props: Props) {
       </button>
     </div>
     <div id={filtersId} className={`storefront-filter-content${expanded ? " is-expanded" : ""}`}>
-    <p className="category-menu-count-note">Los productos se cuentan por código publicado. Los modelos agrupan variantes de color. Estos conteos no son unidades de stock.</p>
     <form action="/" className="storefront-filters">
       {props.collection ? <input type="hidden" name="collection" value={props.collection} /> : null}
       {props.query ? <input type="hidden" name="q" value={props.query} /> : null}
@@ -50,6 +49,10 @@ export function CatalogFilters(props: Props) {
       <Link className="button button-secondary" href={props.collection ? `/?collection=${encodeURIComponent(props.collection)}` : "/?view=all"}>Limpiar</Link>
       <input type="hidden" name="view" value="all" />
     </form>
+    <details className="storefront-count-help">
+      <summary>¿Qué significan estos conteos?</summary>
+      <p>Los productos se cuentan por código publicado. Los modelos agrupan variantes de color. Estos conteos no son unidades de stock.</p>
+    </details>
     {props.collection === "mas-vendidos" ? <p className="muted">El orden de esta selección corresponde a las unidades vendidas en el ERP.</p> : null}
     </div>
   </section>;
