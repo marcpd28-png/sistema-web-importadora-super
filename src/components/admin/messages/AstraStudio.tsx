@@ -5,6 +5,7 @@ import { ArchiveRestore, Check, ChevronDown, FlaskConical, Globe, MessageCircle,
 import { channelNames, channels, policySchema, type Policy, type AstraChannel, type StudioData, type Revision, type Evidence } from "@/lib/astra-policy";
 import { AstraSources, peruTime } from "./AstraSources";
 import { AstraEvidence } from "./AstraEvidence";
+import { CatalogPhotoReply } from "@/components/catalog/CatalogPhotoReply";
 import s from "./AstraStudio.module.css";
 
 const icons = { MESSENGER: MessagesSquare, WEB: Globe, WHATSAPP: MessageCircle };
@@ -55,18 +56,18 @@ function Rules({ channel, p, update }: {
         Analizar imágenes recibidas</label>
       <label className={s.check}><input type="checkbox" checked={p.voice} onChange={e => update({ voice: e.target.checked })} />
         Transcribir y analizar audios</label>
-      <label className={s.check}><input type="checkbox" checked={p.matchPhoto} onChange={e => update({ matchPhoto: e.target.checked })} />
-        Ofrecer la foto del producto identificado</label>
-      <p>Si hay una coincidencia, verás el precio por unidad y el stock. «Usar con foto» prepara una imagen del catálogo para revisar antes de enviar. Si hay dudas, se pedirá el modelo.</p>
       <p>Estos análisis usan la API de OpenAI y pueden generar cargos.</p>
     </section>}
     <section className={s.card}>
       <h2>Productos y catálogos</h2>
+      <label className={s.check}><input type="checkbox" checked={p.matchPhoto} onChange={e => update({ matchPhoto: e.target.checked })} />
+        Ofrecer la foto del producto identificado</label>
+      <p>Cuando Astra identifica un producto, prepara una pregunta breve, la foto del catálogo y los precios. Pulsa «Usar con foto» para revisar el mensaje antes de enviarlo.</p>
       <div className={s.pair}>
         <Count name="Máx. de productos" min={1} max={5} value={p.products} set={products => update({ products, photos: Math.min(p.photos, products) })} />
-        <Count name="Fotos en consultas de texto" min={0} max={Math.min(3, p.products)} value={p.photos} set={photos => update({ photos })} />
+        <Count name="Fotos de referencia" min={0} max={Math.min(3, p.products)} value={p.photos} set={photos => update({ photos })} />
       </div>
-      <p>Estas fotos se ven en «Por qué se sugiere» y sirven como referencia para las consultas de texto.</p>
+      <p>Cuando hay varias opciones, las fotos de referencia solo se ven en «Por qué se sugiere».</p>
       <label>Si piden un catálogo<select value={p.catalog} onChange={e => update({ catalog: e.target.value as Policy["catalog"] })}>
         <option value="ask">Preguntar la categoría si falta</option>
         <option value="portal">Incluir el enlace oficial en el borrador</option>
@@ -216,7 +217,10 @@ export function AstraStudio({ versions, source }: StudioData) {
           {!p.enabled && <p>Las sugerencias están pausadas en este canal.</p>}
           <div aria-live="polite">{answer && <div className={s.result}>
             <strong><Check size={16} /> Borrador de prueba</strong>
-            <div>{answer.text}</div><AstraEvidence evidence={answer.evidence} />
+            {answer.evidence.recognized && answer.evidence.products[0]?.photo
+              ? <CatalogPhotoReply text={answer.text} photo={answer.evidence.products[0].photo} compact />
+              : <div>{answer.text}</div>}
+            <AstraEvidence evidence={answer.evidence} />
           </div>}</div>
           <div className={s.foot}>{source.model} · {dirty ? "Cambios sin guardar" : "Reglas vigentes"}</div>
         </section>

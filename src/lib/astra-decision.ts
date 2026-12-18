@@ -1,5 +1,6 @@
 import { companionAnswer } from "./astra-catalog-context";
 import { resolveCatalog } from "./astra-catalog-retrieval";
+import { identifiedProduct, quoteMatch } from "./astra-product-quote";
 import { words, type Evidence, type Policy, type AstraChannel } from "./astra-policy";
 import { confirmedCorrectionCode, messengerDecision } from "./bot-corrections/service";
 import { PET_QUESTION } from "./bot-corrections/messenger-pet";
@@ -40,7 +41,8 @@ const reasons: Record<string, string> = {
 export async function decide(context: Context, config: Policy, find: Services["findFacts"] = reviewFacts): Promise<Decision> {
   const { message, recentMessages, channel, ...page } = context;
   const normalized = words(message);
-  const input = { message, recentMessages, ...page, maxProductCards: config.products };
+  // Check for a second candidate even if the owner limits the preview to one.
+  const input = { message, recentMessages, ...page, maxProductCards: Math.max(2, config.products) };
   if (!protectedTurn(normalized)) {
     const match = config.rules.find(r => (" " + normalized + " ").includes(" " + words(r.phrase) + " "));
     if (match) return template(match.reply, "Regla propia · " + match.phrase);
@@ -111,6 +113,13 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
   if (facts.meta?.requiresAdvisor || !facts.text.trim()) {
     return { error: "Esta consulta requiere una respuesta personal.", status: 422 } as const;
   }
+  const product = !protectedTurn(words(context.message)) && identifiedProduct(facts, context.message);
+  if (product && !context.recentMessages.some(m => m.role === "assistant" &&
+      (" " + words(m.text) + " ").includes(" " + words(product.code) + " "))) {
+    return quoteMatch(product, {
+      reason, history: context.recentMessages.length, writer: "Ficha del catálogo", products: [],
+    }, config);
+  }
   const products = facts.products?.slice(0, config.products);
   const verifiedReply = { ...facts, products };
   if (!fixed && products && products.length > 1 && !facts.meta?.intent) {
@@ -133,7 +142,7 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
       const photo = url && url.startsWith("/api/telegram/product-image/") && p.stockUnits > 0 && p.unitPriceValue > 0 &&
         !photos.has(url) && photos.size < config.photos ? url : null;
       if (photo) photos.add(photo);
-      return { name: p.name, code: p.code, price: p.unitPrice, stock: p.stockUnits, photo };
+      return { id: p.id, name: p.name, code: p.code, price: p.unitPrice, stock: p.stockUnits, photo };
     }),
   };
   return { status: 200, evidence, text: fallback ? backup(verifiedReply, config) : draft.text } as const;

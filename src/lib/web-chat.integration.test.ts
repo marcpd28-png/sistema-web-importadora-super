@@ -18,6 +18,7 @@ test("web never auto-replies, including after agent transfer and release", { ski
   const sessionId = randomUUID();
   const { conversationId: id, externalId } = webIdentity(sessionId, "");
   const users = [randomUUID(), randomUUID()];
+  const code = "P" + randomUUID();
   let changes = 0;
   const unsubscribe = subscribeWebChat(id, () => changes++);
   t.after(async () => {
@@ -25,6 +26,7 @@ test("web never auto-replies, including after agent transfer and release", { ski
     await prisma.chatContact.deleteMany({ where: { channel: "WEB", externalId } });
     await prisma.shopAssistantLog.deleteMany({ where: { sessionId } });
     await prisma.user.deleteMany({ where: { id: { in: users } } });
+    await prisma.product.deleteMany({ where: { code } });
     await prisma.$disconnect();
   });
   for (const uid of users) await prisma.user.create({ data: {
@@ -55,6 +57,23 @@ test("web never auto-replies, including after agent transfer and release", { ski
   assert.equal(history.length, 1);
   assert.equal(JSON.stringify(history).includes(owner), false);
   assert.equal((await readWebAgents(randomUUID())).length, 0);
+  const photo = "/api/telegram/product-image/" + code;
+  const image = { type: "IMAGE" as const, mediaUrl: photo, content: "¿Este es el producto que buscas?\nProducto de prueba", requestId: randomUUID() };
+  await assert.rejects(sendInternalMessage(id, image, owner), /disponibles/);
+  await prisma.product.create({ data: {
+    code, slug: code, name: "Producto de prueba", unitPrice: 1, stockUnits: 2, localImageUrl: "/uploads/products/sample.webp",
+  } });
+  await assert.rejects(sendInternalMessage(id, image, other));
+  const sentPhoto = await sendInternalMessage(id, image, owner);
+  assert.equal((await sendInternalMessage(id, image, owner)).id, sentPhoto.id);
+  await assert.rejects(sendInternalMessage(id, { ...image, mediaUrl: photo + "2" }, owner), /ya se procesó/);
+  const refreshed = await readWebAgents(sessionId);
+  assert.equal(refreshed.length, 2);
+  const received = refreshed.find(m => m.id === sentPhoto.id);
+  assert.equal(received?.catalogPhoto, photo);
+  assert.equal(received?.text, image.content);
+  await prisma.product.update({ where: { code }, data: { stockUnits: 0 } });
+  await assert.rejects(sendInternalMessage(id, { ...image, requestId: randomUUID() }, owner), /disponibles/);
   await transferConversation(id, other, { id: owner, isMessagingOwner: false });
   await assert.rejects(send(owner));
   await send(other);

@@ -1,0 +1,20 @@
+.preview, .reply {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  justify-items: start;
+  text-align: left;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.preview { flex: 1 1 250px; font-size: 13px; line-height: 1.35; }
+.reply { gap: 8px; }
+.preview a, .reply a { max-width: 100%; line-height: 0; }
+.preview img, .reply img {
+  object-fit: contain;
+  max-width: 100%;
+  background: white;
+  border-radius: 9px;
+}
+.preview img { width: auto; max-width: 200px; height: clamp(84px, 17dvh, 148px); }
+.reply img { height: auto; max-height: 260px; }

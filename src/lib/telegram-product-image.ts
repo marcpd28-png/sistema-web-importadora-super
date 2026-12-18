@@ -25,6 +25,12 @@ export function normalizeTelegramProductImageCode(value: string | null | undefin
   return PRODUCT_CODE_PATTERN.test(code) ? code : null;
 }
 
+export function catalogPhotoCode(url?: string | null) {
+  if (!url?.startsWith(TELEGRAM_PRODUCT_IMAGE_PATH_PREFIX)) return null;
+  const code = normalizeTelegramProductImageCode(url.slice(TELEGRAM_PRODUCT_IMAGE_PATH_PREFIX.length));
+  return code && url === TELEGRAM_PRODUCT_IMAGE_PATH_PREFIX + code ? code : null;
+}
+
 /**
  * Product photos mirrored by the storefront use a deliberately narrow file
  * name grammar. This prevents the image route from becoming a filesystem

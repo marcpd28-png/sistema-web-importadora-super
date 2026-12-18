@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, Sparkles, PencilLine, ImagePlus, X } from "lucide-react";
 import type { DraftTarget } from "@/lib/astra-review";
 import { AstraEvidence } from "./AstraEvidence";
+import { CatalogPhotoReply } from "@/components/catalog/CatalogPhotoReply";
+import { catalogPhotoCode } from "@/lib/telegram-product-image";
 import type { Evidence } from "@/lib/astra-policy";
 import styles from "./AstraDraft.module.css";
 
 type Result = { text?: string; revision?: number; evidence?: Evidence; pending?: boolean; error?: string; retryable?: boolean; stale?: boolean };
 
 export function AstraDraft({ channel, conversationId, messageId, onUse }: DraftTarget & {
-  onUse?: (text: string, photo?: File) => void;
+  onUse?: (text: string, photo?: File | string) => void;
 }) {
   const [version, setVersion] = useState(0);
   const [value, setValue] = useState<Result>({ pending: true });
@@ -16,12 +18,14 @@ export function AstraDraft({ channel, conversationId, messageId, onUse }: DraftT
 
   const [checking, setChecking] = useState(false);
   const [warning, setWarning] = useState("");
+  const [failedPhoto, setFailedPhoto] = useState<string>();
   const active = useRef<AbortController | null>(null);
   const match = value.evidence?.recognized ? value.evidence.products[0] : undefined;
   const photo = match?.photo;
+  const showPhoto = photo && photo !== failedPhoto;
   const medium = value.evidence?.medium;
 
-  // Only stage a local file. The composer uploads it after the adviser presses Send.
+  // Chat Web can use the verified local path. Other channels upload the JPEG on Send.
   async function stageProduct(withPhoto: boolean) {
     if (!match || !onUse || !value.text || active.current) return;
     const controller = new AbortController();
@@ -31,15 +35,14 @@ export function AstraDraft({ channel, conversationId, messageId, onUse }: DraftT
     setChecking(true);
     setWarning("");
     try {
-      let file: File | undefined;
+      let file: File | string | undefined;
       if (withPhoto) {
-        if (!photo || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(match.code) ||
-            photo !== "/api/telegram/product-image/" + match.code) throw new Error("Foto no disponible.");
+        if (!photo || catalogPhotoCode(photo) !== match.code) throw new Error("Foto no disponible.");
         const image = await fetch(photo, { signal, redirect: "error", cache: "no-store" });
         if (!image.ok || !image.headers.get("content-type")?.startsWith("image/jpeg")) throw new Error("Foto no disponible.");
         const blob = await image.blob();
         if (!blob.size || blob.size > 5 * 1024 * 1024) throw new Error("Foto no disponible.");
-        file = new File([blob], match.code + ".jpg", { type: "image/jpeg" });
+        file = channel === "WEB" ? photo : new File([blob], match.code + ".jpg", { type: "image/jpeg" });
       }
       const response = await fetch("/api/admin/astra-draft", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -58,7 +61,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse }: DraftT
       }
       const product = latest.evidence?.products[0];
       if (!latest.evidence?.recognized || latest.text !== value.text || product?.id !== match.id ||
-        product?.photo !== photo || latest.revision !== value.revision) {
+        product?.photo !== photo || product?.stock !== match.stock || latest.revision !== value.revision) {
         setValue(latest);
         setWarning("La sugerencia cambió. Revisa los datos actualizados antes de usarla.");
         return;
@@ -127,27 +130,22 @@ export function AstraDraft({ channel, conversationId, messageId, onUse }: DraftT
           onClick={() => setHidden(true)}><X size={16} /></button>
       </div>
       {value.text && <div className={styles.body}>
-        <div className={styles.quote}>
-          {photo && <a href={photo} target="_blank" rel="noopener noreferrer" title="Ampliar la foto del producto">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={photo} alt={"Foto de " + match?.code} width={64} height={64} />
-          </a>}
-          <p role="status">{value.text}</p>
-        </div>
+        {showPhoto ? <CatalogPhotoReply text={value.text} photo={photo} compact onUnavailable={() => setFailedPhoto(photo)} />
+          : <p role="status">{value.text}</p>}
         {onUse ? <div className={styles.choices}>
-          {photo && <button type="button" disabled={checking} className={styles.withPhoto} onClick={() => void stageProduct(true)}>
+          {showPhoto && <button type="button" disabled={checking} className={styles.withPhoto} onClick={() => void stageProduct(true)}>
             <ImagePlus size={15} aria-hidden /> Usar con foto
           </button>}
           <button type="button" disabled={checking} className={styles.use} onClick={() => match ? void stageProduct(false) : onUse(value.text!)}>
-            <PencilLine size={14} aria-hidden /> {photo ? "Solo texto" : "Usar y editar"}
+            <PencilLine size={14} aria-hidden /> {showPhoto ? "Solo texto" : "Usar y editar"}
           </button>
         </div> : <small>Toma el chat para usarla.</small>}
       </div>}
-      {match && !photo && <small>Sin foto disponible o desactivada en las reglas.</small>}
+      {match && match.stock !== 0 && !showPhoto && <small>Sin foto disponible o desactivada en las reglas.</small>}
       {(checking || warning) && <div role="status">{checking ? "Verificando precio y stock…" : warning}</div>}
       {value.text && value.evidence && <details className={styles.why}>
         <summary>Por qué se sugiere · {value.evidence.reason}
-          {value.evidence.products.some(p => p.photo) ? " · Ver fotos" : ""}
+          {!match && value.evidence.products.some(p => p.photo) ? " · Ver fotos" : ""}
         </summary>
         <AstraEvidence evidence={value.evidence} revision={value.revision} />
       </details>}

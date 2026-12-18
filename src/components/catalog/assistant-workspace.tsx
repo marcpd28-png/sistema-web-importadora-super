@@ -192,7 +192,7 @@ function Bubble({ message, sessionId }: { message: ChatMessage; sessionId?: stri
       {message.voiceId && sessionId && <SentVoice sessionId={sessionId} voiceId={message.voiceId} />}
       {message.webOrder || message.voiceId ? <div className={styles.received}>
         <CheckCheck size={16} aria-label="Recibido por la tienda" /> {message.voiceId ? "Nota de voz enviada" : "Pedido enviado"} · {messageTime.format(new Date(message.createdAt))}
-      </div> : <MessageText text={message.text}>
+      </div> : <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined}>
         <span className={styles.stamp}>
           <time dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time>
           {outgoing && (message.status === "pending" ? <Clock3 size={13} aria-label="Enviando" />

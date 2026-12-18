@@ -7,7 +7,8 @@ import { cleanImage, downloadIncoming, transcribe } from "./astra-media-files";
 import { ASSISTANT_PRODUCT_SELECT, mapAssistantProduct } from "./shop-assistant";
 import { matchSimulatorProductImage } from "./super-bot-simulator-image-match";
 import { liveSuperBotModel } from "./super-bot-model";
-import type { ShopAssistantProductCard } from "./shop-assistant-types";
+import { identifiedProduct, quoteMatch } from "./astra-product-quote";
+export { quoteMatch } from "./astra-product-quote";
 import type { Turn } from "./whatsapp-draft";
 
 export type TurnMedia = { kind: "image" | "audio" | "multiple"; id: string };
@@ -56,26 +57,6 @@ export async function currentProduct(code: string, id?: string) {
   if (!item) return null;
   const settings = await prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } });
   return mapAssistantProduct(item, settings?.currencySymbol || "S/");
-}
-
-// Never ask the language model to invent the inventory, photo, or price for a match.
-export function quoteMatch(product: ShopAssistantProductCard, evidence: Evidence, policy: Policy) {
-  const stock = Math.max(0, product.stockUnits);
-  const label = product.name.toLowerCase().includes(product.code.toLowerCase()) ? product.name : product.name + " (" + product.code + ")";
-  const available = stock === 0 ? "Por ahora está agotado." :
-    stock === 1 ? "Nos queda 1 unidad." : "Tenemos " + stock + " unidades en stock.";
-  const more = policy.tone === "direct" ? "" : stock === 0
-    ? (policy.tone === "formal" ? " ¿Le gustaría ver una alternativa?" : " ¿Quieres ver una alternativa?")
-    : (policy.tone === "formal" ? " ¿Cuántas unidades necesita?" : " ¿Cuántas unidades necesitas?");
-  const text = label + " · " + product.unitPrice + " por unidad. " + available;
-  const photo = policy.matchPhoto && product.telegramImageUrl === "/api/telegram/product-image/" + encodeURIComponent(product.code)
-    ? product.telegramImageUrl : null;
-  return {
-    status: 200 as const, text: text + (stock !== 1 && text.length + more.length <= 280 ? more : ""),
-    evidence: { ...evidence, recognized: true, products: [{
-      id: product.id, name: product.name, code: product.code, price: product.unitPrice, stock, photo,
-    }] } satisfies Evidence,
-  };
 }
 
 export const mediaServices = {
@@ -155,8 +136,8 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   // Do not mistake the first result or a related alternative for a positive identification.
   const facts = await deps.findFacts({ message, recentMessages, maxProductCards: 5 });
   if (facts.meta?.requiresAdvisor) return { status: 422 as const, error: "Revisión personal necesaria." };
-  const only = facts.products?.length === 1 ? facts.products[0] : null;
-  if (only && facts.contextProductCode === only.code && facts.meta?.intent === "product-detail" &&
+  const only = !protectedTurn(words(message)) && identifiedProduct(facts, message);
+  if (only &&
     (!codes.length || words(only.name + " " + only.code).split(" ").includes(words(codes[0])))) {
     const fresh = await media.lookup(only.code, only.id);
     if (fresh) return quoteMatch(fresh, evidence, policy);
@@ -164,7 +145,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   const interpreted = !protectedTurn(words(message)) && await resolveCatalog(message, facts, policy, recentMessages);
   if (interpreted) {
     const cards = interpreted.facts.products ?? [];
-    if (interpreted.facts.contextProductCode && cards.length === 1) {
+    if (identifiedProduct(interpreted.facts, message)) {
       return quoteMatch(cards[0], { ...evidence, reason: "Audio · " + interpreted.reason }, policy);
     }
     return { status: 200 as const, text: interpreted.facts.text, evidence: {

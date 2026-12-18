@@ -52,6 +52,7 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
   const [isRecording, setIsRecording] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [attachment, setAttachment] = useState<File | null>(initialAttachment);
+  const [webPhoto, setWebPhoto] = useState<string>();
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sendingRef = useRef(false);
@@ -77,6 +78,7 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
   };
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (!attachmentsEnabled) return;
     const files = Array.from(event.clipboardData.files);
     if (!files.length) {
       for (const item of Array.from(event.clipboardData.items)) {
@@ -110,7 +112,9 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
       setIsUploading(true);
       setUploadError(null);
       try {
-        await onSendMessage(message.trim());
+        if (webPhoto) await onSendMessage(message.trim(), webPhoto, "IMAGE");
+        else await onSendMessage(message.trim());
+        setWebPhoto(undefined);
         setMessage(""); onDraftChange?.("");
       }
       catch (error) { setUploadError(error instanceof Error ? error.message : "No se pudo enviar el mensaje."); }
@@ -194,25 +198,25 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
 
   return (
     <div className="chat-input-container">
-      {astraDraft && !message && !attachment && !disabled && !isUploading && !isRecording
+      {astraDraft && !message && !attachment && !webPhoto && !disabled && !isUploading && !isRecording
         && (!replyTo || replyTo.id === astraDraft.messageId) && (
         <AstraDraft key={[astraDraft.channel, astraDraft.conversationId, astraDraft.messageId].join(":")} {...astraDraft} onUse={(text, photo) => {
-          if (photo) selectAttachment(photo);
+          if (typeof photo === "string") setWebPhoto(photo);
+          else if (photo) selectAttachment(photo);
           setMessage(text);
           onDraftChange?.(text);
           textareaRef.current?.focus();
         }} />
       )}
       {replyTo ? <div className="chat-reply-preview" role="status"><div className="message-quoted-reply"><strong>Respondiendo al cliente</strong><span>{replyTo.content}</span></div><button type="button" className="icon-btn" aria-label="Cancelar respuesta" onClick={onCancelReply}><X size={18} /></button></div> : null}
-      {attachment ? (
+      {attachment || webPhoto ? (
         <div className="chat-input-attachment" role="group" aria-label="Archivo listo para enviar">
-          {previewUrl && attachment.type.startsWith("audio/") ? <audio className="chat-audio-preview" controls src={previewUrl} aria-label="Escuchar audio antes de enviar" /> : previewUrl ? (
-            // Clipboard previews use a local blob URL, not a server image.
+          {previewUrl && attachment?.type.startsWith("audio/") ? <audio className="chat-audio-preview" controls src={previewUrl} aria-label="Escuchar audio antes de enviar" /> : webPhoto || previewUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={previewUrl} alt="Vista previa de la imagen adjunta" />
+            <img src={webPhoto || previewUrl!} alt="Vista previa de la imagen adjunta" />
           ) : <Paperclip size={24} aria-hidden="true" />}
-          <span>{attachment.name || "Imagen pegada"}<small>Listo para enviar</small></span>
-          <button type="button" className="icon-btn" aria-label="Quitar archivo adjunto" disabled={isUploading} onClick={() => { setAttachment(null); onAttachmentChange?.(null); setPreviewUrl(null); setUploadError(null); }}><X size={18} /></button>
+          <span>{webPhoto ? "Foto del catálogo" : attachment?.name || "Imagen pegada"}<small>Listo para enviar</small></span>
+          <button type="button" className="icon-btn" aria-label="Quitar archivo adjunto" disabled={isUploading} onClick={() => { setWebPhoto(undefined); setAttachment(null); onAttachmentChange?.(null); setPreviewUrl(null); setUploadError(null); }}><X size={18} /></button>
         </div>
       ) : null}
       <div className={`chat-input-wrapper${isRecording ? " is-recording" : ""}`}>

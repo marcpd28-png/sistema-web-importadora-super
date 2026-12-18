@@ -69,8 +69,11 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
       return pending();
     }
     const medium = selectMedia(latest, thread?.slice(1) ?? [], policy.config, target.channel)?.media.kind;
-    const needsAnalysis = medium && medium !== "multiple" && !(cached.evidence as Evidence | null)?.medium;
-    if (cached.policyRevision !== policy.revision || (cached.state === "ready" && (!cached.evidence || needsAnalysis))) {
+    const evidence = cached.evidence as Evidence | null;
+    const needsAnalysis = medium && medium !== "multiple" && !evidence?.medium;
+    // Older text drafts lack the product id required to verify and attach a photo.
+    const legacyProduct = !medium && !evidence?.medium && evidence?.products.length === 1 && !evidence.products[0].id;
+    if (cached.policyRevision !== policy.revision || (cached.state === "ready" && (!evidence || needsAnalysis || legacyProduct))) {
       await prisma.astraDraft.updateMany({
         where: { ...target, policyRevision: cached.policyRevision, state: cached.state },
         data: { state: "pending", dueAt: new Date(), attempts: 0, text: null, evidence: Prisma.DbNull },
@@ -78,7 +81,6 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
       return pending();
     }
     if (cached.state === "ready" && cached.text) {
-      const evidence = cached.evidence as Evidence | null;
       if (evidence?.recognized) {
         const item = evidence.products[0];
         const product = item?.id && await currentProduct(item.code, item.id);

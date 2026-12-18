@@ -4,6 +4,7 @@ import { prisma } from "./prisma";
 import { webIdentity } from "./web-inbox";
 import { ConversationAssignmentError } from "./conversation-assignment";
 import { MessageTransportError } from "./message-transport-error";
+import { catalogPhotoCode, getTelegramProductImageUrl } from "./telegram-product-image";
 
 type Control = Pick<Conversation, "botEnabled" | "assignedUserId" | "status">;
 
@@ -41,11 +42,12 @@ export async function readWebAgents(sessionId: string) {
   const conversationId = webIdentity(sessionId, "").conversationId;
   const rows = await prisma.chatMessage.findMany({
     where: { conversationId, senderType: "AGENT", direction: "OUTBOUND", status: "sent" },
-    select: { id: true, content: true, createdAt: true },
+    select: { id: true, content: true, createdAt: true, messageType: true, mediaUrl: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 80,
   });
-  return rows.reverse().map(({ id, content, createdAt }) => ({
+  return rows.reverse().map(({ id, content, createdAt, messageType, mediaUrl }) => ({
     id, text: content, createdAt, role: "assistant" as const, agent: true,
+    ...(messageType === "IMAGE" && mediaUrl && catalogPhotoCode(mediaUrl) ? { catalogPhoto: mediaUrl } : {}),
   }));
 }
 
@@ -75,8 +77,9 @@ export async function requireWebSession(id: string, db: Prisma.TransactionClient
 export async function sendWebMessage(id: string, input: {
   requestId: string; content: string; type: string; mediaUrl?: string; replyToMessageId?: string;
 }, agentId: string, onSent?: (messageId: string) => void) {
-  if (input.type !== "TEXT" || input.mediaUrl || input.replyToMessageId || input.content.length > 4096) {
-    throw new MessageTransportError("El chat web admite mensajes de texto de hasta 4096 caracteres.", 400);
+  const code = input.type === "IMAGE" ? catalogPhotoCode(input.mediaUrl) : null;
+  if ((!code && (input.type !== "TEXT" || input.mediaUrl)) || input.replyToMessageId || input.content.length > 4096) {
+    throw new MessageTransportError("El chat web admite texto de hasta 4096 caracteres y fotos del catálogo.", 400);
   }
   const { message, created } = await prisma.$transaction(async tx => {
     const state = await lockWebChat(tx, id);
@@ -88,13 +91,25 @@ export async function sendWebMessage(id: string, input: {
     const previous = await tx.chatMessage.findUnique({ where: { externalMessageId } });
     if (previous) {
       const meta = previous.metadata as { agentId?: string } | null;
-      if (previous.conversationId !== id || meta?.agentId !== agentId || previous.content !== input.content) {
+      if (previous.conversationId !== id || meta?.agentId !== agentId || previous.content !== input.content ||
+          previous.messageType !== input.type || previous.mediaUrl !== (input.mediaUrl ?? null)) {
         throw new MessageTransportError("Ese envío ya se procesó.");
       }
       return { message: previous, created: false };
     }
+    if (code) {
+      const product = await tx.product.findFirst({
+        where: { code, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
+        select: { localImageUrl: true, media: { where: { type: "IMAGE" }, orderBy: { sortOrder: "asc" },
+          take: 4, select: { type: true, url: true } } },
+      });
+      if (!product || getTelegramProductImageUrl(code, product) !== input.mediaUrl) {
+        throw new MessageTransportError("El producto o su foto ya no están disponibles. Revisa la ficha.", 409);
+      }
+    }
     const saved = await tx.chatMessage.create({ data: {
       conversationId: id, externalMessageId, direction: "OUTBOUND", senderType: "AGENT",
+      ...(code ? { messageType: "IMAGE" as const, mediaUrl: input.mediaUrl } : {}),
       content: input.content, status: "sent", createdAt: new Date(),
       metadata: { agentId, requestId: input.requestId },
     } });

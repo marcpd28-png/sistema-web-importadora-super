@@ -120,7 +120,7 @@ async function compare(message: string, history: History, plan: Plan, rows: Entr
   const { kind, picks } = answer.data;
   if (kind === "none" || kind === "clarify" || !picks.length || new Set(picks).size !== picks.length ||
       (kind === "exact" && picks.length !== 1) || picks.some(i => !rows[i] || !sellable(rows[i]))) return null;
-  return { kind, records: picks.slice(0, limit).map(i => rows[i]) };
+  return { kind, count: picks.length, records: picks.slice(0, limit).map(i => rows[i]) };
 }
 
 let cached: { until: number; rows: Entry[] } | undefined;
@@ -234,7 +234,9 @@ export async function resolveCatalog(message: string, facts: ShopAssistantReply,
       }
       return present(cards, "alternatives", p);
     }
-    return present(cards, exact ? "exact" : "options", p);
+    const result = present(cards, exact ? "exact" : "options", p);
+    result.facts.catalogMatchCount = match.count;
+    return result;
   } catch {
     // Preserve the verified local answer if the service times out or returns invalid data.
     return null;

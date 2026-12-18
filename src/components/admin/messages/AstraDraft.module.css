@@ -55,11 +55,8 @@ button.use {
 .why { max-height: min(20dvh, 168px); overflow: auto; }
 .why summary { cursor: pointer; color: var(--primary); padding: 4px 0; font-size: 12px; overflow-wrap: anywhere; }
 
-.quote { display: flex; flex: 1 1 260px; min-width: 0; gap: 9px; align-items: center; }
-.quote a { flex: none; }
-.quote img { display: block; object-fit: contain; border-radius: 8px; background: white; }
 .choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; }
 button.withPhoto { color: white; background: var(--primary); padding: 6px 10px; font-size: 12px; font-weight: 650; }
 .draft button.withPhoto:hover { background: var(--primary); filter: brightness(.92); }
 .draft button:disabled { opacity: .6; cursor: wait; }
-.draft { max-height: min(35dvh, 320px); overflow-y: auto; }
+.draft { max-height: min(43dvh, 330px); overflow-y: auto; }
