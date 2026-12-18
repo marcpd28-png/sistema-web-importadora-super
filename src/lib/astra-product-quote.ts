@@ -23,7 +23,7 @@ export function identifiedProduct(facts: ShopAssistantReply, message: string) {
   return item;
 }
 
-function publicLabel(product: ShopAssistantProductCard) {
+export function publicLabel(product: ShopAssistantProductCard) {
   let name = getPublicProductName(product.name);
   if (name === name.toUpperCase()) {
     name = name.replace(/\b[A-ZÁÉÍÓÚÑ]{4,}\b/g, word => word.toLowerCase())

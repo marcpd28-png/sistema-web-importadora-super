@@ -10,6 +10,8 @@ import { currentPolicy, revisions, savePolicy } from "./astra-policy-store";
 import { defaults } from "./astra-policy";
 import { draftServices } from "./whatsapp-draft";
 import { currentOptions } from "./astra-catalog-retrieval";
+import { renderBundle } from "./astra-bundle";
+import type { Evidence } from "./astra-policy";
 
 const local = process.env.WEB_CHAT_TEST === "1" &&
   new URL(process.env.DATABASE_URL || "http://invalid").searchParams.get("schema") === "ycloud_test";
@@ -31,6 +33,53 @@ test("comparisons refresh in the original order, excluding unavailable and subst
   assert.equal((await currentOptions(items)).length, 1);
   await prisma.product.update({ where: { id: ids[0] }, data: { isVisible: false } });
   assert.equal((await currentOptions(items)).length, 0);
+});
+
+test("the queue answers all pending questions from the store and refreshes a saved price without sending", {skip:!local}, async t => {
+  const id = randomUUID();
+  const channel = "WHATSAPP";
+  const code = "QA-" + (100000 + Math.floor(Math.random() * 900000));
+  const original = { ...draftServices };
+  t.after(async () => {
+    Object.assign(draftServices, original);
+    await prisma.astraDraft.deleteMany({ where:{conversationId:id} });
+    await prisma.chatContact.deleteMany({where:{id}});
+    await prisma.product.deleteMany({where:{id}});
+    await prisma.$disconnect();
+  });
+  await prisma.product.create({data:{id,code,name:"Producto de prueba",slug:id,unitPrice:65,
+    wholesaleMinQty:3,wholesalePrice:55,stockUnits:12,isVisible:true}});
+  await prisma.chatContact.create({data:{id,channel,name:"Pruebas",conversations:{create:{id,channel}}}});
+  const messages = ["Quiero 3 unidades del " + code,"¿Hay stock?","¿Hacen envíos a Cusco?"].map((content,i)=>({
+    id:randomUUID(),conversationId:id,content,direction:"INBOUND" as const,senderType:"CUSTOMER" as const,
+    createdAt:new Date(Date.now()-3000+i*1000)
+  }));
+  await prisma.chatMessage.createMany({data:messages});
+  const target = {channel,conversationId:id,messageId:messages[2].id,receivedAt:messages[2].createdAt} as const;
+  const thread = await reviewThread(target,6);
+  assert.deepEqual(thread?.map(t=>t.id),messages.map(m=>m.id).reverse());
+  await prisma.chatContact.update({where:{id},data:{externalId:"SIMULATOR:"+id}});
+  assert.equal(await reviewThread(target,6),null);
+  await prisma.chatContact.update({where:{id},data:{externalId:id}});
+  draftServices.enabled=async()=>true;
+  draftServices.compose=async()=>assert.fail("no free-form commercial answer");
+  await queueDrafts([target]);
+  const job=await claimDraft();
+  assert.equal(job.messageId,target.messageId);
+  await runDraft(job);
+  const saved=await prisma.astraDraft.findFirstOrThrow({where:{conversationId:id}});
+  assert.equal(saved.state,"ready");
+  assert.match(saved.text!,/165\.00/);
+  assert.match(saved.text!,/12 unidades/);
+  assert.match(saved.text!,/envíos/);
+  const evidence = saved.evidence as Evidence;
+  assert.ok(evidence.batchDigest);
+  await prisma.product.update({where:{id},data:{wholesalePrice:50}});
+  const preview=renderBundle(await currentOptions(evidence.products),evidence,defaults);
+  assert.equal(preview.status,200);
+  assert.match(preview.text,/150\.00/);
+  assert.doesNotMatch(preview.text,/165\.00/);
+  assert.equal(await prisma.chatMessage.count({where:{conversationId:id,direction:"OUTBOUND"}}),0);
 });
 
 test("private drafts survive duplicate notifications and worker recovery, without sending", { skip: !local }, async t => {

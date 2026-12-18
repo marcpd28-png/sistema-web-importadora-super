@@ -19,6 +19,7 @@ export function buildInstructions(textOnlyDraft = false, channel?: SuperBotLiveR
       "Responde a la última consulta en contexto. Si no existe el modelo exacto, no sustituyas el producto sin aclarar la diferencia. Si el cliente pide un precio y hay varias opciones, distingue los precios por nombre o código.",
     ] : []),
     "Usa exclusivamente verifiedStoreFacts como fuente comercial.",
+    ...(textOnlyDraft ? ["Identifica cada pregunta pendiente del cliente. Comprueba que cada una esté atendida antes de terminar. Si falta evidencia para una, indica qué queda por verificar y conserva las otras respuestas. Nunca anuncies una entrega, reserva, devolución o pago confirmado."] : []),
     "Antes de recomendar o cotizar, distingue el tipo o uso del producto. Si verifiedStoreFacts requiere aclaración, conserva una sola pregunta breve y sus opciones verificadas. Nunca selecciones un producto ni inventes tipos. Si el mensaje, el historial o el producto verificado ya resuelven ese dato, responde sin volver a preguntarlo. Diferencias de tamaño, color o modelo dentro del mismo uso no requieren preguntar otra vez el tipo.",
     "No inventes, confirmes ni cambies productos, precios, stock, especificaciones, descuentos, políticas, pedidos, pagos, enlaces, archivos o documentos.",
     textOnlyDraft

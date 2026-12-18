@@ -1,4 +1,5 @@
 import { companionAnswer } from "./astra-catalog-context";
+import { prepareBundle } from "./astra-bundle";
 import { resolveCatalog } from "./astra-catalog-retrieval";
 import { hasQuestion } from "./astra-question";
 import { answerForProduct, comparisonDraft, identifiedProduct, previousOption, quoteMatch } from "./astra-product-quote";
@@ -15,6 +16,7 @@ import { liveSuperBotModel } from "./super-bot-model";
 export type Context = {
   channel: AstraChannel;
   message: string;
+  pending?: string[];
   recentMessages: SuperBotLiveRecentMessage[];
   productContextCode?: string;
   contextCategorySlug?: string;
@@ -40,10 +42,10 @@ const reasons: Record<string, string> = {
 };
 
 export async function decide(context: Context, config: Policy, find: Services["findFacts"] = reviewFacts): Promise<Decision> {
-  const { message, recentMessages, channel, ...page } = context;
+  const { message, recentMessages, channel, productContextCode, contextCategorySlug } = context;
   const normalized = words(message);
   // Check for a second candidate even if the owner limits the preview to one.
-  const input = { message, recentMessages, ...page, maxProductCards: Math.max(2, config.products) };
+  const input = { message, recentMessages, productContextCode, contextCategorySlug, maxProductCards: Math.max(2, config.products) };
   if (!protectedTurn(normalized)) {
     const match = config.rules.find(r => (" " + normalized + " ").includes(" " + words(r.phrase) + " "));
     if (match) return template(match.reply, "Regla propia · " + match.phrase);
@@ -121,6 +123,12 @@ function backup(facts: ShopAssistantReply, p: Policy) {
 }
 
 export async function prepareDraft(context: Context, deps: Services, config: Policy, allowBackup = true) {
+  const bundle = await prepareBundle(context,config,deps,async (query,code) => {
+    if (code) return deps.findFacts({ message:code, productContextCode:code, maxProductCards:2 });
+    const result = await decide({...context,message:query},config,deps.findFacts);
+    return result.facts;
+  });
+  if (bundle) return bundle;
   const { facts, reason, fixed, selected } = await decide(context, config, deps.findFacts);
   if (facts.meta?.requiresAdvisor || !facts.text.trim()) {
     return { error: "Esta consulta requiere una respuesta personal.", status: 422 } as const;
@@ -142,11 +150,12 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
     // The old visual channel referred to a carousel that is absent from private drafts.
     verifiedReply.text = "Hay varias coincidencias en el catálogo. Menciona opciones por su nombre o código y precio, sin prometer fotos ni archivos.";
   }
-  const draft = fixed ? verifiedReply : await deps.compose({
+  const locked = fixed || ["stock-limit","multi-product-quote","payment","shipping","location","hours","human-assistance"].includes(facts.meta?.intent ?? "");
+  const draft = locked ? verifiedReply : await deps.compose({
     message: context.message, recentMessages: context.recentMessages, verifiedReply,
     textOnlyDraft: true, draftChannel: context.channel, style: { tone: config.tone, emoji: config.emoji },
   });
-  const fallback = !fixed && draft === verifiedReply;
+  const fallback = !locked && draft === verifiedReply;
   if (fallback && !allowBackup) {
     return { error: "Astra no pudo preparar un borrador verificado. Intenta de nuevo.", status: 503 } as const;
   }
@@ -161,5 +170,7 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
       return { id: p.id, name: p.name, code: p.code, price: p.unitPrice, stock: p.stockUnits, photo };
     }),
   };
-  return { status: 200, evidence, text: fallback ? backup(verifiedReply, config) : draft.text } as const;
+  if (locked && !fixed) evidence.writer = "Datos verificados de la tienda";
+  return { status: 200, evidence, text: fallback ? backup(verifiedReply, config) :
+    locked && !fixed ? draft.text.split("Ubicación:")[0].trim() : draft.text } as const;
 }

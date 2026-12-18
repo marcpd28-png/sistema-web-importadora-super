@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { ShopAssistantProductCard } from "./shop-assistant-types";
 import { words, type Evidence, type Policy } from "./astra-policy";
 import { cleanText } from "./astra-clean-text";
+import { requestedQuantity } from "./astra-requests";
+import { formatCurrency } from "./utils";
 import { liveSuperBotModel, superBotResponseOptions } from "./super-bot-model";
 import type { SuperBotLiveRecentMessage } from "./super-bot-live-ai";
 
@@ -24,7 +26,7 @@ function signal(message: string): Focus["topic"] | undefined {
   if (/\b(envios?|delivery|entregas?|envian|despachan|flete|llega a|mandan a)\b/.test(s)) return "shipping";
   if (/\b(direccion|ubicacion|donde quedan|donde estan|tienda fisica)\b/.test(s)) return "location";
   if (/\b(horarios?|a que hora|hasta que hora|atienden)\b/.test(s)) return "hours";
-  if (/\b(por mayor|al mayor|mayorista|docenas?|unidades|por caja|piezas|cantidad|precio de mayor)\b/.test(s)) return "volume";
+  if (/\b(por mayor|al mayor|mayorista|docenas?|unidades|unidad|unds?|uds?|por caja|piezas|cantidad|precio de mayor)\b/.test(s) || requestedQuantity(message)) return "volume";
   if (/\b(stock|cuantos quedan|cuantas quedan|disponibilidad)\b/.test(s)) return "stock";
   if (technical.test(s) && (/[?¿]/.test(message) || /^(y |que |de que |cuant|como |en que |es |se |trae |incluye |sirve |soporta |funciona |viene |me dices |tiene |quiero saber |necesito saber |dime )/.test(s) || s.split(" ").length <= 4)) return "spec";
   if (/\b(precios?|cuanto (cuesta|esta|sale|vale)|costo)\b/.test(s)) return "price";
@@ -52,8 +54,15 @@ const choice = z.object({ index: z.number().int(), supported: z.boolean() }).str
 
 // Only a pointer to a specific line in the verified record is persisted. No free-form
 // model output, original audio or customer text is reused when refreshing an offer.
-async function pickDetail(question: string, recent: SuperBotLiveRecentMessage[], card: ShopAssistantProductCard, http: typeof fetch) {
+export function detailById(card: ShopAssistantProductCard, id?: string) {
+  return id ? verifiedDetails(card).find(v => key(v) === id) : undefined;
+}
+
+export async function pickDetail(question: string, recent: SuperBotLiveRecentMessage[], card: ShopAssistantProductCard, http: typeof fetch) {
   const details = verifiedDetails(card);
+  const field = words(question).match(/\b(material|voltaje|potencia|capacidad|garantia|medidas|colores|autonomia)\b/)?.[1];
+  const exact = field && details.filter(t => words(t).startsWith(field + " "));
+  if (exact && exact.length === 1) return key(exact[0]);
   if (!details.length || (http === fetch && (!process.env.OPENAI_API_KEY || process.env.SUPER_BOT_LIVE_AI_ENABLED !== "true"))) return;
   try {
     const r = await http("https://api.openai.com/v1/responses", {
@@ -87,12 +96,20 @@ export async function questionFocus(card: ShopAssistantProductCard, message: str
     if (id) focus.detail = id;
   }
   if (topic === "volume") {
-    const matches = [...words(message).matchAll(/\b([1-9]\d{0,3}) (unidades|piezas|docenas?)\b/g)];
-    if (matches.length === 1 && !/\b\d+[.,]\d+\b|\b\d+\s*(?:a|o|y|-)\s*\d+/i.test(message)) {
-      focus.quantity = Number(matches[0][1]) * (matches[0][2].startsWith("docena") ? 12 : 1);
-    }
+    focus.quantity = requestedQuantity(message, card.code);
   }
   return focus;
+}
+
+export function priceForQuantity(item: ShopAssistantProductCard, q: number) {
+  const min = item.wholesaleMinQty;
+  const discounted = item.wholesalePriceValue;
+  const bulk = discounted && discounted > 0 && discounted < item.unitPriceValue && min > 1 && min <= item.stockUnits;
+  const cents = Math.round((bulk && q >= min ? discounted : item.unitPriceValue) * 100);
+  const symbol = item.unitPrice.replace(/[\d.,]+$/, "").trim();
+  const terms = bulk ? " Desde " + min + " unidades, " + formatCurrency(discounted, symbol) + " c/u." :
+    discounted === item.unitPriceValue ? " El precio es único." : " Necesito confirmar el precio por mayor.";
+  return {unit:formatCurrency(cents/100,symbol), total:formatCurrency(cents*q/100,symbol), cents:cents*q, terms};
 }
 
 export function focusedAnswer(focus: Focus, item: ShopAssistantProductCard, policy: Policy, label: string) {
@@ -100,23 +117,18 @@ export function focusedAnswer(focus: Focus, item: ShopAssistantProductCard, poli
   const unit = item.unitPrice + " por unidad";
   const stock = n === 1 ? "Queda 1 unidad." : "Quedan " + n + " unidades.";
   const labelShort = label.length > 88 ? label.slice(0, 64) + "… (" + item.code + ")" : label;
-  const min = item.wholesaleMinQty;
-  const bulk = item.wholesalePrice && Number(item.wholesalePriceValue) > 0 &&
-    Number(item.wholesalePriceValue) < item.unitPriceValue && min > 1 && min <= n;
   let answer: string;
   if (focus.topic === "spec") {
-    const line = verifiedDetails(item).find(v => key(v) === focus.detail);
+    const line = detailById(item,focus.detail);
     answer = line ? labelShort + " · " + line + "\n" + unit + ". " + stock :
       "Necesito confirmar ese dato para el modelo " + labelShort + ". " + unit + ". " + stock;
   } else if (focus.topic === "volume") {
     const q = focus.quantity;
-    const terms = bulk ? "Desde " + min + " unidades, " + item.wholesalePrice + " c/u." : "Necesito confirmar el precio por mayor.";
+    const price = priceForQuantity(item,q || 1);
     if (q && q > n) answer = labelShort + " · " + stock + " No hay " + q + " disponibles por ahora. " + unit + ".";
-    else if (q && bulk && q >= min) {
-      const total = Math.round(Number(item.wholesalePriceValue) * 100) * q;
-      answer = labelShort + " · " + q + " unidades a " + item.wholesalePrice + " c/u. Total " +
-        item.unitPrice.replace(/[\d.,]+$/, "") + (total / 100).toFixed(2) + ". " + stock;
-    } else answer = labelShort + " · " + unit + ". " + terms + " " + stock;
+    else if (q) {
+      answer = labelShort + " · " + q + (q === 1 ? " unidad" : " unidades") + " a " + price.unit + " c/u. Total " + price.total + ". " + stock;
+    } else answer = labelShort + " · " + unit + "." + price.terms + " " + stock;
   } else if (focus.topic === "shipping" || focus.topic === "location" || focus.topic === "hours") {
     const formal = policy.tone === "formal";
     const reply = focus.topic === "shipping" ? policy.shipping || focus.storeAnswer || (formal ? "¿En qué distrito o ciudad desea recibirlo?" : "¿En qué distrito o ciudad quieres recibirlo?")

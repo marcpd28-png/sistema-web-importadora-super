@@ -9,6 +9,25 @@ export const turnDigest = (m: Turn) => createHash("sha256").update(JSON.stringif
   m.messageType, m.content, m.media?.kind, m.media?.id,
 ])).digest("hex");
 
+// Work on the actual consecutive messages. recentTurns may remove an adviser
+// reply to make room for preferences, so it cannot establish this boundary.
+export function unanswered(previous: Turn[], limit: number, latest: Turn) {
+  const pending: Turn[] = [];
+  for (const t of previous.slice(0, limit)) {
+    if (t.status === "failed" || t.status === "deleted") continue;
+    if (!validCustomer(t) || t.messageType !== "TEXT" || t.media ||
+        latest.createdAt.getTime() - t.createdAt.getTime() >= 86_400_000 ||
+        t.content.startsWith("El cliente compartió ")) break;
+    pending.unshift(t);
+  }
+  return pending;
+}
+
+export function batchDigest(turns: Turn[]) {
+  return createHash("sha256").update(JSON.stringify(turns.map(t =>
+    [t.id, turnDigest(t), t.productContextCode, t.contextCategorySlug]))).digest("hex");
+}
+
 function photo(m: Turn) {
   return m.direction === "OUTBOUND" && (m.outgoingPhoto || m.messageType === "IMAGE" ||
     /^El cliente compartió /.test(m.content) || / · Vista \d+$/.test(m.content.trim()));

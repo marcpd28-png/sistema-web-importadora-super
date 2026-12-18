@@ -22,6 +22,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
   const [failedPhoto, setFailedPhoto] = useState<string>();
   const active = useRef<AbortController | null>(null);
   const match = value.evidence?.recognized ? value.evidence.products[0] : undefined;
+  const bundle = !!value.evidence?.bundle;
   const models = reviewItems(value.evidence, value.text);
   const onlySummary = models?.length === 1 && models[0].summary;
   const omitted = value.evidence?.products.reduce((n, p) => n + (p.omitted ?? 0), 0) ?? 0;
@@ -31,7 +32,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
 
   // Chat Web can use the verified local path. Other channels upload the JPEG on Send.
   async function stageProduct(withPhoto: boolean) {
-    if ((!match && !models) || !onUse || !value.text || active.current) return;
+    if ((!match && !models && !bundle) || !onUse || !value.text || active.current) return;
     const controller = new AbortController();
     active.current = controller;
     const signal = controller.signal;
@@ -55,7 +56,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
         setValue(latest.stale || latest.error ? latest : { error: "Revisa la conversación.", retryable: true });
         return;
       }
-      if (!(models ? reviewItems(latest.evidence, latest.text) : latest.evidence?.recognized) || latest.text !== value.text ||
+      if (!(models ? reviewItems(latest.evidence, latest.text) : bundle ? latest.evidence?.bundle : latest.evidence?.recognized) || latest.text !== value.text ||
         !sameModels(models ?? value.evidence!.products, models ? reviewItems(latest.evidence, latest.text) : latest.evidence?.products) || latest.revision !== value.revision) {
         setValue(latest);
         setWarning("La sugerencia cambió. Revisa los datos actualizados antes de usarla.");
@@ -140,7 +141,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
           {showPhoto && <button type="button" disabled={checking} className={styles.withPhoto} onClick={() => void stageProduct(true)}>
             <ImagePlus size={15} aria-hidden /> Usar con foto
           </button>}
-          <button type="button" disabled={checking} className={styles.use} onClick={() => match || models ? void stageProduct(false) : onUse(value.text!)}>
+          <button type="button" disabled={checking} className={styles.use} onClick={() => match || models || bundle ? void stageProduct(false) : onUse(value.text!)}>
             <PencilLine size={14} aria-hidden /> {showPhoto || models ? "Solo texto" : "Usar y editar"}
           </button>
         </div> : <small>Toma el chat para usarla.</small>}

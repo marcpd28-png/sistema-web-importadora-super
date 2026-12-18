@@ -1,6 +1,6 @@
 import { photoIntent } from "./astra-photo-request";
 import { SentPhotos, localReceipts } from "./astra-sent-photos";
-import { mergeCustomers, recentTurns } from "./astra-conversation";
+import { batchDigest, mergeCustomers, recentTurns, unanswered } from "./astra-conversation";
 import { cleanText } from "./astra-clean-text";
 import { prepareMediaDraft, selectMedia, type TurnMedia } from "./astra-media";
 export { cleanText } from "./astra-clean-text";
@@ -29,7 +29,7 @@ async function readThread({ conversationId, advisorId }: Target, history = 0): P
       ...(advisorId ? { assignedUserId: advisorId } : {}),
     },
     select: { messages: {
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 7,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 13,
       select: { id: true, direction: true, senderType: true, messageType: true, content: true, mediaUrl: true, status: true, createdAt: true },
     } },
   });
@@ -71,9 +71,11 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
   if (!policy.enabled || !await deps.enabled()) return { error: "Super Bot está desactivado o sin conexión.", status: 503 } as const;
 
   const message = cleanText(latest.content);
+  const pending = unanswered(previous, policy.history, latest);
+  const digest = batchDigest([...pending, latest]);
   const recentMessages = recentTurns(previous, policy.history);
   const context = {
-    message, recentMessages, channel: target.channel ?? "WHATSAPP",
+    message, recentMessages, pending: pending.map(t => cleanText(t.content)), channel: target.channel ?? "WHATSAPP",
     productContextCode: latest.productContextCode, contextCategorySlug: latest.contextCategorySlug,
   };
   const source = selectMedia(latest, previous, policy, context.channel);
@@ -85,16 +87,17 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
   const draft = source ? await prepareMediaDraft({ ...context, conversationId: target.conversationId,
     messageId: target.messageId, priorQuestion, source: { id: source.id, media: source.media }, caption: cleanText(source.content) }, policy, deps) : await prepareDraft(context, deps, policy, !!record);
   if (draft.status !== 200) return draft;
-  let evidence: Evidence = { ...draft.evidence, photoIntent: (draft.evidence as Evidence).photoIntent ?? photoIntent(message) };
+  let evidence: Evidence = { ...draft.evidence, batchDigest: digest, photoIntent: (draft.evidence as Evidence).photoIntent ?? photoIntent(message) };
   if (evidence.photoIntent !== "request" && evidence.products.some(p => p.photo)) {
     const sent = historyPhotos && evidence.photoIntent !== "avoid" ? await historyPhotos(evidence) : new SentPhotos();
     if (!historyPhotos) sent.add(localReceipts(previous.map(m => ({ ...m, mediaUrl: m.mediaUrl ?? null }))));
     evidence = sent.filter(evidence);
   }
   // Recheck ownership and freshness after the network call.
-  const refreshed = await deps.readThread(target);
+  const refreshed = await deps.readThread(target, policy.history);
   const current = refreshed?.[0];
   if (!eligible(current, latest.id) || current?.content !== latest.content || !await deps.enabled()) return stale;
+  if (!refreshed || batchDigest([...unanswered(refreshed.slice(1), policy.history, current), current]) !== digest) return stale;
   const checked = current && refreshed ? selectMedia(current, refreshed.slice(1), policy, context.channel) : undefined;
   if (priorQuestion && (refreshed?.[1]?.id !== prior?.id || refreshed[1].content !== prior.content || refreshed[1].status !== prior.status)) return stale;
   if (source?.id !== checked?.id || source?.media.id !== checked?.media.id || source?.media.kind !== checked?.media.kind ||

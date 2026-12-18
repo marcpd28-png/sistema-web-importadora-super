@@ -1,4 +1,6 @@
 import { applyPhotoFilter } from "./astra-sent-photos";
+import { renderBundle } from "./astra-bundle";
+import { batchDigest, unanswered } from "./astra-conversation";
 import { withinBudget } from "./astra-shopping";
 import { galleryVersion } from "./astra-policy";
 import { z } from "zod";
@@ -66,7 +68,7 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
     const cached = await prisma.astraDraft.findUnique({ where: { channel_conversationId_messageId: target } });
     if (cached?.state === "pending" || cached?.state === "running") return pending();
 
-    const thread = await reviewThread(target);
+    const thread = await reviewThread(target,policy.config.history);
     const latest = latestCustomer(thread, target.messageId);
     if (!latest || cached?.state === "stale") return respond({ stale: true }, 409);
     if (!await mayRead(target, session)) return unavailable();
@@ -82,7 +84,8 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
     const legacyList = evidence && evidence.products.length > 1 && evidence.comparison === undefined;
     const legacyPhotos = policy.config.allProductPhotos && policy.config.matchPhoto && (!evidence?.photoPolicy || evidence.galleryVersion !== galleryVersion) &&
       !medium && !evidence?.medium && (!!evidence?.products.length || !!galleryQuery(latest.content));
-    if (cached.policyRevision !== policy.revision || (cached.state === "ready" && (!evidence || needsAnalysis || legacyProduct || legacyList || legacyPhotos))) {
+    const changed = evidence?.batchDigest !== batchDigest([...unanswered(thread?.slice(1) ?? [],policy.config.history,latest),latest]);
+    if (cached.policyRevision !== policy.revision || (cached.state === "ready" && (!evidence || changed || needsAnalysis || legacyProduct || legacyList || legacyPhotos))) {
       await prisma.astraDraft.updateMany({
         where: { ...target, policyRevision: cached.policyRevision, state: cached.state },
         data: { state: "pending", dueAt: new Date(), attempts: 0, text: null, evidence: Prisma.DbNull },
@@ -99,6 +102,12 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
         if (!await mayRead(target, session)) return unavailable();
         return respond({ text: draft.text, evidence: visible, revision: cached.policyRevision }, 200);
       };
+      if (evidence?.bundle) {
+        const cards = await currentOptions(evidence.products);
+        const result = renderBundle(cards,evidence,policy.config);
+        if (result.status !== 200) return respond({ error: "Cambió la cotización. Revisa las fichas y el stock." },422);
+        return await preview(result);
+      }
       if (evidence?.comparison) {
         const cards = await currentOptions(evidence.products);
         if (cards.some(c => !withinBudget(c.unitPriceValue, evidence.shopping)) || cards.length < 2 || cards.length !== evidence.products.length || (!evidence.gallery && cards.length > policy.config.products)) {

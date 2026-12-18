@@ -1,4 +1,5 @@
 import { photoIntent } from "./astra-photo-request";
+import { prepareBundle } from "./astra-bundle";
 import { resolveCatalog } from "./astra-catalog-retrieval";
 import { catalogPhotoUrls } from "./telegram-product-image";
 import { companionAnswer } from "./astra-catalog-context";
@@ -96,7 +97,14 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   const caption = input.caption.startsWith("El cliente compartió ") ? "" : input.caption;
   const accompanying = source.id === input.messageId ? caption : [caption, input.message].filter(t => !t.startsWith("El cliente compartió ")).join(" ");
   const sensitive = (s: string) => /\b(pague|pagado|comprobante|voucher|transferi|reembolso|devolucion|ya deposite|yapee|reclamo|cancelar)\b/.test(words(s));
-  if (sensitive(accompanying)) return ask("Revisión personal de la operación", "Gracias por avisarnos. Permíteme revisar los detalles antes de confirmar.");
+  // Do not analyse receipts. Other verifiable questions in the same text
+  // can still be handled through the normal channel policy.
+  async function operation(text: string) {
+    const result = await prepareBundle({...input,message:text},policy,deps,
+      async (query,code) => deps.findFacts({message:query, productContextCode:code, recentMessages:[],maxProductCards:2}),evidence);
+    return result ?? ask("Revisión personal de la operación", "Gracias por avisarnos. Permíteme revisar los detalles antes de confirmar.");
+  }
+  if (sensitive(accompanying)) return operation(accompanying);
   let bytes: Buffer;
   try {
     bytes = await media.download(input);
@@ -125,6 +133,13 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
     if (match.capture) evidence.reason += match.capture === "video" ? " · Captura de video" : " · Captura de " + match.capture;
     if (match.sceneOrigin) evidence.reason += " · Escena similar de " + match.sceneOrigin;
     const fresh = await media.lookup(match.product.code, match.product.id);
+    if (fresh && question) {
+      const combined = await prepareBundle({ ...input, message: question, productContextCode: fresh.code }, policy, deps,
+        async (_, code) => !code || code === fresh.code
+          ? { text: fresh.name, contextProductCode: fresh.code, products: [fresh] }
+          : { text: "Modelo por verificar" }, evidence);
+      if (combined) return combined;
+    }
     return fresh ? answerForProduct(fresh, evidence, policy, { message: question, recentMessages }, deps) : ask("Producto sin ficha pública o precio confirmado");
   }
   let transcript: string;
@@ -133,9 +148,15 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   } catch {
     return ask("No se pudo transcribir el audio completo", "¿Podrías escribirme tu consulta o enviarme una nota de voz más breve?");
   }
-  if (sensitive(transcript)) return ask("Operación en el audio pendiente de revisión", "Gracias por avisarnos. Permíteme revisar los detalles antes de confirmar.");
   const message = [transcript, accompanying].filter(Boolean).join(" ").slice(0, 600);
+  if (sensitive(transcript)) return operation(message);
   if (source.id === input.messageId) evidence.photoIntent = photoIntent(message);
+  const combined = await prepareBundle({ ...input, message },policy,deps,async (query,code) => {
+    if (!code) return deps.findFacts({message:query,recentMessages,maxProductCards:2});
+    const card = await media.lookup(code);
+    return card ? { text:card.name, products:[card],contextProductCode:card.code } : { text:"Modelo por verificar" };
+  },evidence);
+  if (combined) return combined;
   const codes = [...new Set((message.toUpperCase().match(/\b[A-Z]{1,4}[-_]?\d{2,6}[A-Z]?\b/g) ?? []))];
   if (codes.length > 1) return ask("Varios modelos mencionados en el audio");
   if (codes.length === 1 && !protectedTurn(words(message))) {

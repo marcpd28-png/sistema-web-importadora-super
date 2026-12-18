@@ -48,7 +48,8 @@ export function messengerTurns(messages: SocialMessage[]): Turn[] {
 }
 
 // The messenger API paginates every photo as a separate message. Walk
-// backwards only in this verified conversation, retaining customer turns only.
+// backwards only in this verified conversation. Keep the immediate adviser
+// boundary even if the first page contains only a few records.
 export async function messengerHistory(initial: { data: SocialMessage[]; nextCursor: string | null },
   history: number, read: (cursor: string) => Promise<{ data: SocialMessage[]; nextCursor: string | null }>) {
   const first = messengerTurns(initial.data);
@@ -61,7 +62,9 @@ export async function messengerHistory(initial: { data: SocialMessage[]; nextCur
     visited.add(cursor);
     const page = await read(cursor);
     for (const m of messengerTurns(page.data)) {
-      if (m.id !== raw[0].id && m.createdAt <= raw[0].createdAt && validCustomer(m)) customers.set(m.id, m);
+      if (m.id === raw[0].id || m.createdAt > raw[0].createdAt) continue;
+      if (raw.length < history + 1 && !raw.some(t => t.id === m.id)) raw.push(m);
+      if (validCustomer(m)) customers.set(m.id, m);
     }
     cursor = page.nextCursor;
   }
@@ -94,7 +97,9 @@ export async function reviewThread(target: DraftTarget, history = 0,
     return restoreConversation(target, turns, history);
   }
   const conversation = await prisma.conversation.findFirst({
-    where: { id: conversationId, channel, NOT: { contact: { is: { externalId: { startsWith: "SIMULATOR:" } } } } },
+    where: { id: conversationId, channel, contact: { is: { OR: [
+      { externalId: null }, { externalId: { not: { startsWith: "SIMULATOR:" } } },
+    ] } } },
     select: { messages: {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 13,
       select: { id: true, direction: true, senderType: true, messageType: true, content: true,
@@ -141,7 +146,9 @@ export function latestCustomer(turns: Turn[] | null, messageId: string) {
 // Only the worker can generate text. Neither side can deliver it to a customer.
 export async function queueDrafts(rows: Array<DraftTarget & { receivedAt: Date }>) {
   if (!rows.length) return;
-  await prisma.astraDraft.createMany({ data: rows, skipDuplicates: true });
+  // Prisma writes DateTime as UTC into timestamp(3) without a time zone.
+  const dueAt = new Date();
+  await prisma.astraDraft.createMany({ data: rows.map(row => ({ ...row, dueAt })), skipDuplicates: true });
 }
 
 // Use the authoritative outbound history, separate from the short window
@@ -218,11 +225,11 @@ export async function runDraft(job: AstraDraft) {
 
 export async function claimDraft() {
   const jobs = await prisma.$queryRaw<AstraDraft[]>`
-    UPDATE "AstraDraft" SET state='running', attempts=attempts+1, "dueAt"=now()+interval '150 seconds'
+    UPDATE "AstraDraft" SET state='running', attempts=attempts+1, "dueAt"=(now() AT TIME ZONE 'UTC')+interval '150 seconds'
     WHERE ("channel","conversationId","messageId") = (
       SELECT "channel","conversationId","messageId" FROM "AstraDraft"
-      WHERE "state" IN ('pending','running') AND "dueAt"<=now()
-        AND "receivedAt">now()-interval '24 hours'
+      WHERE "state" IN ('pending','running') AND "dueAt"<=(now() AT TIME ZONE 'UTC')
+        AND "receivedAt">(now() AT TIME ZONE 'UTC')-interval '24 hours'
       ORDER BY "dueAt" LIMIT 1 FOR UPDATE SKIP LOCKED
     ) RETURNING *`;
   return jobs[0];

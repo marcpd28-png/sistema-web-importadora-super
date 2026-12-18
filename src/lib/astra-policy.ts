@@ -62,6 +62,8 @@ export type ShoppingMemory = {
 };
 export const galleryVersion = 4;
 export type Evidence = {
+  batchDigest?: string;
+  bundle?: import("./astra-bundle").Bundle;
   shopping?: ShoppingMemory;
   turnDigest?: string;
   medium?: "image" | "audio";

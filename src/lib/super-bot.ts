@@ -174,9 +174,12 @@ function catalogDiscoveryReply(
   };
 }
 
+export const paymentMethods = "Puedes pagar con tarjeta o Yape por Culqi, transferencia Interbank o Plin.";
+export const warrantyCoverage = "Garantía por falla de fábrica: 30 días o más, según la marca.";
+
 function paymentAndAdvisorReply(messengerUrl: string, handoff = false): ShopAssistantReply {
   return {
-    text: "Puedes pagar con tarjeta o Yape por Culqi, transferencia Interbank o Plin. " + (handoff
+    text: paymentMethods + " " + (handoff
       ? "Un asesor continuará la atención para confirmar tu pedido."
       : "Si deseas confirmar tu pedido, puedes solicitar atención de un asesor."),
     quickActions: [contactAction(messengerUrl)],
@@ -195,7 +198,7 @@ function isWarrantyQuestion(message: string) {
 
 function warrantyReply(): ShopAssistantReply {
   return {
-    text: "✅ Sí, todos nuestros productos cuentan con garantía por falla de fábrica.\n\n🛡️ Políticas de garantía\n⏳ Garantía por falla de fábrica: 30 días o más, según la marca.\n🚫 No cubre daños por mal uso o manipulación.\n🧾 Es necesario presentar el comprobante de compra.\n🕘 Atención de garantías: lunes a viernes, de 9:00 a. m. a 5:00 p. m.\n🔄 No realizamos devoluciones de dinero; únicamente cambios por garantía aprobada.\n\n🙏 Muchas gracias por su preferencia.",
+    text: "✅ Sí, todos nuestros productos cuentan con garantía por falla de fábrica.\n\n🛡️ Políticas de garantía\n⏳ " + warrantyCoverage + "\n🚫 No cubre daños por mal uso o manipulación.\n🧾 Es necesario presentar el comprobante de compra.\n🕘 Atención de garantías: lunes a viernes, de 9:00 a. m. a 5:00 p. m.\n🔄 No realizamos devoluciones de dinero; únicamente cambios por garantía aprobada.\n\n🙏 Muchas gracias por su preferencia.",
     meta: { intent: "warranty", usedOllama: false },
   };
 }
