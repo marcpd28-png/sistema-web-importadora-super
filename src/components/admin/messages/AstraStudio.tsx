@@ -6,7 +6,8 @@ import { channelNames, channels, policySchema, type Policy, type AstraChannel, t
 import { AstraSources, peruTime } from "./AstraSources";
 import { AstraVisualLibrary } from "./AstraVisualLibrary";
 import { AstraEvidence } from "./AstraEvidence";
-import { ModelCards, reviewItems } from "./AstraModels";
+import { ModelCards } from "./AstraModels";
+import { suggestionItems } from "@/lib/astra-suggestion";
 import { CatalogPhotoReply } from "@/components/catalog/CatalogPhotoReply";
 import s from "./AstraStudio.module.css";
 
@@ -131,7 +132,7 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
   const [message, setMessage] = useState("");
   const [previous, setPrevious] = useState("");
   const [answer, setAnswer] = useState<TestResult>();
-  const previewItems = reviewItems(answer?.evidence, answer?.text);
+  const previewItems = answer ? suggestionItems(answer.evidence, answer.text) : [];
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState<"test" | "save">();
@@ -226,8 +227,8 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
           {!p.enabled && <p>Las sugerencias están pausadas en este canal.</p>}
           <div aria-live="polite">{answer && <div className={s.result}>
             <strong><Check size={16} /> Borrador de prueba</strong>
-            {previewItems ? <ModelCards products={previewItems} /> : answer.evidence.recognized && answer.evidence.products[0]?.photo
-              ? <CatalogPhotoReply text={answer.text} photo={answer.evidence.products[0].photo} compact />
+            {previewItems.length > 1 ? <ModelCards products={previewItems} /> : previewItems[0]?.photo
+              ? <CatalogPhotoReply text={previewItems[0].caption ?? answer.text} photo={previewItems[0].photo} compact />
               : <div>{answer.text}</div>}
             <AstraEvidence evidence={answer.evidence} />
           </div>}</div>

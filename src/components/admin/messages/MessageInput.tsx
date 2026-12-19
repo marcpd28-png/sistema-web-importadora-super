@@ -4,7 +4,8 @@ import { Paperclip, Send, Loader2, X } from "lucide-react";
 import type { MessageReply } from "@/lib/message-reply";
 import { AudioRecorder } from "./AudioRecorder";
 import { AstraDraft } from "./AstraDraft";
-import { ReviewModels, type ModelList } from "./AstraModels";
+import { ReviewModels } from "./AstraModels";
+import { deliverSuggestion, type ModelList, type SendPart } from "@/lib/astra-suggestion";
 import type { DraftTarget } from "@/lib/astra-review";
 
 interface Props {
@@ -58,6 +59,16 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sendingRef = useRef(false);
+  // Sending the first part removes the suggestion from the thread. Keep
+  // the remaining batch in the composer, scoped to this conversation.
+  const direct = useRef<{ id: string; controller: AbortController } | null>(null);
+  const [progress, setProgress] = useState("");
+  const [blockedTurn, setBlockedTurn] = useState<string>();
+  useEffect(() => () => direct.current?.controller.abort(), []);
+  useEffect(() => {
+    if (direct.current && astraDraft && astraDraft.messageId !== direct.current.id)
+      direct.current.controller.abort();
+  }, [astraDraft]);
 
   useEffect(() => {
     const url = attachment && (attachment.type.startsWith("image/") || attachment.type.startsWith("audio/")) ? URL.createObjectURL(attachment) : null;
@@ -195,23 +206,56 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
     fileInputRef.current?.click();
   };
 
+  const sendPart: SendPart = async (text, photo, signal) => {
+    if (typeof photo === "string") await onSendMessage(text, photo, "IMAGE");
+    else if (photo) await sendFile(photo, text, signal);
+    else await onSendMessage(text);
+  };
+
+  const sendSuggestion = async (list: ModelList) => {
+    const id = list.target.messageId;
+    if (disabled || sendingRef.current || isRecording || !astraDraft || astraDraft.messageId !== id ||
+        astraDraft.conversationId !== list.target.conversationId || astraDraft.channel !== list.target.channel) return;
+    const controller = new AbortController();
+    direct.current = { id, controller };
+    sendingRef.current = true;
+    setIsUploading(true);
+    setUploadError(null);
+    setProgress("Verificando la sugerencia…");
+    onDraftActivity?.(true);
+    try {
+      const result = await deliverSuggestion(list, controller, async (text, photo, signal) => {
+        if (releaseDraftOnSend) onDraftActivity?.(false);
+        setProgress("Enviando sugerencia…");
+        await sendPart(text, photo, signal);
+      }, sent => setProgress(sent + " de " + list.products.length + " enviados"));
+      if (result) setUploadError(result.error);
+      if (!result || result.attempted) setBlockedTurn(id);
+    } finally {
+      onDraftActivity?.(false);
+      direct.current = null;
+      sendingRef.current = false;
+      setProgress("");
+      setIsUploading(false);
+    }
+  };
+
   if (models) return <div className="chat-input-container">
     <ReviewModels list={models} disabled={disabled} close={() => setModels(undefined)}
       newMessage={!!astraDraft && astraDraft.messageId !== models.target.messageId}
-      send={async (text, photo, signal) => {
-        if (typeof photo === "string") await onSendMessage(text, photo, "IMAGE");
-        else if (photo) await sendFile(photo, text, signal);
-        else await onSendMessage(text);
-      }} />
+      send={sendPart} />
   </div>;
 
   const composing = Boolean(message || attachment || webPhoto);
   return (
     <div className="chat-input-container">
-      {astraDraft && !disabled && !isUploading && !isRecording
+      {progress && <div className="chat-reply-preview" role="status"><Loader2 className="animate-spin" size={15} /> {progress}
+        <button type="button" className="icon-btn" aria-label="Detener envío de Astra"
+          onClick={() => direct.current?.controller.abort()}><X size={18} /></button></div>}
+      {astraDraft && astraDraft.messageId !== blockedTurn && !disabled && !isUploading && !isRecording
         && (!replyTo || replyTo.id === astraDraft.messageId) && (
         <AstraDraft key={[astraDraft.channel, astraDraft.conversationId, astraDraft.messageId].join(":")} {...astraDraft}
-          composing={composing} onReview={composing ? undefined : setModels} onUse={(text, photo) => {
+          composing={composing} onSend={sendSuggestion} onReview={composing ? undefined : setModels} onUse={(text, photo) => {
             // The adviser can keep typing while a catalog check is in flight.
             if (textareaRef.current?.value !== message) return;
             if (typeof photo === "string") setWebPhoto(photo);

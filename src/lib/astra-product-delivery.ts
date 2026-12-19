@@ -53,6 +53,27 @@ export function primaryPhoto(card: Card) {
   return card.catalogPhotos?.find((url) => catalogPhotoCode(url) === card.code) ?? null;
 }
 
+// A free-text draft may cite a SKU without being a structured quote. Do
+// not expose search results or internal reference images as attachments.
+export async function quotedDraft(ev: Evidence, body: string, policy: Policy, load = currentOptions) {
+  if (!policy.matchPhoto || ev.photoIntent === "avoid" || ev.writer === "Texto fijo" || ev.catalogLink) return ev;
+  const quoted = ev.products.filter(p => {
+    if (!p.id || !/[0-9]/.test(p.code) || p.code.length > 64) return false;
+    const code = p.code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // N20 must not match N20-BLUE. A number alone could just be a price.
+    const start = /[a-z]/i.test(p.code) ? "(?:^|[^a-z0-9_/.-])" : "(?:c[oó]digo\\s+|\\()";
+    return new RegExp(start + code + "(?![a-z0-9_/-]|\\.[a-z0-9])", "i").test(body);
+  });
+  if (!quoted.length) return ev;
+  const cards = await load(quoted);
+  if (cards.length !== quoted.length || cards.some((c, i) => c.id !== quoted[i].id || c.code !== quoted[i].code ||
+      c.unitPrice !== quoted[i].price || c.stockUnits !== quoted[i].stock)) return;
+  return { ...ev, quotedPhotos: true, products: ev.products.map(p => {
+    const card = cards.find(c => c.id === p.id && c.code === p.code);
+    return { ...p, photo: card && !p.omitted ? primaryPhoto(card) : null };
+  }) };
+}
+
 // Drafts may have no attachments or may contain the entire search result.
 // Deliver only the current gallery entry for a product actually quoted.
 // For an album, show the first option for each subject before colour variants.

@@ -3,6 +3,8 @@ import { applyPhotoFilter } from "./astra-sent-photos";
 import { renderBundle } from "./astra-bundle";
 import { inquiryDigest } from "./astra-sales-context";
 import { refreshResolution } from "./astra-sales-resolution";
+import { quotedDraft } from "./astra-product-delivery";
+import { socialConversationHistory } from "./social-inbox-history";
 import { withinBudget } from "./astra-shopping";
 import { galleryVersion } from "./astra-policy";
 import { z } from "zod";
@@ -18,7 +20,7 @@ import type { Evidence } from "./astra-policy";
 import { currentPolicy } from "./astra-policy-store";
 import { prisma } from "@/lib/prisma";
 import { draftServices } from "@/lib/whatsapp-draft";
-import { latestCustomer, localSentPhotos, queueDrafts, reviewThread, type DraftTarget } from "@/lib/astra-review";
+import { latestCustomer, localSentPhotos, messengerPhotoHistory, queueDrafts, reviewThread, type DraftTarget } from "@/lib/astra-review";
 
 const input = z.object({
   channel: z.enum(["WHATSAPP", "WEB", "MESSENGER"]),
@@ -84,7 +86,8 @@ export async function draftResponse({ retry, regenerate, ...target }: z.infer<ty
       return respond({ error: "Espera un momento antes de regenerar otra sugerencia." }, 429);
     }
 
-    const thread = await reviewThread(target,policy.config.history);
+    const receipts = messengerPhotoHistory();
+    const thread = await reviewThread(target, policy.config.history, receipts.observe);
     const latest = latestCustomer(thread, target.messageId);
     if (!latest || phase === "stale") return respond({ stale: true }, 409);
     if (!await mayRead(target, session, regenerate)) return unavailable();
@@ -124,8 +127,16 @@ export async function draftResponse({ retry, regenerate, ...target }: z.infer<ty
       // before preview and again before the operator approves sending.
       const preview = async (draft: { text: string; evidence: Evidence }) => {
         const fresh = draft.evidence;
-        const visible = target.channel === "MESSENGER" || fresh.photoIntent === "request" ||
-          !fresh.products.some(p => p.photo) ? applyPhotoFilter(fresh) : (await localSentPhotos(target)).filter(fresh);
+        let visible = applyPhotoFilter(fresh);
+        if (visible.photoIntent !== "request" && visible.products.some(p => p.photo)) {
+          if (target.channel !== "MESSENGER") visible = (await localSentPhotos(target)).filter(fresh);
+          else if (visible.quotedPhotos || visible.products.some(p => p.photo &&
+              !evidence?.products.some(old => old.code === p.code && old.photo === p.photo))) {
+            const sent = await receipts.load(visible, cursor =>
+              socialConversationHistory("messenger", target.conversationId, cursor, true));
+            visible = sent.filter(fresh);
+          }
+        }
         if (!await mayRead(target, session)) return unavailable();
         return respond({ ...photoDelivery(draft.text, visible), revision: cached.policyRevision }, 200);
       };
@@ -152,7 +163,11 @@ export async function draftResponse({ retry, regenerate, ...target }: z.infer<ty
         if (!product || !withinBudget(product.unitPriceValue, evidence.shopping)) return respond({ error: "La ficha o el precio cambiaron. Revisa el catálogo antes de cotizar." }, 422);
         return await preview(quoteMatch(product, evidence, policy.config));
       }
-      if (evidence) return await preview({ text: cached.text, evidence });
+      if (evidence) {
+        const fresh = await quotedDraft(evidence, cached.text, policy.config);
+        return fresh ? await preview({ text: cached.text, evidence: fresh })
+          : respond({ error: "Cambió la ficha o el stock. Regenera la sugerencia antes de cotizar." }, 422);
+      }
       return unavailable();
     }
     if (phase === "review") return respond({ error: "Esta consulta necesita tu revisión personal." }, 422);

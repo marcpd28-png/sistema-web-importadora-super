@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Sparkles, PencilLine, ImagePlus, RefreshCw, X } from "lucide-react";
+import { Loader2, Sparkles, PencilLine, ImagePlus, RefreshCw, Send, X } from "lucide-react";
 import type { DraftTarget } from "@/lib/astra-review";
 import { AstraEvidence } from "./AstraEvidence";
 import { CatalogPhotoReply } from "@/components/catalog/CatalogPhotoReply";
-import { catalogAttachment, checkPrice, ModelCards, reviewItems, sameModels, type ModelList } from "./AstraModels";
+import { checkPrice, ModelCards } from "./AstraModels";
+import { catalogAttachment, sameModels, suggestionItems, type ModelList } from "@/lib/astra-suggestion";
 import type { Evidence } from "@/lib/astra-policy";
 import styles from "./AstraDraft.module.css";
 
@@ -11,10 +12,11 @@ type Result = { text?: string; revision?: number; evidence?: Evidence; pending?:
 
 type DraftRequest = { action: "read" | "retry" | "regenerate"; previous?: string };
 
-export function AstraDraft({ channel, conversationId, messageId, composing = false, onUse, onReview }: DraftTarget & {
+export function AstraDraft({ channel, conversationId, messageId, composing = false, onUse, onReview, onSend }: DraftTarget & {
   composing?: boolean;
   onUse?: (text: string, photo?: File | string) => void;
   onReview?: (list: ModelList) => void;
+  onSend?: (list: ModelList) => void;
 }) {
   const [request, setRequest] = useState<DraftRequest>({ action: "read" });
   const [value, setValue] = useState<Result>({ pending: true });
@@ -25,10 +27,15 @@ export function AstraDraft({ channel, conversationId, messageId, composing = fal
   const [warning, setWarning] = useState("");
   const [failedPhoto, setFailedPhoto] = useState<string>();
   const active = useRef<AbortController | null>(null);
-  const match = value.evidence?.recognized ? value.evidence.products[0] : undefined;
-  const bundle = !!value.evidence?.bundle;
-  const models = reviewItems(value.evidence, value.text);
-  const onlySummary = models?.length === 1 && models[0].summary;
+  const list: ModelList | undefined = value.evidence && value.text ? {
+    target: { channel, conversationId, messageId }, revision: value.revision, text: value.text,
+    evidence: value.evidence, products: suggestionItems(value.evidence, value.text),
+  } : undefined;
+  const models = list && (list.products.length > 1 || value.evidence?.comparison && !list.products[0].summary)
+    ? list.products : undefined;
+  const match = !models && list?.products[0].photo ? list.products[0] : undefined;
+  const photoCount = list?.products.filter(p => p.photo).length ?? 0;
+  const priceAlert = value.evidence?.products.some(checkPrice);
   const omitted = value.evidence?.products.reduce((n, p) => n + (p.omitted ?? 0), 0) ?? 0;
   const photo = match?.photo;
   const showPhoto = !models && photo && photo !== failedPhoto;
@@ -50,7 +57,7 @@ export function AstraDraft({ channel, conversationId, messageId, composing = fal
 
   // Chat Web can use the verified local path. Other channels upload the JPEG on Send.
   async function stageProduct(withPhoto: boolean) {
-    if ((!match && !models && !bundle) || !onUse || !value.text || active.current) return;
+    if (!list || !onUse || active.current) return;
     const controller = new AbortController();
     active.current = controller;
     const signal = controller.signal;
@@ -73,9 +80,9 @@ export function AstraDraft({ channel, conversationId, messageId, composing = fal
         setValue(latest.stale || latest.error ? latest : { error: "Revisa la conversación.", retryable: true });
         return;
       }
-      if ((catalog && !sameModels(value.evidence!.products, latest.evidence?.products)) ||
-        !(models ? reviewItems(latest.evidence, latest.text) : bundle ? latest.evidence?.bundle : latest.evidence?.recognized) || latest.text !== value.text ||
-        !sameModels(models ?? value.evidence!.products, models ? reviewItems(latest.evidence, latest.text) : latest.evidence?.products) || latest.revision !== value.revision) {
+      if (!latest.evidence || latest.text !== list.text || latest.evidence.batchDigest !== list.evidence.batchDigest ||
+          !sameModels(list.evidence.products, latest.evidence.products) ||
+          !sameModels(list.products, suggestionItems(latest.evidence, latest.text)) || latest.revision !== list.revision) {
         setValue(latest);
         setWarning("La sugerencia cambió. Revisa los datos actualizados antes de usarla.");
         return;
@@ -154,7 +161,7 @@ export function AstraDraft({ channel, conversationId, messageId, composing = fal
         <button type="button" className={styles.close} title="Descartar" aria-label="Descartar sugerencia"
           onClick={() => setHidden(true)}><X size={16} /></button>
       </div>
-      {value.text && value.evidence?.products.some(checkPrice) && <div role="status" className={styles.priceAlert}>
+      {value.text && priceAlert && <div role="status" className={styles.priceAlert}>
         Hay fichas con precio de S/ 1 o menos. Verifica ese precio antes de enviar.
       </div>}
       {value.text && omitted > 0 && <small role="status">{value.evidence?.photoIntent === "avoid"
@@ -162,23 +169,30 @@ export function AstraDraft({ channel, conversationId, messageId, composing = fal
       {value.text && catalog && <small>{catalog.photos} fotos disponibles · <a href={catalog.url} target="_blank"
         rel="noopener noreferrer">Revisar el catálogo filtrado</a></small>}
       {value.text && <div className={styles.body}>
-        {models && !onlySummary ? <ModelCards products={models} /> : showPhoto ? <CatalogPhotoReply text={value.text} photo={photo} compact onUnavailable={() => setFailedPhoto(photo)} />
+        {models ? <ModelCards products={models} /> : showPhoto ? <CatalogPhotoReply text={value.text} photo={photo} compact onUnavailable={() => setFailedPhoto(photo)} />
           : <p role="status">{value.text}</p>}
         {onUse ? <div className={styles.choices}>
           {regenerate}
-          {models && !onlySummary && onReview && <button type="button" disabled={checking} className={styles.withPhoto}
-            onClick={() => onReview({ target: { channel, conversationId, messageId }, revision: value.revision, products: models })}>
-            <ImagePlus size={15} aria-hidden /> Revisar {models.filter(item => item.photo).length} fotos · {models.length} mensajes
+          {models && list && onReview && <button type="button" disabled={checking} className={styles.use}
+            onClick={() => onReview(list)}>
+            <ImagePlus size={15} aria-hidden /> Revisar {models.length} mensajes
           </button>}
-          {showPhoto && !composing && <button type="button" disabled={checking} className={styles.withPhoto} onClick={() => void stageProduct(true)}>
+          {showPhoto && !composing && <button type="button" disabled={checking} className={styles.use} onClick={() => void stageProduct(true)}>
             <ImagePlus size={15} aria-hidden /> Usar con foto
           </button>}
-          <button type="button" disabled={checking} className={styles.use} onClick={() => match || models || bundle ? void stageProduct(false) : applySuggestion(value.text!)}>
+          <button type="button" disabled={checking} className={styles.use} onClick={() => value.evidence?.products.length || value.evidence?.bundle ? void stageProduct(false) : applySuggestion(value.text!)}>
             <PencilLine size={14} aria-hidden /> {composing ? "Reemplazar texto" : catalog ? "Usar enlace y editar" : showPhoto || models ? "Solo texto" : "Usar y editar"}
           </button>
+          {list && onSend && !priceAlert && <button type="button" className={styles.withPhoto}
+            disabled={checking || !!(photo && failedPhoto === photo)} onClick={() => onSend(list)}
+            title="Enviar la sugerencia completa sin editar">
+            <Send size={14} aria-hidden /> {photoCount === 1 ? "Enviar con foto" : photoCount > 1
+              ? "Enviar con " + photoCount + " fotos" : list.products.length > 1 ? "Enviar todo" : "Enviar"}
+          </button>}
         </div> : <small>Toma el chat para usarla.</small>}
       </div>}
-      {match && !models && !omitted && !value.evidence?.selected && match.stock !== 0 && !showPhoto && <small>Sin foto disponible o desactivada en las reglas.</small>}
+      {value.evidence?.recognized && !models && !omitted && !catalog && !value.evidence.selected &&
+        value.evidence.products[0]?.stock !== 0 && !showPhoto && <small>Sin foto disponible o desactivada en las reglas.</small>}
       {(checking || warning) && <div role="status">{checking ? "Verificando precio y stock…" : warning}</div>}
       {value.text && value.evidence && <details className={styles.why}>
         <summary>Por qué se sugiere · {value.evidence.reason}

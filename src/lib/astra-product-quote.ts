@@ -48,8 +48,9 @@ function* details(product: ShopAssistantProductCard) {
   }
 }
 
-function catalogImages(product: ShopAssistantProductCard, policy: Policy) {
-  if (product.stockUnits <= 0 || !policy.matchPhoto) return { photo: null };
+export function catalogImages(product: ShopAssistantProductCard, policy: Policy) {
+  if (!product.id || product.artwork?.conflict || !(product.stockUnits > 0 && product.unitPriceValue > 1) ||
+      !policy.matchPhoto) return { photo: null };
   const links = [...new Set(product.catalogPhotos?.length ? product.catalogPhotos : [product.telegramImageUrl])]
     .filter((url): url is string => !!url && catalogPhotoCode(url) === product.code);
   return { photo: links[0] ?? null, ...(policy.allProductPhotos && links.length > 1 ? { extraPhotos: links.slice(1) } : {}) };

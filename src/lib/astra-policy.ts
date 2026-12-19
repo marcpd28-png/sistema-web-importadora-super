@@ -70,6 +70,7 @@ export type Evidence = {
   turnDigest?: string;
   medium?: "image" | "audio";
   recognized?: boolean;
+  quotedPhotos?: boolean;
   comparison?: boolean;
   selected?: boolean;
   gallery?: boolean;

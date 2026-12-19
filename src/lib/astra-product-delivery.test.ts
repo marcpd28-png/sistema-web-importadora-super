@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defaults, type Evidence } from "./astra-policy";
-import { chooseText, resolveSales } from "./astra-sales-resolution";
+import { chooseText, refreshResolution, resolveSales } from "./astra-sales-resolution";
 import { normalizeRequest } from "./astra-sales-context";
 import { catalogPhotoUrls } from "./telegram-product-image";
 import type { Turn } from "./whatsapp-draft";
-import { deliveryPhotos } from "./astra-product-delivery";
+import { deliveryPhotos, quotedDraft } from "./astra-product-delivery";
 import { currentBatch, verifiedText } from "./astra-dispatch";
 import { inquiryDigest } from "./astra-sales-context";
 import { clarification, serviceInquiry, delayedDelivery, quotationQuery } from "./astra-inquiry-routing";
@@ -66,6 +66,17 @@ test("Resuelve nombres en distinto orden y adjunta imágenes sin petición expl�
     assert.match(r.text, /TT22/);
   }
 });
+test("WhatsApp prepara las fotos por nombre y recupera borradores sin foto sin activar envíos", async () => {
+  const r = await resolveSales("WHATSAPP", "1", [inbound("precio de ventilador foco")], defaults, io);
+  assert.ok(r);
+  assert.deepEqual(r.evidence.products.map(p => p.photo), cards.slice(0, 3).map(c => c.catalogPhotos[0]));
+  const cached = { ...r.evidence, products: r.evidence.products.map(p => ({ ...p, photo: null })) };
+  const refresh = (ev: Evidence, enabled = true) =>
+    refreshResolution(ev, { ...defaults, matchPhoto: enabled }, io.currentOptions);
+  assert.deepEqual((await refresh(cached))?.evidence.products, r.evidence.products);
+  assert.ok((await refresh(cached, false))?.evidence.products.every(p => !p.photo));
+  assert.ok((await refresh({ ...cached, photoIntent: "avoid" }))?.evidence.products.every(p => !p.photo));
+});
 test("La petición de fotos se limita a las referencias de la última respuesta", async () => {
   const prev = {
     ...inbound("TT22 a S/ 49. TT21 a S/ 59. TT20 a S/ 79."),
@@ -117,6 +128,21 @@ test("La foto sale de la referencia vigente, incluso si el borrador no trae imag
     { ...cards[1], catalogPhotos: cards[0].catalogPhotos },
   ]) as unknown as typeof load;
   assert.deepEqual(await deliveryPhotos(ev, defaults, "Precio", "TT21 TT22", bad), []);
+});
+test("La foto de una respuesta redactada requiere el código citado y la ficha vigente", async () => {
+  const ev: Evidence = {
+    reason: "consulta", history: 1, writer: "qa",
+    products: cards.slice(0, 2).map(c => ({
+      id: c.id, code: c.code, name: c.name, stock: c.stockUnits, price: c.unitPrice, photo: null,
+    })),
+  };
+  const lookup = (text: string, draft = ev) => quotedDraft(draft, text, defaults, io.currentOptions);
+  const verified = await lookup("TT21 a S/ 50.");
+  assert.deepEqual(verified?.products.map(p => p.photo), [null, cards[1].catalogPhotos[0]]);
+  assert.equal(await lookup("¿El TT210?"), ev);
+  assert.equal(await lookup("TT21-BLUE a S/ 50."), ev);
+  assert.equal((await lookup("TT21", { ...ev, photoIntent: "avoid" }))?.quotedPhotos, undefined);
+  assert.equal(await lookup("TT21", { ...ev, products: ev.products.map(p => ({ ...p, price: "S/ 49" })) }), undefined);
 });
 test("Web toma el modelo seleccionado, sin adivinarlo ni aceptar un código inexistente", async () => {
   const ask = (productContextCode: string) =>

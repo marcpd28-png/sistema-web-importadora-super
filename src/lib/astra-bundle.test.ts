@@ -112,6 +112,8 @@ for (const channel of channels) {
     assert.match(mixed.text, /M100 .*60\.00/);
     assert.match(mixed.text, /Total de productos S\/ 190\.00/);
     assert.match(mixed.text, /envíos/);
+    assert.deepEqual(mixed.evidence.products.map(p => p.photo),
+      ["/api/telegram/product-image/N299", "/api/telegram/product-image/M100"]);
     const revised = await draft(channel, ["Quiero 2 N299", "también 3 M100", "Mejor 4 del N299"]);
     assert.match(revised.text, /Total de productos S\/ 370\.00/);
     const explicit = await draft(channel, ["Quiero 3 unidades del N299 y 2 unidades del M100"]);

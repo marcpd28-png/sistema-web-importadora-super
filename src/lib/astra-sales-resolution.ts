@@ -413,6 +413,10 @@ export async function refreshResolution(ev: Evidence, p: Policy, load = currentO
     ...r,
     price: cards[i].unitPrice,
     stock: cards[i].stockUnits,
+    // Old WhatsApp drafts can have a valid model but no attachment. Rebuild
+    // optional photos from the current record, keeping explicit requests strict.
+    photo: photo ? r.photo : p.matchPhoto && ev.photoIntent !== "avoid" && !r.omitted
+      ? primaryPhoto(cards[i]) : null,
   }));
   if (
     photo &&
@@ -814,10 +818,7 @@ export async function resolveSales(
       name: c.name,
       price: c.unitPrice,
       stock: c.stockUnits,
-      photo:
-        policy.matchPhoto && photoIntent(raw) !== "avoid" && (channel !== "WHATSAPP" || plan?.photos)
-          ? primaryPhoto(c)
-          : null,
+      photo: policy.matchPhoto && photoIntent(raw) !== "avoid" ? primaryPhoto(c) : null,
     })),
   };
   if (plan.photos && evidence.products.some((r) => !r.photo)) return;

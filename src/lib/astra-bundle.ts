@@ -1,7 +1,7 @@
 import { offerNotice } from "./astra-publication";
 import type { Context, Services } from "./astra-decision";
 import { words, type Evidence, type Policy } from "./astra-policy";
-import { identifiedProduct, publicLabel, quoteMatch } from "./astra-product-quote";
+import { catalogImages, identifiedProduct, publicLabel } from "./astra-product-quote";
 import { detailById, pickDetail, priceForQuantity } from "./astra-question";
 import { currentOptions, identities } from "./astra-catalog-retrieval";
 import { getPublicProductName } from "./product-name";
@@ -181,11 +181,11 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
       text += "\n" + (detail || "Pendiente de verificar en la ficha: " + spec.label + ".");
     }
     lines.push(text);
-    products.push(
-      cards.length === 1 && !item.artwork?.conflict
-        ? quoteMatch(item, { ...evidence, products: [] }, policy).evidence.products[0]
-        : { id: item.id, code: item.code, name: item.name, price: item.unitPrice, stock: item.stockUnits, photo: null },
-    );
+    const images = catalogImages(item, policy);
+    products.push({
+      id: item.id, code: item.code, name: item.name, price: item.unitPrice, stock: item.stockUnits,
+      ...(cards.length === 1 ? images : { photo: images.photo }),
+    });
   }
   if (complete && cards.length > 1 && !bundle.lines.some((l) => l.option))
     lines.push("Total de productos " + formatCurrency(total / 100, currency) + ".");
