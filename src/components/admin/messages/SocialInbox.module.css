@@ -1,7 +1,7 @@
 .connection{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px}.notice{margin:0;padding:8px 14px;font-size:13px;background:#eff6ff;color:#243e66}.messageText{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.messageText:empty{display:none}.sendError{display:block;margin-top:5px;color:#b91c1c}.help{padding:0 12px 6px;background:var(--surface-strong);font-size:10px;color:var(--text-muted)}.image{display:block}.image img{display:block;max-width:100%;max-height:260px;border-radius:8px}.media{max-width:100%;max-height:280px}@media(max-width:600px){.connection{gap:4px}.connection a{font-size:11px;padding:5px}.connection>span{display:none}}
 
 .mobileInbox { min-width: 0; }
-.mobileInbox .messengerRow {
+.mobileInbox .socialRow {
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
@@ -12,136 +12,20 @@
   line-height: 1.35;
   cursor: pointer;
 }
-.messengerRow :global(.conversation-header) { align-items: center; gap: 6px; }
-.messengerRow :global(.conversation-name) { display: block; }
-.mobileInbox .messengerRow[data-needs-reply] { background: #fffbeb; }
-.mobileInbox .messengerRow[data-needs-reply]:hover { background: #fef3c7; }
-.mobileInbox .messengerRow[aria-pressed="true"] {
-  background: var(--brand-tint);
-  box-shadow: inset 3px 0 var(--primary);
-}
-.messengerRow[data-needs-reply] :global(.conversation-last-msg) { color: var(--text); font-weight: 600; }
-.needsReply {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  gap: 3px;
-  border-radius: 999px;
-  padding: 3px 7px;
-  white-space: nowrap;
-  background: #fde7ad;
-  color: #803b06;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-.owner {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  column-gap: 4px;
-  color: var(--text-muted);
-  font-size: 11px;
-}
-.advisor { color: var(--foreground); font-size: 13px; font-weight: 750; overflow-wrap: anywhere; }
-.waitTime {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: #8b4106;
-  font-size: 13px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.owner:has(.waitTime) { justify-content: space-between; align-items: center; row-gap: 2px; }
-.orderNote { font-size: 12px; line-height: 1.4; text-align: center; color: var(--text-muted); }
-.orderNote:empty { display: none; }
-:global(body[data-admin-theme="dark"]) .waitTime { color: #ffd385; }
-:global(body[data-admin-theme="dark"]) .mobileInbox .messengerRow[data-needs-reply]:not([data-overdue]) { background: #352d23; }
-:global(body[data-admin-theme="dark"]) .mobileInbox .messengerRow[data-needs-reply]:not([data-overdue]):hover { background: #483922; }
-:global(body[data-admin-theme="dark"]) .mobileInbox .messengerRow[aria-pressed="true"]:not([data-overdue]) { background: #283456; }
-.mobileInbox [data-overdue] {
-  --overdue-bg: #fff1f2;
-  --overdue-hover: #ffe4e6;
-  --overdue-selected: #fecdd3;
-  --overdue-text: #b91c1c;
-}
-:global(body[data-admin-theme="dark"]) .mobileInbox [data-overdue] {
-  --overdue-bg: #3c1e27;
-  --overdue-hover: #512331;
-  --overdue-selected: #662937;
-  --overdue-text: #fda4af;
-}
-.mobileInbox :global(.conversation-item)[data-overdue] {
-  background: var(--overdue-bg);
-  box-shadow: inset 3px 0 #dc2626;
-}
-.mobileInbox :global(.conversation-item)[data-overdue]:hover { background: var(--overdue-hover); }
-.mobileInbox :global(.conversation-item)[data-overdue][aria-pressed="true"] {
-  background: var(--overdue-selected);
-  box-shadow: inset 4px 0 var(--primary);
-}
-.mobileInbox [data-overdue] .needsReply { background: #b91c1c; color: #fff; }
-.mobileInbox [data-overdue] .waitTime { color: var(--overdue-text); }
-.chatIdentity { min-width: 0; }
-.chatIdentity :global(.chat-header-meta) { flex-wrap: wrap; gap: 3px 6px; white-space: normal; }
+.socialRow :global(.conversation-header) { align-items: center; gap: 6px; }
+.socialRow :global(.conversation-name) { display: block; }
 .mobileInbox :global(.messages-workspace-alert) { overflow-wrap: anywhere; }
 .mobileInbox :global(.messages-view-tabs) { display:grid; grid-template-columns: 1fr 1fr; gap:8px; }
 .mobileInbox :global(.messages-view-tab) { min-height:44px; padding:8px 12px; white-space:normal; }
-.mobileInbox .replyFilter { grid-column: 1 / -1; gap: 6px; color: var(--foreground); font-weight: 700; }
-.replyCount {
-  padding: 2px 7px;
-  min-width: 24px;
-  border-radius: 99px;
-  background: #fde7ad;
-  color: #803b06;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.replyAdvisors {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  max-height: 144px;
-  overflow-y: auto;
-}
-.replyAdvisors button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 6px 9px;
-  min-height: 36px;
-  background: var(--surface-bg);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  color: var(--foreground);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 650;
-  cursor: pointer;
-}
-.replyAdvisors button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.replyAdvisors button strong { font-size: 14px; font-variant-numeric: tabular-nums; }
-.replyAdvisors button:hover { border-color: var(--primary); }
-.mobileInbox .replyFilter[aria-pressed="true"], .replyAdvisors button[aria-pressed="true"] {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: white;
-}
 .mobileInbox :global(.messages-search) { font-size:16px; min-height:44px; }
 .mobileInbox :global(.messages-list) { overscroll-behavior:contain; }
 /* Let the filters scroll away when the dock or keyboard leaves little room. */
 @media(max-height:740px) {
-  .mobileInbox :global(.messages-sidebar):has(.replyFilter) { overflow-y: auto; overscroll-behavior: contain; }
-  .mobileInbox :global(.messages-sidebar):has(.replyFilter) > * { flex: none; }
-  .mobileInbox :global(.messages-sidebar):has(.replyFilter) :global(.messages-list) { overflow: visible; }
+  .mobileInbox :global(.messages-sidebar) { overflow-y: auto; overscroll-behavior: contain; }
+  .mobileInbox :global(.messages-sidebar) > * { flex: none; }
+  .mobileInbox :global(.messages-sidebar) :global(.messages-list) { overflow: visible; }
 }
 @media(max-width:768px) {
-  .replyAdvisors button { min-height: 44px; font-size: 14px; }
-  .owner, .needsReply { font-size: 12px; }
-  .advisor { font-size: 14px; }
   .mobileInbox :global(.messages-page-header) { padding:6px 12px; min-height:36px; }
   .mobileInbox :global(.messages-page-header h1) { font-size:17px; line-height:1.3; }
   .mobileInbox :global(.messages-sidebar-header) { padding:8px 12px; gap:8px; }

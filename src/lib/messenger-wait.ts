@@ -1,10 +1,10 @@
 import { prisma } from "./prisma";
-import { messengerTurn, socialConversation, socialRequest, type SocialMessage, type SocialPage } from "./social-inbox";
+import { messengerTurn, socialConversation, socialRequest, type SocialChannel, type SocialMessage, type SocialPage } from "./social-inbox";
 
 // The provider's list only includes the latest message. Walk backwards to
 // the first unanswered incoming message, even across a page boundary.
-export async function readMessengerWait(id: string) {
-  const { inbox } = await socialConversation(id, "messenger");
+export async function readSocialWait(id: string, channel: SocialChannel) {
+  const { inbox } = await socialConversation(id, channel);
   const visited = new Set<string>();
   let cursor = "";
   let since: number | null = null;
@@ -20,25 +20,25 @@ export async function readMessengerWait(id: string) {
     if (turn.lastReplyAt || !page.nextCursor) return { since, activityAt };
     cursor = page.nextCursor;
   }
-  throw new Error("Messenger history pagination did not finish");
+  throw new Error("Social history pagination did not finish");
 }
 
 // A slow history read must never roll back a new reply or change ownership.
 // Failed reads stay queued. Skip them for the rest of this pass.
-export async function reconcileMessengerWaits(afterId: string, limit: number) {
+export async function reconcileSocialWaits(channel: SocialChannel, afterId: string, limit: number) {
   const rows = await prisma.$queryRaw<{ conversationId: string; lastActivityAt: Date }[]>`
     SELECT "conversationId","lastActivityAt" FROM "SocialAdvisorQueue"
-    WHERE "channel"='messenger' AND "needsReply" IS TRUE AND "waitNeedsSync" AND "conversationId" > ${afterId}
+    WHERE "channel"=${channel} AND "needsReply" IS TRUE AND "waitNeedsSync" AND "conversationId" > ${afterId}
     ORDER BY "conversationId" LIMIT ${limit}`;
   let failed = 0;
   for (const row of rows) {
     try {
-      const { since, activityAt } = await readMessengerWait(row.conversationId);
+      const { since, activityAt } = await readSocialWait(row.conversationId, channel);
       if (activityAt > row.lastActivityAt.getTime()) continue;
       await prisma.$executeRaw`UPDATE "SocialAdvisorQueue"
         SET "pendingSince"=COALESCE(${since ? new Date(since) : null}::timestamptz, "pendingSince", "lastActivityAt"),
           "waitNeedsSync"=false
-        WHERE "channel"='messenger' AND "conversationId"=${row.conversationId} AND "needsReply" IS TRUE
+        WHERE "channel"=${channel} AND "conversationId"=${row.conversationId} AND "needsReply" IS TRUE
           AND "lastActivityAt"=${row.lastActivityAt}`;
     } catch { failed++; }
   }

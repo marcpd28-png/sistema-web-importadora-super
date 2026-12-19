@@ -1,4 +1,4 @@
-import { listAdvisorQueue, requireSocialQueueAccess, markQueueHumanReply } from "@/lib/social-advisor-queue";
+import { socialListPage, listAdvisorQueue, requireSocialQueueAccess, markQueueHumanReply } from "@/lib/social-advisor-queue";
 import { NextRequest, NextResponse } from "next/server";
 import { getMessageCenterSession } from "@/lib/auth";
 import {
@@ -6,7 +6,6 @@ import {
   refreshSocialConversationProfiles,
   sendSocialReply,
   socialConnectionStatus,
-  socialConversationDisplayName,
   socialRequest,
   SocialInboxError,
   type SocialConversation,
@@ -69,28 +68,22 @@ export async function GET(request: NextRequest, context: Context) {
     }
 
     const view = request.nextUrl.searchParams.get("view") || "inbox";
-    if (view !== "inbox" && view !== "pending" && !(channel === "messenger" && view === "unanswered")) {
+    if (view !== "inbox" && view !== "pending" && view !== "unanswered") {
       throw new SocialInboxError("Vista de conversaciones no válida.", 400);
     }
-    if (channel === "messenger") return NextResponse.json(await listAdvisorQueue(session.userId, view, request.nextUrl.searchParams.get("keyword")?.slice(0,100) || "", cursor), { headers: { "Cache-Control": "no-store" } });
+    const keyword = request.nextUrl.searchParams.get("keyword")?.slice(0, 100) || "";
+    if (channel === "messenger" || view === "unanswered") {
+      return NextResponse.json(await listAdvisorQueue(channel === "tiktok" ? { shared: channel } : session.userId, view, keyword, cursor),
+        { headers: { "Cache-Control": "no-store" } });
+    }
     query.set("channel", channel);
     query.set("botCategory", "all");
-    const keyword = request.nextUrl.searchParams.get("keyword");
-    if (keyword) query.set("keyword", keyword.slice(0, 100));
+    if (keyword) query.set("keyword", keyword);
     const page = await socialRequest<SocialPage<SocialConversation>>(`/conversations?${query}`);
     const conversations = await refreshSocialConversationProfiles(page.data, channel);
-    return NextResponse.json({
-      data: conversations
-        .filter((conversation) => conversation.contactInboxes.some((inbox) => inbox.channel === channel))
-        .filter((conversation) => view === "pending" ? !conversation.botEnabled : conversation.botEnabled)
-        .map((conversation) => ({
-          id: conversation.id,
-          name: socialConversationDisplayName(conversation, channel),
-          botEnabled: conversation.botEnabled,
-          preview: conversation.messages?.find((message) => conversation.contactInboxes.some((inbox) => inbox.channel === channel && inbox.id === message.contactInboxId))?.text || "Conversación",
-        })),
-      nextCursor: page.nextCursor,
-    }, { headers: { "Cache-Control": "no-store" } });
+    const visible = conversations.filter(c => view === "pending" ? !c.botEnabled : c.botEnabled);
+    return NextResponse.json(await socialListPage(channel, visible, page.nextCursor, keyword),
+      { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return failure(error);
   }
@@ -118,7 +111,7 @@ export async function POST(request: NextRequest, context: Context) {
     const { conversationId, text, requestId, mediaFileId } = parsed.data;
     const message = await sendSocialReply(channel, conversationId, text, requestId, mediaFileId,
       messageId => saveSocialAuthor(channel, conversationId, messageId, session.name));
-    if (channel === "messenger") await markQueueHumanReply(conversationId, message);
+    await markQueueHumanReply(conversationId, message, channel);
     return NextResponse.json({ message });
   } catch (error) {
     return failure(error);

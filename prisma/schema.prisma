@@ -1041,6 +1041,7 @@ model Conversation {
   updatedAt            DateTime                @updatedAt
   unreadCount          Int                     @default(0)
   lastReadAt           DateTime?
+  replyPendingSince    DateTime?
   telegramConnectionId String?                 @db.VarChar(180)
   telegramChatId       String?                 @db.VarChar(32)
   telegramLastInboundAt DateTime?
@@ -1052,6 +1053,7 @@ model Conversation {
   @@index([channel])
   @@index([status])
   @@index([lastMessageAt(sort: Desc)])
+  @@index([channel, replyPendingSince, id])
   @@index([botEnabled])
   @@index([assignedUserId])
 }

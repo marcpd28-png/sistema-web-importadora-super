@@ -27,7 +27,6 @@ export async function socialInboxEventStream(request: NextRequest, rawChannel: s
     start(controller) {
       let closed = false, heartbeatBusy = false;
       let unsubscribe = () => {};
-      let heartbeat: ReturnType<typeof setInterval> | undefined, lifetime: ReturnType<typeof setTimeout> | undefined;
       const emit = (value: unknown) => {
         if (closed) return;
         // A suspended/slow consumer cannot retain an unbounded private stream.
@@ -43,7 +42,7 @@ export async function socialInboxEventStream(request: NextRequest, rawChannel: s
       };
       const pump = createInboxEventPump(async event => {
         if (!await authorized()) return;
-        if (channel === "messenger" && event.ids.length) await reconcileRealtimeQueue(event.ids);
+        if (event.ids.length) await reconcileRealtimeQueue(event.ids, channel);
         if (!await authorized()) return;
         let filtered = event;
         // TikTok currently has a shared inbox policy. Never reveal Messenger
@@ -62,17 +61,17 @@ export async function socialInboxEventStream(request: NextRequest, rawChannel: s
         closed = true; clearInterval(heartbeat); clearTimeout(lifetime); pump.stop(); unsubscribe(); request.signal.removeEventListener("abort", cleanup);
         try { controller.close(); } catch { /* Already cancelled. */ }
       };
-      request.signal.addEventListener("abort", cleanup, { once: true });
-      if (request.signal.aborted) { cleanup(); return; }
-      try { unsubscribe = subscribeInboxRealtime(identity, member, { event: event => pump.push(event), status: ready => emit({ type: "status", ready }) }); }
-      catch { cleanup(); return; }
-      heartbeat = setInterval(() => {
+      const heartbeat = setInterval(() => {
         if (heartbeatBusy) return;
         heartbeatBusy = true;
         void authorized().then(valid => { if (valid) emit({ type: "heartbeat" }); }).catch(cleanup).finally(() => { heartbeatBusy = false; });
       }, 15000);
       // Re-open with a fresh cookie and native membership check periodically.
-      lifetime = setTimeout(cleanup, Math.max(1, Math.min(120000, expiresAt - Date.now())));
+      const lifetime = setTimeout(cleanup, Math.max(1, Math.min(120000, expiresAt - Date.now())));
+      request.signal.addEventListener("abort", cleanup, { once: true });
+      if (request.signal.aborted) { cleanup(); return; }
+      try { unsubscribe = subscribeInboxRealtime(identity, member, { event: event => pump.push(event), status: ready => emit({ type: "status", ready }) }); }
+      catch { cleanup(); return; }
     },
     cancel() { cleanup(); },
   });

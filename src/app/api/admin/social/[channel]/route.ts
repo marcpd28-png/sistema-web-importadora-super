@@ -1,7 +1,7 @@
-import { countMessengerReplies, listAdvisorQueue, queueDetails, markQueueHumanReply } from "@/lib/social-advisor-queue";
+import { socialListPage, listAdvisorQueue, markQueueHumanReply } from "@/lib/social-advisor-queue";
 import { after, NextRequest, NextResponse } from "next/server";
 import { getMessagingOwnerSession } from "@/lib/auth";
-import { enableSocialBot, messengerPreview, parseSocialChannel, refreshSocialConversationProfiles, socialConversationDisplayName, socialRequest, socialConnectionStatus, sendSocialReply, SocialInboxError, type SocialPage, type SocialConversation } from "@/lib/social-inbox";
+import { enableSocialBot, parseSocialChannel, refreshSocialConversationProfiles, socialRequest, socialConnectionStatus, sendSocialReply, SocialInboxError, type SocialPage, type SocialConversation } from "@/lib/social-inbox";
 import { socialConversationHistory } from "@/lib/social-inbox-history";
 import { saveSocialAuthor } from "@/lib/social-message-authors";
 import { z } from "zod";
@@ -43,13 +43,13 @@ export async function GET(request: NextRequest, context: Context) {
     query.set("channel", channel);
     query.set("botCategory", "all");
     const view = request.nextUrl.searchParams.get("view") || "inbox";
-    if (view !== "inbox" && view !== "pending" && !(channel === "messenger" && view === "unanswered")) {
+    if (view !== "inbox" && view !== "pending" && view !== "unanswered") {
       throw new SocialInboxError("Vista de conversaciones no válida.", 400);
     }
     const keyword = request.nextUrl.searchParams.get("keyword")?.slice(0, 100) || "";
     const advisorId = request.nextUrl.searchParams.get("assignedUserId") || null;
-    if (channel === "messenger" && (advisorId || view === "unanswered")) {
-      return NextResponse.json(await listAdvisorQueue({ admin: true, advisorId }, view, keyword, cursor),
+    if (view === "unanswered" || (channel === "messenger" && advisorId)) {
+      return NextResponse.json(await listAdvisorQueue(channel === "tiktok" ? { shared: channel } : { admin: true, advisorId }, view, keyword, cursor),
         { headers: { "Cache-Control": "no-store" } });
     }
     if (keyword) query.set("keyword", keyword);
@@ -59,25 +59,9 @@ export async function GET(request: NextRequest, context: Context) {
     // adapter applies its own cooldown and the helper caps concurrent calls.
     const conversations = page.data;
     after(async () => { await refreshSocialConversationProfiles(conversations, channel); });
-    const [queue, replyCounts] = channel === "messenger" ? await Promise.all([
-      queueDetails(conversations.map(c => c.id)),
-      countMessengerReplies(keyword, null),
-    ]) : [undefined, undefined];
-    // Only expose display fields, never provider auth or contact attributes.
-    return NextResponse.json({ replyCounts, data: conversations
-      .filter(c => c.contactInboxes.some(i => i.channel === channel))
-      // A disabled ChatbotX conversation is a durable human handoff. Keep it
-      // out of the active inbox until an adviser intentionally reactivates it.
-      .filter(c => view === "pending" ? !c.botEnabled : true)
-      .map(c => {
-        const detail = queue?.get(c.id);
-        const row = { id: c.id, assignedAdvisorName: detail?.name || null, name: socialConversationDisplayName(c, channel), botEnabled: c.botEnabled };
-        if (channel === "messenger") {
-          const activity = messengerPreview(c);
-          return { ...row, ...activity, pendingSince: activity.needsReply ? detail?.pendingSince?.getTime() ?? activity.pendingSince : null };
-        }
-        return { ...row, preview: c.messages?.find(m => c.contactInboxes.some(i => i.channel === channel && i.id === m.contactInboxId))?.text || "Conversación" };
-      }), nextCursor: page.nextCursor }, { headers: { "Cache-Control": "no-store" } });
+    const visible = conversations.filter(c => view !== "pending" || !c.botEnabled);
+    return NextResponse.json(await socialListPage(channel, visible, page.nextCursor, keyword),
+      { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return failure(error); }
 }
 const sendSchema = z.object({ conversationId: z.string().regex(/^\d+$/), text: z.string().trim().max(1000).default(""), requestId: z.string().uuid(), mediaFileId: z.string().regex(/^\d+$/).optional() }).refine(value => value.text || value.mediaFileId);
@@ -96,7 +80,7 @@ export async function POST(request: NextRequest, context: Context) {
     const { conversationId, text, requestId, mediaFileId } = parsed.data;
     const message = await sendSocialReply(channel, conversationId, text, requestId, mediaFileId,
       messageId => saveSocialAuthor(channel, conversationId, messageId, session.name));
-    if (channel === "messenger") await markQueueHumanReply(conversationId, message);
+    await markQueueHumanReply(conversationId, message, channel);
     return NextResponse.json({ message });
   } catch (error) { return failure(error); }
 }

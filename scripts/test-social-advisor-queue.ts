@@ -77,7 +77,7 @@ async function main() {
     assert.equal((await firstRow('k'))?.assignedAdvisorName, 'Kimberlin');
     assert.equal((await firstRow('k'))?.needsReply, true);
     assert.equal((await firstRow('k'))?.pendingSince, Date.parse(newer.createdAt));
-    const { reconcileMessengerWaits } = await import('../src/lib/messenger-wait');
+    const { reconcileSocialWaits } = await import('../src/lib/messenger-wait');
     const originalFetch = global.fetch;
     const originalToken = process.env.SOCIAL_INBOX_API_TOKEN;
     process.env.SOCIAL_INBOX_API_TOKEN = 'test';
@@ -91,7 +91,7 @@ async function main() {
           ? { data: [earlier, reply, incoming], nextCursor: 'unneeded' }
           : { data: [newer, { ...reply, contactInboxId: 'other' }], nextCursor: 'older' });
       };
-      assert.deepEqual(await reconcileMessengerWaits('', 5), { next: '', failed: 0 });
+      assert.deepEqual(await reconcileSocialWaits('messenger', '', 5), { next: '', failed: 0 });
       assert.equal((await firstRow('k'))?.pendingSince, Date.parse(earlier.createdAt));
       await q.syncQueueConversations([{ ...make(1), messages: [newer] }]);
       assert.equal((await firstRow('k'))?.pendingSince, Date.parse(earlier.createdAt));
@@ -128,13 +128,38 @@ async function main() {
     assert.equal(selected.data.at(-1)?.id, '1');
     assert.equal((await team(null, 'test 12')).replyCounts.total, 10);
     assert.equal((await team(null, '%')).replyCounts.total, 0);
+    // TikTok shares the same provider IDs and clock, but never the Messenger
+    // assignee, automation handoff or team counts.
+    await prisma.$executeRaw`INSERT INTO "SocialAdvisorQueueState" ("channel","startedAt") VALUES ('tiktok','1970-01-01')`;
+    const tik = { ...make(1), contactInboxes: [{ ...make(1).contactInboxes[0], channel: 'tiktok' }] };
+    const shared = () => q.listAdvisorQueue({ shared: 'tiktok' }, 'unanswered', '', null);
+    await q.syncQueueConversations([{ ...tik, messages: [incoming] }], 'tiktok');
+    await q.syncQueueConversations([{ ...tik, messages: [followUp] }], 'tiktok');
+    const tiktok = await shared();
+    assert.deepEqual(tiktok.replyCounts, { total: 1 });
+    assert.equal(tiktok.data[0].assignedAdvisorName, null);
+    assert.equal(tiktok.data[0].pendingSince, Date.parse(incoming.createdAt));
+    const live = await q.socialListPage('tiktok', [{ ...tik, messages: [followUp] }], null, '');
+    assert.equal(live.data[0].pendingSince, tiktok.data[0].pendingSince);
+    const handover = { ...reply, senderType: 'system' };
+    await q.markQueueHumanReply('1', handover, 'tiktok');
+    const afterHandover = await q.socialListPage('tiktok', [{ ...tik, messages: [handover] }], null, '');
+    assert.equal(afterHandover.data[0].pendingSince, tiktok.data[0].pendingSince);
+    await q.markQueueHumanReply('1', { ...reply, sendError: 'Error' }, 'tiktok');
+    assert.equal((await shared()).data.length, 1);
+    await q.markQueueHumanReply('1', reply, 'tiktok');
+    assert.equal((await shared()).replyCounts.total, 0);
+    assert.equal((await q.socialListPage('tiktok', [tik], null, '')).data[0].needsReply, false);
+    assert.equal((await q.listAdvisorQueue({ shared: 'tiktok' }, 'inbox', '', null)).data[0].botEnabled, true);
+    assert.deepEqual((await team()).replyCounts, page1.replyCounts);
+    assert.equal((await firstRow('k'))?.pendingSince, Date.parse(earlier.createdAt));
     await assert.rejects(team(null, '', 'bad'), /Cursor/);
     const {readInboxResponse}=await import('../src/lib/inbox-response');
     assert.deepEqual(await readInboxResponse(Response.json({data:[]})),{data:[]});
     await assert.rejects(readInboxResponse(new Response('<!DOCTYPE html>',{status:504,headers:{'content-type':'text/html'}})),/tardó demasiado/);
     await assert.rejects(readInboxResponse(Response.json({}, {status:403})),/sesión/);
     await assert.rejects(readInboxResponse(new Response('{',{headers:{'content-type':'application/json'}})),/incompleta/);
-    console.log('PASS: concurrent 4/3/3 rotation, idempotency, old-chat exclusion, role ownership, dynamic new advisor, stable assignments, pending list, HTML/auth/JSON recovery');
+    console.log('PASS: Messenger rotation and permissions, shared TikTok, waits, reply counts, pagination, HTML/auth/JSON recovery');
   } finally {
     await prisma.$disconnect();
     await admin.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);

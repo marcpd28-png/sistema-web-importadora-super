@@ -1,6 +1,9 @@
 import { useId, useState, type UIEvent } from "react";
 import type { Conversation, ConversationState, Channel } from "@/types/messages";
 import { ConversationItem } from "./ConversationItem";
+import { ReplyAdvisorFilters, ReplyFilter, replyCount } from "./ReplyWait";
+import type { ReplyCounts } from "@/lib/inbox-wait";
+import wait from "./ReplyWait.module.css";
 import { CalendarDays, CheckSquare, Hash, Phone, RotateCw, Search, SlidersHorizontal, UserRound, X } from "lucide-react";
 
 // This must remain client-safe: importing the message service here would pull
@@ -17,6 +20,7 @@ export type ConversationFilters = {
   status: ConversationState | "";
   assignedUserId: string;
   unreadOnly: boolean;
+  unanswered: boolean;
 };
 
 type AdvisorTarget = { id: string; name: string };
@@ -28,6 +32,8 @@ interface Props {
   canBulkTransfer?: boolean;
   canViewAdvisorInbox?: boolean;
   conversations: Conversation[];
+  now: number;
+  replyCounts?: ReplyCounts;
   filters: ConversationFilters;
   hasMore: boolean;
   loading: boolean;
@@ -55,6 +61,7 @@ const FILTERS: Array<{
 ];
 
 function getActiveFilter(filters: ConversationFilters) {
+  if (filters.unanswered) return "unanswered";
   if (filters.unreadOnly) {
     return "unread";
   }
@@ -69,6 +76,8 @@ export function ConversationList({
   canBulkTransfer = false,
   canViewAdvisorInbox = false,
   conversations,
+  now,
+  replyCounts,
   filters,
   hasMore,
   loading,
@@ -140,7 +149,7 @@ export function ConversationList({
             {showWebFilter ? (
               <button type="button" className={`messages-filter-btn ${filters.channel === "WEB" ? "active" : ""}`}
                 aria-pressed={filters.channel === "WEB"}
-                onClick={() => onFiltersChange({ channel: filters.channel === "WEB" ? "" : "WEB", status: "", unreadOnly: false })}>
+                onClick={() => onFiltersChange({ channel: filters.channel === "WEB" ? "" : "WEB", status: "", unreadOnly: false, unanswered: false })}>
                 Chat Web {filters.channel === "WEB" && <X size={13} aria-hidden="true" />}
               </button>
             ) : <span className="messages-filter-dock-title">{filters.channel === "WEB" ? "Chat Web" : filters.channel === "WHATSAPP" ? "WhatsApp oficial" : "Vistas"}</span>}
@@ -165,6 +174,7 @@ export function ConversationList({
                   onFiltersChange({
                     status: filter.status,
                     unreadOnly: Boolean(filter.unreadOnly),
+                    unanswered: false,
                   })
                 }
                 type="button"
@@ -172,10 +182,15 @@ export function ConversationList({
                 {filter.label}
               </button>
             ))}
+            <ReplyFilter active={filters.unanswered} count={replyCount(replyCounts, filters.assignedUserId)}
+              onClick={() => onFiltersChange({ unanswered: true, status: "", unreadOnly: false })} />
           </div>
         </section>
 
-        {canViewAdvisorInbox ? (
+        {canViewAdvisorInbox && filters.unanswered && <ReplyAdvisorFilters
+          advisors={[{ id: "", name: "Todas" }, { id: UNASSIGNED_ADVISOR_FILTER, name: "Sin asignar" }, ...advisorTargets]}
+          selected={filters.assignedUserId} counts={replyCounts} onSelect={assignedUserId => onFiltersChange({ assignedUserId })} />}
+        {canViewAdvisorInbox && !filters.unanswered ? (
           <label className="messages-advisor-filter">
             <UserRound aria-hidden="true" size={15} />
             <span className="sr-only">Bandeja asignada</span>
@@ -185,8 +200,8 @@ export function ConversationList({
               value={filters.assignedUserId}
             >
               <option value="">Todas las bandejas</option>
-              <option value={UNASSIGNED_ADVISOR_FILTER}>Sin asignar</option>
-              {advisorTargets.map((advisor) => <option key={advisor.id} value={advisor.id}>{advisor.name}</option>)}
+              <option value={UNASSIGNED_ADVISOR_FILTER}>Sin asignar · {replyCount(replyCounts, UNASSIGNED_ADVISOR_FILTER)} por responder</option>
+              {advisorTargets.map((advisor) => <option key={advisor.id} value={advisor.id}>{advisor.name} · {replyCount(replyCounts, advisor.id)} por responder</option>)}
             </select>
           </label>
         ) : null}
@@ -215,6 +230,7 @@ export function ConversationList({
           </div>
         ) : null}
 
+        {filters.unanswered && <span className={wait.orderNote} role="status">Mayor tiempo de espera primero</span>}
         <div className="messages-advanced-filters" id={filtersId} hidden={!filtersOpen}>
           <div className="messages-filter-grid">
             <div className="messages-field">
@@ -268,6 +284,7 @@ export function ConversationList({
           conversations.map((conversation) => (
             <ConversationItem
               conversation={conversation}
+              now={now}
               isActive={conversation.id === activeId}
               isSelected={selectedIds.includes(conversation.id)}
               key={conversation.id}
@@ -278,7 +295,7 @@ export function ConversationList({
           ))
         ) : (
           <div className="empty-state compact">
-            <p>{loading ? "Cargando conversaciones..." : "No se encontraron conversaciones."}</p>
+            <p>{loading ? "Cargando conversaciones..." : filters.unanswered ? "No hay conversaciones por responder." : "No se encontraron conversaciones."}</p>
           </div>
         )}
 

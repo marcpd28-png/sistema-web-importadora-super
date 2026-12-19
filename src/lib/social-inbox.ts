@@ -368,8 +368,8 @@ export function messengerActivity(messages: readonly SocialMessage[]) {
   return { needsReply, pendingSince, activityAt, preview };
 }
 
-export function messengerPreview(conversation: SocialConversation) {
-  const inboxes = conversation.contactInboxes.filter(inbox => inbox.channel === "messenger");
+export function socialPreview(conversation: SocialConversation, channel: SocialChannel) {
+  const inboxes = conversation.contactInboxes.filter(inbox => inbox.channel === channel);
   const messages = conversation.messages?.filter(message => inboxes.some(inbox => inbox.id === message.contactInboxId)) ?? [];
   const activity = messengerActivity(messages);
   // The provider normally includes just one message in the list. A failed

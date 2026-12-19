@@ -63,6 +63,8 @@ export const getConversationsSchema = z.object({
   channel: z.nativeEnum(Channel).optional(),
   includeSimulated: optionalBoolean,
   unreadOnly: optionalBoolean,
+  unanswered: optionalBoolean,
+  openConversationId: z.string().trim().min(1).max(191).optional(),
   botEnabled: optionalBoolean,
   // Owners may scope the inbox to one advisor (or the unassigned queue).
   // Routes decide whether the current role is allowed to pass this filter.
@@ -248,6 +250,7 @@ export async function getConversations(
     channel,
     includeSimulated,
     unreadOnly,
+    unanswered,
     botEnabled,
     assignedUserId,
     includeTotal,
@@ -273,9 +276,6 @@ export async function getConversations(
   if (scope.advisorId) {
     and.push(advisorConversationScope(scope.advisorId));
   }
-
-  if (status) and.push(conversationInboxStatusFilter(status));
-  else if (!assignedUserId && channel !== "WEB") and.push({ OR: [{ channel: "WHATSAPP" }, conversationInboxStatusFilter(status)] });
 
   if (search) {
     and.push({
@@ -310,12 +310,21 @@ export async function getConversations(
     where.channel = channel;
   }
 
-  if (unreadOnly) {
-    where.unreadCount = { gt: 0 };
-  }
-
   if (botEnabled !== undefined) {
     where.botEnabled = botEnabled;
+  }
+
+  // Count the entire authorized search, including handoffs and already-read
+  // conversations. Selecting an adviser must not change the other team totals.
+  const replyScope: Prisma.ConversationWhereInput = { ...where, replyPendingSince: { not: null } };
+  if (unanswered) {
+    where.replyPendingSince = { not: null };
+  } else {
+    if (unreadOnly) where.unreadCount = { gt: 0 };
+    if (status) where.status = status;
+    else if (!assignedUserId && channel !== "WEB") {
+      where.AND = [...and, { OR: [{ channel: "WHATSAPP" }, conversationInboxStatusFilter(status)] }];
+    }
   }
 
   if (assignedUserId === UNASSIGNED_ADVISOR_FILTER) {
@@ -326,29 +335,47 @@ export async function getConversations(
 
   const skip = (page - 1) * limit;
 
-  // Background refreshes need the first page only. Avoiding count(*) on each
-  // poll removes a full second query from every open inbox without changing
-  // the initial pagination contract.
-  const [total, fetchedConversations] = await Promise.all([
-    includeTotal ? prisma.conversation.count({ where }) : Promise.resolve(null),
+  const [listTotal, groups, fetchedConversations] = await Promise.all([
+    includeTotal && !unanswered ? prisma.conversation.count({ where }) : Promise.resolve(null),
+    page === 1 || (includeTotal && unanswered) ? prisma.conversation.groupBy({
+      by: ["assignedUserId"], where: replyScope, _count: { _all: true },
+    }) : [],
     prisma.conversation.findMany({
       where,
       include: {
         contact: true,
         assignedUser: { select: { id: true, name: true, email: true } },
       },
-      orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }],
+      orderBy: unanswered
+        ? [{ replyPendingSince: "asc" }, { lastMessageAt: "desc" }, { id: "desc" }]
+        : [{ lastMessageAt: "desc" }, { id: "desc" }],
       skip,
       take: includeTotal ? limit : limit + 1,
     }),
   ]);
 
+  const replyTotal = groups.reduce((sum, group) => sum + group._count._all, 0);
+  const byAdvisor = Object.fromEntries(groups.map(group => [group.assignedUserId ?? UNASSIGNED_ADVISOR_FILTER, group._count._all]));
+  const total = unanswered && includeTotal
+    ? (assignedUserId ? byAdvisor[assignedUserId] ?? 0 : replyTotal)
+    : listTotal;
   const hasMore = includeTotal
     ? skip + fetchedConversations.length < (total ?? 0)
     : fetchedConversations.length > limit;
-  const conversations = hasMore && !includeTotal
+  const visible = hasMore && !includeTotal
     ? fetchedConversations.slice(0, limit)
     : fetchedConversations;
+
+  // Keep the open chat available after a reply removes it from the filtered
+  // list. Apply the same access, search, channel and owner constraints.
+  const open = unanswered && page === 1 && input.openConversationId &&
+    !visible.some(row => row.id === input.openConversationId)
+    ? await prisma.conversation.findFirst({
+        where: { ...where, replyPendingSince: undefined, id: input.openConversationId },
+        include: { contact: true, assignedUser: { select: { id: true, name: true, email: true } } },
+      })
+    : null;
+  const conversations = open ? [...visible, open] : visible;
 
   // Prisma's batched relation take: 1 can read every message in every chat
   // before slicing in memory. Use the existing (conversationId, createdAt, id)
@@ -376,13 +403,16 @@ export async function getConversations(
   const latest = new Map(previews.map(({ conversationId, lastInbound, ...lastMessage }) =>
     [conversationId, { lastInbound, lastMessage }]));
 
+  const withPreview = (conversation: typeof conversations[number]) => ({
+    ...conversation,
+    lastMessage: latest.get(conversation.id)?.lastMessage ?? null,
+    ...(conversation.channel === "WHATSAPP" ? { whatsappLastInboundAt: latest.get(conversation.id)?.lastInbound ?? null } : {}),
+  });
   return {
-    items: conversations.map(conversation => ({
-      ...conversation,
-      lastMessage: latest.get(conversation.id)?.lastMessage ?? null,
-      ...(conversation.channel === "WHATSAPP" ? { whatsappLastInboundAt: latest.get(conversation.id)?.lastInbound ?? null } : {}),
-    })),
+    items: visible.map(withPreview),
+    openConversation: open ? withPreview(open) : undefined,
     total: total ?? undefined,
+    replyCounts: page === 1 ? { total: replyTotal, byAdvisor: scope.advisorId ? undefined : byAdvisor } : undefined,
     page,
     totalPages: total === null ? undefined : Math.ceil(total / limit),
     hasMore,

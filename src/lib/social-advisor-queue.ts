@@ -1,29 +1,26 @@
 import { prisma } from './prisma';
 import { nextQueueAdvisor } from './advisor-rotation';
-import { messengerPreview, SocialInboxError, socialConversationDisplayName, type SocialConversation, type SocialMessage } from './social-inbox';
+import { messengerTurn, socialPreview, SocialInboxError, socialConversationDisplayName, type SocialChannel, type SocialConversation, type SocialMessage } from './social-inbox';
 
 export type QueueSource = SocialConversation & { createdAt: string; lastActivityAt: string | null };
 type QueueState = { startedAt: Date; lastSyncedAt: Date | null; lastAdvisorId: string | null };
-const channel = 'messenger';
 
-export async function queueState(): Promise<QueueState> {
+export async function queueState(channel: SocialChannel = 'messenger'): Promise<QueueState> {
   const rows = await prisma.$queryRaw<QueueState[]>`SELECT * FROM "SocialAdvisorQueueState" WHERE "channel"=${channel}`;
-  if (!rows[0]) throw new Error('Messenger queue has not been initialized');
+  if (!rows[0]) throw new Error(channel + ' queue has not been initialized');
   return rows[0];
 }
 
 /** One transaction serializes the durable turn and assignments, including simultaneous arrivals. */
-export async function syncQueueConversations(conversations: QueueSource[]) {
+export async function syncQueueConversations(conversations: QueueSource[], channel: SocialChannel = 'messenger') {
   return prisma.$transaction(async tx => {
-    await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(748391, 1)`;
+    if (channel === 'messenger') await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(748391, 1)`;
     const [state] = await tx.$queryRaw<QueueState[]>`SELECT * FROM "SocialAdvisorQueueState" WHERE "channel"=${channel} FOR UPDATE`;
-    if (!state) throw new Error('Messenger queue has not been initialized');
-    const advisors = await tx.user.findMany({ where: { role: 'ASESOR' }, select: { id: true, email: true, createdAt: true } });
-    let lastId = state.lastAdvisorId;
+    if (!state) throw new Error(channel + ' queue has not been initialized');
     const ordered = [...conversations].sort((a,b) => Date.parse(a.createdAt)-Date.parse(b.createdAt) || (BigInt(a.id)<BigInt(b.id)?-1:1));
     for (const conversation of ordered) {
       const createdAt = new Date(conversation.createdAt);
-      const { preview, needsReply, activityAt, pendingSince } = messengerPreview(conversation);
+      const { preview, needsReply, activityAt, pendingSince } = socialPreview(conversation, channel);
       const activity = new Date(activityAt || conversation.createdAt);
       if (!Number.isFinite(createdAt.getTime()) || !Number.isFinite(activity.getTime()) || createdAt < state.startedAt) continue;
       if (!conversation.contactInboxes.some(i => i.channel === channel)) continue;
@@ -50,6 +47,10 @@ export async function syncQueueConversations(conversations: QueueSource[]) {
           OR (q."lastActivityAt" = EXCLUDED."lastActivityAt"
             AND NOT (q."needsReply" IS TRUE AND EXCLUDED."needsReply" IS FALSE))`;
     }
+    // TikTok is a shared inbox. It only needs the index for reply time and pagination.
+    if (channel === 'tiktok') return;
+    const advisors = await tx.user.findMany({ where: { role: 'ASESOR' }, select: { id: true, email: true, createdAt: true } });
+    let lastId = state.lastAdvisorId;
     // Preserve active owners. If a user is deleted or no longer an advisor, return that work to rotation.
     const unassigned = await tx.$queryRaw<{conversationId:string}[]>`SELECT q."conversationId" FROM "SocialAdvisorQueue" q
       LEFT JOIN "User" u ON u.id=q."advisorId" WHERE q."channel"=${channel} AND (u.id IS NULL OR u.role::text <> 'ASESOR')
@@ -66,9 +67,9 @@ export async function syncQueueConversations(conversations: QueueSource[]) {
 }
 
 export async function requireSocialQueueAccess(session: {role:string; userId:string}, requestedChannel:string, id:string) {
-  if (session.role === 'ADMIN' || requestedChannel !== channel) return;
+  if (session.role === 'ADMIN' || requestedChannel !== 'messenger') return;
   const rows = await prisma.$queryRaw<{advisorId:string|null}[]>`SELECT "advisorId" FROM "SocialAdvisorQueue"
-    WHERE "channel"=${channel} AND "conversationId"=${id}`;
+    WHERE "channel"='messenger' AND "conversationId"=${id}`;
   if (rows[0]?.advisorId !== session.userId) throw new SocialInboxError('Esta conversación no está asignada a tu cola.',404);
 }
 
@@ -78,14 +79,14 @@ function namePattern(keyword: string) {
 
 // Only the admin route requests team totals. Count conversations before
 // pagination, independently of bot handoff and of the selected team member.
-export async function countMessengerReplies(keyword: string, advisorId: string | null) {
+async function countReplies(channel: SocialChannel, keyword: string, advisorId: string | null) {
   const groups = await prisma.$queryRaw<{ advisorId: string | null; count: number }[]>`
     SELECT "advisorId", COUNT(*)::int AS count FROM "SocialAdvisorQueue"
     WHERE "channel"=${channel} AND "needsReply" IS TRUE AND "name" ILIKE ${namePattern(keyword)}
       AND (${advisorId}::text IS NULL OR "advisorId"=${advisorId})
     GROUP BY "advisorId"`;
   const total = groups.reduce((sum, row) => sum + row.count, 0);
-  if (advisorId !== null) return { total };
+  if (advisorId !== null || channel === 'tiktok') return { total };
   return {
     total,
     byAdvisor: Object.fromEntries(groups.map(row => [row.advisorId ?? "unassigned", row.count])),
@@ -93,14 +94,15 @@ export async function countMessengerReplies(keyword: string, advisorId: string |
 }
 
 export async function listAdvisorQueue(
-  scope: string | { admin: true; advisorId: string | null },
+  scope: string | { admin: true; advisorId: string | null } | { shared: 'tiktok' },
   view: string,
   keyword: string,
   cursor: string | null,
 ) {
   let offset = 0;
   if (cursor) { if (!/^\d{1,8}$/.test(cursor)) throw new SocialInboxError('Cursor no válido.',400); offset=Number(cursor); }
-  const advisorId = typeof scope === 'string' ? scope : scope.advisorId;
+  const channel = typeof scope !== 'string' && 'shared' in scope ? scope.shared : 'messenger';
+  const advisorId = typeof scope === 'string' ? scope : 'advisorId' in scope ? scope.advisorId : null;
   const pending = view === 'pending';
   const unanswered = view === 'unanswered';
   const [rows, replyCounts] = await Promise.all([
@@ -115,7 +117,7 @@ export async function listAdvisorQueue(
         AND (NOT ${unanswered} OR q."needsReply" IS TRUE)
       ORDER BY CASE WHEN ${unanswered} THEN COALESCE(q."pendingSince", q."lastActivityAt") END ASC,
         q."lastActivityAt" DESC,q."conversationId" DESC LIMIT 31 OFFSET ${offset}`,
-    countMessengerReplies(keyword, typeof scope === 'string' ? scope : null),
+    countReplies(channel, keyword, typeof scope === 'string' ? scope : null),
   ]);
   return {
     replyCounts,
@@ -127,23 +129,55 @@ export async function listAdvisorQueue(
   };
 }
 
-export async function markQueueHumanReply(id: string, message: SocialMessage) {
-  const sentAt = new Date(message.createdAt);
-  if (message.messageType !== "outgoing" || message.sendError || message.deletedAt || message.systemEvent || !Number.isFinite(sentAt.getTime())) return;
+export async function markQueueHumanReply(id: string, message: SocialMessage, channel: SocialChannel = 'messenger') {
+  const { lastReplyAt } = messengerTurn([message]);
+  if (!lastReplyAt) return;
+  const sentAt = new Date(lastReplyAt);
   // Only supersede older activity. An incoming message may have been saved
   // in the same millisecond while the acknowledgement was in flight.
-  await prisma.$executeRaw`UPDATE "SocialAdvisorQueue" SET "botEnabled"=false, "needsReply"=false,
+  await prisma.$executeRaw`UPDATE "SocialAdvisorQueue" SET
+    "botEnabled"=CASE WHEN ${channel}='messenger' THEN false ELSE "botEnabled" END, "needsReply"=false,
     "pendingSince"=NULL, "waitNeedsSync"=false,
     "preview"=${message.text || 'Archivo adjunto'}, "lastActivityAt"=${sentAt}
     WHERE "channel"=${channel} AND "conversationId"=${id} AND "lastActivityAt" < ${sentAt}`;
 }
 
-export async function queueDetails(ids:string[]) {
-  type Detail = { conversationId: string; name: string | null; pendingSince: Date | null };
+export async function queueDetails(ids:string[], channel: SocialChannel = 'messenger') {
+  type Detail = { conversationId: string; name: string | null; pendingSince: Date | null;
+    needsReply: boolean | null; lastActivityAt: Date; preview: string };
   if (!ids.length) return new Map<string, Detail>();
-  const rows = await prisma.$queryRaw<Detail[]>`SELECT q."conversationId",u.name,q."pendingSince" FROM "SocialAdvisorQueue" q
+  const rows = await prisma.$queryRaw<Detail[]>`SELECT q."conversationId",u.name,q."pendingSince",
+      q."needsReply", q."lastActivityAt", q."preview" FROM "SocialAdvisorQueue" q
     LEFT JOIN "User" u ON u.id=q."advisorId" WHERE q.channel=${channel} AND q."conversationId"=ANY(${ids}::text[])`;
   return new Map(rows.map(r=>[r.conversationId,r]));
+}
+
+// Live lists keep the provider's ordering and bot filters. Only the unanswered
+// view is paginated from the local index, in oldest-wait order.
+export async function socialListPage(
+  channel: SocialChannel, conversations: SocialConversation[], nextCursor: string | null, keyword: string,
+) {
+  const [details, replyCounts] = await Promise.all([
+    queueDetails(conversations.map(c => c.id), channel), countReplies(channel, keyword, null),
+  ]);
+  const data = conversations.filter(c => c.contactInboxes.some(i => i.channel === channel)).map(c => {
+    const detail = details.get(c.id);
+    const activity = socialPreview(c, channel);
+    // The provider may show only a handover or a stale message while the
+    // queue already knows the latest customer turn or a confirmed reply.
+    if (detail && detail.needsReply != null &&
+        (activity.needsReply == null || detail.lastActivityAt.getTime() > activity.activityAt)) {
+      activity.needsReply = detail.needsReply;
+      activity.activityAt = detail.lastActivityAt.getTime();
+      activity.preview = detail.preview;
+    }
+    return {
+      id: c.id, name: socialConversationDisplayName(c, channel), botEnabled: c.botEnabled,
+      assignedAdvisorName: detail?.name || null, ...activity,
+      pendingSince: activity.needsReply ? detail?.pendingSince?.getTime() ?? activity.pendingSince : null,
+    };
+  });
+  return { data, nextCursor, replyCounts };
 }
 
 export async function transferQueueConversations(ids: string[], sourceId: string, advisorId: string) {
@@ -152,7 +186,7 @@ export async function transferQueueConversations(ids: string[], sourceId: string
     const target = await tx.user.findFirst({ where: { id: advisorId, role: "ASESOR" }, select: { id: true } });
     if (!target || advisorId === sourceId) throw new SocialInboxError("Selecciona otra asesora.", 400);
     const count = await tx.$executeRaw`UPDATE "SocialAdvisorQueue" SET "advisorId"=${advisorId}, "assignedAt"=now()
-      WHERE "channel"=${channel} AND "advisorId"=${sourceId} AND "conversationId"=ANY(${uniqueIds}::text[])`;
+      WHERE "channel"='messenger' AND "advisorId"=${sourceId} AND "conversationId"=ANY(${uniqueIds}::text[])`;
     if (count !== uniqueIds.length) throw new SocialInboxError("La asignación cambió. Actualiza la bandeja.", 409);
     return count;
   });

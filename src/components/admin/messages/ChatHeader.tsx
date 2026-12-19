@@ -7,6 +7,9 @@ import { ArrowLeft, ArrowRightLeft, CheckCircle, PlayCircle, StopCircle, UserPlu
 import { DynamicAvatar } from "./ConversationItem";
 import { AdvisorDial } from "@/components/web-call";
 import { TagButton } from "./InboxBotActions";
+import { isReplyOverdue, localReplyWait } from "@/lib/inbox-wait";
+import { ReplyBadge, WaitTime } from "./ReplyWait";
+import wait from "./ReplyWait.module.css";
 
 type AssignmentViewer = {
   id: string;
@@ -24,6 +27,7 @@ interface Props {
   assignmentBusy: boolean;
   canManageBot?: boolean;
   conversation: Conversation;
+  now: number;
   readOnly?: boolean;
   onToggleBot?: () => void;
   onTakeConversation: () => void;
@@ -38,6 +42,7 @@ export function ChatHeader({
   assignmentBusy,
   canManageBot = true,
   conversation,
+  now,
   readOnly = false,
   onToggleBot,
   onTakeConversation,
@@ -47,6 +52,8 @@ export function ChatHeader({
   viewer,
 }: Props) {
   const { contact, botEnabled, assignedUser } = conversation;
+  const pending = localReplyWait(conversation.replyPendingSince);
+  const overdue = isReplyOverdue(pending, now);
   const [targetSelection, setTargetSelection] = useState({ scope: "", advisorId: "" });
   const isCurrentAdvisor = assignedUser?.id === viewer.id;
   // A read-only channel only blocks sending customer messages. Messaging
@@ -79,12 +86,14 @@ export function ChatHeader({
             <DynamicAvatar name={contact.name} />
           )}
         </div>
-        <div>
+        <div className={wait.chatIdentity} data-overdue={overdue || undefined}>
           <h3 className="chat-header-name" title={contact.name}>{contact.name}</h3>
           <div className="chat-header-meta">
             <span>{conversation.channel === "WEB"
               ? "Chat Web · " + (contact.phone ? contact.phone + " (sin verificar)" : "Sin teléfono")
               : "WhatsApp · " + (contact.phone || contact.phoneNormalized || "Sin teléfono")}</span>
+            {pending.needsReply && <ReplyBadge overdue={overdue} />}
+            <WaitTime chat={pending} now={now} />
           </div>
         </div>
       </div>
