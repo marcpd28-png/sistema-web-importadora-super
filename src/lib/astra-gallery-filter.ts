@@ -2,6 +2,7 @@ import { catalogFamilyKey, matchesCatalogProductFamily } from "./catalog-product
 import { matchesProductQuery, normalizeProductQuery, productQueryTerms, productTermAlternatives, resolveCatalogQuery, type CatalogIdentity } from "./catalog-query";
 import { isAdultAssistantProduct, isAdultIntent } from "./shop-assistant";
 import { words } from "./astra-policy";
+import { isBlockedPublicProductCode } from "./public-product-blocklist";
 
 const accessory = /\b(fundas?|estuches?|repuestos?|adaptador(?:es)?|protector(?:es)?|soportes?|holders?|tripodes?|bases?|baterias?|battery|cargador(?:es)?|correas?|almohadillas?|cables?|accesorios?|filtros?|carcasas?|mandos?|controles?|estabilizadores?|mousepads?|alfombrillas?|convertidores?|pedestales?|antenas?|cuchillas?|helices?)\b/;
 export const colors = /\b(roj[oa]|azul|verde|negr[oa]|blanc[oa]|amarill[oa]|gris|rosad[oa]|rosa|purpura|dorad[oa]|morado|celeste|naranja|plateado|camuflado|lila|black|white|red|blue|pink|green|gold)\b/;
@@ -47,9 +48,29 @@ export function matchesCode(code: string, row: { code: string; name: string }) {
 }
 
 export function matchesVariant(message: string, row: { code: string; name: string }) {
-  const variants = message.match(/\b[a-z]{1,6}\d{2,6}(?:[-_][a-z0-9]+)+\b/gi);
+  if (literalCode(message) === row.code.toLowerCase()) return true;
+  const variants = message.match(/\b[a-z]{1,6}\d{2,6}(?:[-_][a-z0-9]+)+(?:\/[a-z0-9]+)*\b/gi);
   if (!variants) return true;
   return variants.every(v => matchesCode(v, row));
+}
+
+// Parse the full question before normalizing: punctuation, short suffixes
+// and even words such as SU can be part of the store's actual SKU.
+function literalCode(message: string) {
+  const input = message.trim().toLowerCase().replace(/^[¿¡]/, "").replace(/[!?]+$/, "")
+    .replace(/^(?:(?:hola|buenos días|buenos dias|buenas tardes|buenas noches)[, ]+)+/, "")
+    .replace(/ (?:por favor|porfa|gracias)$/, "");
+  const code = input.replace(/^(?:y )?(?:(?:precio|stock|cuánto cuesta|cuanto cuesta|código|codigo|sku|modelo|tienes|tienen|hay|del|de|el|la) )+/, "");
+  if (!/\d/.test(code) || /\d{8}/.test(code) || !/^[a-z0-9(][a-z0-9() _./-]{1,63}$/.test(code)) return;
+  if (!/[a-z]/.test(code) && !/\b(?:precio|stock|codigo|código|sku|modelo)\b/.test(input)) return;
+  return code;
+}
+
+export function catalogCode(message: string, inventory: CatalogIdentity[]) {
+  const key = literalCode(message);
+  if (!key) return;
+  const matching = inventory.filter(row => row.code.toLowerCase() === key);
+  if (matching.length === 1 && eligible(matching[0], false) && !isBlockedPublicProductCode(matching[0].code)) return key;
 }
 
 const modifiers = /^(color|claro|oscuro|primero|segundo|tercero|grande|pequeno|mediano|si|ese|esa|aquel|aquella|izquierda|derecha|centro)$/;
@@ -90,7 +111,9 @@ function select(query: string, rows: CatalogIdentity[]) {
   const family = catalogFamilyKey(query);
   const terms = query.split(" ");
   const constraints = terms.map(alternatives);
-  const exactCode = rows.find(row => normalizeProductQuery(row.code) === query);
+  const exactCode = rows.find(row => row.code.toLowerCase() === query) ??
+    rows.find(row => normalizeProductQuery(row.code) === query);
+  const projectionFabric = /^telas? (?:proyector(?:es)?|projectors?)$/.test(query);
   const wantAccessory = accessory.test(query.split(joined)[0]);
   const generation = /\bboombox (\d+)\b/.exec(query)?.[1];
   const speaker = /\bboombox\b/.test(query);
@@ -102,6 +125,8 @@ function select(query: string, rows: CatalogIdentity[]) {
     if (!eligible(row, adult) || seen.has(row.code)) return false;
     if (exactCode) return row.id === exactCode.id;
     const name = primaryName(row);
+    // Here the item for sale is the fabric. The projector is its intended use.
+    if (projectionFabric) return /\btela (?:para |de )?(?:projector|proyector)\b/.test(name);
     const shelf = label(row);
     const category = row.category || "";
     if (!labels.has(category)) labels.set(category, [identityWords(shelf), identityWords(category)]);

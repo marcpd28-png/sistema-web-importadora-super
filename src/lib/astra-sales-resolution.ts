@@ -26,6 +26,8 @@ import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 import { photoIntent } from "./astra-photo-request";
 import { primaryPhoto } from "./astra-product-delivery";
 import { stockAlternatives, unavailableByName } from "./astra-stock-alternative";
+import { catalogConstraint, inches, measuredOptions, namedRobot } from "./astra-catalog-constraints";
+import { catalogCode } from "./astra-gallery-filter";
 import { isBlockedPublicProductCode } from "./public-product-blocklist";
 import { orderContext, receiptReply, refreshOrder, type OrderReference } from "./astra-web-order";
 import {
@@ -52,6 +54,7 @@ export type SalesPlan = {
   visual?: boolean;
   formal?: boolean;
   screenSizes?: number[];
+  requestedInches?: number[];
   note?: "cooling" | "edition" | "charge" | "cameraExample";
 };
 const sources = { identities, currentOptions, observePhoto };
@@ -115,10 +118,6 @@ function requestedScreens(q: string, turns: Turn[], offset: number, history: num
     return;
   const sizes = [...new Set((details.match(/\b[1-9]\d\b/g) ?? []).map(Number))];
   return sizes.length > 0 && sizes.length <= 5 ? sizes : undefined;
-}
-function inches(name: string) {
-  const size = /\b([1-9]\d)\s*(?:"|″|”|pulgadas?\b|inch\b)/i.exec(name);
-  return size ? Number(size[1]) : 0;
 }
 const hasCamera = (t: string) =>
   /\bcamaras? (?:digital(?:es)? )?(?:para |de )?(?:nin[oa]s?|infantil(?:es)?|kids)\b/.test(t);
@@ -331,6 +330,11 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   if (p.type === "alternatives")
     return p.alternatives ? alternativesText(p.alternatives, cards, policy) : undefined;
   const out: string[] = [];
+  if (p.requestedInches) {
+    const missing = p.requestedInches.filter(n => !cards.some(c => inches(c.name) === n));
+    for (const n of missing) out.push("De " + n + " pulgadas no tengo disponibilidad confirmada.");
+    if (missing.length === p.requestedInches.length) out.push("Como alternativa tengo otra medida en stock.");
+  }
   if (p.screenSizes)
     out.push(
       "Si te refieres a las pantallas interactivas tipo tablet gigante, estas son las opciones disponibles.",
@@ -436,6 +440,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   else if (
     !p.note &&
     !p.screenSizes &&
+    !p.requestedInches &&
     !p.formal &&
     p.groups.length === 1 &&
     !["desktop_robot", "unknown"].includes(p.groups[0].kind) &&
@@ -449,6 +454,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
         out.push("De " + n + " pulgadas no tengo disponibilidad confirmada.");
     out.push("¿Qué tamaño te interesa más?");
   }
+  if (p.requestedInches) out.push(cards.length > 1 ? "¿Cuál te interesa?" : "¿Te sirve esta medida?");
   if (p.formal) out.push(formalQuote);
   const body = out.join("\n");
   return body.length <= 1000 ? body : undefined;
@@ -766,8 +772,36 @@ export async function resolveSales(
     const catalog = catalogKind(raw);
     const contextCode = turns[0]?.productContextCode;
     const sizes = requestedScreens(q, turns, batch.length, policy.history);
-    const unavailable = !alternatives && /\d/.test(q) ? unavailableByName(q, await io.identities()) : undefined;
-    if (unavailable) {
+    const constraint = !alternatives && !sizes && !catalog && !formal && !contextCode
+      ? catalogConstraint(raw) : undefined;
+    const inventory = !alternatives && (constraint || /\d/.test(q)) ? await io.identities() : [];
+    // A split serial can resemble a phone number to the redactor. Only use
+    // a complete local SKU match, without forwarding the original text.
+    const serial = /\b[a-z]{1,5}\d{4,6}-\d{2,5}\b/i.test(raw) && catalogCode(raw, inventory);
+    const exact = serial && inventory.find(r => r.code.toLowerCase() === serial);
+    const unavailable = !constraint && !exact && inventory.length ? unavailableByName(q, inventory) : undefined;
+    if (exact && sellable(exact)) {
+      rows = [exact];
+      plan = { type: "products", groups: [{ kind: "code", codes: [exact.code] }] };
+    } else if (constraint && (constraint.kind === "inches" || policy.interpretNames)) {
+      if (constraint.kind === "inches") {
+        rows = measuredOptions(constraint, inventory.filter(sellable), policy.products);
+        if (rows.length) plan = {
+          type: "products", requestedInches: constraint.sizes,
+          groups: [{ kind: "code", codes: rows.map(r => r.code) }],
+        };
+      } else {
+        const item = namedRobot(constraint.model, inventory);
+        if (item && safeTitle(item) && !isAdultAssistantProduct(item)) {
+          if (sellable(item)) {
+            rows = [item];
+            plan = { type: "products", groups: [{ kind: "code", codes: [item.code] }], bulk: bulk(q) };
+          } else if (!item.isVisible || item.stockUnits <= 0) {
+            plan = { type: "products", groups: [unavailableGroup(item)], bulk: bulk(q) };
+          }
+        }
+      }
+    } else if (unavailable) {
       plan = { type: "products", groups: [unavailableGroup(unavailable)], bulk: bulk(q) };
     } else if (alternatives) {
       rows = alternatives.items;

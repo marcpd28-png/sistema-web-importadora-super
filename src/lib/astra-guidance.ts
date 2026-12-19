@@ -1,6 +1,8 @@
 import { validPackage } from "./astra-package";
 import { explicitModel } from "./astra-continuity";
 import { reviewedArtwork } from "./astra-catalog-evidence";
+import { companionRequest } from "./astra-catalog-context";
+import { namedRobot } from "./astra-catalog-constraints";
 import type { Context } from "./astra-decision";
 import { words, type Policy } from "./astra-policy";
 import type { Requests } from "./astra-requests";
@@ -237,6 +239,8 @@ export async function guide(
         : undefined;
     const r = records[0];
     if (!clean(r)) return;
+    if (r.isVisible && r.stockUnits > 0 && Number(r.unitPrice) <= 1)
+      return only("El artículo " + r.code + " figura en el catálogo. Su precio está pendiente de verificar.");
     if (line.fullDetails && words(r.name).includes(q) && available(r)) return;
     if (available(r)) {
       if (r.code.toUpperCase() === code.toUpperCase() || line.fullDetails) return;
@@ -393,6 +397,33 @@ export async function guide(
     };
   }
   if (robot || gift) {
+    // Resolve the requested models before filtering by quantity or looking
+    // for reviewed AI features. A shortage is never consent to switch models.
+    if (robot) {
+      if (/\b(fundas?|estuches?|cables?|accesorios?|cargador(?:es)?|repuestos?|baterias?)\b/.test(s))
+        return only("¿Me compartes el código o una foto del accesorio que buscas para verificar la compatibilidad?");
+      const names = companionRequest(s)?.names ?? [];
+      const clarify = () => only("¿Me compartes el código o una foto de la etiqueta para confirmar el modelo del robot?");
+      if (names.length) {
+        if (names.length > p.products || !p.interpretNames) return clarify();
+        const requested: Row[] = [];
+        const notices: string[] = [];
+        for (const name of names) {
+          const row = namedRobot(words(name), rows);
+          if (!row || !clean(row)) return clarify();
+          if (!available(row)) notices.push("No tengo disponibilidad confirmada de " + name + ".");
+          else if (max && Number(row.unitPrice) > max) notices.push(name + " supera el presupuesto indicado.");
+          else requested.push(row);
+        }
+        const picks = requested.length ? await cards(requested) : [];
+        if (picks.length !== requested.length) return clarify();
+        if (!picks.length) notices.push("¿Te gustaría ver otras opciones?");
+        return { cards: picks, exact: true, ceiling: max || undefined, notice: notices.join(" ") };
+      }
+      const tail = s.split(robots)[1]?.trim();
+      if (tail && !/^(?:para|de|con|por|hasta|que|me|y|cuanto|precios?|catalogo|al|en|tienen|disponibles?|porfavor|gracias|unidades|\d+ (?:unidades|soles))\b/.test(tail))
+        return clarify();
+    }
     const candidates = robot
       ? matches(/\brobot inteligente\b/).filter((r) => /robots? de compania/.test(words(r.category || "")))
       : matches(/\b(?:ninos?|ninas?|infantil(?:es)?)\b/).filter((r) =>

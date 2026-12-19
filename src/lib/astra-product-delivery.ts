@@ -1,5 +1,5 @@
 import { currentOptions, identities } from "./astra-catalog-retrieval";
-import { galleryQuery, gallerySelection, matchesVariant } from "./astra-gallery-filter";
+import { catalogCode, galleryQuery, gallerySelection, matchesVariant } from "./astra-gallery-filter";
 import { companionRequest } from "./astra-catalog-context";
 import { withinBudget } from "./astra-shopping";
 import { publicLabel } from "./astra-product-quote";
@@ -26,21 +26,24 @@ export async function verifiedGallery(raw: string, ev: Evidence, p: Policy) {
     return;
   // A leading "y" introduces a follow-up. A conjunction between two
   // requests still needs the multi-product or service route.
-  const q = normalizeRequest(photoIntent(raw) === "avoid" ? photoSubject(raw) : raw).replace(/^y /, "");
+  const subject = photoIntent(raw) === "avoid" ? photoSubject(raw) : raw;
+  const q = normalizeRequest(subject).replace(/^y /, "");
+  const inventory = await identities();
+  const code = catalogCode(subject, inventory);
   if (
-    /\b(?:y|o|ni|pero|tambien|ademas|garantia|descuento|incluye|oferta|entrega|envios?|unidades?|cuantos|cuantas|horas?|numero|direccion|funciona|compatible|donde|caracteristicas|medidas|demora|devolucion|cuotas|mayor|precio por|docenas?|promo|promocion)\b/.test(
+    !code && /\b(?:y|o|ni|pero|tambien|ademas|garantia|descuento|incluye|oferta|entrega|envios?|unidades?|cuantos|cuantas|horas?|numero|direccion|funciona|compatible|donde|caracteristicas|medidas|demora|devolucion|cuotas|mayor|precio por|docenas?|promo|promocion)\b/.test(
       q,
     )
   )
     return;
-  const literal = galleryQuery(q);
-  if (!literal || literal.length < 3) return;
+  const literal = code ?? galleryQuery(q);
+  if (!literal || (!code && literal.length < 3)) return;
   // Reuse the interpretation from the draft only when the entire request
   // describes that family. A named model, colour or use must still match.
   const family = p.interpretNames && ev.shopping?.query === "robots compania" && companionRequest(q) &&
     /^(?:robotitos?|roboticos?|robots?) (?:mesa|compan[ií]a|mascotas?|interactivos?|emocionales?|amigos?|companeros?)$/.test(literal);
   const query = family ? "robots compania" : literal;
-  const selection = gallerySelection(query, await identities());
+  const selection = gallerySelection(query, inventory);
   // Only accept a unique spelling correction if it is the same one that
   // produced the draft. The selector never corrects model digits or colours.
   if (!selection.rows.length || (selection.query !== query && selection.query !== ev.shopping?.query)) return;

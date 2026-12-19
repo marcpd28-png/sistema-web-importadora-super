@@ -1,5 +1,5 @@
 import { photoIntent, photoSubject } from "./astra-photo-request";
-import { colors, galleryQuery, normalizeModel } from "./astra-gallery-filter";
+import { catalogCode, colors, galleryQuery, normalizeModel } from "./astra-gallery-filter";
 import { catalogFamilyKey } from "./catalog-product-family";
 import { productQueryTerms, type CatalogIdentity } from "./catalog-query";
 import { words, type ShoppingMemory } from "./astra-policy";
@@ -48,6 +48,8 @@ function combine(value: string, prior: ShoppingMemory | undefined, inventory: Ca
   if (reset.test(normalized)) prior = undefined;
   if (protectedText.test(normalized) || /https?:|\[correo\]|\[enlace\]|\[número\]/i.test(value)) return;
   if (prior && priceQuestion.test(normalized)) return { ...prior, follow: true };
+  const code = catalogCode(value, inventory);
+  if (code) return { query: code, specific: true, follow: false };
   const { rest, max, min } = budget(value, prior?.asked?.at(-1) === "budget");
   const text = normalizeModel(rest)
     .replace(/^(?:(?:y )?ahora (?:quiero |busco |necesito )?|otro producto |otra cosa |cambiando de tema |nueva consulta )/, "")

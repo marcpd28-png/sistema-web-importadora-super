@@ -45,6 +45,7 @@ export function plainCustomer(t: Turn) {
 }
 export function normalizeRequest(text: string) {
   return words(text)
+    .replace(/^bs (dias|tardes|noches)\b/, (_, part) => part === "dias" ? "buenos dias" : "buenas " + part)
     .replace(/\b(?:catalago|catalgo|catlogo|catalaogo|catalgoo|catalogoo|cataloogo)\b/g, "catalogo")
     .replace(/\bporfa(?:vor|bor)?\b/g, "por favor")
     .replace(/\bbuena stardes\b/g, "buenas tardes")

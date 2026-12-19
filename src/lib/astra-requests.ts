@@ -151,6 +151,8 @@ function segments(text: string) {
   // even when the buyer typed no question marks.
   // Protect alternatives, but separate "3 unidades de A y 2 unidades de B".
   return text
+    // A greeting before a comma is not a product line. Keep actual BS-... model codes intact.
+    .replace(/^\s*(?:hola\s+)?bs\.?\s+(?:d[ií]as|tardes|noches)\b[\s,.:!]*/i, "")
     .replace(/\b(\w+)\s+y\s+(?=calefactor\b|control remoto\b|mando a distancia\b)/gi, "$1 con ")
     .replace(
       /\b(\d+|dos|tres|cuatro|cinco|seis)\s+y\s+(?=(?:\d+|dos|tres|cuatro|cinco|seis) (?:unidades|uds?|unds?|piezas)\b)/gi,
