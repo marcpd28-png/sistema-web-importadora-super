@@ -15,6 +15,7 @@ import {
   windowMs,
 } from "./astra-sales-context";
 import { refreshResolution } from "./astra-sales-resolution";
+import { orderContext } from "./astra-web-order";
 import { prepareCatalogUpload, type CatalogUpload } from "./astra-catalog-upload";
 import { photoIntent } from "./astra-photo-request";
 import { matchesCode } from "./astra-gallery-filter";
@@ -77,6 +78,15 @@ export function currentBatch(
   )
     return;
   const pending = unanswered(turns!.slice(1), history, last);
+  if (ev.resolution?.type === "webOrder") {
+    if (job.channel !== "WEB" || last.createdAt < enabledFrom || !ev.resolution.order ||
+        inquiryDigest(turns!, history, ev) !== ev.batchDigest) return;
+    const order = orderContext(job.conversationId, turns!, history);
+    const expected = ev.resolution.order;
+    if (!order || expected.conversationId !== job.conversationId || expected.messageId !== order.ref.messageId ||
+        expected.number !== order.ref.number || expected.topic !== order.ref.topic) return;
+    return "Detalle del carrito web";
+  }
   const batch = ev.resolution ? inquiryTurns(turns!, history) : [...pending, last];
   if (
     !batch.length ||
@@ -361,6 +371,8 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
           data:
             ev.resolution?.type === "delay" || ev.resolution?.type === "dispatchFollowUp"
               ? { status: "REQUIERE_ASESOR", botEnabled: false, lastMessageAt: createdAt }
+              : ev.resolution?.type === "webOrder"
+              ? { status: "REQUIERE_ASESOR", lastMessageAt: createdAt }
               : { status: "ESPERANDO_CLIENTE", lastMessageAt: createdAt, unreadCount: 0 },
         });
         await tx.astraDispatch.update({ where, data: { state: "sent" } });

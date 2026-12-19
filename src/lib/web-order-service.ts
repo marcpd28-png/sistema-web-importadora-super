@@ -92,9 +92,13 @@ export async function submitWebOrder(input: WebOrderInput) {
       replyPayload: { webOrder, fingerprint }, createdAt: new Date(),
     } });
     await syncWebTurn(tx, row, { customerText: input.note });
+    // Preserve manual pauses and advisor assignments while allowing Astra to
+    // acknowledge the receipt through the normal web delivery controls.
+    const auto = !state?.assignedUserId && (!state || state.botEnabled) &&
+      !!(await tx.astraDeliveryChannel.findUnique({ where: { channel: "WEB" } }))?.enabledFrom;
     await tx.conversation.update({
       where: { id: conversationId },
-      data: { botEnabled: false, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" },
+      data: { botEnabled: auto, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" },
     });
     return { chatCode: code, message: orderMessage(row, webOrder) };
   });

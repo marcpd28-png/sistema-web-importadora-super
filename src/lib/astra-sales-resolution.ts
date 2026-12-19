@@ -24,6 +24,9 @@ import type { Turn } from "./whatsapp-draft";
 import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 import { photoIntent } from "./astra-photo-request";
 import { primaryPhoto } from "./astra-product-delivery";
+import { stockAlternatives, unavailableByName } from "./astra-stock-alternative";
+import { isBlockedPublicProductCode } from "./public-product-blocklist";
+import { orderContext, receiptReply, refreshOrder, type OrderReference } from "./astra-web-order";
 import {
   delayedDelivery,
   delayReply,
@@ -34,9 +37,10 @@ import {
 
 type Row = Awaited<ReturnType<typeof identities>>[number];
 type Kind = "camera" | "carSpeaker" | "speakers" | "panel" | "code" | "reel" | Observation["category"];
-type Group = { kind: Kind; codes: string[]; unavailable?: ReelProduct };
+type Group = { kind: Kind; codes: string[]; unavailable?: ReelProduct & { soldOut?: boolean } };
 export type SalesPlan = {
-  type: "catalog" | "categories" | "greeting" | "ask" | "products" | "delay" | "dispatchFollowUp" | "alternatives";
+  type: "catalog" | "categories" | "greeting" | "ask" | "products" | "delay" | "dispatchFollowUp" | "alternatives" | "webOrder";
+  order?: OrderReference;
   alternatives?: Alternatives;
   groups: Group[];
   photos?: boolean;
@@ -50,12 +54,18 @@ export type SalesPlan = {
   note?: "cooling" | "edition" | "charge" | "cameraExample";
 };
 const sources = { identities, currentOptions, observePhoto };
-const safeTitle = (r: Pick<Row, "name" | "code">) => !/https?:|www\.|[@\r\n<>]/i.test(r.name + r.code);
+const safeTitle = (r: Pick<Row, "name" | "code">) =>
+  !isBlockedPublicProductCode(r.code) && !/https?:|www\.|[@\r\n<>]/i.test(r.name + r.code);
 const sellable = (r: Row) =>
   r.isVisible &&
   r.stockUnits > 0 &&
   Number(r.unitPrice) > 1 &&
   safeTitle(r);
+
+function unavailableGroup(row: Row, kind: Kind = "code"): Group {
+  const { id, code, name } = row;
+  return { kind, codes: [], unavailable: { id, code, name, soldOut: row.stockUnits <= 0 } };
+}
 
 function reelGroup(obs: Observation, catalog: Row[]): Group {
   const unknown: Group = { kind: "reel", codes: [] };
@@ -67,7 +77,7 @@ function reelGroup(obs: Observation, catalog: Row[]): Group {
   const model = words(obs.model);
   if (/\d/.test(model) && !(" " + words(name) + " ").includes(" " + model + " ")) return unknown;
   if (!row.isVisible || row.stockUnits <= 0)
-    return { kind: "reel", codes: [], unavailable: { id, code, name } };
+    return unavailableGroup(row, "reel");
   return sellable(row) ? { kind: "reel", codes: [code] } : unknown;
 }
 const priceOrder = (a: Row, b: Row) =>
@@ -348,11 +358,24 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     if (items.length !== g.codes.length) return;
     if (g.kind === "reel" && items.some(c => c.artwork?.conflict || isAdultAssistantProduct(c))) return;
     const prefix = p.visual && p.groups.length > 1 ? "Foto " + (i + 1) + ". " : "";
+    if (g.unavailable) {
+      const original = g.unavailable;
+      if (!safeTitle(original) || items.length > 1) return;
+      const label = verifiedName(original);
+      out.push(prefix + (g.kind === "reel" ? "El producto del video es " + label + ". " : label + ". ") +
+        (original.soldOut ? "Por ahora está agotado." : "Por ahora no está disponible."));
+      const other = items[0];
+      if (other) {
+        if (!original.soldOut || other.id === original.id || other.code === original.code ||
+            isAdultAssistantProduct(other) || !primaryPhoto(other)) return;
+        out.push("Como alternativa tengo en stock " + line(other, "code", !!p.bulk));
+      } else if (original.soldOut) {
+        out.push("No encontré una alternativa similar disponible.");
+      }
+      continue;
+    }
     if (g.kind === "reel" && !items.length) {
-      if (g.unavailable && !safeTitle(g.unavailable)) return;
-      out.push(prefix + (g.unavailable
-        ? "El producto del video es " + verifiedName(g.unavailable) + ". Por ahora no está disponible. ¿Te muestro una alternativa similar?"
-        : reelQuestion));
+      out.push(prefix + reelQuestion);
       continue;
     }
     if (g.kind === "starlink_mini" && !items.length) {
@@ -403,7 +426,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     out.push(
       "El inventario no confirma la disponibilidad en rosado. Hay que verificar el color antes de cerrar el pedido.",
     );
-  if (p.comas)
+  if (p.comas && cards.length)
     out.push(
       "Para cotizar el delivery a Comas, ¿cuántas unidades necesitas y por qué zona sería la entrega? El costo y la cobertura se verifican antes del pago.",
     );
@@ -417,7 +440,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     !["desktop_robot", "unknown"].includes(p.groups[0].kind) &&
     cards.length
   )
-    out.push("¿Cuántas unidades necesitas?");
+    out.push(p.groups[0].unavailable ? "¿Te interesa este modelo?" : "¿Cuántas unidades necesitas?");
   if (p.screenSizes) {
     for (const n of p.screenSizes)
       if (!cards.some((c) => inches(c.name) === n))
@@ -430,6 +453,11 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
 }
 
 export async function refreshResolution(ev: Evidence, p: Policy, load = currentOptions) {
+  if (ev.resolution?.type === "webOrder") {
+    if (!p.enabled || !ev.resolution.order || ev.products.length) return;
+    const text = await refreshOrder(ev.resolution.order);
+    return text ? { text, evidence: ev } : undefined;
+  }
   const unavailable = ev.resolution?.groups.flatMap(g => g.unavailable ? [g.unavailable] : []) ?? [];
   if (unavailable.length && !(await stillUnavailable(unavailable))) return;
   const cards = ev.products.length ? await load(ev.products) : [];
@@ -505,6 +533,14 @@ export async function resolveSales(
   io = sources,
 ) {
   if (!policy.enabled || !turns.length) return;
+  const order = channel === "WEB" && orderContext(conversationId, turns, policy.history);
+  if (order) {
+    const evidence: Evidence = {
+      writer: "Carrito web", reason: "Detalle del pedido recibido", history: policy.history,
+      resolution: { type: "webOrder", groups: [], order: order.ref }, products: [],
+    };
+    return { status: 200 as const, text: receiptReply(order.order, order.ref.topic), evidence };
+  }
   const batch = inquiryTurns(turns, policy.history);
   const sourceText = batch.map(plainCustomer).join(" ").trim();
   if (policy.rules.some((r) => (" " + words(sourceText) + " ").includes(" " + words(r.phrase) + " "))) return;
@@ -666,6 +702,14 @@ export async function resolveSales(
         plan.groups.push(reelGroup(obs, catalog));
         continue;
       }
+      if (obs.sku || obs.model) {
+        const exact = photoCandidates(obs, catalog);
+        if (exact.length === 1 && (exact[0].stockUnits <= 0 || !exact[0].isVisible) &&
+            safeTitle(exact[0]) && !isAdultAssistantProduct(exact[0])) {
+          plan.groups.push(unavailableGroup(exact[0]));
+          continue;
+        }
+      }
       let found = photoCandidates(obs, rows);
       if (
         !found.length &&
@@ -720,7 +764,10 @@ export async function resolveSales(
     const catalog = catalogKind(raw);
     const contextCode = turns[0]?.productContextCode;
     const sizes = requestedScreens(q, turns, batch.length, policy.history);
-    if (alternatives) {
+    const unavailable = !alternatives && /\d/.test(q) ? unavailableByName(q, await io.identities()) : undefined;
+    if (unavailable) {
+      plan = { type: "products", groups: [unavailableGroup(unavailable)], bulk: bulk(q) };
+    } else if (alternatives) {
       rows = alternatives.items;
       plan = {
         type: "alternatives",
@@ -756,8 +803,11 @@ export async function resolveSales(
       ) &&
       q
     ) {
-      rows = (await io.identities()).filter((r) => sellable(r) && r.code === contextCode);
-      if (rows.length === 1)
+      const entry = (await io.identities()).find(r => r.code === contextCode);
+      rows = entry && sellable(entry) ? [entry] : [];
+      if (entry && (entry.stockUnits <= 0 || !entry.isVisible) && safeTitle(entry) && !isAdultAssistantProduct(entry))
+        plan = { type: "products", groups: [unavailableGroup(entry)] };
+      else if (rows.length === 1)
         plan = {
           type: "products",
           groups: [{ kind: "code", codes: [contextCode] }],
@@ -831,6 +881,25 @@ export async function resolveSales(
     }
   }
   if (!plan) return;
+  if (plan.groups.some(g => g.unavailable?.soldOut)) {
+    const catalog = await io.identities();
+    const used = new Set(plan.groups.flatMap(g => g.codes));
+    for (const group of plan.groups) {
+      const original = group.unavailable;
+      if (!original?.soldOut) continue;
+      const source = catalog.find(r => r.id === original.id && r.code === original.code && r.name === original.name);
+      if (!source || source.stockUnits > 0) return;
+      const candidates = stockAlternatives(source, catalog).filter(r => !used.has(r.code));
+      if (!candidates.length) continue;
+      const options = await io.currentOptions(candidates);
+      const pick = candidates.find(r => options.some(c => c.id === r.id && c.code === r.code &&
+        c.name === r.name && !isAdultAssistantProduct(c) && primaryPhoto(c)));
+      if (!pick) continue;
+      used.add(pick.code);
+      group.codes = [pick.code];
+      rows = [...rows, pick];
+    }
+  }
   const codes = [...new Set(plan.groups.flatMap((g) => g.codes))];
   if (codes.length > 12) return;
   const items = codes.map((code) => rows.find((r) => r.code === code)).filter((r): r is Row => !!r);
@@ -839,7 +908,8 @@ export async function resolveSales(
   const evidence: Evidence = {
     writer: "Datos verificados de la tienda",
     history: policy.history,
-    reason: plan.groups.some(g => g.kind === "reel" && (g.codes.length || g.unavailable))
+    reason: plan.groups.some(g => g.unavailable && g.codes.length) ? "Producto agotado · Alternativa con stock verificado"
+      : plan.groups.some(g => g.kind === "reel" && (g.codes.length || g.unavailable))
       ? "Producto del video verificado con el catálogo"
       : "Consulta verificada · " + plan.type,
     ...(plan.type === "alternatives" && alternatives ? { shopping: alternatives.shopping } : {}),

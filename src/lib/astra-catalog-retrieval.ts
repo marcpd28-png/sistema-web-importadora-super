@@ -153,13 +153,13 @@ export async function identities() {
 }
 
 // A previously unavailable item can come back into stock between draft and delivery.
-export async function stillUnavailable(records: Pick<Entry, "id" | "code" | "name">[]) {
+export async function stillUnavailable(records: (Pick<Entry, "id" | "code" | "name"> & { soldOut?: boolean })[]) {
   const items = await prisma.product.findMany({
     where: { id: { in: records.map(r => r.id) }, OR: [{ isVisible: false }, { stockUnits: { lte: 0 } }] },
-    select: { id: true, code: true, name: true, category: true, brand: true },
+    select: { id: true, code: true, name: true, category: true, brand: true, stockUnits: true },
   });
   return records.every(r => items.some(i => i.id === r.id && i.code === r.code &&
-    catalogTitle(i).name === r.name && !isAdultAssistantProduct(i)));
+    catalogTitle(i).name === r.name && (!r.soldOut || i.stockUnits <= 0) && !isAdultAssistantProduct(i)));
 }
 
 export async function currentOptions(records: { id?: string; code: string; name: string }[]): Promise<ShopAssistantProductCard[]> {

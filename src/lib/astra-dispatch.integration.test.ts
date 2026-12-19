@@ -14,6 +14,7 @@ import { readWebAgents } from "./web-chat";
 import { batchDigest } from "./astra-conversation";
 import { currentBatch, verifiedText, recoverPending, dispatchVerified, deliveryIO } from "./astra-dispatch";
 import { currentOptions } from "./astra-catalog-retrieval";
+import { deliveryPhotos } from "./astra-product-delivery";
 import { loadCatalogIdentities } from "./catalog-query";
 import { defaults } from "./astra-policy";
 import { resolveSales } from "./astra-sales-resolution";
@@ -27,7 +28,8 @@ const isolated = url.hostname === "127.0.0.1" && url.searchParams.get("schema") 
 test("Messenger conserva la captura del Reel al preguntar el precio y comprueba el inventario al enviar",
   { skip: !isolated }, async t => {
     const reel = { id: randomUUID(), code: "O979", name: '(O979) BLACKVIEW EXTENSOR DE PANTALLA DCM6 14"' };
-    const similar = { id: randomUUID(), code: "PC401", name: "SQ EXTENSOR DE PANTALLA PARA LAPTOP S2" };
+    const similar = { id: randomUUID(), code: "PC401", name: 'SQ EXTENSOR DE PANTALLA PARA LAPTOP PARA 2 PANTALLAS DE 14" (COD. S2)' };
+    const localImageUrl = "/uploads/products/extensor-s2.webp";
     await prisma.product.createMany({ data: [
       { ...reel, slug: randomUUID(), isVisible: false, stockUnits: 0, unitPrice: 859 },
       { ...similar, slug: randomUUID(), isVisible: true, stockUnits: 30, unitPrice: 950 },
@@ -56,11 +58,30 @@ test("Messenger conserva la captura del Reel al preguntar el precio y comprueba 
     const job = { channel: "MESSENGER", conversationId: "chat", messageId: "2" };
     assert.equal(currentBatch(job, turns, new Date(now - 20_000), ev, 6, now), price.content);
     assert.equal(currentBatch(job, [price], new Date(now - 20_000), ev, 6, now), undefined);
-    assert.match(result.text, /DCM6.+no está disponible/);
+    assert.match(result.text, /DCM6.+agotado/);
     assert.doesNotMatch(result.text, /PC401|950|859|S\//);
     assert.deepEqual(ev.products, []);
     assert.equal(await verifiedText(ev, defaults, price.content), result.text);
+    await prisma.product.update({ where: { id: similar.id }, data: { localImageUrl } });
+    const offer = await resolve();
+    assert.ok(offer);
+    assert.match(offer.text, /DCM6.+agotado\.\nComo alternativa.+PC401.+950/);
+    assert.doesNotMatch(offer.text, /859/);
+    const photo = catalogPhotoUrls(similar.code, { localImageUrl })[0];
+    assert.deepEqual(offer.evidence.products.map(p => [p.code, p.photo]), [[similar.code, photo]]);
+    assert.deepEqual(await deliveryPhotos(offer.evidence, defaults, price.content, offer.text), [{ code: similar.code, url: photo }]);
+    assert.deepEqual(await deliveryPhotos(offer.evidence, defaults, "Precio sin foto", offer.text), []);
+    const text = await resolveSales("MESSENGER", "chat", [{ ...price, content: "Precio del O979" }], defaults, {
+      identities: loadCatalogIdentities, currentOptions, observePhoto: async () => null,
+    });
+    assert.match(text?.text || "", /PC401.+950/);
+    await prisma.product.update({ where: { id: similar.id }, data: { unitPrice: 920 } });
+    assert.match(await verifiedText(offer.evidence, defaults, price.content) ?? "", /PC401.+920/);
+    await prisma.product.update({ where: { id: similar.id }, data: { stockUnits: 0 } });
+    assert.equal(await verifiedText(offer.evidence, defaults, price.content), undefined);
+    await prisma.product.update({ where: { id: similar.id }, data: { stockUnits: 3 } });
     await prisma.product.update({ where: { id: reel.id }, data: { isVisible: true, stockUnits: 2 } });
+    assert.equal(await verifiedText(offer.evidence, defaults, price.content), undefined);
     assert.equal(await verifiedText(ev, defaults, price.content), undefined);
     const active = await resolve();
     assert.ok(active);

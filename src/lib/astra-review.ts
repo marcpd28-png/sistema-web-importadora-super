@@ -5,6 +5,8 @@ import { currentPolicy } from "./astra-policy-store";
 import type { Evidence } from "./astra-policy";
 import type { AstraDraft, ChatMessage } from "@prisma/client";
 import { prisma } from "./prisma";
+import { orderMessage } from "./astra-web-order";
+import { storedWebOrder } from "./web-order";
 import { draftServices, whatsappDraft, type Turn } from "./whatsapp-draft";
 import { socialConversationHistory } from "./social-inbox-history";
 import { socialAttachmentKind, type SocialMessage } from "./social-inbox";
@@ -138,6 +140,8 @@ export async function reviewThread(target: DraftTarget, history = 0,
         (m.messageType === "IMAGE" || m.messageType === "AUDIO") && caption !== "Sticker"
         ? { kind: m.messageType === "IMAGE" ? "image" as const : "audio" as const, id: m.id } : undefined,
       webCodes,
+      webOrder: channel === "WEB" && orderMessage.test(m.id) && m.senderType === "CUSTOMER" &&
+        m.direction === "INBOUND" ? storedWebOrder(meta) : undefined,
       productContextCode: typeof meta?.productContextCode === "string" ? meta.productContextCode : undefined,
       contextCategorySlug: typeof meta?.contextCategorySlug === "string" ? meta.contextCategorySlug : undefined,
     };
