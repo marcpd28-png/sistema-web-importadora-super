@@ -39,11 +39,16 @@ const rows = [
   product("AA58", "Parlante Premium", 160, "Parlantes"),
   product("TV88", "LED TV 43INCH", 930, "Televisores"),
   product("TV32", "LED TV 32INCH", 350, "Televisores"),
+  product("NX21", "Consola retro", 60, "Consolas"),
+  product("NX22", "Consola de videojuegos", 80, "Consolas"),
+  product("NX23", "Mini consola", 110, "Consolas"),
 ];
 const cards = rows.map((r) => ({
   ...r,
   unitPrice: "S/ " + r.unitPrice + ".00",
   unitPriceValue: r.unitPrice,
+  unitsPerBox: 4,
+  boxPriceValue: r.code === "NX23" ? 0 : 160,
   catalogPhotos: catalogPhotoUrls(r.code, { localImageUrl: "/uploads/products/" + r.code + ".png" }),
 }));
 const io = {
@@ -77,6 +82,42 @@ const fan = [
 const speaker = [bot("Parlante Boom (AA55-NEGRO) a S/ 110.00 por unidad.", true), ask("Parlantes")];
 const run = (turns: Turn[], channel: "WEB" | "MESSENGER" | "WHATSAPP" = "MESSENGER") =>
   resolveSales(channel, "test", turns, defaults, io);
+
+test("Los tres modelos conserva la lista, el orden y la solicitud por cajón, incluso tras una aclaración", async () => {
+  const base = [
+    bot("¿Qué modelo deseas consultar entre NX22, NX21, NX23?"),
+    ask("x cajon"),
+    ask("consola precio casero"),
+  ];
+  const asked = [ask("Los 2 modelos porfavor"), ...base];
+  const first = await run(asked);
+  assert.match(first?.text ?? "", /tres|3 opciones/i);
+  const follow = await run([ask("Los 3 modelos"), bot("NX21", true), bot(first!.text, true), ...asked]);
+  assert.deepEqual(
+    follow?.evidence.products.map((r) => r.code),
+    ["NX22", "NX21", "NX23"],
+  );
+  const result = await run([
+    ask("Los 3 modelos"),
+    bot("Encontré varias opciones. ¿Qué modelo o código te interesa?"),
+    ...asked,
+  ]);
+  assert.deepEqual(
+    result?.evidence.products.map((r) => r.code),
+    ["NX22", "NX21", "NX23"],
+  );
+  assert.match(result?.text ?? "", /caja completa de 4 unidades, S\/ 160/);
+  assert.match(result?.text ?? "", /sin precio por caja confirmado/i);
+  assert.equal(
+    await run([
+      ask("Los 3 modelos"),
+      { ...base[0], astraReply: false, senderType: "AGENT" },
+      ...base.slice(1),
+    ]),
+    undefined,
+  );
+  assert.equal(await run([ask("Los 3 modelos"), base[0], ask("precio de parlantes")]), undefined);
+});
 
 test("Messenger conserva la oferta con foto y distingue productos relacionados de montaje confirmado", async () => {
   const result = await run([

@@ -5,12 +5,13 @@ import { normalizeRequest, protectedInquiry, windowMs } from "./astra-sales-cont
 import { shoppingSearch, withinBudget } from "./astra-shopping";
 import { words, type Policy, type ShoppingMemory } from "./astra-policy";
 import { publicLabel } from "./astra-product-quote";
+import { packageTerms } from "./astra-package";
 import { getStorefrontCategorySlug, STOREFRONT_CATEGORIES, variantGroupKey } from "./storefront-taxonomy";
 import type { CatalogIdentity as Row } from "./catalog-query";
 import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 import type { Turn } from "./whatsapp-draft";
 
-type Mode = "more" | "cheaper" | "color" | "describe" | "select";
+type Mode = "more" | "cheaper" | "color" | "describe" | "select" | "list";
 export type Alternatives = {
   mode: Mode;
   category?: string;
@@ -18,6 +19,8 @@ export type Alternatives = {
   ceiling?: number;
   minimum?: number;
   sizes?: number[];
+  packageInquiry?: boolean;
+  requested?: number;
 };
 
 const noCode =
@@ -93,9 +96,80 @@ function productType(row: Row) {
   return name.split(" ").find((t) => catalogFamilyKey(t) === family);
 }
 
+const listRequest =
+  /^(?:(?:quiero|precio de|me interesan) )?(?:los |las |esos |esas )?(2|3|dos|tres|todos|todas) (?:modelos|opciones|productos)$/;
+
+// Only resolve a list that Astra actually offered. The earlier question is
+// needed to distinguish a unit price from a quotation for a complete box.
+async function offeredList(previous: Turn[], count: string, policy: Policy, load: () => Promise<Row[]>) {
+  let offset = 0;
+  while (
+    previous[offset]?.astraReply &&
+    previous[offset]?.outgoingPhoto &&
+    !/\bs\s*\/\s*\d/i.test(previous[offset].content)
+  )
+    offset++;
+  const reply = previous[offset],
+    question = previous[offset + 1];
+  if (
+    reply?.astraReply &&
+    /^(?:Encontré varias opciones|Te mostré tres opciones)\./.test(reply.content) &&
+    question &&
+    validCustomer(question) &&
+    listRequest.test(normalizeRequest(question.content))
+  )
+    offset += 2;
+  const prompt = previous[offset];
+  if (!prompt?.astraReply || prompt.direction !== "OUTBOUND") return;
+  const match = /^¿Qué modelo deseas consultar entre ([-\w().]+(?:, [-\w().]+){1,2})\?$/.exec(prompt.content);
+  if (!match) return;
+  const codes = match[1].split(", ");
+  if (codes.length > policy.products || new Set(codes).size !== codes.length) return;
+  const prior = previous.slice(offset + 1);
+  const boundary = prior.findIndex((t) => !validCustomer(t));
+  const original = boundary === -1 ? prior : prior.slice(0, boundary);
+  if (!original.length || original.some((t) => t.media || protectedInquiry(t.content))) return;
+  const raw = normalizeRequest(
+    original
+      .reverse()
+      .map((t) => t.content)
+      .join(" "),
+  );
+  const box = /\b(?:x|por|en|la) (?:caja|cajon)(?: completa)?$/;
+  const query = raw
+    .replace(box, "")
+    .replace(/\b(?:precio|precios|casero|casera|quiero|de|del|la|el|busco)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!query || !catalogFamilyKey(query) || /\b(?:y|o|envio|unidades|mayor|descuento)\b/.test(query)) return;
+  const selected = gallerySelection(query, await load());
+  if (selected.query !== query) return;
+  const items = codes.flatMap((code) => selected.rows.filter((r) => r.code === code && sellable(r)));
+  if (items.length !== codes.length) return;
+  const requested = /^(?:2|dos)$/.test(count) ? 2 : /^(?:3|tres)$/.test(count) ? 3 : items.length;
+  if (requested > items.length) return;
+  const detail: Alternatives = { mode: "list", requested, packageInquiry: box.test(raw) };
+  return { detail, items, shopping: { query } };
+}
+
 export async function findAlternatives(turns: Turn[], batch: Turn[], p: Policy, load: () => Promise<Row[]>) {
   if (!p.history || !batch.length || batch.some((t) => t.media)) return;
   const raw = batch.map((t) => t.content).join(" ");
+  const list = listRequest.exec(normalizeRequest(raw));
+  if (list) {
+    const previous: Turn[] = [];
+    for (const t of turns.slice(batch.length, Math.min(13, 2 * p.history + 1))) {
+      if (
+        t.status === "failed" ||
+        t.status === "deleted" ||
+        t.media ||
+        +turns[0].createdAt - +t.createdAt > 2 * windowMs
+      )
+        break;
+      previous.push(t);
+    }
+    return offeredList(previous, list[1], p, load);
+  }
   let intent = request(raw);
   let start = batch.length;
   // Consecutive short messages can contain both a product and a follow-up.
@@ -298,6 +372,8 @@ export function alternativesText(detail: Alternatives, cards: Card[], p: Policy)
     return;
   const category = STOREFRONT_CATEGORIES.find(([slug]) => slug === detail.category);
   const out: string[] = [];
+  const chooseTwo = detail.mode === "list" && detail.requested === 2 && cards.length === 3;
+  if (chooseTwo) out.push("Te mostré tres opciones. Te dejo los precios para que elijas dos.");
   if (detail.mode === "describe") out.push("Podemos buscarlo por sus características.");
   if (detail.related && cards.length && detail.mode === "select")
     out.push("La ficha de este foco ventilador no confirma el montaje en techo.");
@@ -321,13 +397,18 @@ export function alternativesText(detail: Alternatives, cards: Card[], p: Policy)
         " a " +
         c.unitPrice +
         " por unidad. " +
-        (c.stockUnits === 1 ? "Queda 1 unidad." : "Hay " + c.stockUnits + " disponibles."),
+        (c.stockUnits === 1 ? "Queda 1 unidad." : "Hay " + c.stockUnits + " disponibles.") +
+        (detail.packageInquiry ? packageTerms(c) || " Sin precio por caja confirmado." : "") +
+        (c.artwork?.conflict
+          ? " Ver ficha https://tiendavirtualsuper.com/?q=" + encodeURIComponent(c.code)
+          : ""),
     );
   if (p.catalog !== "advisor" && category && (detail.related || !cards.length))
     out.push(
       "Ver " + category[1].toLowerCase() + " en https://tiendavirtualsuper.com/?category=" + category[0],
     );
-  if (detail.related) out.push("¿Qué tipo de conexión tienes en el techo?");
+  if (chooseTwo) out.push("¿Cuáles dos te interesan?");
+  else if (detail.related) out.push("¿Qué tipo de conexión tienes en el techo?");
   else if (detail.sizes && !cards.length) out.push("¿Prefieres mantener el tamaño o ajustar el presupuesto?");
   else if (!cards.length) out.push("¿Qué característica es indispensable para ti?");
   else out.push(cards.length === 1 ? "¿Te interesa esta opción?" : "¿Cuál te interesa?");

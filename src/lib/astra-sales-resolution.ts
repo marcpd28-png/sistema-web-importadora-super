@@ -536,7 +536,7 @@ export async function resolveSales(
     );
   const numberWords: Record<string, number> = { dos: 2, tres: 3, cuatro: 4, cinco: 5 };
   const count =
-    countRequest && photoIntent(q) !== "request"
+    countRequest && !alternatives && photoIntent(q) !== "request"
       ? (numberWords[countRequest[1]] ?? Number(countRequest[1]))
       : 0;
   const related =
