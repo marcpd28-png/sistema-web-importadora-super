@@ -91,7 +91,22 @@ export function closestScene(views: Buffer[], shots: Shot[]) {
   return best;
 }
 
-export type Scene = { origin: Post["origin"]; title: string; image: string; cover: boolean };
+export type Scene = {
+  origin: Post["origin"];
+  title: string;
+  image: string;
+  cover: boolean;
+  details?: string[];
+};
+
+async function readFrame(root: string, post: Post, position: number) {
+  const frame = post.frames[position];
+  if (!frame) return;
+  const file = path.join(root, post.key, String(frame[0]).padStart(3, "0") + ".jpg");
+  const data = await fs.readFile(file).catch(() => null);
+  if (!data?.length || data.length > 600_000 || data[0] !== 255 || data[1] !== 216) return;
+  return "data:image/jpeg;base64," + data.toString("base64");
+}
 
 export async function findPublicationScene(bytes: Buffer): Promise<Scene | undefined> {
   try {
@@ -101,10 +116,14 @@ export async function findPublicationScene(bytes: Buffer): Promise<Scene | undef
     const view = closestScene(views, shots);
     if (!view) return;
     const { post, position } = view;
-    const no = post.frames[position][0];
-    const file = path.join(root, post.key, String(no).padStart(3, "0") + ".jpg");
-    const data = await fs.readFile(file);
-    if (!data.length || data.length > 600_000 || data[0] !== 255 || data[1] !== 216) return;
-    return { origin: post.origin, title: post.text, cover: post.cover, image: "data:image/jpeg;base64," + data.toString("base64") };
+    const image = await readFrame(root, post, position);
+    if (!image) return;
+    // The opening often names the product. Nearby shots can show a label or a
+    // different angle. Never mix posts, or treat these shots as catalog references.
+    const positions = post.cover ? [] : [...new Set([0, position - 2, position + 2])]
+      .filter(i => i !== position && i >= 0 && i < post.frames.length);
+    const frames = await Promise.all(positions.map(i => readFrame(root, post, i)));
+    const details = [...new Set(frames.filter((s): s is string => !!s && s !== image))];
+    return { origin: post.origin, title: post.text, cover: post.cover, image, details };
   } catch { return; } // Offline discovery cannot block the normal catalog matcher.
 }

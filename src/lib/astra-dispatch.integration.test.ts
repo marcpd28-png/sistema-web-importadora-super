@@ -12,16 +12,69 @@ import { createShopAssistantLog } from "./shop-assistant-log";
 import { webIdentity } from "./web-inbox";
 import { readWebAgents } from "./web-chat";
 import { batchDigest } from "./astra-conversation";
-import { recoverPending, dispatchVerified, deliveryIO } from "./astra-dispatch";
+import { currentBatch, verifiedText, recoverPending, dispatchVerified, deliveryIO } from "./astra-dispatch";
+import { currentOptions } from "./astra-catalog-retrieval";
+import { loadCatalogIdentities } from "./catalog-query";
 import { defaults } from "./astra-policy";
 import { resolveSales } from "./astra-sales-resolution";
-import { inquiryDigest } from "./astra-sales-context";
+import { inquiryDigest, reelQuestion } from "./astra-sales-context";
 import { catalogPhotoUrls } from "./telegram-product-image";
 import { reviewThread } from "./astra-review";
 import type { AstraDraft } from "@prisma/client";
 import type { Turn } from "./whatsapp-draft";
 const url = new URL(process.env.DATABASE_URL || "file:///unset");
 const isolated = url.hostname === "127.0.0.1" && url.searchParams.get("schema") === "dispatch_test";
+test("Messenger conserva la captura del Reel al preguntar el precio y comprueba el inventario al enviar",
+  { skip: !isolated }, async t => {
+    const reel = { id: randomUUID(), code: "O979", name: '(O979) BLACKVIEW EXTENSOR DE PANTALLA DCM6 14"' };
+    const similar = { id: randomUUID(), code: "PC401", name: "SQ EXTENSOR DE PANTALLA PARA LAPTOP S2" };
+    await prisma.product.createMany({ data: [
+      { ...reel, slug: randomUUID(), isVisible: false, stockUnits: 0, unitPrice: 859 },
+      { ...similar, slug: randomUUID(), isVisible: true, stockUnits: 30, unitPrice: 950 },
+    ] });
+    t.after(async () => {
+      await prisma.product.deleteMany({ where: { id: { in: [reel.id, similar.id] } } });
+      await prisma.$disconnect();
+    });
+    const now = Date.now();
+    const price: Turn = {
+      id: "2", content: "Cuanto cuesta", senderType: "CUSTOMER", direction: "INBOUND",
+      messageType: "TEXT", status: "sent", createdAt: new Date(now - 10_000),
+    };
+    const turns: Turn[] = [price, {
+      ...price, id: "1", content: "El cliente compartió una imagen", media: { kind: "image", id: "file" },
+      createdAt: new Date(now - 14_000),
+    }];
+    const resolve = (model = "", match: typeof reel | null = reel) =>
+      resolveSales("MESSENGER", "chat", turns, defaults, {
+        identities: loadCatalogIdentities, currentOptions,
+        observePhoto: async () => ({ category: "other", model, sku: "", noun: "extensor", reel: match }),
+      });
+    const result = await resolve();
+    assert.ok(result);
+    const ev = { ...result.evidence, batchDigest: inquiryDigest(turns, 6, result.evidence) };
+    const job = { channel: "MESSENGER", conversationId: "chat", messageId: "2" };
+    assert.equal(currentBatch(job, turns, new Date(now - 20_000), ev, 6, now), price.content);
+    assert.equal(currentBatch(job, [price], new Date(now - 20_000), ev, 6, now), undefined);
+    assert.match(result.text, /DCM6.+no está disponible/);
+    assert.doesNotMatch(result.text, /PC401|950|859|S\//);
+    assert.deepEqual(ev.products, []);
+    assert.equal(await verifiedText(ev, defaults, price.content), result.text);
+    await prisma.product.update({ where: { id: reel.id }, data: { isVisible: true, stockUnits: 2 } });
+    assert.equal(await verifiedText(ev, defaults, price.content), undefined);
+    const active = await resolve();
+    assert.ok(active);
+    assert.deepEqual(active.evidence.products.map(p => p.code), ["O979"]);
+    assert.match(active.text, /DCM6.+859/);
+    await prisma.product.update({ where: { id: reel.id }, data: { unitPrice: 810 } });
+    assert.match(await verifiedText(active.evidence, defaults, price.content) ?? "", /DCM6.+810/);
+    assert.equal((await resolve("SCM6"))?.text, reelQuestion);
+    assert.equal((await resolve("", null))?.text, reelQuestion);
+    assert.equal((await resolve("", { ...reel, id: similar.id }))?.text, reelQuestion);
+    await prisma.product.update({ where: { id: reel.id }, data: { stockUnits: 0 } });
+    assert.equal(await verifiedText(active.evidence, defaults, price.content), undefined);
+  });
+
 test(
   "Astra distingue la entrega web, Messenger y la aprobación exclusiva de WhatsApp",
   { skip: !isolated },

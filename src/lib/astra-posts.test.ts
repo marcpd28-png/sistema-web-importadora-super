@@ -5,6 +5,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { findPublicationScene, screenViews } from "./astra-posts";
+import { analyzeProductPhoto } from "./astra-visual-inquiry";
 import { matchSimulatorProductImage } from "./super-bot-simulator-image-match";
 import { questionFocus, verifiedDetails, imageFollowUp } from "./astra-question";
 import { answerForProduct, quoteMatch } from "./astra-product-quote";
@@ -62,6 +63,89 @@ test("phone screenshot retrieves a private Facebook scene, without any implied p
   assert.equal(r.status, "unmatched");
   assert.equal(r.product, undefined);
 }));
+
+const observation = {
+  category: "other", noun: "extensor", model: "", sku: "", scene: "single", capture: "video",
+  searchTerms: ["extensor de pantalla para laptop", "dos pantallas"],
+};
+const extender = {
+  id: "four", code: "O979", slug: "extensor", name: "Blackview extensor de pantalla DCM6",
+  description: null, category: "Accesorios", brand: "Blackview", localImageUrl: "/uploads/products/extensor.jpg",
+  isVisible: false, stockUnits: 0, unitPrice: 859, wholesalePrice: null, boxPrice: null,
+  unitsPerBox: null, wholesaleMinQty: 3,
+};
+const asJpeg = (bytes: Buffer) => "data:image/jpeg;base64," + bytes.toString("base64");
+const reply = (data: object) => Response.json({ status: "completed", output_text: JSON.stringify(data) });
+
+test("Una captura sin SKU usa tomas del mismo Reel y exige comparar con una ficha del catálogo", () =>
+  isolate("ASTRA_POSTS_DIR", async root => {
+    const bytes = await setup(root);
+    const dir = path.join(root, "fb-123456");
+    const extra = await sharp(bytes).negate().jpeg().toBuffer();
+    const box = await sharp(bytes).grayscale().jpeg().toBuffer();
+    const frames = [extra, extra, extra, bytes, extra, box];
+    const keys = await Promise.all(frames.map(async (jpg, i) => {
+      if (i !== 1) await fs.writeFile(path.join(dir, "00" + (i + 1) + ".jpg"), jpg);
+      return [i + 1, (await screenViews(jpg))[0].toString("base64")];
+    }));
+    await fs.writeFile(path.join(root, "index.json"), JSON.stringify([{
+      key: "fb-123456", origin: "Facebook", text: "video de la tienda", cover: false, frames: keys,
+    }]));
+    const screen = asJpeg(await sharp(bytes).extend({ top: 80, bottom: 80, left: 0, right: 0, background: "black" }).jpeg().toBuffer());
+    const requests: string[] = [];
+    const result = await analyzeProductPhoto(screen, "test", {
+      fetchImpl: async (_, init) => {
+        requests.push(String(init?.body));
+        return reply(requests.length === 1 ? observation :
+          { productId: extender.id, confidence: .97, ambiguous: false, evidence: "visual_reference" });
+      },
+      findVisualCandidates: async () => [],
+      findCandidates: async (signals, scene) => {
+        assert.deepEqual(signals.codes, []);
+        assert.ok(signals.searchTerms.includes(observation.searchTerms[0]));
+        assert.deepEqual(scene?.details, [asJpeg(extra), asJpeg(box)]);
+        return [extender];
+      },
+      readCandidateImage: async url => url === extender.localImageUrl ? asJpeg(bytes) : null,
+      refreshCandidate: async () => extender,
+      getCurrencySymbol: async () => "S/",
+    });
+    assert.equal(requests.length, 2);
+    assert.match(requests[0], /product_observation/);
+    assert.match(requests[1], /super_bot_simulator_image_selection/);
+    assert.ok(requests[1].includes(asJpeg(box)));
+    assert.match(requests[1], /Referencia del catálogo/);
+    assert.deepEqual(result?.reel, { id: extender.id, code: extender.code, name: extender.name });
+  }));
+
+test("Una toma o el título del video no bastan para afirmar un modelo", async () => {
+  const photo = asJpeg(await frame());
+  for (const scenario of ["ordinary", "several", "unrelated", "missing", "ambiguous", "low", "invented-code"]) {
+    let requests = 0, lookups = 0;
+    const single = !["ordinary", "several", "unrelated"].includes(scenario);
+    const result = await analyzeProductPhoto(photo, "test", {
+      fetchImpl: async () => reply(++requests === 1 ? {
+        ...observation, capture: scenario === "ordinary" ? "none" : "video",
+        scene: ["several", "unrelated"].includes(scenario) ? scenario : "single",
+      } : {
+        productId: extender.id, confidence: scenario === "low" ? .89 : .99,
+        ambiguous: scenario === "ambiguous", evidence: scenario === "invented-code" ? "visible_code" : "visual_reference",
+      }),
+      findScene: async () => {
+        lookups++;
+        return { origin: "Facebook", title: "O979", cover: false, image: photo };
+      },
+      findVisualCandidates: async () => [],
+      findCandidates: async () => [extender],
+      readCandidateImage: async () => scenario === "missing" ? null : photo,
+      refreshCandidate: async () => extender,
+      getCurrencySymbol: async () => "S/",
+    });
+    assert.equal(lookups, single ? 1 : 0);
+    assert.equal(requests, single ? 2 : 1);
+    assert.equal(result?.reel, single || scenario === "several" ? null : undefined);
+  }
+});
 
 test("similar scenes from different posts, absent photos and obsolete indexes provide no clue", async () => {
   await isolate("ASTRA_POSTS_DIR", async dir => assert.equal(await findPublicationScene(await setup(dir,true)), undefined));

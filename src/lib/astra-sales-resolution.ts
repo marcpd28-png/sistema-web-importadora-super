@@ -4,13 +4,16 @@ import {
   inquiryTurns,
   isGreeting,
   modelQuestion,
+  reelQuestion,
   normalizeRequest,
   plainCustomer,
   protectedInquiry,
   windowMs,
 } from "./astra-sales-context";
-import { albumFiles, observePhoto, photoCandidates, type Observation } from "./astra-visual-inquiry";
-import { currentOptions, identities } from "./astra-catalog-retrieval";
+import { albumFiles, observePhoto, photoCandidates, type Observation, type ReelProduct } from "./astra-visual-inquiry";
+import { catalogTitle, currentOptions, identities, stillUnavailable } from "./astra-catalog-retrieval";
+import { isAdultAssistantProduct } from "./shop-assistant";
+import { catalogImageAliases, imageCodeKey } from "./catalog-image-codes";
 import { words, type AstraChannel, type Evidence, type Policy } from "./astra-policy";
 import { validCustomer } from "./astra-conversation";
 import { alternativesText, findAlternatives, type Alternatives } from "./astra-alternatives";
@@ -30,8 +33,8 @@ import {
 } from "./astra-inquiry-routing";
 
 type Row = Awaited<ReturnType<typeof identities>>[number];
-type Kind = "camera" | "carSpeaker" | "speakers" | "panel" | "code" | Observation["category"];
-type Group = { kind: Kind; codes: string[] };
+type Kind = "camera" | "carSpeaker" | "speakers" | "panel" | "code" | "reel" | Observation["category"];
+type Group = { kind: Kind; codes: string[]; unavailable?: ReelProduct };
 export type SalesPlan = {
   type: "catalog" | "categories" | "greeting" | "ask" | "products" | "delay" | "dispatchFollowUp" | "alternatives";
   alternatives?: Alternatives;
@@ -47,11 +50,26 @@ export type SalesPlan = {
   note?: "cooling" | "edition" | "charge" | "cameraExample";
 };
 const sources = { identities, currentOptions, observePhoto };
+const safeTitle = (r: Pick<Row, "name" | "code">) => !/https?:|www\.|[@\r\n<>]/i.test(r.name + r.code);
 const sellable = (r: Row) =>
   r.isVisible &&
   r.stockUnits > 0 &&
   Number(r.unitPrice) > 1 &&
-  !/https?:|www\.|[@\r\n<>]/i.test(r.name + r.code);
+  safeTitle(r);
+
+function reelGroup(obs: Observation, catalog: Row[]): Group {
+  const unknown: Group = { kind: "reel", codes: [] };
+  if (!obs.reel) return unknown;
+  const { id, code, name } = catalogTitle(obs.reel);
+  const row = catalog.find(r => r.id === id && r.code === code && r.name === name);
+  if (!row || !safeTitle(row) || isAdultAssistantProduct(row)) return unknown;
+  if (obs.sku && !catalogImageAliases(row).includes(imageCodeKey(obs.sku))) return unknown;
+  const model = words(obs.model);
+  if (/\d/.test(model) && !(" " + words(name) + " ").includes(" " + model + " ")) return unknown;
+  if (!row.isVisible || row.stockUnits <= 0)
+    return { kind: "reel", codes: [], unavailable: { id, code, name } };
+  return sellable(row) ? { kind: "reel", codes: [code] } : unknown;
+}
 const priceOrder = (a: Row, b: Row) =>
   Number(a.unitPrice) - Number(b.unitPrice) || a.code.localeCompare(b.code);
 const largeScreen =
@@ -230,7 +248,7 @@ export function chooseText(q: string, prior: string, rows: Row[], limit: number)
   return plan;
 }
 
-function verifiedName(c: Card) {
+function verifiedName(c: Pick<Card, "name">) {
   return getPublicProductName(c.name).replace(/\s+/g, " ").trim().slice(0, 105);
 }
 const title = (c: Card, kind: Kind) => {
@@ -328,7 +346,15 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   for (const [i, g] of p.groups.entries()) {
     const items = g.codes.map((s) => lookup.get(s)).filter((c): c is Card => !!c);
     if (items.length !== g.codes.length) return;
+    if (g.kind === "reel" && items.some(c => c.artwork?.conflict || isAdultAssistantProduct(c))) return;
     const prefix = p.visual && p.groups.length > 1 ? "Foto " + (i + 1) + ". " : "";
+    if (g.kind === "reel" && !items.length) {
+      if (g.unavailable && !safeTitle(g.unavailable)) return;
+      out.push(prefix + (g.unavailable
+        ? "El producto del video es " + verifiedName(g.unavailable) + ". Por ahora no está disponible. ¿Te muestro una alternativa similar?"
+        : reelQuestion));
+      continue;
+    }
     if (g.kind === "starlink_mini" && !items.length) {
       out.push(prefix + "No tengo disponibilidad confirmada del kit Starlink Mini.");
       continue;
@@ -404,6 +430,8 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
 }
 
 export async function refreshResolution(ev: Evidence, p: Policy, load = currentOptions) {
+  const unavailable = ev.resolution?.groups.flatMap(g => g.unavailable ? [g.unavailable] : []) ?? [];
+  if (unavailable.length && !(await stillUnavailable(unavailable))) return;
   const cards = ev.products.length ? await load(ev.products) : [];
   const text = resolutionText(ev, cards, p);
   if (!text) return;
@@ -613,7 +641,8 @@ export async function resolveSales(
       ];
       if (types.some(([, type]) => !observations.some((o) => o && words(o.noun) === type))) return;
     }
-    rows = (await io.identities()).filter(sellable);
+    const catalog = await io.identities();
+    rows = catalog.filter(sellable);
     plan = {
       type: "products",
       groups: [],
@@ -633,6 +662,10 @@ export async function resolveSales(
     for (const obs of observations) {
       if (!obs) return;
       if (follows && requested.length && !count && !requested.includes(obs.category)) continue;
+      if (obs.reel !== undefined) {
+        plan.groups.push(reelGroup(obs, catalog));
+        continue;
+      }
       let found = photoCandidates(obs, rows);
       if (
         !found.length &&
@@ -806,7 +839,9 @@ export async function resolveSales(
   const evidence: Evidence = {
     writer: "Datos verificados de la tienda",
     history: policy.history,
-    reason: "Consulta verificada · " + plan.type,
+    reason: plan.groups.some(g => g.kind === "reel" && (g.codes.length || g.unavailable))
+      ? "Producto del video verificado con el catálogo"
+      : "Consulta verificada · " + plan.type,
     ...(plan.type === "alternatives" && alternatives ? { shopping: alternatives.shopping } : {}),
     resolution: plan,
     ...(plan.visual ? { medium: "image" as const } : {}),

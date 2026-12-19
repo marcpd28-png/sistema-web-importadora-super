@@ -5,6 +5,7 @@ import { catalogInstructions } from "./web-assistant-shortcuts";
 
 export const windowMs = 15 * 60_000;
 export const modelQuestion = "No pude identificar el modelo con seguridad. ¿Qué código o marca aparece en la etiqueta?";
+export const reelQuestion = "¿Me envías otra captura del video donde se vea de cerca el producto o su caja? Así puedo confirmar el modelo.";
 export function inquiryTurns(turns: Turn[], history: number) {
   const batch: Turn[] = [];
   for (const t of turns.slice(0, history + 1)) {

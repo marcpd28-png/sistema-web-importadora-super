@@ -9,6 +9,7 @@ import {
   catalogKind,
   catalogAnswer,
   modelQuestion,
+  reelQuestion,
   normalizeRequest,
   protectedInquiry,
   windowMs,
@@ -47,7 +48,7 @@ function requestedCode(raw: string) {
 // answers that question with a single independently verifiable product code.
 function answeredModelQuestion([last, question, image]: Turn[], ev: Evidence) {
   if (!question?.astraReply || question.direction !== "OUTBOUND" ||
-      question.status === "deleted" || question.status === "failed" || question.content.trim() !== modelQuestion ||
+      question.status === "deleted" || question.status === "failed" || ![modelQuestion, reelQuestion].includes(question.content.trim()) ||
       image?.media?.kind !== "image" || !validCustomer(image) || protectedInquiry(plainCustomer(image)) ||
       ev.medium || ev.products.length !== 1 || !ev.recognized) return false;
   const code = requestedCode(last.content);

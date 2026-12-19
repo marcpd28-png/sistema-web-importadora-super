@@ -152,6 +152,16 @@ export async function identities() {
   return loading;
 }
 
+// A previously unavailable item can come back into stock between draft and delivery.
+export async function stillUnavailable(records: Pick<Entry, "id" | "code" | "name">[]) {
+  const items = await prisma.product.findMany({
+    where: { id: { in: records.map(r => r.id) }, OR: [{ isVisible: false }, { stockUnits: { lte: 0 } }] },
+    select: { id: true, code: true, name: true, category: true, brand: true },
+  });
+  return records.every(r => items.some(i => i.id === r.id && i.code === r.code &&
+    catalogTitle(i).name === r.name && !isAdultAssistantProduct(i)));
+}
+
 export async function currentOptions(records: { id?: string; code: string; name: string }[]): Promise<ShopAssistantProductCard[]> {
   const ids = records.flatMap(r => r.id ? [r.id] : []);
   if (!ids.length || ids.length !== records.length || new Set(ids).size !== ids.length) return [];
