@@ -34,7 +34,7 @@ export const REVIEWED_PUBLIC_CATEGORIES: ReadonlyMap<string, Review> = new Map<s
   ["CP59", ["BATTERY DE 15,000 Y 20,000 CP3000", "power-banks"]],
   ["CP90", ["BATTERY PACK MAGSAFE DE 20000MAH PARA IP", "power-banks"]],
   ["CP431", ["BATTERY DE 7000 Y 10000 15W CP2000", "power-banks"]],
-  ["CP618", [/^ecoflow delta pro 3 4000wh \+ 4000w eu(?: |$)/, "power-banks"]],
+  ["CP618", [/^ecoflow delta pro 3 4000wh \+ 4000w(?:$| eu(?: |$))/, "power-banks"]],
   ["CR70", ["M. SUPER DADO FASTEK 35W 6.5A cod. CR70", "cargadores"]],
   ["CR318", ["DADO SOLO SMG S21 PLUS DE 35W PD CON CAJA BLANCO WAIKI", "cargadores"]],
   ["CR426", ["DADO SMG 25W S20 AMARILLO/ROSADO", "cargadores"]],

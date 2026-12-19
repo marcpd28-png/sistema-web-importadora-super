@@ -1,6 +1,6 @@
 import { SignJWT } from "jose";
 import WebSocket from "ws";
-import { socialRequest, type SocialConversation } from "./social-inbox";
+import { socialRequest, type SocialChannel, type SocialConversation } from "./social-inbox";
 import { syncQueueConversations, type QueueSource } from "./social-advisor-queue";
 import { createInboxSingleFlight } from "./inbox-single-flight";
 import { saveSocialAuthor } from "./social-message-authors";
@@ -41,14 +41,14 @@ export async function resolveRealtimeMember(identity: RealtimeIdentity): Promise
 }
 
 /** Reuse the existing serialized rotation; its regular worker remains a fallback. */
-export async function reconcileRealtimeQueue(ids: readonly string[]) {
+export async function reconcileRealtimeQueue(ids: readonly string[], channel: SocialChannel) {
   // Coalesce copies received by different advisers. Bound bulk events to avoid
   // turning a single notification into an unbounded provider scan.
   for (let offset = 0; offset < Math.min(ids.length, 24); offset += 3) {
-    await Promise.all(ids.slice(offset, offset + 3).map(id => state.reads.run(id, async () => {
+    await Promise.all(ids.slice(offset, offset + 3).map(id => state.reads.run(channel + ":" + id, async () => {
       const { data } = await socialRequest<{ data: SocialConversation & { createdAt?: string; lastActivityAt?: string | null } }>(`/conversations/${id}`);
-      if (data.id === id && typeof data.createdAt === "string" && data.contactInboxes.some(inbox => inbox.channel === "messenger")) {
-        await syncQueueConversations([{ ...data, createdAt: data.createdAt, lastActivityAt: data.lastActivityAt ?? null } as QueueSource]);
+      if (data.id === id && typeof data.createdAt === "string" && data.contactInboxes.some(inbox => inbox.channel === channel)) {
+        await syncQueueConversations([{ ...data, createdAt: data.createdAt, lastActivityAt: data.lastActivityAt ?? null } as QueueSource], channel);
       }
     }).catch(() => undefined)));
   }

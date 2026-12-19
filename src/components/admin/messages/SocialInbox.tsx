@@ -4,8 +4,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { TagButton, CoachButton } from "./InboxBotActions";
 import { messengerTurn, socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
-import { formatMessengerWait, isMessengerOverdue, mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "@/lib/inbox-history-client";
-import { ArrowLeft, CircleAlert, Clock3, RefreshCw, MessageCircle, Reply } from "lucide-react";
+import { mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "@/lib/inbox-history-client";
+import { ArrowLeft, RefreshCw, MessageCircle, MessageSquareText } from "lucide-react";
 import { DeliveryReceipt } from "./DeliveryReceipt";
 import { MessageAuthor } from "./MessageAuthor";
 import { SocialImageAttachment } from "./SocialImageAttachment";
@@ -14,6 +14,9 @@ import { HISTORY_WINDOW_SIZE } from "@/lib/history-window";
 import { MessageInput } from "./MessageInput";
 import { DynamicAvatar } from "./ConversationItem";
 import { DocumentAttachment } from "./DocumentAttachment";
+import { isReplyOverdue, type ReplyCounts, type ReplyWait } from "@/lib/inbox-wait";
+import { ReplyAdvisorFilters, ReplyBadge, ReplyFilter, replyCount, useReplyClock, WaitTime } from "./ReplyWait";
+import wait from "./ReplyWait.module.css";
 import styles from "./SocialInbox.module.css";
 import { readInboxResponse } from "@/lib/inbox-response";
 import { createInboxPoller } from "@/lib/inbox-poller";
@@ -24,30 +27,10 @@ import type { InboxInvalidation } from "@/lib/inbox-realtime-events";
 
 type Conversation = {
   id: string; name: string; preview: string; assignedAdvisorName?: string | null; botEnabled: boolean;
-  needsReply?: boolean | null; activityAt?: number; pendingSince?: number | null;
-};
+} & ReplyWait;
 type Page<T> = { data: T[]; nextCursor: string | null };
-type ReplyCounts = { total: number; byAdvisor?: Record<string, number> };
 type ConversationPage = Page<Conversation> & { replyCounts?: ReplyCounts };
 type InboxView = "inbox" | "pending" | "unanswered";
-
-const waitStart = new Intl.DateTimeFormat("es-PE", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Lima" });
-function ReplyBadge({ overdue }: { overdue: boolean }) {
-  const Icon = overdue ? CircleAlert : Reply;
-  return <span className={styles.needsReply} title={overdue ? "Más de 24 horas sin respuesta" : undefined}>
-    <Icon size={13} aria-hidden="true" />Por responder
-  </span>;
-}
-
-function WaitTime({ chat, now }: { chat: Conversation; now: number }) {
-  const since = chat.pendingSince ?? chat.activityAt;
-  if (!chat.needsReply || !since || !now) return null;
-  const duration = formatMessengerWait(since, now);
-  return <time className={styles.waitTime} dateTime={new Date(since).toISOString()}
-    title={`Pendiente desde el ${waitStart.format(since)} (Lima)`} aria-label={`En espera ${duration}`}>
-    <Clock3 size={14} aria-hidden="true" />{duration}
-  </time>;
-}
 
 const TYPING_LEASE_INPUT_THROTTLE_MS = 3000;
 async function readInbox<T>(inboxReads: ReturnType<typeof createInboxSingleFlight>, url: string, fresh = false): Promise<T> {
@@ -92,23 +75,10 @@ export function SocialInbox({
   const base = `${apiBase}/${channel}`;
   const [conversations, setConversations] = useState<Conversation[]>(initialPage?.data ?? []);
   const [selected, setSelected] = useState<Conversation | null>(null);
-  const [now, setNow] = useState(0);
-  useEffect(() => {
-    if (channel !== "messenger") return;
-    const tick = () => { if (!document.hidden) setNow(Date.now()); };
-    const first = window.setTimeout(tick, 0);
-    const timer = window.setInterval(tick, 15000);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, [channel]);
+  const now = useReplyClock();
   const activeRow = selected && (conversations.find(row => row.id === selected.id) ?? selected);
-  const activeOverdue = activeRow ? isMessengerOverdue(activeRow, now) : false;
+  const activeOverdue = activeRow ? isReplyOverdue(activeRow, now) : false;
   const updatePreview = useCallback((id: string, messages: SocialMessage[]) => {
-    if (channel !== "messenger") return;
     const { lastReplyAt, ...activity } = messengerTurn(messages);
     if (activity.needsReply == null) return;
     const update = (row: Conversation) => {
@@ -121,7 +91,7 @@ export function SocialInbox({
     setConversations(rows => rows.map(update));
     // Search can temporarily filter the open chat out of the list.
     setSelected(row => row && update(row));
-  }, [channel]);
+  }, []);
   const [messages, setMessages] = useState<SocialMessage[]>([]);
   const lastTurn = messages.findLast(m => !m.systemEvent && ["incoming", "outgoing"].includes(m.messageType));
   const questions = useMemo(() => precedingQuestions(messages, m =>
@@ -134,10 +104,6 @@ export function SocialInbox({
   const [view, setView] = useState<InboxView>("inbox");
   const [sourceId, setSourceId] = useState("");
   const [replyCounts, setReplyCounts] = useState(initialPage?.replyCounts);
-  function replyCount(id: string) {
-    if (!replyCounts) return "…";
-    return id ? replyCounts.byAdvisor?.[id] ?? 0 : replyCounts.total;
-  }
   const visibleConversations = view === "unanswered" ? conversations.filter(row => row.needsReply) : conversations;
   const [targetId, setTargetId] = useState("");
   const [selecting, setSelecting] = useState(false);
@@ -214,7 +180,7 @@ export function SocialInbox({
         const known = new Map(previous.map(row => [row.id, row]));
         const rows = data.map(row => {
           const prior = known.get(row.id);
-          if (!prior || channel !== "messenger") return row;
+          if (!prior) return row;
           return mergeMessengerPreview(prior, row);
         });
         const latest = new Map(rows.map(c => [c.id, c]));
@@ -227,7 +193,7 @@ export function SocialInbox({
       return true;
     } catch (e) { if ((e as { status?: number }).status === 403) window.dispatchEvent(new Event("super:inbox-logout")); if (listQuery.current === queryKey && listVersion.current === version) setError((e as Error).message); return false; }
     finally { if (listVersion.current === version) setLoading(false); }
-  }, [listUrl, keyword, view, get, assignmentQuery, channel]);
+  }, [listUrl, keyword, view, get, assignmentQuery]);
   const latestRefresh = useRef(refresh);
   useEffect(() => { latestRefresh.current = refresh; }, [refresh]);
   useEffect(() => {
@@ -433,8 +399,8 @@ export function SocialInbox({
         updatePreview(id, [confirmed]);
         if (channel === "messenger") {
           setSelected(current => current?.id === id ? { ...current, botEnabled: false } : current);
-          void latestRefresh.current(true);
         }
+        void latestRefresh.current(true);
         // Reconcile in the background. The acknowledgement has already made
         // the reply visible, so this must never hold up the composer.
         if (selectedId.current === id) void loadMessages(id, undefined, true).catch(error => setError((error as Error).message));
@@ -521,7 +487,7 @@ export function SocialInbox({
     return result.mediaFileId as string;
     } finally { setUploading(false); }
   }
-  return <div className={`messages-inbox-page ${styles.mobileInbox} ${selected ? styles.chatOpen : ""}`}>
+  return <div className={`messages-inbox-page ${styles.mobileInbox} ${wait.scope} ${selected ? styles.chatOpen : ""}`}>
     <header className="messages-page-header"><div><p className="eyebrow">Centro de Mensajes</p><h1>{title}</h1></div>
       <div className={styles.connection}><span className="messages-live-indicator"><i aria-hidden="true" />{authorizedAccounts === null ? "Comprobando conexión…" : connectedAccounts > 0 ? `${connectedAccounts} cuenta conectada · ${realtimeReady ? "En tiempo real" : "Actualización periódica"}` : "Sin conexión"}</span></div>
     </header>
@@ -537,29 +503,19 @@ export function SocialInbox({
           <div className="messages-filters messages-view-tabs" role="group" aria-label="Vista de conversaciones">
             <button aria-pressed={view === "inbox"} className={`messages-filter-btn messages-view-tab ${view === "inbox" ? "active" : ""}`} onClick={() => selectView("inbox")} type="button">Todos</button>
             <button aria-pressed={view === "pending"} className={`messages-filter-btn messages-view-tab ${view === "pending" ? "active" : ""}`} onClick={() => selectView("pending")} type="button">En atención</button>
-            {channel === "messenger" && <button type="button" aria-pressed={view === "unanswered"}
-              className={`messages-filter-btn messages-view-tab ${styles.replyFilter} ${view === "unanswered" ? "active" : ""}`}
-              onClick={() => selectView("unanswered")}>
-              <Reply size={16} aria-hidden="true" />Por responder
-              <span className={styles.replyCount}>{replyCount(sourceId)}</span>
-            </button>}
+            <ReplyFilter active={view === "unanswered"} count={replyCount(replyCounts, sourceId)}
+              onClick={() => selectView("unanswered")} />
           </div>
           <input className="messages-search" aria-label="Buscar conversaciones" placeholder="Buscar cliente…" value={search} onChange={e => { setChecked([]); setSearch(e.target.value); }} />
         </div>
         {channel === "messenger" && <div className="messages-bulk-transfer">
-          {canManageBot && view === "unanswered" && <div className={styles.replyAdvisors} role="group" aria-label="Por responder por asesora">
-            {[{ id: "", name: "Todas" }, ...advisors].map(a =>
-              <button key={a.id} type="button" disabled={transferring} aria-pressed={sourceId === a.id}
-                onClick={() => selectView(view, a.id)}>
-                <span title={a.name}>{a.name}</span>
-                <strong>{replyCount(a.id)}</strong>
-              </button>
-            )}
-          </div>}
+          {canManageBot && view === "unanswered" && <ReplyAdvisorFilters
+            advisors={[{ id: "", name: "Todas" }, ...advisors]} counts={replyCounts}
+            disabled={transferring} selected={sourceId} onSelect={id => selectView(view, id)} />}
           {canManageBot && view !== "unanswered" && <select aria-label="Bandeja asignada" disabled={transferring} value={sourceId}
             onChange={event => selectView(view, event.target.value)}>
             <option value="">Todas las bandejas</option>
-            {advisors.map(a => <option key={a.id} value={a.id}>{a.name} · {replyCount(a.id)} por responder</option>)}
+            {advisors.map(a => <option key={a.id} value={a.id}>{a.name} · {replyCount(replyCounts, a.id)} por responder</option>)}
           </select>}
           {(!canManageBot || sourceId) && <button className="messages-filter-btn" type="button" disabled={transferring || sending || uploading} onClick={() => {
             setSelecting(!selecting); setChecked([]); setNotice(""); selectedId.current = null; setSelected(null); setMessages([]);
@@ -571,11 +527,12 @@ export function SocialInbox({
             </select>
             <button type="button" className="btn btn-primary" disabled={!targetId || !checked.length || transferring} onClick={() => void transferSelected()}>Transferir ({checked.length})</button>
           </div>}
-          <span role="status" className={styles.orderNote}>{notice || (view === "unanswered" ? "Mayor tiempo de espera primero" : "")}</span>
+          <span role="status" className={wait.orderNote}>{notice || (view === "unanswered" ? "Mayor tiempo de espera primero" : "")}</span>
         </div>}
+        {channel === "tiktok" && view === "unanswered" && <span role="status" className={wait.orderNote}>Mayor tiempo de espera primero</span>}
         <div className="messages-list">
           {loading ? <p className="messages-list-loader">Cargando…</p> : visibleConversations.length === 0 ? <p className="messages-list-hint">{view === "unanswered" ? "No hay conversaciones por responder." : view === "pending" ? "No hay conversaciones en atención." : canManageBot ? "No hay conversaciones para esta búsqueda." : "Los chats nuevos asignados aparecerán aquí."}</p> : visibleConversations.map(c => {
-            const overdue = isMessengerOverdue(c, now);
+            const overdue = isReplyOverdue(c, now);
             return selecting ? <label className="conversation-item" key={c.id} data-overdue={overdue || undefined}>
               <input type="checkbox" aria-label={`Seleccionar conversación con ${c.name}`} checked={checked.includes(c.id)}
                 disabled={transferring || (!checked.includes(c.id) && checked.length >= 60)}
@@ -588,7 +545,8 @@ export function SocialInbox({
               disabled={sending || uploading || reactivatingBot}
               aria-pressed={selected?.id === c.id}
               onClick={() => void select(c)}
-              className={`conversation-item ${selected?.id === c.id ? "active" : ""} ${channel === "messenger" ? styles.messengerRow : ""}`}
+              className={`conversation-item ${selected?.id === c.id ? "active" : ""} ${styles.socialRow} ${wait.replyRow}`}
+              data-active={selected?.id === c.id || undefined}
               data-needs-reply={c.needsReply || undefined}
               data-overdue={overdue || undefined}
             >
@@ -599,10 +557,10 @@ export function SocialInbox({
                   {c.needsReply && <ReplyBadge overdue={overdue} />}
                 </div>
                 <div className="conversation-preview"><span className="conversation-last-msg">{c.preview}</span></div>
-                {channel === "messenger" ? <span className={styles.owner}>
-                  {c.assignedAdvisorName ? <strong className={styles.advisor}>{c.assignedAdvisorName}</strong> : "Messenger"}
-                  {c.needsReply ? <WaitTime chat={c} now={now} /> : <span>· Envío manual</span>}
-                </span> : <span className="conversation-owner">{c.botEnabled ? "Bot activo" : "Pendiente"}</span>}
+                <span className={wait.owner}>
+                  {channel === "tiktok" ? (c.botEnabled ? "Bot activo" : "Pendiente") : c.assignedAdvisorName ? <strong className={wait.advisor}>{c.assignedAdvisorName}</strong> : "Messenger"}
+                  {c.needsReply ? <WaitTime chat={c} now={now} /> : channel === "messenger" && <span>· Envío manual</span>}
+                </span>
               </div>
             </button>;
           })}
@@ -619,20 +577,22 @@ export function SocialInbox({
             </button>
             <div className="chat-header-info">
               <div className="chat-header-avatar"><DynamicAvatar name={selected.name} /></div>
-              <div className={styles.chatIdentity} data-overdue={activeOverdue || undefined}>
+              <div className={wait.chatIdentity} data-overdue={activeOverdue || undefined}>
                 <h3 className="chat-header-name">{selected.name}</h3>
                 <div className="chat-header-meta">
-                  {channel === "messenger" ? <>
-                    {activeRow?.assignedAdvisorName ? <strong className={styles.advisor}>{activeRow.assignedAdvisorName}</strong> : title}
-                    {activeRow?.needsReply ? <ReplyBadge overdue={activeOverdue} /> : " · Envío manual"}
-                    {activeRow?.needsReply && <WaitTime chat={activeRow} now={now} />}
-                  </> : `${title} · ${selected.botEnabled ? "Super Bot activo" : "Atención humana"}`}
+                  {channel === "messenger"
+                    ? activeRow?.assignedAdvisorName ? <strong className={wait.advisor}>{activeRow.assignedAdvisorName}</strong> : title
+                    : `${title} · ${selected.botEnabled ? "Super Bot activo" : "Atención humana"}`}
+                  {activeRow?.needsReply ? <ReplyBadge overdue={activeOverdue} /> : channel === "messenger" && " · Envío manual"}
+                  {activeRow?.needsReply && <WaitTime chat={activeRow} now={now} />}
                 </div>
               </div>
             </div>
             {canManageBot && <div className="chat-header-actions">
               <TagButton key={selected.id} target={{channel,conversationId:selected.id}}/>
-              <Link prefetch={false} className="btn btn-outline" href={`/admin/mensajes/correcciones?channel=${channel}&conversationId=${encodeURIComponent(selected.id)}`}>Correcciones</Link>
+              <Link prefetch={false} className="btn btn-outline" aria-label="Correcciones" href={`/admin/mensajes/correcciones?channel=${channel}&conversationId=${encodeURIComponent(selected.id)}`}>
+                <MessageSquareText size={16} aria-hidden="true" />Correcciones
+              </Link>
             </div>}
           </div>
           <ChatTimeline key={`history:${selected.id}`} ref={timeline} live rows={messages}

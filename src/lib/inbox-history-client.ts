@@ -12,19 +12,6 @@ export function mergeMessengerPreview<T extends Partial<Activity>>(previous: T, 
   return { ...next, preview: previous.preview, needsReply: previous.needsReply, activityAt: previous.activityAt, pendingSince: previous.pendingSince };
 }
 
-export function isMessengerOverdue(chat: Partial<Activity>, now: number) {
-  const since = chat.pendingSince ?? chat.activityAt;
-  return chat.needsReply === true && since != null && now - since > 24 * 60 * 60 * 1000;
-}
-
-export function formatMessengerWait(since: number, now: number) {
-  const minutes = Math.max(0, Math.floor((now - since) / 60000));
-  if (minutes < 1) return "< 1 min";
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor(minutes / 60) % 24;
-  return [days && `${days} d`, hours && `${hours} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(" ");
-}
-
 // API responses are plain JSON. Compare the incoming page only and retain
 // unchanged objects so an idle refresh doesn't repaint or scroll the chat.
 export function mergeSocialHistory(previous: SocialMessage[], incoming: SocialMessage[]) {

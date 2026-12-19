@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatMessengerWait, isMessengerOverdue, mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "./inbox-history-client";
+import { formatReplyWait, isReplyOverdue } from "./inbox-wait";
+import { mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "./inbox-history-client";
 import { createInboxSingleFlight } from "./inbox-single-flight";
 import { readInboxResponse } from "./inbox-response";
 import { hasContactDetails } from "./bot-studio/suggestions";
-import { messengerActivity, messengerPreview, type SocialMessage } from "./social-inbox";
+import { messengerActivity, socialPreview, type SocialMessage } from "./social-inbox";
 
 const message: SocialMessage = {
   id: "1", text: "Consulta", createdAt: "2026-12-17T12:00:00Z",
@@ -27,17 +28,17 @@ test("only pending Messenger chats waiting strictly longer than 24 hours are ove
   const since = Date.parse(message.createdAt);
   const threshold = since + 86_400_000;
   const chat = { needsReply: true, pendingSince: since, activityAt: threshold - 60000 };
-  assert.equal(isMessengerOverdue(chat, threshold - 1), false);
-  assert.equal(isMessengerOverdue(chat, threshold), false);
-  assert.equal(isMessengerOverdue(chat, threshold + 1), true);
-  assert.equal(isMessengerOverdue({ ...chat, needsReply: false }, threshold + 1), false);
-  assert.equal(isMessengerOverdue({ needsReply: true, activityAt: since }, threshold + 1), true);
-  assert.equal(isMessengerOverdue({ needsReply: true }, threshold + 1), false);
+  assert.equal(isReplyOverdue(chat, threshold - 1), false);
+  assert.equal(isReplyOverdue(chat, threshold), false);
+  assert.equal(isReplyOverdue(chat, threshold + 1), true);
+  assert.equal(isReplyOverdue({ ...chat, needsReply: false }, threshold + 1), false);
+  assert.equal(isReplyOverdue({ needsReply: true, activityAt: since }, threshold + 1), true);
+  assert.equal(isReplyOverdue({ needsReply: true }, threshold + 1), false);
 });
 
 test("wait labels include elapsed days and never show negative minutes", () => {
   const since = Date.parse(message.createdAt);
-  const label = (minutes: number) => formatMessengerWait(since, since + minutes * 60000);
+  const label = (minutes: number) => formatReplyWait(since, since + minutes * 60000);
   assert.equal(label(-1), "< 1 min");
   assert.equal(label(0.99), "< 1 min");
   assert.equal(label(1), "1 min");
@@ -65,24 +66,24 @@ test("Messenger keeps incoming messages pending through failed sends, local draf
 });
 
 test("Messenger isolates the channel and shows an incoming file even without text", () => {
-  const row = messengerPreview({
+  const row = socialPreview({
     id: "123", botEnabled: false,
     contactInboxes: [{ id: "2", channel: "messenger", inboxId: "1", lastIncomingMessageAt: null, inbox: { name: "Tienda" } }],
     messages: [
       { ...message, id: "3", contactInboxId: "other", messageType: "outgoing", createdAt: "2026-12-17T12:01:00Z" },
       { ...message, text: null },
     ],
-  });
+  }, "messenger");
   assert.equal(row.needsReply, true);
   assert.equal(row.preview, "Archivo adjunto");
 });
 
 test("a list containing only a failed reply keeps the customer's chat pending after reload", () => {
-  const row = messengerPreview({
+  const row = socialPreview({
     id: "123", botEnabled: false,
     contactInboxes: [{ id: "2", channel: "messenger", inboxId: "1", lastIncomingMessageAt: message.createdAt, inbox: { name: "Tienda" } }],
     messages: [{ ...message, messageType: "outgoing", sendError: "Private provider details" }],
-  });
+  }, "messenger");
   assert.equal(row.needsReply, true);
   assert.equal(row.preview, "Envío fallido");
   assert.equal(row.pendingSince, Date.parse(message.createdAt));

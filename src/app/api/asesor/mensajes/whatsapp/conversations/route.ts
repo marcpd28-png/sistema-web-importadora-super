@@ -26,6 +26,8 @@ export async function GET(request: NextRequest) {
       channel: "WHATSAPP",
       includeTotal: searchParams.get("includeTotal") || undefined,
       unreadOnly: searchParams.get("unreadOnly") || undefined,
+      unanswered: searchParams.get("unanswered") || undefined,
+      openConversationId: searchParams.get("openConversationId") || undefined,
       botEnabled: searchParams.get("botEnabled") || undefined,
       page: searchParams.get("page") || undefined,
       limit: searchParams.get("limit") || undefined,

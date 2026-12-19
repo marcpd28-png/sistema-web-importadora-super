@@ -60,11 +60,13 @@ test("YCloud en PostgreSQL temporal, permisos, ecos, multimedia, reintentos y ve
   const list = (advisorId?: string) => getConversations(getConversationsSchema.parse({ channel: "WHATSAPP", search: "Prueba" }), { advisorId });
   const chat = (await list()).items.find(c => c.contact.externalId === customer)!;
   assert.equal(chat.unreadCount, 1);
+  assert.equal(chat.replyPendingSince?.toISOString(), inbound.whatsappInboundMessage.sendTime);
   assert.equal(chat.botEnabled, false);
   assert.ok(chat.whatsappLastInboundAt);
   const id = chat.id;
   assert.ok((await list(b)).items.some(c => c.id === id));
   await claimConversation(id, a);
+  assert.equal((await list(a)).items.find(row => row.id === id)?.replyPendingSince?.toISOString(), inbound.whatsappInboundMessage.sendTime);
   assert.equal(await isAdvisorConversationAccessible(id, b), false);
   assert.ok(!(await list(b)).items.some(c => c.id === id));
   const outbound = (status: string, ref?: string) => webhook({ type: "whatsapp.message.updated",
@@ -86,6 +88,7 @@ test("YCloud en PostgreSQL temporal, permisos, ecos, multimedia, reintentos y ve
   await Promise.all([send(a), send(a)]);
   assert.equal(calls, 1);
   assert.equal((await send(a)).status, "read");
+  assert.equal((await list(a)).items.find(row => row.id === id)?.replyPendingSince, null);
   await outbound("delivered");
   await outbound("sent");
   await outbound("read");

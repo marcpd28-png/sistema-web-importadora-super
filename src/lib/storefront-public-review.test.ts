@@ -27,6 +27,7 @@ test("el nombre comercial admite el formato del ERP y códigos con signos", () =
     ["N2003", "(N1270) LED MATRIX PLANEL FLEXIBLE 16LEDS X 96LEDS 60X12CM (COD. N2003)", "iluminacion"],
     ["N2447", "(N2447) SQ MINI ROBOT INTELIGENTE EMO1", "robots-compania"],
     ["N2455", "(N2455) SQ ROBOT INTELIGENTE YAM-10-22", "robots-servicio"],
+    ["CP618", "ECOFLOW DELTA PRO 3 4000wh + 4000w", "power-banks"],
     ["CP618", "(CP618) ECOFLOW DELTA PRO 3 (4000wh + 4000w) (EU) SERIE-A", "power-banks"],
     ["48/12/20TY99", "SQ BICIMOTO (MOTO ELECTRICA) TAIYO ROJO CH: EJEMPLO", "movilidad-electrica"],
     ["P00335-387", "(P00335) BICIMOTO (MOTO ELECTRICA) TDT147Z NEGRO SERIE-B", "movilidad-electrica"],

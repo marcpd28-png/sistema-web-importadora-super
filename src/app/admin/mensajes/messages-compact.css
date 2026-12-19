@@ -113,6 +113,20 @@
   .info-value { min-width: 0; overflow-wrap: anywhere; }
 }
 
+/* Leave room for the wait and assignment controls when the customer panel
+   shares the desktop width with the chat. */
+@media (min-width: 1281px) {
+  .chat-header[data-channel] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+  }
+  .chat-header[data-channel] .chat-header-info { grid-area: 1 / 1; }
+  .chat-header[data-channel] .chat-header-actions { grid-area: 1 / 2; justify-self: end; }
+  .chat-header[data-channel] .chat-header-assignment { grid-area: 2 / 1; flex-wrap: wrap; }
+  .chat-header[data-channel] .conversation-status-bar { grid-area: 2 / 2; }
+}
+
 @media (max-width: 1280px) {
   .messages-customer-panel { display: none; }
   .chat-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }

@@ -1,9 +1,13 @@
 import type { Conversation } from "@/types/messages";
+import { isReplyOverdue, localReplyWait } from "@/lib/inbox-wait";
+import { ReplyBadge, WaitTime } from "./ReplyWait";
+import wait from "./ReplyWait.module.css";
 import { Bot, Globe, MessageSquare, UserRound } from "lucide-react";
 
 interface Props {
   conversation: Conversation;
   isActive: boolean;
+  now: number;
   isSelected?: boolean;
   onClick: () => void;
   onToggleSelected?: () => void;
@@ -99,18 +103,21 @@ export function DynamicAvatar({ name }: { name: string }) {
   );
 }
 
-export function ConversationItem({ conversation, isActive, isSelected = false, onClick, onToggleSelected, selectionMode = false }: Props) {
+export function ConversationItem({ conversation, isActive, now, isSelected = false, onClick, onToggleSelected, selectionMode = false }: Props) {
   const { contact, channel, unreadCount, status, botEnabled, lastMessageAt } = conversation;
   const ChannelIcon = channel === "WEB" ? Globe : MessageSquare;
   const OwnerIcon = botEnabled ? Bot : UserRound;
   const ownerLabel = botEnabled ? "Bot" : conversation.assignedUser?.name || "Sin asignar";
-  const needsResponse = conversation.lastMessage?.direction === "INBOUND";
+  const pending = localReplyWait(conversation.replyPendingSince);
+  const overdue = isReplyOverdue(pending, now);
   const webCode = channel === "WEB" ? contact.name.match(/WEB-[A-F0-9]{10}$/)?.[0] : undefined;
   const displayName = webCode && contact.name === "Visitante " + webCode
     ? "Visitante web" : contact.name.replace(/ · WEB-[A-F0-9]{10}$/, "");
 
   return (
-    <div className={`conversation-item ${isActive ? "active" : ""} ${isSelected ? "selected" : ""}`}>
+    <div className={`conversation-item ${wait.replyRow} ${isActive ? "active" : ""} ${isSelected ? "selected" : ""}`}
+      data-needs-reply={pending.needsReply || undefined} data-active={isActive || undefined}
+      data-overdue={overdue || undefined}>
       {selectionMode ? (
         <label className="conversation-select">
           <input
@@ -121,7 +128,7 @@ export function ConversationItem({ conversation, isActive, isSelected = false, o
           />
         </label>
       ) : null}
-      <button className="conversation-item-open" onClick={onClick} type="button">
+      <button className="conversation-item-open" aria-pressed={isActive} onClick={onClick} type="button">
       <div className="conversation-avatar">
         {contact.avatar ? (
           /* eslint-disable-next-line @next/next/no-img-element */
@@ -138,13 +145,6 @@ export function ConversationItem({ conversation, isActive, isSelected = false, o
         <div className="conversation-header">
           <span className="conversation-name" title={contact.name}>
             {displayName}
-            {needsResponse ? (
-              <span
-                aria-label="Pendiente de respuesta"
-                className="conversation-response-pending"
-                title="Pendiente de respuesta"
-              />
-            ) : null}
           </span>
           <span className="conversation-time">{formatConversationTime(lastMessageAt)}</span>
         </div>
@@ -156,6 +156,10 @@ export function ConversationItem({ conversation, isActive, isSelected = false, o
           {unreadCount > 0 ? <span className="conversation-unread">{unreadCount}</span> : null}
         </div>
 
+        {pending.needsReply && <div className={wait.owner}>
+          <ReplyBadge overdue={overdue} />
+          <WaitTime chat={pending} now={now} />
+        </div>}
         <div className="conversation-tags">
           <span className={`conversation-badge badge-${status.toLowerCase()}`}>{getStatusLabel(status)}</span>
           <span className="conversation-owner">

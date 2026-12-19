@@ -8,6 +8,9 @@ import { HISTORY_WINDOW_SIZE } from "@/lib/history-window";
 import { createInboxPoller } from "@/lib/inbox-poller";
 import { ChatHeader } from "./ChatHeader";
 import { ConversationList, type ConversationFilters } from "./ConversationList";
+import { useReplyClock } from "./ReplyWait";
+import type { ReplyCounts } from "@/lib/inbox-wait";
+import wait from "./ReplyWait.module.css";
 import { CustomerPanel } from "./CustomerPanel";
 import { MessageBubble } from "./MessageBubble";
 import { AstraDraft } from "./AstraDraft";
@@ -33,11 +36,14 @@ const DEFAULT_FILTERS: ConversationFilters = {
   search: "",
   status: "",
   unreadOnly: false,
+  unanswered: false,
 };
 
 type ConversationsResponse = {
   hasMore: boolean;
   items: Conversation[];
+  openConversation?: Conversation;
+  replyCounts?: ReplyCounts;
   page: number;
   total?: number;
   totalPages?: number;
@@ -103,6 +109,7 @@ function buildConversationParams(filters: ConversationFilters, page: number, inc
   appendParam(params, "dateTo", filters.dateTo);
   appendParam(params, "status", filters.status || undefined);
   appendParam(params, "unreadOnly", filters.unreadOnly);
+  appendParam(params, "unanswered", filters.unanswered);
   appendParam(params, "assignedUserId", filters.assignedUserId);
   if (!includeTotal) params.set("includeTotal", "false");
 
@@ -133,9 +140,10 @@ async function fetchConversationsPage(
   filters: ConversationFilters,
   page: number,
   conversationApiBase: string,
-  options: { includeTotal?: boolean; signal?: AbortSignal } = {},
+  options: { includeTotal?: boolean; signal?: AbortSignal; openId?: string } = {},
 ) {
   const params = buildConversationParams(filters, page, options.includeTotal);
+  if (filters.unanswered && page === 1) appendParam(params, "openConversationId", options.openId);
   const response = await fetch(`${conversationApiBase}?${params.toString()}`, {
     cache: "no-store",
     signal: options.signal,
@@ -178,7 +186,7 @@ function sortConversations(conversations: Conversation[]) {
   );
 }
 
-function mergeConversations(base: Conversation[], incoming: Conversation[]) {
+function mergeConversations(base: Conversation[], incoming: Conversation[], unanswered = false) {
   const byId = new Map<string, Conversation>();
 
   for (const conversation of base) {
@@ -189,7 +197,8 @@ function mergeConversations(base: Conversation[], incoming: Conversation[]) {
     byId.set(conversation.id, conversation);
   }
 
-  return sortConversations([...byId.values()]);
+  // The server already sorted the entire unanswered queue by first wait.
+  return unanswered ? [...byId.values()] : sortConversations([...byId.values()]);
 }
 
 function mergeMessages(base: ChatMessage[], incoming: ChatMessage[]) {
@@ -218,11 +227,7 @@ export function MessagesWorkspace({
   viewer: AssignmentViewer;
   advisorTargets: AdvisorTarget[];
 }) {
-  const [clockNow, setClockNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setClockNow(Date.now()), CONVERSATION_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, []);
+  const clockNow = useReplyClock(CONVERSATION_POLL_MS);
   const [filters, setFilters] = useState<ConversationFilters>({ ...DEFAULT_FILTERS, channel: initialChannel });
   const debouncedFilters = useDebouncedValue(filters, 350);
   const messageFilters = useMemo(
@@ -233,6 +238,8 @@ export function MessagesWorkspace({
   );
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [replyCounts, setReplyCounts] = useState<ReplyCounts>();
+  const [openConversation, setOpenConversation] = useState<Conversation>();
   const [conversationPage, setConversationPage] = useState(1);
   const [conversationTotal, setConversationTotal] = useState(0);
   const [conversationHasMore, setConversationHasMore] = useState(false);
@@ -256,7 +263,11 @@ export function MessagesWorkspace({
   const listController = useRef<AbortController | null>(null);
   const historyController = useRef<AbortController | null>(null);
   const loadedPages = useRef(1);
-  const activeConversation = conversations.find((conversation) => conversation.id === activeId);
+  const openId = useRef<string | undefined>(undefined);
+  const refreshListNow = useRef<() => void>(() => {});
+  useEffect(() => { openId.current = activeId; }, [activeId]);
+  const activeConversation = conversations.find((conversation) => conversation.id === activeId)
+    ?? (openConversation?.id === activeId ? openConversation : undefined);
   const webChat = activeConversation?.channel === "WEB";
   const webOwner = webChat && activeConversation.assignedUserId === viewer.id && !activeConversation.botEnabled;
   const historyOnly = readOnly || (webChat && !webOwner);
@@ -297,10 +308,12 @@ export function MessagesWorkspace({
       setConversationPage(1);
 
       try {
-        const data = await fetchConversationsPage(filtersSnapshot, 1, conversationApiBase, { signal: controller.signal });
+        const data = await fetchConversationsPage(filtersSnapshot, 1, conversationApiBase, { signal: controller.signal, openId: openId.current });
         if (controller.signal.aborted) return;
         setWorkspaceError(null);
         setConversations(data.items);
+        setReplyCounts(data.replyCounts);
+        setOpenConversation(data.openConversation);
         setConversationTotal(data.total ?? data.items.length);
         setConversationHasMore(data.hasMore);
       } catch (error) {
@@ -318,22 +331,44 @@ export function MessagesWorkspace({
 
     loadInitialConversations();
 
+    let revision = 0;
     const refreshList = async () => {
+      const version = ++revision;
       refreshing = true;
       try {
-        const data = await fetchConversationsPage(filtersSnapshot, 1, conversationApiBase, { includeTotal: false, signal: controller.signal });
-        if (controller.signal.aborted) return;
-        const merged = loadedPages.current === 1 ? data.items : mergeConversations(conversationsRef.current, data.items);
+        const signal = controller.signal;
+        const data = await fetchConversationsPage(filtersSnapshot, 1, conversationApiBase,
+          { includeTotal: filtersSnapshot.unanswered, signal, openId: openId.current });
+        if (signal.aborted || version !== revision) return;
+        let merged = data.items;
+        let hasMore = data.hasMore;
+        if (filtersSnapshot.unanswered) {
+          // A reply can move every subsequent page up one position.
+          let page = 1;
+          while (hasMore && page < loadedPages.current) {
+            const more = await fetchConversationsPage(filtersSnapshot, ++page, conversationApiBase, { includeTotal: false, signal });
+            if (signal.aborted || version !== revision) return;
+            merged = mergeConversations(merged, more.items, true);
+            hasMore = more.hasMore;
+          }
+          loadedPages.current = page;
+          setConversationPage(page);
+        } else if (loadedPages.current > 1) {
+          merged = mergeConversations(conversationsRef.current, merged);
+        }
         setConversations(merged);
+        setReplyCounts(data.replyCounts);
+        setOpenConversation(data.openConversation);
         setConversationTotal((current) => data.total ?? Math.max(current, merged.length));
-        setConversationHasMore(data.hasMore);
+        setConversationHasMore(hasMore);
       } catch (error) {
         if (!controller.signal.aborted) console.error("Failed to refresh conversations", error);
         return false;
       } finally {
-        refreshing = false;
+        if (version === revision) refreshing = false;
       }
     };
+    refreshListNow.current = () => { void refreshList(); };
     const intervalMs = filtersSnapshot.channel === "WEB" ? 3000 : CONVERSATION_POLL_MS;
     const poller = createInboxPoller({
       run: refreshList, enabled: () => !document.hidden && !refreshing,
@@ -454,7 +489,7 @@ export function MessagesWorkspace({
       const data = await fetchConversationsPage(debouncedFilters, nextPage, conversationApiBase, { includeTotal: false, signal });
       if (signal?.aborted) return;
       loadedPages.current = nextPage;
-      setConversations((current) => mergeConversations(current, data.items));
+      setConversations((current) => mergeConversations(current, data.items, debouncedFilters.unanswered));
       setConversationPage(nextPage);
       setConversationTotal((current) => data.total ?? Math.max(current, data.items.length));
       setConversationHasMore(data.hasMore);
@@ -504,6 +539,7 @@ export function MessagesWorkspace({
   }, [activeId, conversationApiBase, loadingMessages, loadingOlderMessages, messageFilters, messageHasMore]);
 
   const applyConversationAssignment = useCallback((updated: Conversation) => {
+    setOpenConversation(current => current?.id === updated.id ? { ...current, ...updated } : current);
     setConversations((current) => current.map((conversation) => (
       conversation.id === updated.id
         ? { ...conversation, ...updated, lastMessage: conversation.lastMessage }
@@ -623,6 +659,9 @@ export function MessagesWorkspace({
       }
 
       const savedMessage = (await response.json()) as ChatMessage;
+      // Only the stored delivery status can end a wait. The optimistic
+      // bubble, a failed attempt and a read receipt leave it untouched.
+      refreshListNow.current();
       if (historySignal?.aborted) return;
       setActiveMessages((current) =>
         mergeMessages(
@@ -784,10 +823,10 @@ export function MessagesWorkspace({
   };
 
   return (
-    <div className={`messages-workspace ${activeId ? "chat-open" : ""}`}>
+    <div className={`messages-workspace ${wait.scope} ${activeConversation ? "chat-open" : ""}`}>
       {!readOnly && (initialChannel === "WEB" || !initialChannel) && (
         <AdvisorCalls onAnswer={id => {
-          handleFiltersChange({ channel: "WEB", status: "", unreadOnly: false, assignedUserId: "" });
+          handleFiltersChange({ channel: "WEB", status: "", unreadOnly: false, unanswered: false, assignedUserId: "" });
           void handleSelectConversation(id);
           setRefreshNonce(value => value + 1);
         }} />
@@ -816,6 +855,8 @@ export function MessagesWorkspace({
         canBulkTransfer={viewer.isMessagingOwner || !readOnly}
         canViewAdvisorInbox={viewer.isMessagingOwner}
         conversations={conversations}
+        now={clockNow}
+        replyCounts={replyCounts}
         filters={filters}
         hasMore={conversationHasMore}
         loading={loadingConversations}
@@ -839,6 +880,7 @@ export function MessagesWorkspace({
               assignmentBusy={assignmentBusy}
               canManageBot={canManageBot && !whatsapp && !webChat}
               conversation={activeConversation}
+              now={clockNow}
               readOnly={readOnly}
               onBack={handleBackToConversations}
               onCloseConversation={handleCloseConversation}
