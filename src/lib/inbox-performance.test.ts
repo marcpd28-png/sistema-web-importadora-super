@@ -5,6 +5,59 @@ import { historyPageResponse } from "./history-page-response";
 import { historyWindow, HISTORY_WINDOW_SIZE } from "./history-window";
 import { inboxPreviewResponse } from "./inbox-preview-response";
 import { createInboxEventPump } from "./inbox-realtime-client";
+import { createHistoryIntent } from "./history-intent";
+import { createPreparedHistories } from "./prepared-histories";
+
+test("skip pointer sweeps, coalesce hover and press, and invalidate a chat before the click", t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const intent = createHistoryIntent();
+  const calls: string[] = [];
+  const start = (_id: string, token: string) => calls.push(token);
+  for (const id of ["1", "2", "3"]) {
+    intent.schedule(id, 85, start);
+    t.mock.timers.tick(40);
+    intent.cancel(id);
+  }
+  t.mock.timers.tick(100);
+  assert.equal(calls.length, 0);
+  intent.schedule("4", 85, start);
+  t.mock.timers.tick(100);
+  intent.schedule("4", 0, start);
+  intent.invalidate({ ids: ["5"], all: false });
+  assert.equal(calls.length, 1);
+  assert.equal(intent.consume("4").intent, calls[0]);
+  assert.equal(intent.consume("4").intent, undefined);
+  intent.schedule("5", 0, start);
+  assert.equal(calls.length, 1);
+  t.mock.timers.tick(1000);
+  intent.schedule("6", 0, start);
+  intent.invalidate({ ids: ["6"], all: false });
+  assert.deepEqual(intent.consume("6"), { intent: undefined, fresh: true });
+  t.mock.timers.tick(1000);
+  intent.schedule("7", 0, start);
+  t.mock.timers.tick(1600);
+  assert.equal(intent.consume("7").intent, undefined);
+});
+
+test("four simultaneous first pages are isolated, revision-bound, short-lived and single-use", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const pages = createPreparedHistories<number>();
+  const sessions = ["A", "B", "C", "D"];
+  sessions.forEach((s, i) => pages.prepare(s, "chat-v1", Promise.resolve(i)));
+  assert.equal(pages.take("E", "chat-v1"), undefined);
+  assert.equal(pages.take("A", "chat-v2"), undefined);
+  assert.deepEqual(await Promise.all(sessions.map(s => pages.take(s, "chat-v1"))), [0, 1, 2, 3]);
+  assert.equal(pages.take("A", "chat-v1"), undefined);
+  pages.prepare("A", "old", Promise.resolve(1));
+  t.mock.timers.tick(500);
+  pages.prepare("A", "new", Promise.resolve(2));
+  assert.equal(pages.take("A", "old"), undefined);
+  t.mock.timers.tick(1550);
+  assert.equal(pages.take("A", "new"), undefined);
+  pages.prepare("A", "retry", Promise.reject(new Error("fixture")));
+  await Promise.resolve();
+  assert.equal(pages.take("A", "retry"), undefined);
+});
 
 test("idle polls skip the count and response body, but a receipt, edit or new row invalidates the page", async () => {
   let counts = 0;

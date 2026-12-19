@@ -21,6 +21,7 @@ import styles from "./SocialInbox.module.css";
 import { readInboxResponse } from "@/lib/inbox-response";
 import { createInboxPoller } from "@/lib/inbox-poller";
 import { createInboxSingleFlight } from "@/lib/inbox-single-flight";
+import { createHistoryIntent } from "@/lib/history-intent";
 import { createInboxDraftStore, clearInboxDrafts } from "@/lib/inbox-drafts";
 import { connectInboxEvents, createInboxEventPump } from "@/lib/inbox-realtime-client";
 import type { InboxInvalidation } from "@/lib/inbox-realtime-events";
@@ -33,9 +34,10 @@ type ConversationPage = Page<Conversation> & { replyCounts?: ReplyCounts };
 type InboxView = "inbox" | "pending" | "unanswered";
 
 const TYPING_LEASE_INPUT_THROTTLE_MS = 3000;
-async function readInbox<T>(inboxReads: ReturnType<typeof createInboxSingleFlight>, url: string, fresh = false): Promise<T> {
+async function readInbox<T>(inboxReads: ReturnType<typeof createInboxSingleFlight>, url: string, fresh = false, intent?: string): Promise<T> {
   return inboxReads.run(url.replace(/&fresh=1$/, ""), async () => {
-    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(25000) });
+    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(25000),
+      headers: intent ? { "X-Inbox-Intent": intent } : undefined });
     const body = await readInboxResponse(response);
     if (!response.ok) throw Object.assign(new Error(body.error || "No se pudo actualizar la bandeja."), { status: response.status });
     return body as T;
@@ -70,7 +72,7 @@ export function SocialInbox({
   });
   const [realtimeReady, setRealtimeReady] = useState(false);
   const realtimeAction = useRef<(event: InboxInvalidation) => Promise<void>>(async () => {});
-  const get = useCallback(<T,>(url: string, fresh = false) => readInbox<T>(inboxReads, url, fresh), [inboxReads]);
+  const get = useCallback(<T,>(url: string, fresh = false, intent?: string) => readInbox<T>(inboxReads, url, fresh, intent), [inboxReads]);
   const title = channel === "messenger" ? "Messenger" : "TikTok";
   const base = `${apiBase}/${channel}`;
   const [conversations, setConversations] = useState<Conversation[]>(initialPage?.data ?? []);
@@ -134,6 +136,33 @@ export function SocialInbox({
   const sendLock = useRef(false);
   const sendQueue = useRef<Promise<void>>(Promise.resolve());
   const pendingSendCount = useRef(0);
+  const [historyIntent] = useState(createHistoryIntent);
+  function prepareHistory(id: string, token: string) {
+    if (document.hidden || sessionEnded.current || selectedId.current === id || sendLock.current ||
+      messageCache.current.has(id) || inboxReads.inFlight(`${base}?conversationId=${id}`)) return;
+    void fetch(`${base}?conversationId=${encodeURIComponent(id)}`, {
+      cache: "no-store", priority: "low", signal: AbortSignal.timeout(2000),
+      headers: { "X-Inbox-Prepare": "1", "X-Inbox-Intent": token },
+    }).catch(() => { /* Selection always makes its own authorized request. */ });
+  }
+  function anticipate(id: string, delay: number) {
+    if (base !== "/api/asesor/social/messenger" || !configured || !globalThis.crypto?.randomUUID ||
+      selectedId.current === id || messageCache.current.has(id) || messageLoading ||
+      sending || uploading || transferring || reactivatingBot) return;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (connection?.saveData || connection?.effectiveType?.includes("2g")) return;
+    historyIntent.schedule(id, delay, prepareHistory);
+  }
+  useEffect(() => {
+    const clear = () => historyIntent.cancel();
+    window.addEventListener("super:inbox-logout", clear);
+    document.addEventListener("visibilitychange", clear);
+    return () => {
+      clear();
+      window.removeEventListener("super:inbox-logout", clear);
+      document.removeEventListener("visibilitychange", clear);
+    };
+  }, [historyIntent, listUrl, selecting]);
   const typingLease = useRef<{ active: boolean; conversationId: string | null; lastRenewedAt: number }>({ active: false, conversationId: null, lastRenewedAt: 0 });
   useEffect(() => { const timer = setTimeout(() => setKeyword(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
   useEffect(() => {
@@ -193,7 +222,7 @@ export function SocialInbox({
       return true;
     } catch (e) { if ((e as { status?: number }).status === 403) window.dispatchEvent(new Event("super:inbox-logout")); if (listQuery.current === queryKey && listVersion.current === version) setError((e as Error).message); return false; }
     finally { if (listVersion.current === version) setLoading(false); }
-  }, [listUrl, keyword, view, get, assignmentQuery]);
+  }, [listUrl, keyword, view, get, assignmentQuery, setError, setReplyCounts, setConversations, setCursor, setLoading]);
   const latestRefresh = useRef(refresh);
   useEffect(() => { latestRefresh.current = refresh; }, [refresh]);
   useEffect(() => {
@@ -249,11 +278,11 @@ export function SocialInbox({
     updateTypingLease(selected.id, typing);
   }, [channel, canManageBot, selected, updateTypingLease]);
   useEffect(() => () => releaseTypingLease(), [releaseTypingLease]);
-  const loadMessages = useCallback(async (id: string, older?: string, fresh = false) => {
+  const loadMessages = useCallback(async (id: string, older?: string, fresh = false, intent?: string) => {
     const version = messageVersion.current;
     let page: Page<SocialMessage> & { botEnabled: boolean };
     try {
-      page = await get<typeof page>(`${base}?conversationId=${id}${older ? `&cursor=${encodeURIComponent(older)}` : ""}${fresh ? "&fresh=1" : ""}`, fresh);
+      page = await get<typeof page>(`${base}?conversationId=${id}${older ? `&cursor=${encodeURIComponent(older)}` : ""}${fresh ? "&fresh=1" : ""}`, fresh, intent);
     } catch (error) {
       if (selectedId.current !== id || messageVersion.current !== version) return;
       if ((error as { status?: number }).status === 403) window.dispatchEvent(new Event("super:inbox-logout"));
@@ -297,9 +326,12 @@ export function SocialInbox({
   }, [refresh, loadMessages, inboxReads, base]);
   useEffect(() => {
     const pump = createInboxEventPump(event => realtimeAction.current(event), 200, 1000);
-    const close = connectInboxEvents(`${base}/events`, event => pump.push(event), setRealtimeReady);
+    const close = connectInboxEvents(`${base}/events`, event => {
+      historyIntent.invalidate(event);
+      pump.push(event);
+    }, setRealtimeReady);
     return () => { close(); pump.stop(); };
-  }, [base]);
+  }, [base, historyIntent]);
   const activeConversationId = selected?.id;
   useEffect(() => {
     if (!activeConversationId) return;
@@ -313,13 +345,14 @@ export function SocialInbox({
     return () => { poller.stop(); window.removeEventListener("focus", poller.wake); document.removeEventListener("visibilitychange", poller.wake); };
   }, [activeConversationId, loadMessages, realtimeReady]);
   async function select(conversation: Conversation) {
+    const { intent, fresh } = historyIntent.consume(conversation.id);
     if (conversation.id === selectedId.current && !error) return;
     releaseTypingLease();
     pagedBack.current = false;
     const version = ++messageVersion.current;
     const cached = messageCache.current.get(conversation.id) || [];
     selectedId.current = conversation.id; setSelected(conversation); setMessages(cached); setMessageCursor(null); setOlderRequest(null); setUncertain(false); setReactivatingBot(false); setMessageLoading(cached.length === 0); setError("");
-    try { await loadMessages(conversation.id); } catch (e) { setError((e as Error).message); }
+    try { await loadMessages(conversation.id, undefined, fresh, intent); } catch (e) { setError((e as Error).message); }
     finally { if (selectedId.current === conversation.id && messageVersion.current === version) setMessageLoading(false); }
   }
   function selectView(nextView: InboxView, advisorId = sourceId) {
@@ -544,6 +577,12 @@ export function SocialInbox({
               type="button"
               disabled={sending || uploading || reactivatingBot}
               aria-pressed={selected?.id === c.id}
+              onPointerEnter={e => { if (e.pointerType === "mouse" && !e.buttons) anticipate(c.id, 85); }}
+              onPointerDown={e => { if (e.isPrimary && e.button === 0) anticipate(c.id, e.pointerType === "touch" ? 50 : 0); }}
+              onPointerLeave={e => { if (e.pointerType !== "touch") historyIntent.cancel(c.id); }}
+              onPointerCancel={() => historyIntent.cancel(c.id)}
+              onFocus={e => { if (e.currentTarget.matches(":focus-visible")) anticipate(c.id, 85); }}
+              onBlur={() => historyIntent.cancel(c.id)}
               onClick={() => void select(c)}
               className={`conversation-item ${selected?.id === c.id ? "active" : ""} ${styles.socialRow} ${wait.replyRow}`}
               data-active={selected?.id === c.id || undefined}

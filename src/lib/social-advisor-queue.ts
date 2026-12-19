@@ -68,9 +68,11 @@ export async function syncQueueConversations(conversations: QueueSource[], chann
 
 export async function requireSocialQueueAccess(session: {role:string; userId:string}, requestedChannel:string, id:string) {
   if (session.role === 'ADMIN' || requestedChannel !== 'messenger') return;
-  const rows = await prisma.$queryRaw<{advisorId:string|null}[]>`SELECT "advisorId" FROM "SocialAdvisorQueue"
+  const rows = await prisma.$queryRaw<{advisorId:string|null; revision:string}[]>`SELECT "advisorId", xmin::text AS revision FROM "SocialAdvisorQueue"
     WHERE "channel"='messenger' AND "conversationId"=${id}`;
   if (rows[0]?.advisorId !== session.userId) throw new SocialInboxError('Esta conversación no está asignada a tu cola.',404);
+  // A queue update (including a transfer back to the same advisor) invalidates a prepared page.
+  return rows[0].revision;
 }
 
 function namePattern(keyword: string) {

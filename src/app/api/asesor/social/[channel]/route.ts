@@ -13,9 +13,13 @@ import {
 } from "@/lib/social-inbox";
 import { z } from "zod";
 import { socialConversationHistory } from "@/lib/social-inbox-history";
+import { createPreparedHistories } from "@/lib/prepared-histories";
+import { inboxDraftScope } from "@/lib/inbox-draft-scope";
 import { saveSocialAuthor } from "@/lib/social-message-authors";
 
 export const dynamic = "force-dynamic";
+
+const prepared = createPreparedHistories<Awaited<ReturnType<typeof socialConversationHistory>>>();
 
 type Context = { params: Promise<{ channel: string }> };
 
@@ -55,15 +59,31 @@ export async function GET(request: NextRequest, context: Context) {
     }
     if (id) {
       const started = performance.now();
-      await requireSocialQueueAccess(session, channel, id);
+      const revision = await requireSocialQueueAccess(session, channel, id);
+      const fresh = request.nextUrl.searchParams.get("fresh") === "1";
+      const prepare = request.headers.get("X-Inbox-Prepare") === "1";
+      const intent = request.headers.get("X-Inbox-Intent");
+      const eligible = session.role === "ASESOR" && channel === "messenger" && !cursor && !fresh &&
+        revision && intent && /^[a-f0-9-]{36}$/.test(intent);
+      const scope = eligible ? await inboxDraftScope() : undefined;
+      const key = JSON.stringify([session.userId, id, revision, intent]);
       const authorized = performance.now();
-      const page = await socialConversationHistory(channel, id, cursor, request.nextUrl.searchParams.get("fresh") === "1");
+      if (prepare) {
+        if (!scope || scope === "anonymous") return new NextResponse(null, { status: 400 });
+        const pending = socialConversationHistory(channel, id);
+        prepared.prepare(scope, key, pending);
+        await pending;
+        // Never deliver a transcript to the browser on hover.
+        return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+      }
+      const ready = scope && scope !== "anonymous" ? prepared.take(scope, key) : undefined;
+      const page = await (ready ?? socialConversationHistory(channel, id, cursor, fresh));
       const loaded = performance.now();
       // A slow provider response can outlive an assignment.
       await requireSocialQueueAccess(session, channel, id);
       return NextResponse.json(page, { headers: {
         "Cache-Control": "no-store",
-        "Server-Timing": `access;dur=${(authorized - started + performance.now() - loaded).toFixed(1)}, history;dur=${(loaded - authorized).toFixed(1)}`,
+        "Server-Timing": `access;dur=${(authorized - started + performance.now() - loaded).toFixed(1)}, history;dur=${(loaded - authorized).toFixed(1)}${ready ? ", prepared" : ""}`,
       } });
     }
 
