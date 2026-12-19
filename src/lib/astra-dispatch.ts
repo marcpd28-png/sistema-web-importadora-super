@@ -81,7 +81,11 @@ export function currentBatch(
     return;
   const unfiltered =
     batch.map(plainCustomer).join(" ").trim() ||
-    (ev.resolution?.visual && ev.resolution.groups.length ? "Precios de las fotos" : "");
+    (ev.resolution?.visual && ev.resolution.type === "dispatchFollowUp"
+      ? "Adjunto del despacho"
+      : ev.resolution?.visual && ev.resolution.groups.length
+        ? "Precios de las fotos"
+        : "");
   const raw = ev.resolution?.formal && ev.resolution.visual ? quotationQuery(unfiltered) : unfiltered;
   if (!raw) return;
   if (!batch.some((t) => t.media) && serviceInquiry(raw)) return raw;
@@ -334,7 +338,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
         await tx.conversation.update({
           where: { id: conversationId },
           data:
-            ev.resolution?.type === "delay"
+            ev.resolution?.type === "delay" || ev.resolution?.type === "dispatchFollowUp"
               ? { status: "REQUIERE_ASESOR", botEnabled: false, lastMessageAt: createdAt }
               : { status: "ESPERANDO_CLIENTE", lastMessageAt: createdAt, unreadCount: 0 },
         });

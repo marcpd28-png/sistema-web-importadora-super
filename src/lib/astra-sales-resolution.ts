@@ -31,7 +31,7 @@ type Row = Awaited<ReturnType<typeof identities>>[number];
 type Kind = "camera" | "carSpeaker" | "speakers" | "panel" | "code" | Observation["category"];
 type Group = { kind: Kind; codes: string[] };
 export type SalesPlan = {
-  type: "catalog" | "categories" | "greeting" | "ask" | "products" | "delay";
+  type: "catalog" | "categories" | "greeting" | "ask" | "products" | "delay" | "dispatchFollowUp";
   groups: Group[];
   photos?: boolean;
   availabilityReply?: boolean;
@@ -227,6 +227,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   const p = ev.resolution;
   if (!p || !policy.enabled) return;
   if (p.type === "delay") return delayReply;
+  if (p.type === "dispatchFollowUp") return dispatchFollowUpText;
   if (p.type === "greeting") {
     if (policy.greeting) return policy.greeting;
     if (cards.length === 1 && cards[0].id === ev.products[0]?.id && p.groups[0]?.kind === "panel")
@@ -375,6 +376,43 @@ export async function refreshResolution(ev: Evidence, p: Policy, load = currentO
   return { text, evidence: { ...ev, products } };
 }
 
+const dispatchFollowUpText =
+  "Gracias por la información del envío. Para confirmar el estado o la hora de entrega, el equipo de despachos debe revisar tu compra. No hace falta que vuelvas a enviar la captura ni datos de pago.";
+
+function followsDispatch(turns: Turn[], batch: Turn[], raw: string, history: number) {
+  if (!batch.length || !history || !albumFiles(batch)) return false;
+  const context = turns.slice(batch.length, history + 1);
+  const q = normalizeRequest(raw);
+  const hasImage = batch.some((t) => t.media);
+  if (
+    !(hasImage && (!q || /^(?:aqui|ahi|esta|este|aqui esta|es este|te envio la captura|adjunto)$/.test(q))) &&
+    !/^(?:(?:es|era) )?(?:un |el |mi )?consolidado(?: de \d{1,3} (?:productos?|articulos?))?$/.test(q)
+  )
+    return false;
+  for (const t of context) {
+    if (
+      t.status === "deleted" ||
+      t.status === "failed" ||
+      turns[0].createdAt.getTime() - t.createdAt.getTime() > 2 * windowMs
+    )
+      return false;
+    const s = words(t.content);
+    if (
+      t.direction === "OUTBOUND" &&
+      /\b(?:numero de pedido|referencia de (?:la|tu) compra|revisar el despacho|equipo de despachos|hora de entrega confirmada)\b/.test(
+        s,
+      )
+    )
+      return true;
+    // A reply asking about the picture itself may sit between the request
+    // for a reference and the shopper's explanation of that reference.
+    if (t.direction === "OUTBOUND" && !(t.astraReply && s.includes("no pude identificar el modelo")))
+      return false;
+    if (t.direction === "INBOUND" && !t.media) return false;
+  }
+  return false;
+}
+
 export async function resolveSales(
   channel: AstraChannel,
   conversationId: string,
@@ -401,6 +439,19 @@ export async function resolveSales(
       } as Evidence,
     };
   if (protectedInquiry(raw)) return;
+  if (channel !== "WHATSAPP" && followsDispatch(turns, batch, raw, policy.history)) {
+    return {
+      status: 200 as const,
+      text: dispatchFollowUpText,
+      evidence: {
+        writer: "Atención de la tienda",
+        reason: "Continuación del despacho",
+        history: policy.history,
+        products: [],
+        resolution: { type: "dispatchFollowUp", groups: [], visual: batch.some((t) => !!t.media) },
+      } as Evidence,
+    };
+  }
   if (delayedDelivery(raw) && channel !== "WHATSAPP") {
     const visual = batch.some((t) => !!t.media);
     return {

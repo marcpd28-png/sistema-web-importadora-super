@@ -54,6 +54,7 @@ export function normalizeRequest(text: string) {
 export const isGreeting = (s: string) => /^(?:hola+|buen dia|buenos dias|buenas tardes|buenas noches|buenas)$/.test(s);
 export function catalogKind(text: string) {
   const s = normalizeRequest(text);
+  if (/^(?:(?:agradeceria|solicito|quisiera|deseo) )?(?:(?:el|tu|su) )?envio (?:de |del )(?:tu |su |el )?catalogo$/.test(s)) return "catalog";
   if (
     /^(?:que|cuales) (?:son los )?productos (?:ofrecen|tienen|hay|venden) (?:en |de )?(?:el |su |tu )?catalogo$/.test(s)
   )

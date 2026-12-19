@@ -6,6 +6,8 @@ import { normalizeRequest } from "./astra-sales-context";
 import { catalogPhotoUrls } from "./telegram-product-image";
 import type { Turn } from "./whatsapp-draft";
 import { deliveryPhotos } from "./astra-product-delivery";
+import { currentBatch, verifiedText } from "./astra-dispatch";
+import { inquiryDigest } from "./astra-sales-context";
 import { clarification, serviceInquiry, delayedDelivery, quotationQuery } from "./astra-inquiry-routing";
 
 type Entry = Parameters<typeof chooseText>[2][number];
@@ -166,4 +168,66 @@ test("Orienta la falla posterior a la compra sin ofrecer una venta ni aprobar ca
     assert.equal(serviceInquiry(msg + suffix), undefined);
   }
   assert.equal(serviceInquiry("El parlante no suena, quiero comprar otro"), undefined);
+});
+test("Una captura tras solicitar la referencia del envío conserva el contexto y no va al reconocimiento de productos", async () => {
+  const previous = {
+    ...inbound("Para revisar el despacho necesito el número de pedido"),
+    direction: "OUTBOUND" as const,
+    senderType: "AGENT" as const,
+    id: "1",
+  };
+  const photo = {
+    ...inbound("El cliente compartió una imagen"),
+    media: { kind: "image" as const, id: "99" },
+    createdAt: new Date(Date.now() - 8000),
+  };
+  const noVision = {
+    ...io,
+    observePhoto: async () => assert.fail("No se debe procesar la captura como foto de producto"),
+  };
+  const turns = [photo, previous];
+  const result = await resolveSales("MESSENGER", "1", turns, defaults, noVision);
+  assert.match(result?.text ?? "", /equipo de despachos/);
+  const ev = result!.evidence;
+  ev.batchDigest = inquiryDigest(turns, 6, ev);
+  const raw = currentBatch(
+    { channel: "MESSENGER", conversationId: "1", messageId: photo.id },
+    turns,
+    new Date(0),
+    ev,
+    6,
+  )!;
+  assert.equal(await verifiedText(ev, defaults, raw), result?.text);
+  assert.equal(
+    (
+      await resolveSales(
+        "MESSENGER",
+        "1",
+        [{ ...inbound("Es el consolidado de 5 productos"), id: "3" }, ...turns],
+        defaults,
+        noVision,
+      )
+    )?.text,
+    result?.text,
+  );
+  assert.equal(
+    await resolveSales("MESSENGER", "1", [inbound("Ya pagué"), previous], defaults, noVision),
+    undefined,
+  );
+  assert.equal(
+    (await resolveSales("MESSENGER", "1", [inbound("Es el consolidado de 5 productos")], defaults, noVision))
+      ?.evidence.resolution,
+    undefined,
+  );
+});
+test("Enviar el catálogo no implica cotizar un reparto", async () => {
+  const res = await resolveSales(
+    "MESSENGER",
+    "1",
+    [inbound("Buenas noches agradecería tu envío de catálogo")],
+    defaults,
+    io,
+  );
+  assert.match(res?.text ?? "", /Enviar pedido/);
+  assert.doesNotMatch(res?.text ?? "", /delivery|cobertura/);
 });
