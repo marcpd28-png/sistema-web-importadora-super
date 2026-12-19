@@ -1,7 +1,7 @@
 import { currentOptions, identities } from "./astra-catalog-retrieval";
 import { matchesProductQuery, type CatalogIdentity } from "./catalog-query";
 import { shoppingSearch, withinBudget } from "./astra-shopping";
-import { gallerySelection } from "./astra-gallery-filter";
+import { gallerySelection, matchesVariant } from "./astra-gallery-filter";
 export { galleryQuery, galleryRows } from "./astra-gallery-filter";
 import type { ShopAssistantReply, ShopAssistantProductCard } from "./shop-assistant-types";
 
@@ -12,7 +12,12 @@ export async function productGallery(message: string, load = identities,
   const search = shoppingSearch(message, recent, inventory);
   if (!search) return;
   const { query, memory, follow } = search;
-  const { rows, query: matched } = gallerySelection(query, inventory);
+  const { rows: candidates, query: matched } = gallerySelection(query, inventory);
+  const rows = candidates.filter(row => matchesVariant(message, row));
+  if (candidates.length && !rows.length) return {
+    text: "No pude confirmar esa variante. ¿Puedes verificar el código completo o enviarme una foto de la etiqueta?",
+    catalogGallery: true, meta: { intent: "product_clarification" },
+  };
   // Preserve a verified spelling correction for the public link and follow-ups.
   if (rows.length && matched !== query && memory.query === query) memory.query = matched;
   if (!rows.length) {

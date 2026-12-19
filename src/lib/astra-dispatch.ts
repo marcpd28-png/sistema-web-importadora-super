@@ -1,19 +1,22 @@
 import { createHash } from "node:crypto";
 import type { AstraDraft } from "@prisma/client";
 import { prisma } from "./prisma";
-import { unanswered } from "./astra-conversation";
+import { unanswered, validCustomer } from "./astra-conversation";
 import {
   inquiryTurns,
   inquiryDigest,
   plainCustomer,
   catalogKind,
   catalogAnswer,
+  modelQuestion,
+  normalizeRequest,
   protectedInquiry,
   windowMs,
 } from "./astra-sales-context";
 import { refreshResolution } from "./astra-sales-resolution";
 import { prepareCatalogUpload, type CatalogUpload } from "./astra-catalog-upload";
 import { photoIntent } from "./astra-photo-request";
+import { matchesCode } from "./astra-gallery-filter";
 import { deliveryPhotos, verifiedGallery } from "./astra-product-delivery";
 import { clarification, delayedDelivery, serviceInquiry, quotationQuery } from "./astra-inquiry-routing";
 import { currentPolicy } from "./astra-policy-store";
@@ -34,6 +37,23 @@ const keyOf = ({ channel, conversationId, messageId }: Key) => ({ channel, conve
 const ageLimit = 120_000;
 export const autoChannel = (channel: string): channel is "WEB" | "MESSENGER" =>
   channel === "WEB" || channel === "MESSENGER";
+
+function requestedCode(raw: string) {
+  return /^(?:y )?(?:(?:precio|del|de|codigo|el|la|modelo|es|cuanto cuesta|stock|hay|tienen|tienes|me interesa) )*([a-z]{1,6} ?\d{2,6}[a-z]?(?: [a-z0-9]{1,12})?)$/
+    .exec(normalizeRequest(raw))?.[1];
+}
+
+// Ignore only the specific photo Astra could not identify, once the customer
+// answers that question with a single independently verifiable product code.
+function answeredModelQuestion([last, question, image]: Turn[], ev: Evidence) {
+  if (!question?.astraReply || question.direction !== "OUTBOUND" ||
+      question.status === "deleted" || question.status === "failed" || question.content.trim() !== modelQuestion ||
+      image?.media?.kind !== "image" || !validCustomer(image) || protectedInquiry(plainCustomer(image)) ||
+      ev.medium || ev.products.length !== 1 || !ev.recognized) return false;
+  const code = requestedCode(last.content);
+  return !!code && matchesCode(code, ev.products[0]);
+}
+
 export function currentBatch(
   job: Key,
   turns: Turn[] | null,
@@ -75,7 +95,8 @@ export function currentBatch(
     !ev.resolution &&
     turns!
       .slice(0, history + 1)
-      .some((t) => t.media && last.createdAt.getTime() - t.createdAt.getTime() < windowMs) &&
+      .some((t, i) => t.media && last.createdAt.getTime() - t.createdAt.getTime() < windowMs &&
+        !(i === 2 && batch.length === 1 && answeredModelQuestion(turns!, ev))) &&
     !catalogKind(batch.map(plainCustomer).join(" "))
   )
     return;
@@ -189,18 +210,17 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
       return;
     return body;
   }
+  const code = requestedCode(raw);
   if (
     ev.products.length === 1 &&
     (!ev.focus || ["price", "stock"].includes(ev.focus.topic)) &&
     !ev.comparison &&
-    /^(?:(?:hola|precio|del|de|codigo|el|modelo|es|cuanto cuesta|stock|hay|por favor) *)*[a-z]{1,6} ?\d{2,6}[a-z]?$/.test(
-      words(raw),
-    )
+    code
   ) {
     const [card] = await currentOptions(ev.products);
     if (
       card &&
-      (" " + words(raw) + " ").endsWith(" " + words(card.code) + " ") &&
+      matchesCode(code, card) &&
       !/[\r\n]|https?:|www\./i.test(card.name) &&
       card.unitPriceValue > 1
     ) {

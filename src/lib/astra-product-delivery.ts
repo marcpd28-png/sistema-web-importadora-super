@@ -1,9 +1,11 @@
 import { currentOptions, identities } from "./astra-catalog-retrieval";
-import { galleryQuery, gallerySelection } from "./astra-gallery-filter";
+import { galleryQuery, gallerySelection, matchesVariant } from "./astra-gallery-filter";
+import { companionRequest } from "./astra-catalog-context";
+import { withinBudget } from "./astra-shopping";
 import { publicLabel } from "./astra-product-quote";
 import { normalizeRequest, protectedInquiry } from "./astra-sales-context";
 import { words, type Evidence, type Policy } from "./astra-policy";
-import { photoIntent } from "./astra-photo-request";
+import { photoIntent, photoSubject } from "./astra-photo-request";
 import { catalogPhotoCode } from "./telegram-product-image";
 import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 
@@ -19,28 +21,39 @@ export async function verifiedGallery(raw: string, ev: Evidence, p: Policy) {
     !ev.products.length ||
     ev.resolution ||
     protectedInquiry(raw) ||
-    !(ev.gallery || ev.comparison || ev.shopping || ev.selected)
+    !(ev.recognized || ev.gallery || ev.comparison || ev.shopping || ev.selected)
   )
     return;
-  const q = normalizeRequest(raw);
+  // A leading "y" introduces a follow-up. A conjunction between two
+  // requests still needs the multi-product or service route.
+  const q = normalizeRequest(photoIntent(raw) === "avoid" ? photoSubject(raw) : raw).replace(/^y /, "");
   if (
     /\b(?:y|o|ni|pero|tambien|ademas|garantia|descuento|incluye|oferta|entrega|envios?|unidades?|cuantos|cuantas|horas?|numero|direccion|funciona|compatible|donde|caracteristicas|medidas|demora|devolucion|cuotas|mayor|precio por|docenas?|promo|promocion)\b/.test(
       q,
     )
   )
     return;
-  const query = galleryQuery(q);
-  if (!query || query.length < 3) return;
+  const literal = galleryQuery(q);
+  if (!literal || literal.length < 3) return;
+  // Reuse the interpretation from the draft only when the entire request
+  // describes that family. A named model, colour or use must still match.
+  const family = p.interpretNames && ev.shopping?.query === "robots compania" && companionRequest(q) &&
+    /^(?:robotitos?|roboticos?|robots?) (?:mesa|compan[ií]a|mascotas?|interactivos?|emocionales?|amigos?|companeros?)$/.test(literal);
+  const query = family ? "robots compania" : literal;
   const selection = gallerySelection(query, await identities());
-  if (selection.query !== query || !selection.rows.length) return;
+  // Only accept a unique spelling correction if it is the same one that
+  // produced the draft. The selector never corrects model digits or colours.
+  if (!selection.rows.length || (selection.query !== query && selection.query !== ev.shopping?.query)) return;
+  const limit = ev.gallery && p.matchPhoto && p.allProductPhotos && ev.products.length <= 5 ? 5 : p.products;
   const requested = ev.products
-    .filter((x) => selection.rows.some((r) => r.id === x.id && r.code === x.code))
-    .slice(0, p.products);
+    .filter((x) => selection.rows.some((r) => r.id === x.id && r.code === x.code && matchesVariant(raw, r)))
+    .slice(0, limit);
   if (!requested.length) return;
   const cards = await currentOptions(requested);
   if (
     cards.length !== requested.length ||
-    cards.some((c) => c.unitPriceValue <= 1 || /https?:|www\.|[\r\n@<>]/i.test(c.name + c.code))
+    cards.some((c) => c.unitPriceValue <= 1 || !withinBudget(c.unitPriceValue, ev.shopping) ||
+      /https?:|www\.|[\r\n@<>]/i.test(c.name + c.code))
   )
     return;
   const lines = cards.map((card) => publicLabel(card) + " a " + card.unitPrice + " por unidad.");
@@ -53,16 +66,20 @@ export function primaryPhoto(card: Card) {
   return card.catalogPhotos?.find((url) => catalogPhotoCode(url) === card.code) ?? null;
 }
 
+// N20 must not match N20-BLUE. A number alone could just be a price.
+function citesCode(body: string, sku: string) {
+  const code = sku.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const start = /[a-z]/i.test(sku) ? "(?:^|[^a-z0-9_/.-])" : "(?:c[oó]digo\\s+|\\()";
+  return new RegExp(start + code + "(?![a-z0-9_/-]|\\.[a-z0-9])", "i").test(body);
+}
+
 // A free-text draft may cite a SKU without being a structured quote. Do
 // not expose search results or internal reference images as attachments.
 export async function quotedDraft(ev: Evidence, body: string, policy: Policy, load = currentOptions) {
   if (!policy.matchPhoto || ev.photoIntent === "avoid" || ev.writer === "Texto fijo" || ev.catalogLink) return ev;
   const quoted = ev.products.filter(p => {
     if (!p.id || !/[0-9]/.test(p.code) || p.code.length > 64) return false;
-    const code = p.code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    // N20 must not match N20-BLUE. A number alone could just be a price.
-    const start = /[a-z]/i.test(p.code) ? "(?:^|[^a-z0-9_/.-])" : "(?:c[oó]digo\\s+|\\()";
-    return new RegExp(start + code + "(?![a-z0-9_/-]|\\.[a-z0-9])", "i").test(body);
+    return citesCode(body, p.code);
   });
   if (!quoted.length) return ev;
   const cards = await load(quoted);
@@ -96,7 +113,7 @@ export async function deliveryPhotos(
   ];
   const quoted = ev.products.filter(
     (p) =>
-      text.includes(" " + words(p.code) + " ") ||
+      (/^[a-z]+\d+[a-z]*$/i.test(p.code) ? citesCode(body, p.code) : text.includes(" " + words(p.code) + " ")) ||
       groups.some(
         (g) => g.kind === "kids_sphere" && g.codes.includes(p.code) && text.includes("echo dot kids"),
       ),

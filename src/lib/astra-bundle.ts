@@ -128,13 +128,10 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
       return review;
     const q = line.quantity;
     const label = publicLabel(item);
-    const title = line.option
-      ? label.length > 80
-        ? label.slice(0, 60) + "… (" + item.code + ")"
-        : label
-      : cards.length > 1 || label.length > 90
-        ? item.code
-        : label;
+    const name = label.endsWith(" (" + item.code + ")") ? label.slice(0, -item.code.length - 3) : label;
+    const title = !line.option && cards.length > 1 && name !== label
+      ? item.code + " · " + (name.length > 60 ? name.slice(0, 59) + "…" : name)
+      : label.length > (line.option ? 80 : 90) ? label.slice(0, 60) + "… (" + item.code + ")" : label;
     const stock = item.stockUnits === 1 ? "Queda 1 unidad." : "Quedan " + item.stockUnits + " unidades.";
     if (line.ceiling && !line.alternative && item.unitPriceValue > line.ceiling) return review;
     const qualifier = line.alternative

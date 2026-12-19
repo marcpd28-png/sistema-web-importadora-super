@@ -122,6 +122,7 @@ test("La foto sale de la referencia vigente, incluso si el borrador no trae imag
   assert.equal(res[0].url, cards[1].catalogPhotos[0]);
   assert.deepEqual(await deliveryPhotos(ev, defaults, "Solo texto", "TT22", load), []);
   assert.deepEqual(await deliveryPhotos(ev, defaults, "Precio", "TT222", load), []);
+  assert.deepEqual(await deliveryPhotos(ev, defaults, "Precio", "TT22-BLUE a S/ 50.", load), []);
   assert.deepEqual(await deliveryPhotos(ev, { ...defaults, matchPhoto: false }, "Precio", "TT22", load), []);
   const bad = (async () => [
     { ...cards[2], artwork: { conflict: true } },
