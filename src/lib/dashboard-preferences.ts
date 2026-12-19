@@ -47,7 +47,15 @@ export const DEFAULT_DASHBOARD_WIDGETS: DashboardWidgetConfig[] = [
   { id: "advanced_heatmap", enabled: true, order: 13 },
 ];
 
-export const DASHBOARD_WIDGET_META: Record<DashboardWidgetId, { title: string; subtitle: string; icon: string; fullWidth: boolean; category: string }> = {
+type DashboardWidgetMetadata = {
+  title: string;
+  subtitle: string;
+  icon: string;
+  fullWidth: boolean;
+  category: string;
+};
+
+export const DASHBOARD_WIDGET_META: Record<DashboardWidgetId, DashboardWidgetMetadata> = {
   qr_scans: { title: "Escaneos QR", subtitle: "Interacciones con fichas", icon: "📱", fullWidth: false, category: "Tienda" },
   quotes_total: { title: "Total valorizado", subtitle: "Cotizaciones generadas", icon: "🛒", fullWidth: false, category: "Tienda" },
   top_scanned: { title: "Fichas más escaneadas", subtitle: "Productos con mayor interés", icon: "📑", fullWidth: false, category: "Tienda" },
@@ -71,17 +79,36 @@ export const DEFAULT_DASHBOARD_PREFERENCES: DashboardPreferences = {
   columns: "auto",
 };
 
-function normalizeWidgets(value: unknown): DashboardWidgetConfig[] {
-  const saved = Array.isArray(value) ? value : [];
-  return DEFAULT_DASHBOARD_WIDGETS.map((widget) => {
-    const match = saved.find((candidate) => candidate && typeof candidate === "object" && "id" in candidate && candidate.id === widget.id) as Partial<DashboardWidgetConfig> | undefined;
-    return { ...widget, enabled: typeof match?.enabled === "boolean" ? match.enabled : widget.enabled, order: typeof match?.order === "number" ? match.order : widget.order };
-  }).sort((a, b) => a.order - b.order).map((widget, order) => ({ ...widget, order }));
+function isPreferenceObject(value: unknown): value is Record<string, unknown> {
+  // Arrays were accepted by the original parser and must retain that fallback behavior.
+  return value !== null && typeof value === "object";
 }
+
+function normalizeWidgets(value: unknown): DashboardWidgetConfig[] {
+  const saved: unknown[] = Array.isArray(value) ? value : [];
+  const widgets = DEFAULT_DASHBOARD_WIDGETS.map((widget) => {
+    const match = saved.find(
+      (candidate): candidate is Record<string, unknown> =>
+        isPreferenceObject(candidate) && "id" in candidate && candidate.id === widget.id,
+    );
+
+    return {
+      ...widget,
+      enabled: typeof match?.enabled === "boolean" ? match.enabled : widget.enabled,
+      order: typeof match?.order === "number" ? match.order : widget.order,
+    };
+  });
+
+  return widgets
+    .sort((first, second) => first.order - second.order)
+    .map((widget, order) => ({ ...widget, order }));
+}
+
+/** Reads current or legacy browser preferences without letting damaged JSON break the dashboard. */
 export function parseDashboardPreferences(raw: string | null, legacyRaw?: string | null): DashboardPreferences {
   try {
-    const parsed = raw ? JSON.parse(raw) : null;
-    if (parsed && typeof parsed === "object") {
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (isPreferenceObject(parsed)) {
       return {
         version: 2,
         widgets: normalizeWidgets(parsed.widgets),
@@ -89,10 +116,15 @@ export function parseDashboardPreferences(raw: string | null, legacyRaw?: string
         columns: parsed.columns === "two" || parsed.columns === "three" ? parsed.columns : "auto",
       };
     }
-    const legacy = legacyRaw ? JSON.parse(legacyRaw) : null;
-    if (Array.isArray(legacy)) return { ...DEFAULT_DASHBOARD_PREFERENCES, widgets: normalizeWidgets(legacy) };
+    const legacy: unknown = legacyRaw ? JSON.parse(legacyRaw) : null;
+    if (Array.isArray(legacy)) {
+      return { ...DEFAULT_DASHBOARD_PREFERENCES, widgets: normalizeWidgets(legacy) };
+    }
   } catch {
     // A damaged browser preference should never prevent the dashboard from loading.
   }
-  return { ...DEFAULT_DASHBOARD_PREFERENCES, widgets: DEFAULT_DASHBOARD_WIDGETS.map((widget) => ({ ...widget })) };
+  return {
+    ...DEFAULT_DASHBOARD_PREFERENCES,
+    widgets: DEFAULT_DASHBOARD_WIDGETS.map((widget) => ({ ...widget })),
+  };
 }

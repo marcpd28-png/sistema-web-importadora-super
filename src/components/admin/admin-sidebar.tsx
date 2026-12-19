@@ -1,22 +1,47 @@
 "use client";
 
-import { Menu, X, House, PackageSearch, ShoppingBag, MessageCircle } from "lucide-react";
+import { BookOpenText, FileText, House, Menu, MessageCircle, MessagesSquare, PackageSearch, ShoppingBag, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-export function AdminSidebar({ children }: { children: ReactNode }) {
+type SidebarDestination = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  requiresMessagingAccess?: boolean;
+};
+
+const defaultDestinations: SidebarDestination[] = [
+  { href: "/admin", label: "Inicio", icon: House },
+  { href: "/admin/products", label: "Productos", icon: PackageSearch },
+  { href: "/admin/mensajes/whatsapp", label: "WhatsApp", icon: MessageCircle, requiresMessagingAccess: true },
+  { href: "/admin/orders", label: "Pedidos", icon: ShoppingBag },
+];
+
+const advisorDestinations: SidebarDestination[] = [
+  { href: "/asesor/catalogo", label: "Catálogo", icon: BookOpenText },
+  { href: "/asesor/cotizaciones", label: "Cotizaciones", icon: FileText },
+  { href: "/asesor/mensajes", label: "Mensajes", icon: MessagesSquare },
+];
+
+export function AdminSidebar({
+  children,
+  canAccessMessaging = false,
+  mobileLabel = "Administración",
+  variant = "admin",
+}: {
+  children: ReactNode;
+  canAccessMessaging?: boolean;
+  mobileLabel?: string;
+  variant?: "admin" | "advisor";
+}) {
   const pathname = usePathname();
   const [openPath, setOpenPath] = useState<string | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const open = openPath === pathname;
-  const destinations = [
-    { href: "/admin", label: "Inicio", icon: House },
-    { href: "/admin/products", label: "Productos", icon: PackageSearch },
-    { href: "/admin/orders", label: "Pedidos", icon: ShoppingBag },
-    { href: "/admin/mensajes", label: "Mensajes", icon: MessageCircle },
-  ];
+  const destinations = variant === "advisor" ? advisorDestinations : defaultDestinations;
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 920px)");
@@ -51,7 +76,7 @@ export function AdminSidebar({ children }: { children: ReactNode }) {
       }}
     >
       <div className="admin-mobile-header">
-        <span>Administración</span>
+        <span>{mobileLabel}</span>
         <button
           ref={buttonRef}
           type="button"
@@ -78,7 +103,7 @@ export function AdminSidebar({ children }: { children: ReactNode }) {
       </div>
     </aside>
     <nav className="admin-mobile-dock" aria-label="Accesos frecuentes">
-      {destinations.map(({ href, label, icon: Icon }) => {
+      {destinations.filter(({ requiresMessagingAccess }) => !requiresMessagingAccess || canAccessMessaging).map(({ href, label, icon: Icon }) => {
         const active = pathname === href || (href !== "/admin" && pathname.startsWith(href + "/"));
         return <Link key={href} href={href} aria-current={active ? "page" : undefined} onClick={() => setOpenPath(null)}><Icon size={20} aria-hidden="true" /><span>{label}</span></Link>;
       })}

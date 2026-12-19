@@ -1,11 +1,25 @@
-import { searchCatalogIdentity, matchesProductQuery, productQueryTerms } from "./rocky-product-query";
-import { interpretProductQuery } from "./rocky-query-interpretation";
+import { requestedBoomboxGeneration, isJblBoomboxVariant } from "./jbl-boombox";
+import { buildProductTypeClarification, hasPendingProductTypeClarification, narrowProductsToKnownUse, productContextMatchesMessage, resolveProductSearchContext } from "./product-clarification";
+import { inferShownProductReference, isProductPriceQuestion, resolveShownProductReference, type ReferenceInput, type ReferenceProduct, type ReferenceDecision } from "./product-reference";
+import {
+  inferCatalogSearchIntentFromDatabase,
+  matchesProductQuery,
+  productQueryTerms,
+  searchCatalogIdentity,
+  loadCatalogIdentities,
+  type CatalogSearchInference,
+} from "./catalog-query";
+import { assessProductAvailability, isSaleableProduct, type ProductAvailability } from "./product-availability";
+import { interpretProductQuery } from "./product-query-interpretation";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getPreferredProductImageUrl } from "@/lib/product-media";
+import { getTelegramProductImageUrl } from "@/lib/telegram-product-image";
 import { buildRealProductPhotoWhere } from "@/lib/store-shared";
-import { buildPublicWhatsappHref, formatCurrency } from "@/lib/utils";
+import { DEFAULT_STORE_HOURS } from "./store-hours";
+import { formatCurrency, PUBLIC_MESSENGER_URL } from "@/lib/utils";
 import type {
+  ShopAssistantChannelAction,
   ShopAssistantProductCard,
   ShopAssistantQuickAction,
   ShopAssistantReply,
@@ -19,8 +33,15 @@ import {
   getStrictGiftTerms,
   type GiftIntentResult,
 } from "@/lib/shop-gift-intent";
+import {
+  deriveConversationProductState,
+  reconcileConversationProductSelections,
+} from "@/lib/conversation-product-state";
 
-const MAX_PRODUCTS = 4;
+/** The highest card count supported by the configured conversational package. */
+/** Three images are the concise, mobile-friendly product preview. Customers
+ * receive a direct filtered-store link for every matching item. */
+const MAX_PRODUCTS = 3;
 const MAX_SEARCH_CANDIDATES = 80;
 const STOPWORDS = new Set([
   "a",
@@ -41,6 +62,8 @@ const STOPWORDS = new Set([
   "cuesta",
   "de",
   "del",
+  "disponible",
+  "disponibles",
   "el",
   "en",
   "es",
@@ -53,6 +76,8 @@ const STOPWORDS = new Set([
   "me",
   "mejor",
   "mi",
+  "modelo",
+  "modelos",
   "muestrame",
   "muéstrame",
   "necesito",
@@ -86,6 +111,8 @@ const STOPWORDS = new Set([
   "tienes",
   "estoy",
   "tu",
+  "todos",
+  "todas",
   "un",
   "una",
   "unas",
@@ -100,14 +127,41 @@ const STOPWORDS = new Set([
 const CATEGORY_FOCUS_ALIASES: Record<string, string[]> = {
   televisor: ["televisor", "televisores", "tv"],
   celular: ["celular", "celulares", "telefono", "smartphone", "iphone"],
+  tablet: ["tablet", "tablets"],
   parlante: ["parlante", "parlantes", "altavoz", "speaker"],
   teclado: ["teclado", "teclados", "keyboard"],
   mouse: ["mouse", "mause", "raton"],
   audifonos: ["audifono", "audifonos", "auricular", "auriculares", "headset"],
   auriculares: ["audifono", "audifonos", "auricular", "auriculares", "headset"],
+  masajeador: ["masajeador", "masajeadores", "masaje", "masajes", "massage", "massager"],
   scooter: ["scooter", "scoter", "scuter", "patineta"],
   repetidor_wifi: ["repetidor", "repetidores", "extensor", "extensores", "range extender"],
 };
+
+const PRODUCT_FOCUS_LABELS: Record<string, string> = {
+  televisor: "televisores",
+  celular: "celulares",
+  tablet: "tablets",
+  parlante: "parlantes",
+  teclado: "teclados",
+  mouse: "mouses",
+  audifonos: "audífonos",
+  auriculares: "auriculares",
+  masajeador: "masajeadores",
+  scooter: "scooters",
+  repetidor_wifi: "repetidores Wi‑Fi",
+};
+
+// These are preferences, not product specifications the catalog can verify.
+// Measurements, model numbers, brands, colors and capacities stay strict.
+const VAGUE_FOCUS_MODIFIERS = new Set([
+  "grande",
+  "grandes",
+  "gigante",
+  "gigantes",
+  "enorme",
+  "enormes",
+]);
 
 const CATEGORY_FOCUS_EXCLUSIONS: Record<string, string[]> = {
   teclado: ["audifono", "audifonos", "auricular", "auriculares", "headset"],
@@ -131,6 +185,8 @@ const GIFT_SEARCH_SEEDS = [
   "iluminacion",
 ];
 
+const WHATSAPP_RESTOCK_GROUP_URL = "https://chat.whatsapp.com/DzC3uepgwGE5vrdMtDpPpF";
+
 export type AssistantProductRecord = {
   id: string;
   slug: string;
@@ -140,6 +196,7 @@ export type AssistantProductRecord = {
   name: string;
   description: string | null;
   technicalSpecs?: string | null;
+  specifications?: Array<{ name: string; value: string }>;
   brand: string | null;
   category: string | null;
   categoryId?: string | null;
@@ -173,7 +230,10 @@ export type AssistantSettingsRecord = {
   businessName: string;
   currencySymbol: string;
   supportHours: string;
-  whatsappNumber: string;
+  messengerUrl: string;
+  botProductCardLimit?: number;
+  botMoreOptionsEnabled?: boolean;
+  botCatalogActionEnabled?: boolean;
 };
 
 export type ShopAssistantRepository = {
@@ -183,6 +243,13 @@ export type ShopAssistantRepository = {
   }>;
   findProductByCode: (code: string) => Promise<AssistantProductRecord | null>;
   searchVisibleProducts: (query: string) => Promise<AssistantProductRecord[]>;
+  findBoomboxVariants?: () => Promise<AssistantProductRecord[]>;
+  inferProductReference?: (input: ReferenceInput, candidates: ReferenceProduct[]) => Promise<ReferenceDecision | null>;
+  /** Exact catalog matches that currently cannot be sold because they are
+   * hidden, out of stock, or lack a valid price. Never use these as cards. */
+  searchUnavailableProducts?: (query: string) => Promise<AssistantProductRecord[]>;
+  inferProductSearch?: (query: string) => Promise<CatalogSearchInference>;
+  inspectProductAvailability?: (query: string, message: string) => Promise<(Omit<ProductAvailability, "alternativeIds"> & { alternatives: AssistantProductRecord[] }) | null>;
   getFeaturedProducts: () => Promise<AssistantProductRecord[]>;
   getCategoryProducts: (categoryId: string) => Promise<AssistantProductRecord[]>;
   getRelatedProducts: (product: AssistantProductRecord) => Promise<AssistantProductRecord[]>;
@@ -225,8 +292,14 @@ function getAssistantProductImage(product: AssistantProductRecord) {
   if (preferredUrl) {
     return {
       imageUrl: preferredUrl,
-      // WhatsApp/YCloud does not reliably accept the optimized local WebP
-      // copies. Prefer the original public photograph for outbound media.
+      // Messenger and TikTok use this local JPEG. The route resolves this
+      // exact product again and reads only its local catalogue mirror.
+      telegramImageUrl: getTelegramProductImageUrl(product.code, {
+        localImageUrl: product.localImageUrl,
+        media: product.media,
+      }),
+      // Channel adapters can choose the original public photograph when their
+      // provider cannot consume an optimized local WebP copy.
       outboundImageUrl: [product.sourceImageUrl, realImageMedia?.url, product.imageUrl]
         .map((url) => url?.trim() ?? "")
         .find((url) => url && !isGenericProductPhotoUrl(url) && /^https?:\/\//i.test(url)) ?? null,
@@ -236,12 +309,13 @@ function getAssistantProductImage(product: AssistantProductRecord) {
 
   return {
     imageUrl: null,
+    telegramImageUrl: null,
     outboundImageUrl: null,
     imageAlt: null,
   };
 }
 
-function mapAssistantProduct(
+export function mapAssistantProduct(
   product: AssistantProductRecord,
   currencySymbol: string,
 ): ShopAssistantProductCard {
@@ -255,9 +329,12 @@ function mapAssistantProduct(
     code: product.code,
     name: product.name,
     description: product.description,
+    technicalSpecs: product.technicalSpecs?.trim() || product.specifications?.map((item) => `${item.name}: ${item.value}`).join("\n") || null,
+    specifications: product.specifications ?? [],
     brand: product.brand,
     category: product.category,
     imageUrl: image.imageUrl,
+    telegramImageUrl: image.telegramImageUrl,
     outboundImageUrl: image.outboundImageUrl,
     imageAlt: image.imageAlt,
     unitPrice: formatCurrency(unitPrice, currencySymbol),
@@ -265,6 +342,8 @@ function mapAssistantProduct(
     wholesalePrice: wholesalePrice ? formatCurrency(wholesalePrice, currencySymbol) : null,
     wholesalePriceValue: wholesalePrice,
     wholesaleMinQty: product.wholesaleMinQty,
+    boxPrice: product.boxPrice !== null ? formatCurrency(Number(product.boxPrice), currencySymbol) : null,
+    boxPriceValue: product.boxPrice !== null ? Number(product.boxPrice) : null,
     recommendedQuantity: product.recommendedQuantity,
     recommendationReason: product.recommendationReason,
     unitsPerBox: product.unitsPerBox,
@@ -273,7 +352,7 @@ function mapAssistantProduct(
   };
 }
 
-const ASSISTANT_PRODUCT_SELECT = {
+export const ASSISTANT_PRODUCT_SELECT = {
   id: true,
   slug: true,
   code: true,
@@ -282,6 +361,7 @@ const ASSISTANT_PRODUCT_SELECT = {
   name: true,
   description: true,
   technicalSpecs: true,
+  specifications: { orderBy: { sortOrder: "asc" }, select: { name: true, value: true } },
   brand: true,
   category: true,
   categoryId: true,
@@ -346,13 +426,32 @@ function buildCodeCandidates(code: string) {
 }
 
 function extractSearchTerms(message: string) {
-  return productQueryTerms(removeBudgetText(message)).join(" ");
+  return productQueryTerms(removeBudgetText(message).replace(/\b\d+\s*(?:unidades?|uds?|piezas?)\b/gi, " ")).join(" ");
 }
 
 type ProductFocus = {
   canonical: string;
   aliases: string[];
 };
+
+function canBroadenVagueProductFocus(query: string, focus: ProductFocus) {
+  const focusTerms = new Set(focus.aliases.flatMap((alias) => productQueryTerms(alias)));
+  const modifiers = productQueryTerms(query).filter((term) => !focusTerms.has(term));
+
+  return modifiers.length > 0 && modifiers.every((term) => VAGUE_FOCUS_MODIFIERS.has(term));
+}
+
+function getProductFocusLabel(focus: ProductFocus) {
+  return PRODUCT_FOCUS_LABELS[focus.canonical] ?? focus.aliases[0];
+}
+
+function requestedBrandLabel(query: string, products: AssistantProductRecord[]) {
+  const queryTerms = new Set(productQueryTerms(query));
+  for (const brand of products.map((product) => product.brand?.trim()).filter((brand): brand is string => Boolean(brand))) {
+    if (productQueryTerms(brand).some((term) => queryTerms.has(term))) return brand;
+  }
+  return null;
+}
 
 function detectProductFocus(query: string): ProductFocus | null {
   const normalized = normalizeAssistantText(query);
@@ -428,6 +527,7 @@ function extractBudget(message: string) {
 function extractQuantity(message: string) {
   const normalized = normalizeAssistantText(message);
   const matches = [
+    ...normalized.matchAll(/^\s*(\d{1,4})\s*$/g),
     ...normalized.matchAll(/\b(\d{1,4})\s*(?:unidades|unidad|unds|und|piezas|pieza)\b/g),
     ...normalized.matchAll(/\bquiero\s*(\d{1,4})\b/g),
     ...normalized.matchAll(/\bpara\s*(\d{1,4})\b/g),
@@ -449,6 +549,7 @@ function scoreAssistantProduct(
   const normalizedName = normalizeAssistantText(product.name);
   const normalizedBrand = normalizeAssistantText(product.brand ?? "");
   const normalizedCategory = normalizeAssistantText(product.category ?? "");
+  const normalizedDescription = normalizeAssistantText(product.description ?? "");
   const normalizedSpecs = normalizeAssistantText(product.technicalSpecs ?? "");
   let score = 0;
 
@@ -458,6 +559,7 @@ function scoreAssistantProduct(
   if (normalizedName.includes(normalizedQuery)) score += 48;
   if (normalizedBrand.includes(normalizedQuery)) score += 24;
   if (normalizedCategory.includes(normalizedQuery)) score += 20;
+  if (normalizedDescription.includes(normalizedQuery)) score += 14;
   if (normalizedSpecs.includes(normalizedQuery)) score += 10;
   if (product.stockUnits > 0) score += 8;
   if (product.wholesalePrice !== null) score += 5;
@@ -614,7 +716,7 @@ function sortProductsForBudget(
   });
 }
 
-function isAdultAssistantProduct(product: AssistantProductRecord) {
+export function isAdultAssistantProduct(product: Pick<AssistantProductRecord, "name" | "category" | "brand">) {
   const text = normalizeAssistantText(
     `${product.name} ${product.category ?? ""} ${product.brand ?? ""}`,
   );
@@ -628,7 +730,7 @@ function isAdultAssistantProduct(product: AssistantProductRecord) {
   );
 }
 
-function isAdultIntent(value: string) {
+export function isAdultIntent(value: string) {
   const text = normalizeAssistantText(value);
 
   return (
@@ -659,7 +761,7 @@ function withRecommendation(
   };
 }
 
-function getEffectivePrice(product: AssistantProductRecord, quantity: number | null) {
+export function getEffectivePrice(product: AssistantProductRecord, quantity: number | null) {
   const unitPrice = getProductUnitPrice(product);
   const wholesalePrice =
     product.wholesalePrice !== null ? Number(product.wholesalePrice) : null;
@@ -669,6 +771,47 @@ function getEffectivePrice(product: AssistantProductRecord, quantity: number | n
   }
 
   return unitPrice;
+}
+
+function unavailableProductReply(
+  product: AssistantProductRecord,
+  messengerUrl: string,
+): ShopAssistantReply {
+  return {
+    text: `${product.name} (${product.code}) se acaba de agotar o no está disponible por el momento. Un asesor puede anotarte para avisarte cuando vuelva a llegar. También puedes unirte a nuestro grupo de WhatsApp para enterarte de las reposiciones: ${WHATSAPP_RESTOCK_GROUP_URL}`,
+    quickActions: buildQuickActions([
+      { label: "Unirme al grupo WhatsApp", href: WHATSAPP_RESTOCK_GROUP_URL, accent: true },
+      { label: "Hablar con un asesor", href: messengerUrl },
+    ]),
+    meta: { intent: "product-unavailable", usedOllama: false },
+  };
+}
+
+function multiProductQuoteReply(
+  lines: Array<{ product: AssistantProductRecord; quantity: number }>,
+  currencySymbol: string,
+  messengerUrl: string,
+): ShopAssistantReply {
+  const calculated = lines.map(({ product, quantity }) => {
+    const unitPrice = getEffectivePrice(product, quantity);
+    return { product, quantity, unitPrice, total: unitPrice * quantity };
+  });
+  const total = calculated.reduce((sum, line) => sum + line.total, 0);
+  const detail = calculated.map(({ product, quantity, unitPrice, total: lineTotal }, index) => {
+    const tier = product.wholesalePrice !== null && quantity >= product.wholesaleMinQty
+      ? "mayorista"
+      : "unitario";
+    return `${index + 1}. ${product.name} (${product.code}) — ${quantity} unidad${quantity === 1 ? "" : "es"} a ${formatCurrency(unitPrice, currencySymbol)} c/u (${tier}). Subtotal: ${formatCurrency(lineTotal, currencySymbol)}.`;
+  });
+
+  return {
+    text: `🛒 Resumen referencial de tu pedido:\n${detail.join("\n")}\n\nTotal estimado: ${formatCurrency(total, currencySymbol)}. El stock, la entrega y el pago se confirman antes de cerrar el pedido.`,
+    quickActions: buildQuickActions([
+      { label: "Cotizar con un asesor", href: messengerUrl, accent: true },
+      { label: "Abrir carrito", href: "/?drawer=cart" },
+    ]),
+    meta: { intent: "multi-product-quote", usedOllama: false },
+  };
 }
 
 function getSalesReason(
@@ -757,6 +900,39 @@ function buildQuickActions(actions: ShopAssistantQuickAction[]) {
   return actions.slice(0, 6);
 }
 
+function productCardLimit(settings: AssistantSettingsRecord) {
+  const requested = Number(settings.botProductCardLimit);
+  if (!Number.isFinite(requested)) return MAX_PRODUCTS;
+  return Math.max(1, Math.min(MAX_PRODUCTS, Math.floor(requested)));
+}
+
+function buildRecommendationChannelActions(
+  settings: AssistantSettingsRecord,
+  query: string,
+  hasMoreOptions: boolean,
+): ShopAssistantChannelAction[] | undefined {
+  const normalizedQuery = extractSearchTerms(query);
+  const actions: ShopAssistantChannelAction[] = [];
+
+  if (settings.botMoreOptionsEnabled !== false && hasMoreOptions) {
+    actions.push({
+      kind: "show-more",
+      label: "Ver más opciones",
+      message: "Muéstrame más opciones",
+    });
+  }
+
+  if (settings.botCatalogActionEnabled !== false && normalizedQuery) {
+    actions.push({
+      kind: "request-catalog",
+      label: "Solicitar catálogo",
+      message: `Quiero catálogo de ${normalizedQuery}`,
+    });
+  }
+
+  return actions.length ? actions : undefined;
+}
+
 function buildDefaultPrompts() {
   return [
     "Algo para regalar por cumpleaños",
@@ -766,6 +942,104 @@ function buildDefaultPrompts() {
   ];
 }
 
+function buildCatalogInferenceClarification(
+  inference: Extract<CatalogSearchInference, { kind: "clarification" }>,
+): ShopAssistantReply {
+  // Do not echo arbitrary customer wording into a durable automatic reply.
+  // The catalog interpretation itself remains specific and actionable.
+  const requested = "la consulta indicada";
+  const options = inference.interpretations.join(" o ");
+  const onlyCandidate = inference.candidates.length === 1 ? inference.candidates[0] : null;
+  const text = inference.crossFamily
+    ? onlyCandidate
+      ? `Creo que ${requested} se refiere a ${onlyCandidate.name} (${onlyCandidate.code}), que corresponde a ${options}. ¿Es correcto? Responde “sí” para ver precio y stock.`
+      : `Para ${requested}, las coincidencias disponibles apuntan a ${options}. ¿Cuál buscas?`
+    : `Para ${requested}, la medida indicada puede referirse a ${options}. ¿Cuál buscas?`;
+
+  return {
+    text,
+    searchClarification: inference.candidates,
+    contextProductCode: inference.crossFamily && onlyCandidate ? onlyCandidate.code : null,
+    meta: { intent: "product_clarification", usedOllama: false },
+  };
+}
+
+function catalogInferenceLead(inference: CatalogSearchInference | null) {
+  return inference?.kind === "resolved"
+    ? `Entendí que te refieres a ${inference.interpretation}. `
+    : "";
+}
+
+function rejectsProductContext(message: string) {
+  return /^(?:no\b|nope\b|negativo\b|ningun[oa]?\b|no es\b|otro\b|otra\b)/.test(
+    normalizeAssistantText(message),
+  );
+}
+
+// A card is a useful reference only while the customer is clearly talking
+// about that same item. Keeping it for every later turn turns a prior product
+// into an answer to unrelated questions such as delivery, district or contact.
+const PRODUCT_CONTEXT_FOLLOW_UP_TERMS = new Set([
+  "mayor",
+  "mayorista",
+  "precio",
+  "precios",
+  "stock",
+  "disponible",
+  "disponibilidad",
+  "garantia",
+  "garantias",
+  "similar",
+  "parecido",
+  "parecida",
+  "alternativa",
+  "alternativas",
+  "barato",
+  "barata",
+  "economico",
+  "economica",
+]);
+
+function isProductContextFollowUp(message: string) {
+  const normalized = normalizeAssistantText(message);
+  if (!normalized || rejectsProductContext(message) || extractProductCode(message)) return false;
+
+  // Operational questions are never product-detail follow-ups. They can be
+  // answered by the delivery, order or contact paths without showing a card
+  // again.
+  const isOperationalQuestion = /\b(?:envio|envios|delivery|entrega|despacho|provincia|agencia|distrito|whatsapp|wsp|contacto|asesor|pedido|pago)\b/.test(normalized);
+  if (isOperationalQuestion) {
+    return false;
+  }
+
+  if (extractQuantity(message) !== null) return true;
+  if (/^(?:si|claro|dale|ok|okay|de acuerdo)$/.test(normalized)) return true;
+
+  const isExplicitFollowUp = /\b(?:por mayor|mayorista|precio|cuanto cuesta|stock|disponib\w*|garantia\w*|similar\w*|parecid\w*|alternativ\w*|barat\w*|econom\w*)/.test(normalized);
+  if (!isExplicitFollowUp) return false;
+
+  // "¿Tienes algo parecido?" keeps the card context, while "¿Tienes algo
+  // parecido a unos audífonos?" starts a new search.
+  return productQueryTerms(removeBudgetText(message))
+    .every((term) => PRODUCT_CONTEXT_FOLLOW_UP_TERMS.has(term));
+}
+
+function lastAssistantMessage(messages: Array<{ role: "assistant" | "user"; text: string }> | undefined) {
+  for (const message of [...(messages ?? [])].reverse()) {
+    if (message.role === "assistant" && message.text.trim()) return normalizeAssistantText(message.text);
+  }
+  return "";
+}
+
+function isAwaitingDeliveryLocation(messages: Array<{ role: "assistant" | "user"; text: string }> | undefined) {
+  const lastReply = lastAssistantMessage(messages);
+  return /\b(?:indica|indicame|dime)\b.*\b(?:distrito|ciudad)\b/.test(lastReply);
+}
+
+function isLimaLocationReply(message: string) {
+  return /\b(?:lima|soy de lima|vivo en lima)\b/.test(normalizeAssistantText(message));
+}
+
 function shouldUseConversationContext(message: string, recentConversation: string) {
   if (!recentConversation.trim()) {
     return false;
@@ -773,7 +1047,7 @@ function shouldUseConversationContext(message: string, recentConversation: strin
 
   const text = normalizeAssistantText(message);
   const followUpSignals =
-    /\b(mas|más|otro|otra|similar|parecid|ese|esa|esos|esas|mismo|igual|tambien|también|alternativ|por mayor|mayorista|el de|la de|los de|las de|de ese|de esa|de los|de las)\b/.test(
+    /\b(mas|otro|otra|otros|otras|similar|parecid|ese|esa|esos|esas|mismo|igual|tambien|alternativ|por mayor|mayorista|el de|la de|los de|las de|de ese|de esa|de los|de las)\b/.test(
       text,
     ) || text.length <= 18;
 
@@ -789,9 +1063,55 @@ function shouldUseConversationContext(message: string, recentConversation: strin
     extractQuantity(message) !== null ||
     isAdultIntent(message) ||
     detectGiftIntent(message).isGiftIntent ||
-    /(oferta|ofertas|categoria|categorias|rubro|stock|whatsapp|pedido|cotizacion|cotizar)/.test(text);
+    /(oferta|ofertas|categoria|categorias|rubro|stock|messenger|pedido|cotizacion|cotizar)/.test(text);
 
   return !hasDirectNewIntent;
+}
+
+/**
+ * A follow-up such as "¿tienes otras opciones?" has no product identity of
+ * its own. Take the last meaningful customer search, never the assistant's
+ * captions or wording: those often contain several model names and would
+ * turn the next catalogue lookup into an impossible AND query.
+ */
+function latestCustomerProductQuery(messages: Array<{ role: "assistant" | "user"; text: string }> | undefined) {
+  for (const message of [...(messages ?? [])].reverse()) {
+    if (message.role !== "user") continue;
+    const query = extractSearchTerms(message.text);
+    if (query) return query;
+  }
+  return "";
+}
+
+function productCodeKey(value: string) {
+  return normalizeAssistantText(value).replace(/[^a-z0-9]/g, "");
+}
+
+function assistantHistoryMentionsProductCode(
+  messages: Array<{ role: "assistant" | "user"; text: string }> | undefined,
+  code: string,
+) {
+  const normalizedCode = normalizeAssistantText(code);
+  if (!normalizedCode) return false;
+  const escaped = normalizedCode.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`(?:^|\\s)${escaped}(?:$|\\s)`);
+  return (messages ?? []).some((message) =>
+    message.role === "assistant" && pattern.test(normalizeAssistantText(message.text)),
+  );
+}
+
+function wasProductAlreadyShown(
+  product: AssistantProductRecord,
+  shownProductCodes: string[] | undefined,
+  recentMessages: Array<{ role: "assistant" | "user"; text: string }> | undefined,
+) {
+  const code = productCodeKey(product.code);
+  if (!code) return false;
+  if ((shownProductCodes ?? []).some((shown) => productCodeKey(shown) === code)) return true;
+  // Compatibility during the bridge rollout: older visual replies kept the
+  // product code in the photo caption, so use that trusted outbound history
+  // until the bridge starts supplying explicit shownProductCodes.
+  return assistantHistoryMentionsProductCode(recentMessages, product.code);
 }
 
 function detectGiftOccasionLabel(value: string) {
@@ -888,28 +1208,20 @@ function buildGiftSearchQueries(
 function formatProductAnswer(product: AssistantProductRecord, currencySymbol: string) {
   const unitPrice = Number(product.unitPrice);
   const wholesalePrice = product.wholesalePrice !== null ? Number(product.wholesalePrice) : null;
-  const description =
-    product.description &&
-    normalizeAssistantText(product.description) !== normalizeAssistantText(product.name)
-      ? `Descripción: ${product.description}. `
-      : "";
-  const technicalSpecs =
-    product.technicalSpecs &&
-    normalizeAssistantText(product.technicalSpecs) !== normalizeAssistantText(product.name)
-      ? `Especificaciones técnicas: ${product.technicalSpecs}. `
-      : "";
   const pricingLines = [
     `Precio unitario: ${formatCurrency(unitPrice, currencySymbol)}`,
     wholesalePrice
       ? `Mayorista desde ${product.wholesaleMinQty}: ${formatCurrency(wholesalePrice, currencySymbol)}`
-      : "Mayorista: mantiene el precio unitario",
-  ];
+      : null,
+    `Stock: ${getAvailabilityLabel(product.stockUnits)}`,
+  ].filter(Boolean);
 
-  return `${product.name} (${product.code}). ${description}${technicalSpecs}${pricingLines.join(". ")}. Stock sincronizado: ${product.stockUnits} unidades (${getAvailabilityLabel(product.stockUnits)}).`;
+  return `${product.name} (${product.code}). ${pricingLines.join(". ")}.`;
 }
 
 function createRealRepository(): ShopAssistantRepository {
   return {
+    inferProductReference: inferShownProductReference,
     async getBaseData() {
       const [settings, categories] = await prisma.$transaction([
         prisma.storeSettings.findUnique({ where: { id: 1 } }),
@@ -923,8 +1235,11 @@ function createRealRepository(): ShopAssistantRepository {
         settings: {
           businessName: settings?.businessName ?? "Importaciones Super",
           currencySymbol: settings?.currencySymbol ?? "S/",
-          supportHours: settings?.supportHours ?? "Lun a sáb 8:00 am - 7:00 pm",
-          whatsappNumber: settings?.whatsappNumber ?? "51999999999",
+          supportHours: settings?.supportHours ?? DEFAULT_STORE_HOURS,
+          messengerUrl: settings?.messengerUrl ?? PUBLIC_MESSENGER_URL,
+          botProductCardLimit: settings?.botProductCardLimit ?? MAX_PRODUCTS,
+          botMoreOptionsEnabled: settings?.botMoreOptionsEnabled ?? true,
+          botCatalogActionEnabled: settings?.botCatalogActionEnabled ?? true,
         },
         categories,
       };
@@ -960,11 +1275,53 @@ function createRealRepository(): ShopAssistantRepository {
       });
     },
 
+    async findBoomboxVariants() {
+      // Include hidden and exhausted variants to distinguish a stockout from an unknown model.
+      return prisma.product.findMany({
+        where: { name: { contains: "boom", mode: "insensitive" }, OR: [
+          { brand: { equals: "JBL", mode: "insensitive" } }, { name: { contains: "JBL", mode: "insensitive" } },
+        ] },
+        select: ASSISTANT_PRODUCT_SELECT,
+        orderBy: { code: "asc" },
+      });
+    },
+
+    async inferProductSearch(query) {
+      return inferCatalogSearchIntentFromDatabase(query);
+    },
+
+    async inspectProductAvailability(query, message) {
+      const evidence = assessProductAvailability(query, await loadCatalogIdentities(), message);
+      if (!evidence) return null;
+      // Refresh sale eligibility after the identity scan; do not quote a
+      // cached price or a row that just became unavailable.
+      const alternatives = evidence.alternativeIds.length ? await prisma.product.findMany({
+        where: { id: { in: evidence.alternativeIds }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
+        select: ASSISTANT_PRODUCT_SELECT,
+      }) : [];
+      return { ...evidence, alternatives };
+    },
+
     async searchVisibleProducts(query) {
-      const { ids, query: resolvedQuery } = await searchCatalogIdentity(query, MAX_SEARCH_CANDIDATES);
+      // A broad name must see every matching type before the three-card
+      // preview is chosen. An early 80-row cutoff can hide an entire use.
+      const searchLimit = productQueryTerms(query).length <= 2 ? Number.POSITIVE_INFINITY : MAX_SEARCH_CANDIDATES;
+      const { ids, query: resolvedQuery } = await searchCatalogIdentity(query, searchLimit);
       if (!ids.length) return [];
       const products = await prisma.product.findMany({
         where: { id: { in: ids }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
+        select: ASSISTANT_PRODUCT_SELECT,
+      });
+      return products.filter(product => matchesProductQuery(product, resolvedQuery))
+        .sort((left, right) => scoreAssistantProduct(right, resolvedQuery) - scoreAssistantProduct(left, resolvedQuery)
+          || left.code.localeCompare(right.code, "es", { numeric: true }));
+    },
+
+    async searchUnavailableProducts(query) {
+      const { unavailableIds, query: resolvedQuery } = await searchCatalogIdentity(query, MAX_SEARCH_CANDIDATES);
+      if (!unavailableIds.length) return [];
+      const products = await prisma.product.findMany({
+        where: { id: { in: unavailableIds } },
         select: ASSISTANT_PRODUCT_SELECT,
       });
       return products.filter(product => matchesProductQuery(product, resolvedQuery))
@@ -994,7 +1351,10 @@ function createRealRepository(): ShopAssistantRepository {
           AND: [buildRealProductPhotoWhere()],
         },
         orderBy: [{ isFeatured: "desc" }, { updatedAt: "desc" }],
-        take: MAX_PRODUCTS,
+        // Continuations can exclude the current visual page, so retain a
+        // bounded candidate set instead of losing every item after the first
+        // four before the assistant can choose the next cards.
+        take: MAX_SEARCH_CANDIDATES,
         select: ASSISTANT_PRODUCT_SELECT,
       });
     },
@@ -1023,26 +1383,142 @@ function createRealRepository(): ShopAssistantRepository {
 export function createShopAssistantService(repository: ShopAssistantRepository) {
   return async function answer(input: {
     message: string;
+    browsingCatalog?: boolean;
     productContextCode?: string | null;
     contextCategorySlug?: string | null;
     recentMessages?: Array<{ role: "assistant" | "user"; text: string }>;
+    /** Product cards the trusted channel already delivered visually. */
+    shownProductCodes?: string[];
+    /** Web storefronts can show a wider, scrollable product collection. */
+    maxProductCards?: number;
   }): Promise<ShopAssistantReply> {
+    const generation = requestedBoomboxGeneration(input.message, input.recentMessages);
+    if (generation && repository.findBoomboxVariants) {
+      const [candidates, { settings }] = await Promise.all([repository.findBoomboxVariants(), repository.getBaseData()]);
+      const variants = candidates.filter(product => isJblBoomboxVariant(product, generation));
+      const available = variants.filter(isSaleableProduct);
+      const model = `JBL Boombox ${generation}`;
+      if (!available.length) {
+        const exhausted = variants.length > 0 && variants.every(product => product.stockUnits <= 0);
+        return {
+          text: exhausted ? `El ${model} está agotado por el momento.` : `Por ahora no tengo el ${model} disponible en el catálogo.`,
+          meta: { intent: "product-unavailable", usedOllama: false },
+        };
+      }
+      const products = available.slice(0, productCardLimit(settings)).map(product => mapAssistantProduct(product, settings.currencySymbol));
+      const price = products[0].unitPrice;
+      const samePrice = available.every(product => Number(product.unitPrice) === products[0].unitPriceValue);
+      const options = available.slice(0, 8).map(product => {
+        const suffix = product.name.split(/\bboom[ -]?box\s*\d+\b/i)[1]?.trim();
+        const colorInCode = /-(blanco|negro|azul|rojo|purpura|camuflado)$/i.exec(product.code)?.[1];
+        const variant = suffix || colorInCode || product.code;
+        return samePrice ? variant : `${variant} — ${formatCurrency(Number(product.unitPrice), settings.currencySymbol)}`;
+      });
+      return {
+        text: `Sí, tenemos el ${model} en stock${samePrice ? ` a ${price} por unidad` : ""}. Opciones disponibles: ${options.join(", ")}.`,
+        products,
+        contextProductCode: available.length === 1 ? available[0].code : null,
+        meta: { intent: "exact-model", usedOllama: false },
+      };
+    }
+    let shownContextProducts: AssistantProductRecord[] | null = null;
+    let resolvedShownCode: string | null = null;
+    const pendingType = hasPendingProductTypeClarification(input.recentMessages);
+    if (pendingType) input = { ...input, productContextCode: null };
+    // A remembered card is only relevant while the customer is still asking
+    // about it. A fresh product request must not inherit that card's identity.
+    if (input.productContextCode && !extractProductCode(input.message)) {
+      const remembered = await repository.findProductByCode(input.productContextCode);
+      if (!remembered || !productContextMatchesMessage(input.message, remembered)) input = { ...input, productContextCode: null };
+    }
+    // Messenger retains the exact codes of delivered product images even
+    // when the visible caption contains no name. Resolve against those codes.
+    if (!pendingType && !input.productContextCode && !extractProductCode(input.message) && input.shownProductCodes?.length) {
+      const shown = await Promise.all([...new Set(input.shownProductCodes)].slice(0, 5)
+        .map(code => repository.findProductByCode(code)));
+      const candidates = shown.filter((product): product is AssistantProductRecord => Boolean(product));
+      const reference = await resolveShownProductReference(input, candidates, repository.inferProductReference);
+      if (reference?.status === "matched" && reference.code) {
+        resolvedShownCode = reference.code;
+      } else if (reference?.status === "ambiguous") {
+        const searchClarification = candidates.map(({ code, name }) => ({ code, name }));
+        return {
+          text: `¿De cuál de estos productos deseas el precio o detalle: ${searchClarification.map(p => `${p.name} (${p.code})`).join(" o ")}?`,
+          searchClarification,
+          meta: { intent: "product_clarification", usedOllama: false },
+        };
+      } else if (!/\b(mas|otro|otra|otros|otras|similar|alternativa)\b/.test(normalizeAssistantText(input.message))) {
+        const matching = candidates.filter(product => productContextMatchesMessage(input.message, product));
+        if (matching.length === 1) {
+          if (isProductPriceQuestion(input.message) && matchesProductQuery(matching[0], extractSearchTerms(input.message))) {
+            resolvedShownCode = matching[0].code;
+          } else input = { ...input, productContextCode: matching[0].code };
+        } else if (matching.length > 1) shownContextProducts = matching;
+      }
+    }
     const trimmedMessage = input.message.trim();
     const normalized = normalizeAssistantText(trimmedMessage);
     const baseData = await repository.getBaseData();
-    const whatsappHref = buildPublicWhatsappHref();
-    const recentConversation = (input.recentMessages ?? [])
+    const requestedWebCardLimit = Number(input.maxProductCards);
+    const maxProducts = Number.isFinite(requestedWebCardLimit)
+      ? Math.max(1, Math.min(12, Math.floor(requestedWebCardLimit)))
+      : productCardLimit(baseData.settings);
+    const recentCustomerConversation = (input.recentMessages ?? [])
+      .filter((item) => item.role === "user")
       .map((item) => normalizeAssistantText(item.text))
       .filter(Boolean)
       .join(" ");
-    const useConversationContext = shouldUseConversationContext(trimmedMessage, recentConversation);
-    const assistantScope = useConversationContext
-      ? `${trimmedMessage} ${recentConversation}`.trim()
-      : trimmedMessage;
+    const recentCustomerQuery = latestCustomerProductQuery(input.recentMessages);
+    const priorConversationState = deriveConversationProductState(input.recentMessages, "");
+    const rawConversationState = deriveConversationProductState(input.recentMessages, trimmedMessage);
+    // Resolve only concrete selected lines. This lets a model reference such
+    // as "Clip 5" attach to the earlier JBL-speaker line without pulling that
+    // line's constraints into a fan added with "también".
+    const selectedLines = rawConversationState.lines.filter((line) => line.status === "selected");
+    const resolvedSelections = await Promise.all(selectedLines.map(async (line) => {
+      const product = (await repository.searchVisibleProducts(line.query)).find((candidate) =>
+        candidate.stockUnits > 0 && Number(candidate.unitPrice) > 0 && candidate.isVisible !== false && matchesProductQuery(candidate, line.query),
+      );
+      return product
+        ? {
+          lineId: line.id,
+          code: product.code,
+          name: product.name,
+          brand: product.brand,
+          category: product.category,
+          quantity: line.quantity,
+          product,
+        }
+        : null;
+    }));
+    const conversationState = reconcileConversationProductSelections(
+      rawConversationState,
+      resolvedSelections.filter((selection): selection is NonNullable<typeof selection> => Boolean(selection)),
+    );
+    const selectedQuoteLines = resolvedSelections
+      .filter((selection): selection is NonNullable<typeof selection> => Boolean(selection))
+      .map((selection) => ({
+        product: selection.product,
+        quantity: selection.quantity ?? 1,
+      }));
+    const activeProductLine = conversationState.activeLineId
+      ? conversationState.lines.find((line) => line.id === conversationState.activeLineId) ?? null
+      : null;
+    const useConversationContext =
+      conversationState.turnKind === "line-follow-up" &&
+      shouldUseConversationContext(trimmedMessage, recentCustomerQuery);
+    const hasMultipleNewProductLines = rawConversationState.lines.length > priorConversationState.lines.length + 1;
+    const clarifiedQuery = resolveProductSearchContext(trimmedMessage, input.recentMessages);
+    const assistantScope = clarifiedQuery ?? (activeProductLine && hasMultipleNewProductLines &&
+      (conversationState.turnKind === "new-search" || conversationState.turnKind === "product-selection")
+      ? activeProductLine.query
+      : useConversationContext
+        ? `${trimmedMessage} ${recentCustomerQuery}`.trim()
+        : trimmedMessage);
 
     if (!trimmedMessage) {
       return {
-        text: `Puedo ayudarte a buscar productos por código, nombre, categoría, ofertas o compra por WhatsApp en ${baseData.settings.businessName}.`,
+        text: `Puedo ayudarte a buscar productos por nombre, categoría, ofertas o compras en ${baseData.settings.businessName}.`,
         quickActions: buildQuickActions([
           { label: "Ver ofertas", href: "/?featured=1", accent: true },
           { label: "Buscar catálogo", href: "/?focus=search" },
@@ -1070,7 +1546,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
     const productFocus = detectProductFocus(assistantScope);
     const giftIntent = detectGiftIntent(assistantScope);
     // Promotional-source words are context only. They must never divert a
-    // customer away from the product they are asking Rocky to find.
+    // customer away from the product they are asking Super Bot to find.
     const productSearchTerms = extractSearchTerms(
       assistantScope.replace(/\b(oferta|ofertas|promo|promocion|promociones|destacado|destacados|tiktok|tik tok|video)\b/gi, " "),
     );
@@ -1079,11 +1555,19 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
     const wantsCategories = /(categoria|categorias|rubro|rubros|seccion|secciones)/.test(
       normalized,
     );
+    const deliveryRequested = /\b(envio|envios|delivery|entrega|despacho|shalom|provincia|agencia)\b/.test(normalized);
+    // A delivery or payment question only becomes a service-only answer when
+    // no catalog identity remains.  A message such as “hacen delivery del
+    // cooler Glacier” must find the product first and answer both concerns.
     const wantsSupport =
       !productFocus &&
-      /\b(whatsapp|contacto|horario|hora|pedido|comprar|compra|envio|entrega|delivery|pago|cotizacion|cotizar)\b/.test(
+      productSearchTerms.length === 0 &&
+      /\b(messenger|contacto|horario|hora|pedido|comprar|compra|envio|entrega|delivery|pago|cotizacion|cotizar)\b/.test(
         normalized,
       );
+    const deliveryAdvisorNote = deliveryRequested
+      ? " Hacemos delivery en Lima y envíos a todo el Perú. El costo de delivery a tu zona lo cotiza un asesor."
+      : "";
     const wantsGift = !productFocus && giftIntent.isGiftIntent;
     const wantsSimilar = /(similar|parecid|alternativ|relacionad)/.test(normalized);
     const wantsCheaper = /(barat|econom|menor precio|menos precio|mas barato|más barato)/.test(
@@ -1095,21 +1579,109 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
     const wantsContinuation = /(mas|más|otra|otro|otras|otros|ver mas|ver más|muestrame mas|muestrame más)/.test(
       normalized,
     );
-    const code = extractProductCode(trimmedMessage) ?? input.productContextCode ?? null;
+    // A reference resolved from delivered cards can include a name or a typo.
+    // Only the older, unverified conversation context needs the follow-up filter.
+    const code = extractProductCode(trimmedMessage) ?? resolvedShownCode ??
+      (isProductContextFollowUp(trimmedMessage) ? input.productContextCode : null) ??
+      null;
     const budget = extractBudget(trimmedMessage);
-    const quantity = extractQuantity(trimmedMessage);
+    // Quantity belongs to the focused purchase line. A prior "tres Clip 5"
+    // must not price a new fan line as three units simply because both were
+    // written in the same message.
+    const quantity = activeProductLine?.quantity ?? extractQuantity(trimmedMessage);
+    const wantsNextOptions =
+      useConversationContext &&
+      wantsContinuation &&
+      !wantsSimilar &&
+      !wantsCheaper &&
+      budget === null &&
+      quantity === null;
     const allowSensitiveProducts = isAdultIntent(assistantScope);
-    const contextProduct = code ? await repository.findProductByCode(code) : null;
 
-    if (matchedCategory && !wantsSupport && !code && matchesProductQuery({ name: matchedCategory.name }, searchTerms)) {
-      const products = (await repository.searchVisibleProducts(searchTerms)).filter(product => product.stockUnits > 0 && Number(product.unitPrice) > 0 && product.isVisible !== false && matchesProductQuery(product, searchTerms)).slice(0, MAX_PRODUCTS);
+    // Delivery is a short, bounded conversational flow. The location answer
+    // must not be treated as a new product query nor resurrect the last card.
+    if (isAwaitingDeliveryLocation(input.recentMessages)) {
       return {
+        text: isLimaLocationReply(trimmedMessage)
+          ? "Perfecto. Indícame el distrito de Lima para que un asesor confirme la cobertura y el costo de delivery."
+          : "Gracias. Un asesor confirmará la cobertura y el costo de delivery para tu zona antes del pago.",
+        quickActions: buildQuickActions([
+          { label: "Hablar con un asesor", href: baseData.settings.messengerUrl, accent: true },
+        ]),
+        meta: { intent: "shipping", usedOllama: false },
+      };
+    }
+
+    if (
+      deliveryRequested &&
+      !productSearchTerms &&
+      !/\b(?:pedido|pedidos|comprar|compra|cotizacion|cotizar)\b/.test(normalized)
+    ) {
+      return {
+        text: "Hacemos delivery en Lima y envíos a todo el Perú. Indícame el distrito o ciudad para que un asesor confirme la cobertura y el costo antes del pago.",
+        quickActions: buildQuickActions([
+          { label: "Hablar con un asesor", href: baseData.settings.messengerUrl, accent: true },
+        ]),
+        meta: { intent: "shipping", usedOllama: false },
+      };
+    }
+    const contextProduct = code ? await repository.findProductByCode(code) : null;
+    const productSearchInference =
+      !code && !budget && !quantity && searchTerms && repository.inferProductSearch
+        ? await repository.inferProductSearch(searchTerms)
+        : null;
+
+    if (productSearchInference?.kind === "clarification") {
+      return buildCatalogInferenceClarification(productSearchInference);
+    }
+
+    const resolvedSearchTerms = productSearchInference?.kind === "resolved"
+      ? productSearchInference.query
+      : searchTerms;
+    const inferenceLead = catalogInferenceLead(productSearchInference);
+
+    const unavailableReply = async (): Promise<ShopAssistantReply> => {
+      if (!repository.inspectProductAvailability || !resolvedSearchTerms || wantsNextOptions) return { text: "" };
+      const evidence = await repository.inspectProductAvailability(resolvedSearchTerms, trimmedMessage);
+      if (!evidence) return { text: "" };
+      const alternatives = filterSensitiveProducts(evidence.alternatives.filter(isSaleableProduct), allowSensitiveProducts).slice(0, MAX_PRODUCTS);
+      const availability = evidence.kind === "out-of-stock"
+        ? `Por ahora no tenemos ${evidence.label} en stock.`
+        : `Por ahora no tenemos ${evidence.label} disponibles en nuestro catálogo.`;
+      const alternativeNames = alternatives.map(product => {
+        const name = product.name.includes(product.code) ? product.name : `${product.name} (${product.code})`;
+        return `${name} a ${formatCurrency(Number(product.unitPrice), baseData.settings.currencySymbol)}`;
+      });
+      const alternativeText = alternatives.length
+        ? ` Como alternativa para el mismo uso, tenemos ${alternativeNames.join("; ")}. ${alternatives.length === 1 ? "¿Te interesa esta alternativa?" : "¿Te interesa alguna de estas alternativas?"}`
+        : " Puedes consultar por otro producto.";
+      return {
+        text: availability + alternativeText,
+        products: alternatives.length ? alternatives.map(product => mapAssistantProduct(product, baseData.settings.currencySymbol)) : undefined,
+        contextProductCode: null,
+        meta: { intent: "product-unavailable", usedOllama: false },
+      };
+    };
+
+    if (matchedCategory && !wantsSupport && !code && matchesProductQuery({ name: matchedCategory.name }, resolvedSearchTerms)) {
+      const matchedProducts = narrowProductsToKnownUse(resolvedSearchTerms, (shownContextProducts ?? await repository.searchVisibleProducts(resolvedSearchTerms)).filter(product => product.stockUnits > 0 && Number(product.unitPrice) > 0 && product.isVisible !== false && matchesProductQuery(product, resolvedSearchTerms)));
+      const clarification = buildProductTypeClarification(resolvedSearchTerms, matchedProducts, input.browsingCatalog);
+      if (clarification) return clarification;
+      const products = matchedProducts.slice(0, maxProducts);
+      return {
+        ...(input.browsingCatalog && (productQueryTerms(resolvedSearchTerms).length <= 2 || matchedProducts.length < MAX_SEARCH_CANDIDATES)
+          ? { catalogMatchCount: matchedProducts.length } : {}),
         text: products.length
-          ? `En ${matchedCategory.name} encontré estas opciones para empezar rápido.`
-          : `La categoría ${matchedCategory.name} existe, pero ahora no tiene productos visibles.`,
+          ? `${inferenceLead}En ${matchedCategory.name} encontré estas opciones para empezar rápido.`
+          : `${inferenceLead}La categoría ${matchedCategory.name} existe, pero ahora no tiene productos visibles.`,
         contextCategorySlug: matchedCategory.slug,
         products: products.map((product) =>
           mapAssistantProduct(product, baseData.settings.currencySymbol),
+        ),
+        channelActions: buildRecommendationChannelActions(
+          baseData.settings,
+          resolvedSearchTerms,
+          matchedProducts.length > products.length,
         ),
         quickActions: buildQuickActions([
           {
@@ -1120,22 +1692,35 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
           { label: "Ver ofertas", href: "/?featured=1" },
         ]),
         suggestedPrompts: [
-          `Busca ${matchedCategory.name} por código`,
+          `Busca ${matchedCategory.name} por nombre`,
           "¿Qué ofertas hay?",
           "¿Cómo envío mi pedido?",
         ],
       };
     }
 
-    if (contextCategory && wantsContinuation && !wantsSupport) {
-      const products = await repository.getCategoryProducts(contextCategory.id);
+    if (contextCategory && wantsContinuation && !wantsSupport && !resolvedSearchTerms) {
+      const categoryProducts = await repository.getCategoryProducts(contextCategory.id);
+      const products = wantsNextOptions
+        ? categoryProducts.filter((product) => !wasProductAlreadyShown(
+          product,
+          input.shownProductCodes,
+          input.recentMessages,
+        ))
+        : categoryProducts;
+      const visibleProducts = products.slice(0, maxProducts);
       return {
-        text: products.length
+        text: visibleProducts.length
           ? `Sigo en ${contextCategory.name}. Estas son más opciones dentro de esa línea.`
           : `Ahora mismo no veo más productos visibles en ${contextCategory.name}.`,
         contextCategorySlug: contextCategory.slug,
-        products: products.map((product) =>
+        products: visibleProducts.map((product) =>
           mapAssistantProduct(product, baseData.settings.currencySymbol),
+        ),
+        channelActions: buildRecommendationChannelActions(
+          baseData.settings,
+          contextCategory.name,
+          products.length > visibleProducts.length,
         ),
         quickActions: buildQuickActions([
           {
@@ -1146,7 +1731,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
           { label: "Ver ofertas", href: "/?featured=1" },
         ]),
         suggestedPrompts: [
-          "Busca por código",
+          "Buscar por nombre",
           "¿Cómo cotizo mi pedido?",
           "Muéstrame ofertas",
         ],
@@ -1166,26 +1751,47 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
         })),
         suggestedPrompts: [
           "Muéstrame ofertas",
-          "Busca por código",
-          "¿Cómo compro por WhatsApp?",
+          "Buscar por nombre",
+          "¿Cómo hago mi pedido?",
         ],
       };
+    }
+
+    const wantsOrderSummary = /\b(?:hacer(?:\s+el)?\s+pedido|hacer(?:\s+una)?\s+cotizacion|cotizar|cotizacion|resumen(?:\s+del)?\s+pedido|quiero\s+pedir)\b/.test(normalized);
+    if (wantsOrderSummary && selectedQuoteLines.length > 1) {
+      const unavailable = selectedQuoteLines.find(({ product }) =>
+        product.isVisible === false || product.stockUnits <= 0 || Number(product.unitPrice) <= 0,
+      );
+      if (unavailable) return unavailableProductReply(unavailable.product, baseData.settings.messengerUrl);
+
+      const mergedLines = Array.from(selectedQuoteLines.reduce((byCode, line) => {
+        const existing = byCode.get(line.product.code);
+        if (existing) existing.quantity += line.quantity;
+        else byCode.set(line.product.code, { ...line });
+        return byCode;
+      }, new Map<string, { product: AssistantProductRecord; quantity: number }>()).values());
+
+      return multiProductQuoteReply(
+        mergedLines,
+        baseData.settings.currencySymbol,
+        baseData.settings.messengerUrl,
+      );
     }
 
     if (wantsSupport) {
       return {
         text:
-          `Puedes armar el carrito, revisar si ya aplica el precio mayorista y luego pulsar “Registrar cotización ERP” o “Enviar pedido” por WhatsApp. ` +
-          `Horario configurado: ${baseData.settings.supportHours}. ` +
-          "Si necesitas confirmar entrega o pago, conviene cerrar el pedido por WhatsApp.",
+          `Puedes armar el carrito, revisar si ya aplica el precio mayorista y luego registrar tu cotización o enviar pedido desde la tienda. ` +
+          `Horario de atención: ${baseData.settings.supportHours.replace(/\.$/, "")}. ` +
+          "Si necesitas confirmar entrega o pago, un asesor puede continuar por Messenger.",
         quickActions: buildQuickActions([
           { label: "Ir al catálogo", href: "/?focus=search", accent: true },
           { label: "Cotizar pedido", href: "/?drawer=cart" },
-          { label: "WhatsApp", href: whatsappHref },
+          { label: "Messenger", href: baseData.settings.messengerUrl },
           { label: "Ver ofertas", href: "/?featured=1" },
         ]),
         suggestedPrompts: [
-          "Busca un producto por código",
+          "Busca un producto por nombre",
           "Muéstrame productos destacados",
           "¿Qué categorías tienes?",
         ],
@@ -1205,7 +1811,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
           quickActions: buildQuickActions([
             { label: "Buscar ideas", href: "/?focus=search", accent: true },
             { label: "Ver ofertas", href: "/?featured=1" },
-            { label: "WhatsApp", href: whatsappHref },
+            { label: "Messenger", href: baseData.settings.messengerUrl },
           ]),
           suggestedPrompts: [
             "Regalo para ella con presupuesto",
@@ -1217,7 +1823,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
 
       const giftQueries = buildGiftSearchQueries(
         trimmedMessage,
-        useConversationContext ? recentConversation : "",
+        useConversationContext ? recentCustomerConversation : "",
         giftIntent,
       );
       const giftProducts = await gatherProductsFromQueries(
@@ -1248,7 +1854,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
             { label: "Parlantes", href: "/?q=parlante", accent: true },
             { label: "Audífonos", href: "/?q=audifonos" },
             { label: "Relojes", href: "/?q=reloj" },
-            { label: "WhatsApp", href: whatsappHref },
+            { label: "Messenger", href: baseData.settings.messengerUrl },
           ]),
           suggestedPrompts: [
             "parlantes para papá",
@@ -1266,7 +1872,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
           quickActions: buildQuickActions([
             { label: "Buscar ideas", href: "/?focus=search", accent: true },
             { label: "Ver ofertas", href: "/?featured=1" },
-            { label: "WhatsApp", href: whatsappHref },
+            { label: "Messenger", href: baseData.settings.messengerUrl },
           ]),
           suggestedPrompts: [
             "Algo para regalar por cumpleaños",
@@ -1279,8 +1885,8 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
         ? sortProductsForBudget(rankedGiftProducts, giftQueries.join(" "), budget)
         : quantity
           ? sortProductsForQuantity(rankedGiftProducts, quantity, giftQueries.join(" "))
-          : rankedGiftProducts.slice(0, MAX_PRODUCTS);
-      const visibleGiftProducts = sortedGiftProducts.slice(0, MAX_PRODUCTS);
+          : rankedGiftProducts.slice(0, maxProducts);
+      const visibleGiftProducts = sortedGiftProducts.slice(0, maxProducts);
       const opening = buildGiftReply(giftIntent, visibleGiftProducts);
       const occasionLabel = detectGiftOccasionLabel(assistantScope);
 
@@ -1291,10 +1897,15 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
         products: visibleGiftProducts.map((product) =>
           mapAssistantProduct(product, baseData.settings.currencySymbol),
         ),
+        channelActions: buildRecommendationChannelActions(
+          baseData.settings,
+          giftQueries[0] ?? trimmedMessage,
+          sortedGiftProducts.length > visibleGiftProducts.length,
+        ),
         quickActions: buildQuickActions([
           { label: "Buscar más ideas", href: "/?focus=search", accent: true },
           { label: "Ver ofertas", href: "/?featured=1" },
-          { label: "WhatsApp", href: whatsappHref },
+          { label: "Messenger", href: baseData.settings.messengerUrl },
         ]),
         suggestedPrompts: [
           budget
@@ -1307,18 +1918,22 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
     }
 
     if (contextProduct && quantity && !wantsSupport) {
-      if (contextProduct.isVisible === false || contextProduct.stockUnits <= 0) {
+      if (!isSaleableProduct(contextProduct)) {
         return {
           text: `${contextProduct.name} existe, pero no está disponible ahora. Te busco una alternativa visible.`,
           contextProductCode: contextProduct.code,
           quickActions: buildQuickActions([
             { label: "Buscar similares", href: `/?q=${encodeURIComponent(contextProduct.category ?? contextProduct.name)}`, accent: true },
-            { label: "WhatsApp", href: whatsappHref },
+            { label: "Messenger", href: baseData.settings.messengerUrl },
           ]),
           suggestedPrompts: ["Muéstrame algo similar", "Más barato", "¿Cómo cotizo?"],
         };
       }
 
+      if (quantity > contextProduct.stockUnits) return {
+        text: "Para " + contextProduct.code + " hay " + contextProduct.stockUnits + " unidades disponibles. ¿Cuántas necesitas?",
+        contextProductCode: contextProduct.code, meta: { intent: "stock-limit" },
+      };
       const effectivePrice = getEffectivePrice(contextProduct, quantity);
       const total = effectivePrice * quantity;
       const wholesaleNote =
@@ -1387,7 +2002,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
         suggestedPrompts: [
           "¿Y por mayor cuánto cuesta?",
           "¿Cómo envío mi pedido?",
-          "Busca por código",
+          "Buscar por nombre",
         ],
       };
     }
@@ -1405,7 +2020,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
         .filter((product) => product.id !== contextProduct.id)
         .filter((product) => getProductUnitPrice(product) < getProductUnitPrice(contextProduct))
         .sort((left, right) => getProductUnitPrice(left) - getProductUnitPrice(right))
-        .slice(0, MAX_PRODUCTS);
+        .slice(0, maxProducts);
 
       return {
         text: related.length
@@ -1431,23 +2046,8 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
     }
 
     if (contextProduct) {
-      if (contextProduct.isVisible === false || contextProduct.stockUnits <= 0) {
-        return {
-          text:
-            `${contextProduct.name} (${contextProduct.code}) existe en el ERP, pero ahora no está visible en la tienda porque no tiene stock disponible.` +
-            " Si quieres, puedo ayudarte a buscar una alternativa visible o puedes confirmarlo por WhatsApp.",
-          contextProductCode: contextProduct.code,
-          quickActions: buildQuickActions([
-            { label: "Buscar alternativas", href: `/?q=${encodeURIComponent(contextProduct.code)}`, accent: true },
-            { label: "WhatsApp", href: whatsappHref },
-            { label: "Ver ofertas", href: "/?featured=1" },
-          ]),
-          suggestedPrompts: [
-            "Busca algo similar",
-            "Muéstrame ofertas",
-            "¿Cómo cotizo mi pedido?",
-          ],
-        };
+      if (!isSaleableProduct(contextProduct)) {
+        return unavailableProductReply(contextProduct, baseData.settings.messengerUrl);
       }
 
       const stockWarning =
@@ -1457,7 +2057,8 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
             : " Ojo: el stock está bajo, conviene confirmar antes de cerrar el pedido."
           : "";
       return {
-        text: `${formatProductAnswer(contextProduct, baseData.settings.currencySymbol)}${stockWarning}`,
+        text: `${formatProductAnswer(contextProduct, baseData.settings.currencySymbol)}${stockWarning}${deliveryAdvisorNote}`,
+        meta: { intent: "product-detail", usedOllama: false },
         contextProductCode: contextProduct.code,
         contextCategorySlug: contextProduct.categoryId
           ? baseData.categories.find((category) => category.id === contextProduct.categoryId)?.slug ?? null
@@ -1479,31 +2080,70 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
       };
     }
 
-    if (searchTerms && !contextProduct) {
-      const products = filterSensitiveProducts(
-        await repository.searchVisibleProducts(searchTerms),
+    if ((resolvedSearchTerms || shownContextProducts?.length) && !contextProduct) {
+      const matchedProducts = filterSensitiveProducts(
+        shownContextProducts ?? await repository.searchVisibleProducts(resolvedSearchTerms),
         allowSensitiveProducts,
       );
+      if (!matchedProducts.length && repository.searchUnavailableProducts) {
+        const unavailable = filterSensitiveProducts(
+          await repository.searchUnavailableProducts(resolvedSearchTerms),
+          allowSensitiveProducts,
+        )[0];
+        if (unavailable) return unavailableProductReply(unavailable, baseData.settings.messengerUrl);
+      }
+      // The customer explicitly asked for another page. Never repeat cards
+      // whose images the channel has already delivered. `shownProductCodes`
+      // is authoritative; caption matching preserves behavior for a bridge
+      // still finishing its no-caption rollout.
+      const products = wantsNextOptions
+        ? matchedProducts.filter((product) => !wasProductAlreadyShown(
+          product,
+          input.shownProductCodes,
+          input.recentMessages,
+        ))
+        : matchedProducts;
       const focusedProducts =
         productFocus && products.length
           ? products.filter((product) => productMatchesFocus(product, productFocus))
           : products;
-      if (productFocus && !products.length) {
-        return {
-          // A miss should not create an automated sales message. The customer
-          // can continue with another query or wait for a human response.
-          text: "",
-        };
+      let productsForRanking = productFocus ? focusedProducts : products;
+      let resultQuery = resolvedSearchTerms;
+      let broadenedFocus = false;
+
+      if (
+        productFocus &&
+        !productsForRanking.length &&
+        canBroadenVagueProductFocus(resolvedSearchTerms, productFocus)
+      ) {
+        const focusQuery = productFocus.aliases[0];
+        const broadProducts = filterSensitiveProducts(
+          await repository.searchVisibleProducts(focusQuery),
+          allowSensitiveProducts,
+        )
+          .filter((product) => matchesProductQuery(product, focusQuery))
+          .filter((product) => productMatchesFocus(product, productFocus));
+
+        if (broadProducts.length) {
+          productsForRanking = broadProducts;
+          resultQuery = focusQuery;
+          broadenedFocus = true;
+        }
       }
 
-      const productsForRanking = productFocus ? focusedProducts : products;
+      if (productFocus && !productsForRanking.length) {
+        return unavailableReply();
+      }
 
+      productsForRanking = narrowProductsToKnownUse(resultQuery, productsForRanking);
+      const clarification = buildProductTypeClarification(resultQuery, productsForRanking, input.browsingCatalog);
+      if (clarification) return clarification;
       const sortedProducts = quantity
-        ? sortProductsForQuantity(productsForRanking, quantity, searchTerms, productFocus)
+        ? sortProductsForQuantity(productsForRanking, quantity, resultQuery, productFocus)
         : budget
-          ? sortProductsForBudget(productsForRanking, searchTerms, budget, productFocus)
-          : productsForRanking.slice(0, MAX_PRODUCTS);
-      const visibleProducts = sortedProducts.slice(0, MAX_PRODUCTS);
+          ? sortProductsForBudget(productsForRanking, resultQuery, budget, productFocus)
+          : productsForRanking;
+      const visibleProducts = sortedProducts.slice(0, maxProducts);
       const recommendedProducts = applySalesRecommendations(
         visibleProducts,
         { budget, quantity },
@@ -1513,9 +2153,11 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
       if (visibleProducts.length === 1) {
         const product = visibleProducts[0];
         return {
-          text: budget
-            ? `La opción más cercana a ${formatCurrency(budget, baseData.settings.currencySymbol)} es: ${formatProductAnswer(product, baseData.settings.currencySymbol)}`
-            : formatProductAnswer(product, baseData.settings.currencySymbol),
+          text: `${broadenedFocus
+            ? `${inferenceLead}Sí, tenemos ${getProductFocusLabel(productFocus!)} disponibles.`
+            : budget
+            ? `${inferenceLead}La opción más cercana a ${formatCurrency(budget, baseData.settings.currencySymbol)} es: ${formatProductAnswer(product, baseData.settings.currencySymbol)}`
+            : `${inferenceLead}${formatProductAnswer(product, baseData.settings.currencySymbol)}`}${deliveryAdvisorNote}`,
           contextProductCode: product.code,
           contextCategorySlug: product.categoryId
             ? baseData.categories.find((category) => category.id === product.categoryId)?.slug ?? null
@@ -1527,7 +2169,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
               href: `/producto/${encodeURIComponent(product.slug)}`,
               accent: true,
             },
-            { label: "Buscar más", href: `/?q=${encodeURIComponent(searchTerms)}` },
+            { label: "Buscar más", href: `/?q=${encodeURIComponent(resultQuery)}` },
           ]),
           suggestedPrompts: [
             "¿Y el precio mayorista?",
@@ -1544,23 +2186,40 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
           baseData.settings.currencySymbol,
         );
 
+        const requestedBrand = requestedBrandLabel(resultQuery, sortedProducts);
+        const shouldOfferFullCatalog = !budget && !quantity && sortedProducts.length > visibleProducts.length;
+        const visualCountText = !budget && !quantity
+          ? wantsNextOptions
+            ? `Aquí van ${visibleProducts.length} más. ¿Quieres ver el siguiente lote?`
+            : shouldOfferFullCatalog
+              ? `Tenemos ${sortedProducts.length} productos${requestedBrand ? ` ${requestedBrand}` : ""} en stock. Te comparto ${visibleProducts.length} opciones referenciales. ¿Deseas ver el catálogo completo?`
+              : `Estas son las ${visibleProducts.length} opciones disponibles.`
+          : null;
         return {
-          text: quantity
-            ? `La mejor opción para ${quantity} unidades es ${closestProduct.name} a ${closestPrice} c/u. ${closestProduct.wholesalePrice !== null && quantity >= closestProduct.wholesaleMinQty ? "Ya aplica precio mayorista." : "También te dejo alternativas."}`
+          text: `${visualCountText ?? (broadenedFocus
+            ? `${inferenceLead}Sí, tenemos ${getProductFocusLabel(productFocus!)} disponibles.`
+            : quantity
+            ? `${inferenceLead}La mejor opción para ${quantity} unidades es ${closestProduct.name} a ${closestPrice} c/u. ${closestProduct.wholesalePrice !== null && quantity >= closestProduct.wholesaleMinQty ? "Ya aplica precio mayorista." : "También te dejo alternativas."}`
             : budget
-              ? `La mejor opción es ${closestProduct.name} a ${closestPrice}: es la más cercana a ${formatCurrency(budget, baseData.settings.currencySymbol)}. También puedes considerar estas alternativas.`
-              : `La mejor opción es ${closestProduct.name}. También puedes considerar estas alternativas con stock.`,
-          contextProductCode: closestProduct.code,
+              ? `${inferenceLead}La mejor opción es ${closestProduct.name} a ${closestPrice}: es la más cercana a ${formatCurrency(budget, baseData.settings.currencySymbol)}. También puedes considerar estas alternativas.`
+              : `${inferenceLead}La mejor opción es ${closestProduct.name}. También puedes considerar estas alternativas con stock.`)}${deliveryAdvisorNote}`,
+          // Showing a shortlist is not a customer selection.
+          contextProductCode: null,
           contextCategorySlug: closestProduct.categoryId
             ? baseData.categories.find((category) => category.id === closestProduct.categoryId)?.slug ?? null
             : null,
           products: recommendedProducts.map((product) =>
             mapAssistantProduct(product, baseData.settings.currencySymbol),
           ),
+          channelActions: buildRecommendationChannelActions(
+            baseData.settings,
+            resultQuery,
+            sortedProducts.length > visibleProducts.length,
+          ),
           quickActions: buildQuickActions([
             {
               label: "Ver resultados",
-              href: `/?q=${encodeURIComponent(searchTerms)}`,
+              href: `/?q=${encodeURIComponent(resultQuery)}`,
               accent: true,
             },
             { label: "Ver ofertas", href: "/?featured=1" },
@@ -1568,16 +2227,13 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
           suggestedPrompts: [
             "Muéstrame algo más barato",
             "Quiero 12 unidades",
-            "Busca por código exacto",
+            "Busca por nombre exacto",
           ],
         };
       }
     }
 
-    return {
-      // Do not reply automatically when the catalog has no answer.
-      text: "",
-    };
+    return unavailableReply();
   };
 }
 
@@ -1586,9 +2242,12 @@ const answerWithRealRepository = createShopAssistantService(realRepository);
 
 export async function answerShopAssistant(input: {
   message: string;
+  browsingCatalog?: boolean;
   productContextCode?: string | null;
   contextCategorySlug?: string | null;
   recentMessages?: Array<{ role: "assistant" | "user"; text: string }>;
+  shownProductCodes?: string[];
+  maxProductCards?: number;
 }): Promise<ShopAssistantReply> {
   const reply = await answerWithRealRepository(input);
   if (reply.text.trim() || reply.products?.length || input.productContextCode) return reply;

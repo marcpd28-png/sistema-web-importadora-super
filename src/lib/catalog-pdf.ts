@@ -1,6 +1,7 @@
-import { findCatalogProductIds, productQueryTerms } from "./rocky-product-query";
+import { catalogPresentationGroup, findAllCatalogProductIds, normalizeProductQuery, productQueryTerms } from "./catalog-query";
+import { cachedCatalogPhoto, currentCatalogSelection } from "./catalog-pdf-cache";
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import PDFDocument from "pdfkit";
@@ -8,22 +9,31 @@ import sharp from "sharp";
 
 import { prisma } from "@/lib/prisma";
 import { buildPublicUrl } from "@/lib/site-url";
+import { getCatalogRequestScope } from "@/lib/catalog-intent";
 
 const CATALOG_DIRECTORY = path.join(process.cwd(), "public", "uploads", "catalogs");
 const MAX_REMOTE_IMAGE_BYTES = 12 * 1024 * 1024;
 const IMAGE_TIMEOUT_MS = 12_000;
 const BRAND_PRIMARY = "#2320DA";
-const LEGACY_QUERY_LIMIT = 80;
-export const CATALOG_PRODUCTS_PER_PART = 32;
-// Meta's Cloud API accepts documents up to 100 MB. Keep a 10 MiB headroom for
-// transport/proxy variation; parts are deterministically split below this cap.
-export const WHATSAPP_DOCUMENT_MAX_BYTES = 100 * 1024 * 1024;
-export const CATALOG_DOCUMENT_MAX_BYTES = 90 * 1024 * 1024;
+/** Leave headroom below Telegram's 20 MB URL-download ceiling so the same
+ * PDF part can be delivered through every supported document channel. */
+export const MAX_CATALOG_PDF_BYTES = 18 * 1024 * 1024;
+
+/** Channel adapters can request a smaller, independently complete bundle.
+ * The default remains Telegram-safe; callers can only lower this limit. */
+export type CatalogPdfBundleOptions = {
+  maxBytes?: number;
+};
 
 export type CatalogProductImage = {
   id: string;
   name: string;
   code: string;
+  category?: string | null;
+  /** Human-facing section label shown on every product page when relevant. */
+  catalogGroup?: string;
+  /** Stable order for sections; omitted for ordinary, ungrouped catalogues. */
+  catalogGroupOrder?: number;
   imageUrls: string[];
   updatedAt: Date;
   unitPrice: unknown;
@@ -31,64 +41,141 @@ export type CatalogProductImage = {
   wholesaleMinQty: number;
 };
 
-export type CatalogSnapshotProduct = CatalogProductImage & {
-  category?: string | null;
-  brand?: string | null;
-};
-
-export type CatalogPdfPart = {
-  absoluteUrl: string;
-  filename: string;
-  relativeUrl: string;
-  partNumber: number;
-  partCount: number;
-  productCount: number;
-  missingImageCount: number;
-  byteLength: number;
-};
-
-export class CatalogDocumentTooLargeError extends Error {
-  constructor() {
-    super("A single catalog product cannot be rendered below the WhatsApp document limit.");
-    this.name = "CatalogDocumentTooLargeError";
-  }
-}
-
 export type GeneratedCatalogPdf = {
   absoluteUrl: string;
   filename: string;
   generated: boolean;
   productCount: number;
   relativeUrl: string;
+  sizeBytes: number;
 };
 
-const inFlightCatalogs = new Map<string, Promise<GeneratedCatalogPdf>>();
+/** Ordered documents for a complete requested collection. The caller must
+ * deliver every entry in order; `documents` is never a best-effort subset. */
+export type GeneratedCatalogPdfBundle = {
+  documents: GeneratedCatalogPdf[];
+  productCount: number;
+};
+
+const inFlightCatalogBundles = new Map<string, Promise<GeneratedCatalogPdfBundle>>();
+
+export class CatalogPdfSizeLimitError extends Error {
+  constructor() {
+    super("El catálogo excede el tamaño máximo para enviarlo como un solo PDF.");
+    this.name = "CatalogPdfSizeLimitError";
+  }
+}
+
+/** Raised instead of making a partial catalogue when a matching product has
+ * no usable, real product photo. The caller can then link the web catalogue or
+ * involve an adviser without claiming that the PDF is complete. */
+export class CatalogPdfImageCoverageError extends Error {
+  readonly productCodes: string[];
+
+  constructor(products: Array<Pick<CatalogProductImage, "code">>) {
+    const productCodes = products.map((product) => product.code);
+    super(`No se pudo cargar una foto real para: ${productCodes.join(", ")}.`);
+    this.name = "CatalogPdfImageCoverageError";
+    this.productCodes = productCodes;
+  }
+}
+
+/** A stock/visibility change during generation must invalidate the request;
+ * emitting only the surviving rows would otherwise silently truncate it. */
+export class CatalogPdfProductCoverageError extends Error {
+  readonly productIds: string[];
+
+  constructor(productIds: string[]) {
+    super("Los productos del catálogo cambiaron mientras se preparaba el PDF.");
+    this.name = "CatalogPdfProductCoverageError";
+    this.productIds = productIds;
+  }
+}
 
 export function isProjectorCatalogRequest(content: string) {
-  const normalized = content
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
-
-  return /\bcatalogo\b/.test(normalized) && /\bproyector(?:es)?\b/.test(normalized);
+  return parseCatalogRequest(content)?.terms.some((term) => /^proyector(?:es)?$/.test(term)) ?? false;
 }
 
 export type CatalogRequest = {
   slug: string;
   title: string;
   terms: string[];
+  /** The customer asked to buy a whole product family without naming the
+   * catalogue. This is kept on the trusted request so wording can describe
+   * the automatic PDF delivery accurately. */
+  source?: "security-camera-purchase";
 };
 
-// Explicit catalogue vocabulary: a broad edit-distance match used to classify
-// ordinary product words as catalogues (and route them to a failed PDF).
-const CATALOG_WORDS = new Set(["catalogo", "catalogos", "catalog", "catalogue", "catalgo", "catalgoo", "cataglafo"]);
+const SECURITY_CAMERA_PURCHASE_WORDS = new Set([
+  "adquirir",
+  "adquiere",
+  "adquirirlas",
+  "comprar",
+  "compra",
+  "comprarlas",
+  "quiero",
+  "quisiera",
+  "deseo",
+  "necesito",
+  "busco",
+]);
+
+/**
+ * A plural purchase request for security cameras is a request to browse the
+ * category, not a request for one particular camera. Send its complete PDF
+ * even when the customer does not know to ask for a "catálogo" explicitly.
+ *
+ * This stays intentionally narrow: a singular camera, a photo/video camera,
+ * or a technical/support question keeps the normal product-search flow.
+ */
+export function parseSecurityCameraPurchaseCatalogRequest(content: string): CatalogRequest | null {
+  const words = normalizeProductQuery(content).split(/\s+/).filter(Boolean);
+  const hasPluralCamera = words.includes("camaras");
+  const hasSecurity = words.includes("seguridad");
+  const hasPurchaseIntent = words.some((word) => SECURITY_CAMERA_PURCHASE_WORDS.has(word));
+
+  if (!hasPluralCamera || !hasSecurity || !hasPurchaseIntent) return null;
+
+  return {
+    terms: ["camaras", "seguridad"],
+    slug: "camaras-seguridad",
+    title: "CATÁLOGO DE CÁMARAS DE SEGURIDAD",
+    source: "security-camera-purchase",
+  };
+}
+
+/**
+ * Treat requests for companion/AI robots as a catalogue family, even when a
+ * customer asks for a price rather than using the word “catálogo”.  “IA” is a
+ * capability, not a reliable ERP search term; retaining it in the query made
+ * a real robot such as EMO disappear from the visual product response.
+ *
+ * This deliberately requires either the AI wording or a companion robot
+ * model. A generic request for a robot vacuum keeps the normal single-product
+ * search flow.
+ */
+export function parseAiRobotCatalogRequest(content: string): CatalogRequest | null {
+  const words = normalizeProductQuery(content).split(/\s+/).filter(Boolean);
+  const mentionsRobot = words.some((word) => /^(?:robot|robots)$/.test(word));
+  const mentionsCompanionModel = words.some((word) => /^(?:emo|eilike?|loona|aibi)$/.test(word));
+  const mentionsAi = /\binteligencia artificial\b/.test(words.join(" ")) || words.some((word) => /^(?:ia|ai|inteligente|inteligentes|companion|companero|companera)$/.test(word));
+
+  if (!(mentionsCompanionModel || (mentionsRobot && mentionsAi))) return null;
+
+  return {
+    terms: ["robot", "inteligente"],
+    slug: "robots-ia",
+    title: "CATÁLOGO DE ROBOTS CON IA",
+  };
+}
+
 function catalogScope(content: string): string | null {
-  const words = content.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(/\s+/);
-  const index = words.findIndex(word => CATALOG_WORDS.has(word));
-  if (index < 0) return null;
-  return words.slice(index + 1).filter(word => !["escoger", "escogerm", "elegir", "todo", "todos", "completa"].includes(word)).join(" ");
+  const scope = getCatalogRequestScope(content);
+  if (scope === null) return null;
+  return scope
+    .split(/\s+/)
+    .filter((word) => !["escoger", "escogerm", "elegir", "todo", "todos", "completa"].includes(word))
+    .join(" ");
 }
 export function isGeneralCatalogRequest(content: string) {
   const scope = catalogScope(content);
@@ -97,9 +184,63 @@ export function isGeneralCatalogRequest(content: string) {
 export function parseCatalogRequest(content: string): CatalogRequest | null {
   const scope = catalogScope(content);
   if (scope === null) return null;
+  const robots = parseAiRobotCatalogRequest(scope);
+  if (robots) return robots;
   const terms = productQueryTerms(scope);
   if (!terms.length) return null;
   return { terms, slug: terms.join("-").slice(0, 80), title: "CATÁLOGO DE " + terms.join(" ").toUpperCase() };
+}
+
+type ProductWithCatalogImageFields = {
+  id: string;
+  name: string;
+  code: string;
+  category: string | null;
+  imageUrl: string | null;
+  localImageUrl: string | null;
+  media: Array<{ url: string }>;
+  sourceImageUrl: string | null;
+  updatedAt: Date;
+  unitPrice: unknown;
+  wholesalePrice: unknown;
+  wholesaleMinQty: number;
+};
+
+/**
+ * ERP uses a real, decodable JPEG for records without a photo. It must never
+ * count as a product photo just because image processing can open the file.
+ * Match the stable placeholder filenames, rather than a broad host rule, so
+ * a legitimate supplier photo can still be used as a fallback.
+ */
+export function isCatalogImagePlaceholder(imageUrl: string) {
+  try {
+    const parsed = new URL(imageUrl, "https://tiendavirtualsuper.com");
+    const filename = decodeURIComponent(parsed.pathname.split("/").pop() ?? "").toLowerCase();
+    return /(?:^|[-_.])(?:imagen[-_ ]?no[-_ ]?disponible|sin[-_ ]?imagen|image[-_ ]?not[-_ ]?available|no[-_ ]?image|noimage|placeholder)(?:[-_.]|$)/.test(filename);
+  } catch {
+    // An invalid URL is left to the strict image loader, which will reject it
+    // rather than risk silently treating it as a usable product photo.
+    return false;
+  }
+}
+
+export function catalogProductImageUrls(product: Pick<ProductWithCatalogImageFields, "localImageUrl" | "media" | "sourceImageUrl" | "imageUrl">) {
+  return Array.from(
+    new Set(
+      [
+        product.localImageUrl,
+        ...product.media.map((media) => media.url),
+        product.sourceImageUrl,
+        product.imageUrl,
+      ].filter((value): value is string => typeof value === "string" && Boolean(value.trim()) && !isCatalogImagePlaceholder(value.trim())),
+    ),
+  );
+}
+
+function toCatalogProductImage(product: ProductWithCatalogImageFields): CatalogProductImage {
+  const imageUrls = catalogProductImageUrls(product);
+
+  return { ...product, imageUrls };
 }
 
 async function findProjectorImages(): Promise<CatalogProductImage[]> {
@@ -118,6 +259,7 @@ async function findProjectorImages(): Promise<CatalogProductImage[]> {
       id: true,
       name: true,
       code: true,
+      category: true,
       imageUrl: true,
       localImageUrl: true,
       media: {
@@ -130,55 +272,71 @@ async function findProjectorImages(): Promise<CatalogProductImage[]> {
     },
   });
 
-  return products.flatMap((product) => {
-    const imageUrls = Array.from(
-      new Set(
-        [
-          product.localImageUrl,
-          ...product.media.map((media) => media.url),
-          product.sourceImageUrl,
-          product.imageUrl,
-        ].filter((value): value is string => Boolean(value?.trim())),
-      ),
-    );
-
-    return imageUrls.length ? [{ ...product, imageUrls }] : [];
-  });
+  // A visual catalogue must never include a known no-image placeholder. Rows
+  // with no remaining real-photo candidate are intentionally left out; the
+  // strict preflight still prevents broken candidate URLs from producing an
+  // incomplete or blank page.
+  return products.map(toCatalogProductImage).filter((product) => product.imageUrls.length > 0);
 }
 
 async function findCatalogImages(terms: string[]): Promise<CatalogProductImage[]> {
-  const ids = await findCatalogProductIds(terms.join(" "), LEGACY_QUERY_LIMIT);
+  // Chat result lists have a display limit. A PDF request is a completeness
+  // contract, so it deliberately loads every currently eligible match.
+  const ids = await currentCatalogSelection(terms.join(" "), findAllCatalogProductIds);
   if (!ids.length) return [];
   const products = await prisma.product.findMany({
     where: { id: { in: ids }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
     orderBy: [{ isFeatured: "desc" }, { name: "asc" }],
     select: {
-      id: true, name: true, code: true, imageUrl: true, localImageUrl: true,
+      id: true, name: true, code: true, category: true, imageUrl: true, localImageUrl: true,
       media: { orderBy: { sortOrder: "asc" }, select: { url: true } },
       sourceImageUrl: true, updatedAt: true,
       unitPrice: true, wholesalePrice: true, wholesaleMinQty: true,
     },
   });
 
-  return products.flatMap((product) => {
-    const imageUrls = Array.from(new Set([
-      product.localImageUrl, ...product.media.map((media) => media.url), product.sourceImageUrl, product.imageUrl,
-    ].filter((value): value is string => Boolean(value?.trim()))));
-    return imageUrls.length ? [{ ...product, imageUrls }] : [];
+  const byId = new Map(products.map((product) => [product.id, toCatalogProductImage(product)]));
+  const missingProductIds = ids.filter((id) => !byId.has(id));
+  if (missingProductIds.length) throw new CatalogPdfProductCoverageError(missingProductIds);
+
+  // Reapply the identity-search order, then place broad fan catalogues into
+  // meaningful sections. The manifest later checks this exact sequence,
+  // which prevents duplicated or omitted pages between parts.
+  return ids.flatMap((id) => {
+    const product = byId.get(id)!;
+    // Products without a real photo are not catalogued: a visual PDF is more
+    // useful without a "sin imagen" card than with every sellable row.
+    if (!product.imageUrls.length) return [];
+    const group = catalogPresentationGroup(product, terms);
+    return [group
+      ? { ...product, catalogGroup: group.label, catalogGroupOrder: group.order }
+      : product];
+  }).sort((left, right) => {
+    const groupOrder = (left.catalogGroupOrder ?? 0) - (right.catalogGroupOrder ?? 0);
+    if (groupOrder) return groupOrder;
+    const groupLabel = (left.catalogGroup ?? "").localeCompare(right.catalogGroup ?? "", "es");
+    if (groupLabel) return groupLabel;
+    return left.name.localeCompare(right.name, "es") || left.id.localeCompare(right.id);
   });
 }
 
 function getCatalogFingerprint(products: CatalogProductImage[]) {
   return createHash("sha256")
-    .update("large-product-page-v4-current-prices")
+    .update("large-product-page-v6-fast-jpeg-current-prices")
     .update(
       JSON.stringify(
         products.map((product) => [
           product.id,
           product.name,
           product.code,
+          product.category,
+          product.catalogGroup,
+          product.catalogGroupOrder,
           product.imageUrls,
           product.updatedAt.toISOString(),
+          product.unitPrice,
+          product.wholesalePrice,
+          product.wholesaleMinQty,
         ]),
       ),
     )
@@ -228,29 +386,22 @@ export async function loadCatalogImage(imageUrl: string) {
     }
   }
 
-  return prepareCatalogImage(source);
+  return cachedCatalogPhoto(source, prepareCatalogImage);
 }
 
 export async function prepareCatalogImage(source: Buffer) {
-  // Flatten transparency and remove only near-white padding, preserving artwork.
-  const flattened = await sharp(source).rotate().flatten({ background: "#FFFFFF" }).png().toBuffer();
-  let cropped = flattened;
-  try {
-    cropped = await sharp(flattened).trim({ background: "#FFFFFF", threshold: 8 }).toBuffer();
-  } catch {
-    // Uniform images cannot always be trimmed.
-  }
-  return sharp(cropped)
-    .resize({
-      width: 1800,
-      height: 2200,
-      fit: "inside",
-      withoutEnlargement: true,
-    })
-    .flatten({ background: "#FFFFFF" })
-    .withIccProfile("srgb")
-    .jpeg({ quality: 90, mozjpeg: true })
-    .toBuffer();
+  // Orient and composite before detecting margins. Pass pixels directly to
+  // the encoder so we decode the source once and never encode intermediate PNGs.
+  const { data, info } = await sharp(source).rotate().flatten({ background: "#FFFFFF" })
+    .removeAlpha().toColourspace("srgb").raw().toBuffer({ resolveWithObject: true });
+  const encode = (trim: boolean) => {
+    const image = sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
+    if (trim) image.trim({ background: "#FFFFFF", threshold: 8, lineArt: true });
+    return image.resize({ width: 1800, height: 2200, fit: "inside", withoutEnlargement: true })
+      .withIccProfile("srgb").jpeg({ quality: 90 }).toBuffer();
+  };
+  if (info.width < 3 || info.height < 3) return encode(false);
+  return encode(true).catch(() => encode(false));
 }
 
 async function loadFirstAvailableImage(product: CatalogProductImage) {
@@ -265,371 +416,364 @@ async function loadFirstAvailableImage(product: CatalogProductImage) {
   throw new Error(`No available image for product ${product.id}`);
 }
 
-type CatalogPdfImage = { image: Buffer; name: string; code: string; unitPrice?: unknown; wholesalePrice?: unknown; wholesaleMinQty?: number };
-type CatalogPdfDocument = InstanceType<typeof PDFDocument>;
+export type LoadedCatalogProductImage = CatalogProductImage & { image: Buffer };
 
-function addCatalogPdfPage(document: CatalogPdfDocument, product: CatalogPdfImage, index: number, total: number, title: string) {
-  const pageWidth = 595.28;
-  const pageHeight = 841.89;
-  const marginX = 36;
-  const headerHeight = 82;
-  const imageWidth = pageWidth - marginX * 2;
-  document.addPage({ margin: 0, size: "A4" });
-  let titleSize = 23;
-  document.font("Helvetica-Bold").fontSize(titleSize);
-  while (document.heightOfString(title, { width: imageWidth }) > 28 && titleSize > 13) {
-    document.fontSize(--titleSize);
-  }
-  document
-    .fillColor(BRAND_PRIMARY)
-    .text(title, marginX, 30, {
-      align: "center",
-      width: imageWidth,
+/**
+ * Load a real photo for every selected product before rendering any page. A
+ * fallback source on the same product is fine, but dropping a failed product
+ * is not: callers either receive complete coverage or an explicit error.
+ */
+export async function loadCatalogImagesStrict(
+  products: CatalogProductImage[],
+  imageLoader: (product: CatalogProductImage) => Promise<Buffer> = loadFirstAvailableImage,
+): Promise<LoadedCatalogProductImage[]> {
+  const loaded: Array<LoadedCatalogProductImage | undefined> = new Array(products.length);
+  const missing: CatalogProductImage[] = [];
+
+  // Keep decoding bounded while retaining the source order exactly.
+  for (let index = 0; index < products.length; index += 4) {
+    const batch = products.slice(index, index + 4);
+    const results = await Promise.allSettled(batch.map(imageLoader));
+
+    results.forEach((result, batchIndex) => {
+      const product = batch[batchIndex];
+      if (result.status === "fulfilled") {
+        loaded[index + batchIndex] = { ...product, image: result.value };
+      } else {
+        missing.push(product);
+      }
     });
-  document.moveTo(marginX, 66).lineTo(pageWidth - marginX, 66)
-    .lineWidth(2).strokeColor(BRAND_PRIMARY).stroke();
-  document.fillColor("#555555").font("Helvetica").fontSize(8).text("Imagen referencial. Las fichas sin foto se señalan explícitamente. Consulta los precios vigentes.", marginX, 71, { width: imageWidth, align: "center" });
-  document.image(product.image, marginX, headerHeight, {
-    align: "center",
-    fit: [imageWidth, 555],
-    valign: "center",
-  });
-  document.fillColor("#17172B").font("Helvetica-Bold").fontSize(17);
-  let nameSize = 17;
-  while (document.heightOfString(product.name, { width: imageWidth }) > 56 && nameSize > 11) {
-    document.fontSize(--nameSize);
   }
-  document.text(product.name, marginX, 653, { width: imageWidth, align: "center" });
-  document.fillColor(BRAND_PRIMARY).font("Helvetica-Bold").fontSize(15)
-    .text(`Código: ${product.code}`, marginX, 715, { width: imageWidth, align: "center" });
-  if (Number(product.unitPrice) > 0) {
-    document.fillColor("#17172B").font("Helvetica-Bold").fontSize(14).text(`Precio vigente: S/ ${Number(product.unitPrice).toFixed(2)}`, marginX, 744, { width: imageWidth, align: "center" });
-    if (Number(product.wholesalePrice) > 0) document.font("Helvetica").fontSize(12).text(`Mayorista desde ${product.wholesaleMinQty} unidades: S/ ${Number(product.wholesalePrice).toFixed(2)}`, marginX, 766, { width: imageWidth, align: "center" });
-  }
-  document.fillColor("#666666").font("Helvetica").fontSize(9)
-    .text(`${index + 1} / ${total}`, marginX, pageHeight - 28, { width: imageWidth, align: "center" });
+
+  if (missing.length) throw new CatalogPdfImageCoverageError(missing);
+  return loaded as LoadedCatalogProductImage[];
 }
 
-function createCatalogPdfDocument(title: string) {
-  const document = new PDFDocument({
-    autoFirstPage: false,
-    bufferPages: true,
-    compress: true,
-    info: {
-      Author: "Importaciones Super",
-      Creator: "Tienda Virtual Importaciones Super",
-      Subject: "Catálogo visual de productos",
-      Title: title,
-    },
-    margin: 0,
-    size: "A4",
-  });
-  const chunks: Buffer[] = [];
-  const completed = new Promise<Buffer>((resolve, reject) => {
+export type RenderedCatalogPdfPart<T> = {
+  items: T[];
+  pdf: Buffer;
+};
+
+/**
+ * Render-and-split recursively instead of guessing based on number of pages.
+ * Image compression varies significantly, so byte size is the only reliable
+ * Telegram-safe boundary. The returned parts retain the original item order.
+ */
+export async function splitCatalogItemsByRenderedSize<T>(
+  items: T[],
+  render: (items: T[]) => Promise<Buffer>,
+  maxBytes = MAX_CATALOG_PDF_BYTES,
+): Promise<Array<RenderedCatalogPdfPart<T>>> {
+  if (!Number.isFinite(maxBytes) || maxBytes < 1) throw new RangeError("maxBytes must be positive");
+  if (!items.length) return [];
+
+  const pdf = await render(items);
+  if (pdf.byteLength <= maxBytes) return [{ items, pdf }];
+  if (items.length === 1) throw new CatalogPdfSizeLimitError();
+
+  const midpoint = Math.ceil(items.length / 2);
+  // Rendering can hold several full-page image buffers in memory. Split
+  // sequentially so an unusually large category cannot fan out into dozens
+  // of simultaneous PDFKit jobs.
+  const first = await splitCatalogItemsByRenderedSize(items.slice(0, midpoint), render, maxBytes);
+  const second = await splitCatalogItemsByRenderedSize(items.slice(midpoint), render, maxBytes);
+  return [...first, ...second];
+}
+
+export function renderCatalogImagePdf(images: { image: Buffer; name: string; code: string; catalogGroup?: string; unitPrice?: unknown; wholesalePrice?: unknown; wholesaleMinQty?: number }[], title = "CATÁLOGO DE PRODUCTOS") {
+  return new Promise<Buffer>((resolve, reject) => {
+    const document = new PDFDocument({
+      autoFirstPage: false,
+      bufferPages: true,
+      compress: true,
+      info: {
+        Author: "Importaciones Super",
+        Creator: "Tienda Virtual Importaciones Super",
+        Subject: "Catálogo visual de productos",
+        Title: title,
+      },
+      margin: 0,
+      size: "A4",
+    });
+    const chunks: Buffer[] = [];
+
     document.on("data", (chunk: Buffer) => chunks.push(chunk));
     document.on("error", reject);
     document.on("end", () => resolve(Buffer.concat(chunks)));
+
+    const pageWidth = 595.28;
+    const pageHeight = 841.89;
+    const marginX = 36;
+    const imageWidth = pageWidth - marginX * 2;
+
+    images.forEach((product, index) => {
+      document.addPage({ margin: 0, size: "A4" });
+      document
+        .fillColor(BRAND_PRIMARY)
+        .font("Helvetica-Bold")
+        .fontSize(23)
+        .text(title, marginX, 30, {
+          align: "center",
+          width: imageWidth,
+        });
+      const group = product.catalogGroup?.trim();
+      const headerHeight = group ? 96 : 82;
+      if (group) {
+        document.fillColor("#17172B").font("Helvetica-Bold").fontSize(10)
+          .text(group, marginX, 62, { align: "center", width: imageWidth });
+      }
+      document.moveTo(marginX, group ? 80 : 66).lineTo(pageWidth - marginX, group ? 80 : 66)
+        .lineWidth(2).strokeColor(BRAND_PRIMARY).stroke();
+      document.fillColor("#555555").font("Helvetica").fontSize(8).text("Imagen referencial. Consulta los precios vigentes al pie de esta página.", marginX, group ? 85 : 71, { width: imageWidth, align: "center" });
+      document.image(product.image, marginX, headerHeight, {
+        align: "center",
+        fit: [imageWidth, group ? 541 : 555],
+        valign: "center",
+      });
+      document.fillColor("#17172B").font("Helvetica-Bold").fontSize(17);
+      let nameSize = 17;
+      while (document.heightOfString(product.name, { width: imageWidth }) > 56 && nameSize > 11) {
+        document.fontSize(--nameSize);
+      }
+      document.text(product.name, marginX, 653, { width: imageWidth, align: "center" });
+      document.fillColor(BRAND_PRIMARY).font("Helvetica-Bold").fontSize(15)
+        .text(`Código: ${product.code}`, marginX, 715, { width: imageWidth, align: "center" });
+      if (Number(product.unitPrice) > 0) {
+        document.fillColor("#17172B").font("Helvetica-Bold").fontSize(14).text(`Precio vigente: S/ ${Number(product.unitPrice).toFixed(2)}`, marginX, 744, { width: imageWidth, align: "center" });
+        if (Number(product.wholesalePrice) > 0) document.font("Helvetica").fontSize(12).text(`Mayorista desde ${product.wholesaleMinQty} unidades: S/ ${Number(product.wholesalePrice).toFixed(2)}`, marginX, 766, { width: imageWidth, align: "center" });
+      }
+      document.fillColor("#666666").font("Helvetica").fontSize(9)
+        .text(`${index + 1} / ${images.length}`, marginX, pageHeight - 28, { width: imageWidth, align: "center" });
+    });
+
+    document.end();
   });
-  return { document, completed };
 }
 
-export function renderCatalogImagePdf(images: CatalogPdfImage[], title = "CATÁLOGO DE PRODUCTOS") {
-  const { document, completed } = createCatalogPdfDocument(title);
-  images.forEach((product, index) => addCatalogPdfPage(document, product, index, images.length, title));
-  document.end();
-  return completed;
-}
-
-function xml(value: string) {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
-export async function createCatalogPhotoUnavailablePlaceholder(product: Pick<CatalogSnapshotProduct, "name" | "code">) {
-  const source = Buffer.from(`
-    <svg width="1200" height="900" viewBox="0 0 1200 900" xmlns="http://www.w3.org/2000/svg">
-      <rect width="1200" height="900" fill="#f2f3f8"/>
-      <rect x="48" y="48" width="1104" height="804" rx="28" fill="#ffffff" stroke="#2320DA" stroke-width="8"/>
-      <path d="M485 305h230a36 36 0 0 1 36 36v188a36 36 0 0 1-36 36H485a36 36 0 0 1-36-36V341a36 36 0 0 1 36-36Z" fill="#e4e6f7" stroke="#2320DA" stroke-width="12"/>
-      <circle cx="555" cy="405" r="35" fill="#2320DA"/>
-      <path d="m475 535 83-83 55 55 42-42 70 70" fill="none" stroke="#2320DA" stroke-width="15" stroke-linejoin="round"/>
-      <text x="600" y="650" text-anchor="middle" font-family="Arial, sans-serif" font-size="46" font-weight="700" fill="#17172B">FOTO NO DISPONIBLE</text>
-      <text x="600" y="715" text-anchor="middle" font-family="Arial, sans-serif" font-size="30" fill="#555555">${xml(product.code)}</text>
-      <text x="600" y="765" text-anchor="middle" font-family="Arial, sans-serif" font-size="25" fill="#555555">Se conserva el producto en el catálogo.</text>
-    </svg>`);
-  return sharp(source).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
-}
-
-async function loadSnapshotProductImage(product: CatalogSnapshotProduct) {
-  try {
-    return { image: await loadFirstAvailableImage(product), missing: false };
-  } catch {
-    return { image: await createCatalogPhotoUnavailablePlaceholder(product), missing: true };
-  }
-}
-
-function partFilename(scopeKey: string, snapshotHash: string, partNumber: number, partCount: number) {
-  const slug = scopeKey.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 72) || "general";
-  return `catalogo-${slug}-${snapshotHash}-parte-${partNumber}-de-${partCount}.pdf`;
-}
-
-function validPartManifest(value: unknown, expected: { partNumber: number; partCount: number; productCount: number }) {
-  if (!value || typeof value !== "object") return false;
-  const manifest = value as Record<string, unknown>;
-  return manifest.version === 2 && manifest.partNumber === expected.partNumber && manifest.partCount === expected.partCount &&
-    manifest.productCount === expected.productCount && Number.isInteger(manifest.missingImageCount) && Number(manifest.missingImageCount) >= 0 &&
-    Number.isInteger(manifest.byteLength) && Number(manifest.byteLength) > 0 && Number(manifest.byteLength) <= CATALOG_DOCUMENT_MAX_BYTES;
-}
-
-type RenderedCatalogPart = {
-  products: CatalogSnapshotProduct[];
-  pdf: Buffer;
-  missingImageCount: number;
+type CatalogBundleManifestPart = {
+  filename: string;
+  productCount: number;
+  productIds: string[];
+  sizeBytes: number;
 };
 
-async function renderSnapshotCatalogPart(products: CatalogSnapshotProduct[], title: string): Promise<RenderedCatalogPart> {
-  const { document, completed } = createCatalogPdfDocument(title);
-  let missingImageCount = 0;
-  // Keep only the image currently being decoded plus the PDF's output chunks
-  // in memory. A general catalog may have thousands of products, but never
-  // creates a request-path image fan-out or holds an entire part's photos.
-  for (let index = 0; index < products.length; index++) {
-    const item = await loadSnapshotProductImage(products[index]);
-    if (item.missing) missingImageCount++;
-    addCatalogPdfPage(document, { ...products[index], image: item.image }, index, products.length, title);
-  }
-  document.end();
-  return { products, pdf: await completed, missingImageCount };
+type CatalogBundleManifest = {
+  version: 1;
+  productIds: string[];
+  parts: CatalogBundleManifestPart[];
+};
+
+function hasExactOrder(actual: string[], expected: string[]) {
+  return actual.length === expected.length && actual.every((value, index) => value === expected[index]);
 }
 
-/**
- * Keeps each part below the provider-safe cap while retaining input order.
- * The injected renderer makes the decision testable without fetching photos;
- * each split is a deterministic half of the offending contiguous range.
- */
-export async function splitCatalogPartsForDocumentLimit<T>(
-  products: readonly T[],
-  renderAndMeasure: (part: T[]) => Promise<{ byteLength: number }>,
-  options: { perPart?: number; maxBytes?: number } = {},
-): Promise<T[][]> {
-  const perPart = options.perPart ?? CATALOG_PRODUCTS_PER_PART;
-  const maxBytes = options.maxBytes ?? CATALOG_DOCUMENT_MAX_BYTES;
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new Error("Invalid catalog document limit");
-  const pending = catalogParts(products, perPart);
-  const fitted: T[][] = [];
-  while (pending.length) {
-    const part = pending.shift()!;
-    const rendered = await renderAndMeasure(part);
-    if (!Number.isSafeInteger(rendered.byteLength) || rendered.byteLength < 0) throw new Error("Invalid rendered catalog document size");
-    if (rendered.byteLength <= maxBytes) {
-      fitted.push(part);
-      continue;
-    }
-    if (part.length === 1) throw new CatalogDocumentTooLargeError();
-    const middle = Math.ceil(part.length / 2);
-    // unshift in reverse so product and part order remain stable.
-    pending.unshift(part.slice(middle));
-    pending.unshift(part.slice(0, middle));
-  }
-  return fitted;
+function catalogBundleBaseFilename(slug: string, fingerprint: string) {
+  return `catalogo-${slug}-${fingerprint}`;
 }
 
-async function persistCatalogPdfPart(
-  products: CatalogSnapshotProduct[],
-  rendered: Omit<RenderedCatalogPart, "products">,
-  input: { scopeKey: string; title: string; snapshotHash: string; partNumber: number; partCount: number },
-): Promise<CatalogPdfPart> {
-  const filename = partFilename(input.scopeKey, input.snapshotHash, input.partNumber, input.partCount);
+function catalogBundleMaxBytes(options: CatalogPdfBundleOptions | undefined) {
+  const value = options?.maxBytes ?? MAX_CATALOG_PDF_BYTES;
+  if (!Number.isInteger(value) || value < 1 || value > MAX_CATALOG_PDF_BYTES) {
+    throw new RangeError("El límite del catálogo no es válido.");
+  }
+  return value;
+}
+
+function catalogPartFilename(baseFilename: string, index: number, total: number) {
+  if (total === 1) return `${baseFilename}.pdf`;
+  const width = String(total).length;
+  return `${baseFilename}-parte-${String(index + 1).padStart(width, "0")}-de-${total}.pdf`;
+}
+
+function catalogDocument(filename: string, productCount: number, sizeBytes: number, generated: boolean): GeneratedCatalogPdf {
   const relativeUrl = `/uploads/catalogs/${filename}`;
-  const outputPath = path.join(CATALOG_DIRECTORY, filename);
-  const expected = { partNumber: input.partNumber, partCount: input.partCount, productCount: products.length };
-  await mkdir(CATALOG_DIRECTORY, { recursive: true });
-
-  try {
-    await access(outputPath);
-    const [manifestText, details] = await Promise.all([readFile(`${outputPath}.json`, "utf8"), stat(outputPath)]);
-    const manifest = JSON.parse(manifestText);
-    if (!validPartManifest(manifest, expected)) throw new Error("Invalid catalog part manifest");
-    if (details.size !== Number((manifest as Record<string, unknown>).byteLength) || details.size > CATALOG_DOCUMENT_MAX_BYTES) {
-      throw new Error("Catalog part exceeds provider-safe document limit");
-    }
-    return {
-      absoluteUrl: buildPublicUrl(relativeUrl), filename, relativeUrl, ...expected,
-      missingImageCount: Number((manifest as Record<string, unknown>).missingImageCount),
-      byteLength: details.size,
-    };
-  } catch {
-    // The exact immutable part is generated below. A partial PDF is never reused.
-  }
-
-  if (rendered.pdf.byteLength > CATALOG_DOCUMENT_MAX_BYTES) throw new CatalogDocumentTooLargeError();
-  const temporaryPath = `${outputPath}.${process.pid}.${randomUUID()}.tmp`;
-  const manifest = { version: 2, ...expected, missingImageCount: rendered.missingImageCount, byteLength: rendered.pdf.byteLength };
-  try {
-    await writeFile(temporaryPath, rendered.pdf, { flag: "wx" });
-    await rename(temporaryPath, outputPath);
-    await writeFile(`${outputPath}.json`, JSON.stringify(manifest), { flag: "w" });
-  } catch (error) {
-    await unlink(temporaryPath).catch(() => undefined);
-    // A second worker can finish the same immutable part between our access
-    // check and rename. Its valid manifest is safe to reuse on the next retry.
-    throw error;
-  }
-  return { absoluteUrl: buildPublicUrl(relativeUrl), filename, relativeUrl, ...expected, missingImageCount: rendered.missingImageCount, byteLength: rendered.pdf.byteLength };
-}
-
-export function catalogParts<T>(products: readonly T[], perPart = CATALOG_PRODUCTS_PER_PART): T[][] {
-  if (!Number.isInteger(perPart) || perPart < 1) throw new Error("Invalid catalog part size");
-  const result: T[][] = [];
-  for (let index = 0; index < products.length; index += perPart) result.push([...products.slice(index, index + perPart)]);
-  return result;
-}
-
-/** Render from a previously persisted snapshot only. This intentionally never
- * queries ERP data, so retries and all parts use the same names, SKUs and prices. */
-export async function generateCatalogSnapshotPdfs(input: { scopeKey: string; title: string; snapshotHash: string; products: CatalogSnapshotProduct[] }) {
-  if (!input.products.length) throw new Error("A catalog snapshot must contain at least one product.");
-  // First establish a safe partition using an upper-bound title. It does not
-  // write anything and loads at most four images concurrently.
-  let parts = await splitCatalogPartsForDocumentLimit(input.products, async products => {
-    const rendered = await renderSnapshotCatalogPart(products, `${input.title} · PARTE 999/999`);
-    return { byteLength: rendered.pdf.byteLength };
-  });
-
-  // Then render the final numbered titles. If an exact title pushes a boundary
-  // over the cap, split that range and repeat; a one-product part fails safely
-  // rather than queueing a document the provider will reject.
-  let finalParts: RenderedCatalogPart[] = [];
-  while (true) {
-    finalParts = [];
-    let tooLargeIndex = -1;
-    for (let index = 0; index < parts.length; index++) {
-      const title = parts.length > 1 ? `${input.title} · PARTE ${index + 1}/${parts.length}` : input.title;
-      const rendered = await renderSnapshotCatalogPart(parts[index], title);
-      if (rendered.pdf.byteLength > CATALOG_DOCUMENT_MAX_BYTES) {
-        tooLargeIndex = index;
-        break;
-      }
-      finalParts.push(rendered);
-    }
-    if (tooLargeIndex < 0) break;
-    const oversized = parts[tooLargeIndex];
-    if (oversized.length === 1) throw new CatalogDocumentTooLargeError();
-    const middle = Math.ceil(oversized.length / 2);
-    parts = [...parts.slice(0, tooLargeIndex), oversized.slice(0, middle), oversized.slice(middle), ...parts.slice(tooLargeIndex + 1)];
-  }
-
-  const generated: CatalogPdfPart[] = [];
-  for (let index = 0; index < finalParts.length; index++) {
-    generated.push(await persistCatalogPdfPart(finalParts[index].products, finalParts[index], {
-      scopeKey: input.scopeKey, title: input.title, snapshotHash: input.snapshotHash,
-      partNumber: index + 1, partCount: finalParts.length,
-    }));
-  }
-  return generated;
-}
-
-async function createCatalogPdf(products: CatalogProductImage[], slug: string, title: string, fingerprint: string) {
-  const filename = `catalogo-${slug}-${fingerprint}.pdf`;
-  const relativeUrl = `/uploads/catalogs/${filename}`;
-  const outputPath = path.join(CATALOG_DIRECTORY, filename);
-
-  await mkdir(CATALOG_DIRECTORY, { recursive: true });
-
-  try {
-    await access(outputPath);
-    const metadata = JSON.parse(await readFile(`${outputPath}.json`, "utf8")) as { productCount: number };
-    if (!Number.isInteger(metadata.productCount) || metadata.productCount < 1 || metadata.productCount > products.length) throw new Error("Invalid catalog manifest");
-    return {
-      absoluteUrl: buildPublicUrl(relativeUrl),
-      filename,
-      generated: false,
-      productCount: metadata.productCount,
-      relativeUrl,
-    } satisfies GeneratedCatalogPdf;
-  } catch {
-    // Generate the immutable catalog below.
-  }
-
-  // Bound concurrent image decoding; two conversations may generate PDFs at once.
-  const imageResults: PromiseSettledResult<Buffer>[] = [];
-  for (let index = 0; index < products.length; index += 4) {
-    imageResults.push(...await Promise.allSettled(products.slice(index, index + 4).map(loadFirstAvailableImage)));
-  }
-  const images = imageResults.flatMap((result, index) =>
-    result.status === "fulfilled" ? [{ ...products[index], image: result.value }] : [],
-  );
-
-  if (!images.length) {
-    throw new Error("No se pudo cargar ninguna imagen del catálogo.");
-  }
-
-  const unavailableCount = imageResults.length - images.length;
-  if (unavailableCount > 0) {
-    console.warn("[catalog-pdf] product_images_unavailable", { unavailableCount });
-  }
-
-  const pdf = await renderCatalogImagePdf(images, title);
-  const temporaryPath = `${outputPath}.${process.pid}.tmp`;
-
-  try {
-    await writeFile(temporaryPath, pdf, { flag: "wx" });
-    await rename(temporaryPath, outputPath);
-    await writeFile(`${outputPath}.json`, JSON.stringify({ productCount: images.length }));
-  } catch (error) {
-    await unlink(temporaryPath).catch(() => undefined);
-    throw error;
-  }
-
   return {
     absoluteUrl: buildPublicUrl(relativeUrl),
     filename,
-    generated: true,
-    productCount: images.length,
+    generated,
+    productCount,
     relativeUrl,
-  } satisfies GeneratedCatalogPdf;
+    sizeBytes,
+  };
+}
+
+function isCatalogBundleManifest(value: unknown): value is CatalogBundleManifest {
+  if (!value || typeof value !== "object") return false;
+  const manifest = value as Partial<CatalogBundleManifest>;
+  return manifest.version === 1 && Array.isArray(manifest.productIds) && Array.isArray(manifest.parts);
+}
+
+async function readCachedCatalogBundle(
+  products: CatalogProductImage[],
+  slug: string,
+  fingerprint: string,
+  maxBytes: number,
+): Promise<GeneratedCatalogPdfBundle | null> {
+  const baseFilename = catalogBundleBaseFilename(slug, fingerprint);
+  const manifestPath = path.join(CATALOG_DIRECTORY, `${baseFilename}.json`);
+  const productIds = products.map((product) => product.id);
+
+  try {
+    const parsed = JSON.parse(await readFile(manifestPath, "utf8")) as unknown;
+    if (!isCatalogBundleManifest(parsed) || !hasExactOrder(parsed.productIds, productIds) || !parsed.parts.length) return null;
+
+    const cachedProductIds: string[] = [];
+    const documents: GeneratedCatalogPdf[] = [];
+    for (let index = 0; index < parsed.parts.length; index += 1) {
+      const part = parsed.parts[index];
+      const expectedFilename = catalogPartFilename(baseFilename, index, parsed.parts.length);
+      if (
+        part.filename !== expectedFilename ||
+        !Array.isArray(part.productIds) ||
+        !Number.isInteger(part.productCount) ||
+        part.productCount !== part.productIds.length ||
+        !Number.isInteger(part.sizeBytes) ||
+        part.sizeBytes < 1
+      ) return null;
+
+      const outputPath = path.resolve(CATALOG_DIRECTORY, part.filename);
+      if (path.dirname(outputPath) !== path.resolve(CATALOG_DIRECTORY)) return null;
+      const fileStats = await stat(outputPath);
+      if (!fileStats.isFile() || fileStats.size !== part.sizeBytes || fileStats.size > maxBytes) return null;
+
+      cachedProductIds.push(...part.productIds);
+      documents.push(catalogDocument(part.filename, part.productCount, fileStats.size, false));
+    }
+
+    if (!hasExactOrder(cachedProductIds, productIds)) return null;
+    return { documents, productCount: productIds.length };
+  } catch {
+    return null;
+  }
+}
+
+async function writeAtomically(outputPath: string, contents: Buffer | string) {
+  const temporaryPath = `${outputPath}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporaryPath, contents, { flag: "wx" });
+    // Part files are deterministic. A process can die after writing one part
+    // but before it publishes the manifest; the next generation replaces that
+    // orphan atomically. The manifest is the only cache entry readers trust.
+    await rename(temporaryPath, outputPath);
+  } catch (error) {
+    await unlink(temporaryPath).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function createCatalogPdfBundle(
+  products: CatalogProductImage[],
+  slug: string,
+  title: string,
+  fingerprint: string,
+  sharedFingerprint: string,
+  maxBytes: number,
+): Promise<GeneratedCatalogPdfBundle> {
+  await mkdir(CATALOG_DIRECTORY, { recursive: true });
+
+  // Web and Messenger share the same verified pages when they fit both limits.
+  // Keep the per-limit manifest for collections that actually need splitting.
+  const cached = await readCachedCatalogBundle(products, slug, sharedFingerprint, maxBytes);
+  if (cached) return cached;
+  if (fingerprint !== sharedFingerprint) {
+    const split = await readCachedCatalogBundle(products, slug, fingerprint, maxBytes);
+    if (split) return split;
+  }
+
+  const images = await loadCatalogImagesStrict(products);
+  const renderedParts = await splitCatalogItemsByRenderedSize(
+    images,
+    (part) => renderCatalogImagePdf(part, title),
+    maxBytes,
+  );
+  if (!renderedParts.length) throw new CatalogPdfProductCoverageError(products.map((product) => product.id));
+
+  const productIds = products.map((product) => product.id);
+  const renderedProductIds = renderedParts.flatMap((part) => part.items.map((product) => product.id));
+  if (!hasExactOrder(renderedProductIds, productIds)) {
+    throw new CatalogPdfProductCoverageError(productIds);
+  }
+
+  const baseFilename = catalogBundleBaseFilename(slug, renderedParts.length === 1 ? sharedFingerprint : fingerprint);
+  const documents: GeneratedCatalogPdf[] = [];
+  const manifestParts: CatalogBundleManifestPart[] = [];
+
+  for (let index = 0; index < renderedParts.length; index += 1) {
+    const part = renderedParts[index];
+    const filename = catalogPartFilename(baseFilename, index, renderedParts.length);
+    await writeAtomically(path.join(CATALOG_DIRECTORY, filename), part.pdf);
+    documents.push(catalogDocument(filename, part.items.length, part.pdf.byteLength, true));
+    manifestParts.push({
+      filename,
+      productCount: part.items.length,
+      productIds: part.items.map((product) => product.id),
+      sizeBytes: part.pdf.byteLength,
+    });
+  }
+
+  const manifest: CatalogBundleManifest = { version: 1, productIds, parts: manifestParts };
+  await writeAtomically(path.join(CATALOG_DIRECTORY, `${baseFilename}.json`), JSON.stringify(manifest));
+  return { documents, productCount: productIds.length };
+}
+
+async function generateCatalogPdfBundleForProducts(
+  products: CatalogProductImage[],
+  slug: string,
+  title: string,
+  options?: CatalogPdfBundleOptions,
+): Promise<GeneratedCatalogPdfBundle> {
+  const maxBytes = catalogBundleMaxBytes(options);
+  const contentFingerprint = getCatalogFingerprint(products);
+  const fingerprintForLimit = (limit: number) => createHash("sha256")
+    .update(slug)
+    .update(contentFingerprint)
+    .update(`max-bytes:${limit}`)
+    .digest("hex")
+    .slice(0, 16);
+  const fingerprint = fingerprintForLimit(maxBytes);
+  const sharedFingerprint = maxBytes === MAX_CATALOG_PDF_BYTES ? fingerprint : fingerprintForLimit(MAX_CATALOG_PDF_BYTES);
+  const cacheKey = `${slug}-${fingerprint}-${maxBytes}`;
+  const existing = inFlightCatalogBundles.get(cacheKey);
+  if (existing) return existing;
+
+  const generation = createCatalogPdfBundle(products, slug, title, fingerprint, sharedFingerprint, maxBytes).finally(() => {
+    inFlightCatalogBundles.delete(cacheKey);
+  });
+  inFlightCatalogBundles.set(cacheKey, generation);
+  return generation;
 }
 
 export async function generateProjectorCatalogPdf() {
   const products = await findProjectorImages();
+  if (!products.length) throw new Error("No hay proyectores publicados para el catálogo.");
 
-  if (!products.length) {
-    throw new Error("No hay proyectores publicados con imagen disponible.");
-  }
-
-  const fingerprint = getCatalogFingerprint(products);
-  const existing = inFlightCatalogs.get(fingerprint);
-  if (existing) {
-    return existing;
-  }
-
-  const generation = createCatalogPdf(products, "proyectores", "CATÁLOGO DE PROYECTORES", fingerprint).finally(() => {
-    inFlightCatalogs.delete(fingerprint);
-  });
-  inFlightCatalogs.set(fingerprint, generation);
-  return generation;
+  const bundle = await generateCatalogPdfBundleForProducts(products, "proyectores", "CATÁLOGO DE PROYECTORES");
+  if (bundle.documents.length !== 1) throw new CatalogPdfSizeLimitError();
+  return bundle.documents[0];
 }
 
-export async function generateCatalogPdf(request: CatalogRequest) {
+/** Generate every matching, saleable product as one or more ordered PDFs.
+ * Each document is independently Telegram-safe and the union is manifest-
+ * checked to contain every selected product exactly once. */
+export async function generateCatalogPdfBundle(request: CatalogRequest, options?: CatalogPdfBundleOptions) {
   const products = await findCatalogImages(request.terms);
   if (!products.length) {
     throw new Error(`No encontramos productos publicados para el catálogo de ${request.terms.join(" ")}.`);
   }
-
-  const fingerprint = createHash("sha256").update(request.slug).update(getCatalogFingerprint(products)).digest("hex").slice(0, 16);
-  const cacheKey = `${request.slug}-${fingerprint}`;
-  const existing = inFlightCatalogs.get(cacheKey);
-  if (existing) return existing;
-
-  const generation = createCatalogPdf(products, request.slug, request.title, fingerprint).finally(() => {
-    inFlightCatalogs.delete(cacheKey);
-  });
-  inFlightCatalogs.set(cacheKey, generation);
-  return generation;
+  return generateCatalogPdfBundleForProducts(products, request.slug, request.title, options);
 }
 
-// Compatibility surface used by legacy internal Rocky routes. The live
-// WhatsApp flow uses the durable catalog-generation queue; these helpers retain
-// the structured result expected by older assistant surfaces.
+/** Legacy callers that can only deliver one attachment retain their existing
+ * contract. They fail explicitly rather than quietly returning the first part
+ * of a multi-document catalogue. */
+export async function generateCatalogPdf(request: CatalogRequest) {
+  const bundle = await generateCatalogPdfBundle(request);
+  if (bundle.documents.length !== 1) throw new CatalogPdfSizeLimitError();
+  return bundle.documents[0];
+}
+
+// Compatibility surface for internal catalog consumers. These helpers retain
+// the structured result expected by the existing assistant flows.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export async function generateRequestedCatalogPdf(
   content: string,
@@ -639,7 +783,6 @@ export async function generateRequestedCatalogPdf(
   // richer product snapshot type in a separately deployed release.
   selection?: any,
 ) {
-  void _includeScreenExtenders;
   const request = parseCatalogRequest(content);
   const catalog = request ? await generateCatalogPdf(request) : null;
   return {

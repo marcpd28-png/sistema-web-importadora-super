@@ -1,117 +1,380 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { dedupeSocialMessages, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
-import { ArrowLeft, RefreshCw, MessageCircle } from "lucide-react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { TagButton, CoachButton } from "./InboxBotActions";
+import { messengerTurn, socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
+import { mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "@/lib/inbox-history-client";
+import { ArrowLeft, RefreshCw, MessageCircle, MessageSquareText } from "lucide-react";
+import { DeliveryReceipt } from "./DeliveryReceipt";
+import { MessageAuthor } from "./MessageAuthor";
+import { SocialImageAttachment } from "./SocialImageAttachment";
+import { ChatTimeline } from "./ChatTimeline";
+import { HISTORY_WINDOW_SIZE } from "@/lib/history-window";
 import { MessageInput } from "./MessageInput";
-import { MessengerControl } from "./MessengerControl";
 import { DynamicAvatar } from "./ConversationItem";
 import { DocumentAttachment } from "./DocumentAttachment";
+import { isReplyOverdue, type ReplyCounts, type ReplyWait } from "@/lib/inbox-wait";
+import { ReplyAdvisorFilters, ReplyBadge, ReplyFilter, replyCount, useReplyClock, WaitTime } from "./ReplyWait";
+import wait from "./ReplyWait.module.css";
 import styles from "./SocialInbox.module.css";
+import { readInboxResponse } from "@/lib/inbox-response";
+import { createInboxPoller } from "@/lib/inbox-poller";
+import { createInboxSingleFlight } from "@/lib/inbox-single-flight";
+import { createInboxDraftStore, clearInboxDrafts } from "@/lib/inbox-drafts";
+import { connectInboxEvents, createInboxEventPump } from "@/lib/inbox-realtime-client";
+import type { InboxInvalidation } from "@/lib/inbox-realtime-events";
 
-type Conversation = { id: string; name: string; preview: string; botEnabled: boolean };
+type Conversation = {
+  id: string; name: string; preview: string; assignedAdvisorName?: string | null; botEnabled: boolean;
+} & ReplyWait;
 type Page<T> = { data: T[]; nextCursor: string | null };
-async function get<T>(url: string): Promise<T> {
-  const response = await fetch(url, { cache: "no-store" });
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error || "No se pudo actualizar la bandeja.");
-  return body as T;
+type ConversationPage = Page<Conversation> & { replyCounts?: ReplyCounts };
+type InboxView = "inbox" | "pending" | "unanswered";
+
+const TYPING_LEASE_INPUT_THROTTLE_MS = 3000;
+async function readInbox<T>(inboxReads: ReturnType<typeof createInboxSingleFlight>, url: string, fresh = false): Promise<T> {
+  return inboxReads.run(url.replace(/&fresh=1$/, ""), async () => {
+    const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(25000) });
+    const body = await readInboxResponse(response);
+    if (!response.ok) throw Object.assign(new Error(body.error || "No se pudo actualizar la bandeja."), { status: response.status });
+    return body as T;
+  }, fresh);
 }
 
-export function SocialInbox({ channel, authorizationUrl, configured }: { channel: SocialChannel; authorizationUrl: string; configured: boolean }) {
-  const title = channel === "messenger" ? "Messenger de Facebook" : "TikTok";
-  const base = `/api/admin/social/${channel}`;
-  const [conversations, setConversations] = useState<Conversation[]>([]);
+export function SocialInbox({
+  apiBase = "/api/admin/social",
+  advisors = [],
+  canManageBot = true,
+  canManageConnection = true,
+  channel,
+  configured,
+  draftScope = "ephemeral",
+  initialPage,
+}: {
+  advisors?: { id: string; name: string }[];
+  apiBase?: string;
+  authorizationUrl?: string;
+  canManageBot?: boolean;
+  canManageConnection?: boolean;
+  channel: SocialChannel;
+  configured: boolean;
+  draftScope?: string;
+  initialPage?: ConversationPage;
+}) {
+  const [inboxReads] = useState(createInboxSingleFlight);
+  const [drafts] = useState(() => {
+    let storage: Storage | undefined;
+    try { if (typeof window !== "undefined" && draftScope !== "ephemeral") storage = window.sessionStorage; } catch { /* Memory fallback. */ }
+    return createInboxDraftStore(draftScope, storage);
+  });
+  const [realtimeReady, setRealtimeReady] = useState(false);
+  const realtimeAction = useRef<(event: InboxInvalidation) => Promise<void>>(async () => {});
+  const get = useCallback(<T,>(url: string, fresh = false) => readInbox<T>(inboxReads, url, fresh), [inboxReads]);
+  const title = channel === "messenger" ? "Messenger" : "TikTok";
+  const base = `${apiBase}/${channel}`;
+  const [conversations, setConversations] = useState<Conversation[]>(initialPage?.data ?? []);
   const [selected, setSelected] = useState<Conversation | null>(null);
+  const now = useReplyClock();
+  const activeRow = selected && (conversations.find(row => row.id === selected.id) ?? selected);
+  const activeOverdue = activeRow ? isReplyOverdue(activeRow, now) : false;
+  const updatePreview = useCallback((id: string, messages: SocialMessage[]) => {
+    const { lastReplyAt, ...activity } = messengerTurn(messages);
+    if (activity.needsReply == null) return;
+    const update = (row: Conversation) => {
+      if (row.id !== id) return row;
+      // The open history may only contain the latest 50 incoming messages.
+      const pendingSince = !lastReplyAt && row.needsReply && row.pendingSince && activity.pendingSince
+        ? Math.min(row.pendingSince, activity.pendingSince) : activity.pendingSince;
+      return mergeMessengerPreview(row, { ...row, ...activity, pendingSince });
+    };
+    setConversations(rows => rows.map(update));
+    // Search can temporarily filter the open chat out of the list.
+    setSelected(row => row && update(row));
+  }, []);
   const [messages, setMessages] = useState<SocialMessage[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const lastTurn = messages.findLast(m => !m.systemEvent && ["incoming", "outgoing"].includes(m.messageType));
+  const questions = useMemo(() => precedingQuestions(messages, m =>
+    m.messageType === "incoming" && !m.deletedAt ? m.text : null), [messages]);
+  const [cursor, setCursor] = useState<string | null>(initialPage?.nextCursor ?? null);
   const [messageCursor, setMessageCursor] = useState<string | null>(null);
+  const pagedBack = useRef(false);
   const [search, setSearch] = useState("");
   const [keyword, setKeyword] = useState("");
-  const listQuery = useRef<string | null>(null);
-  const loadedMore = useRef(false);
-  const bottom = useRef<HTMLDivElement>(null);
-  const followBottom = useRef(true);
+  const [view, setView] = useState<InboxView>("inbox");
+  const [sourceId, setSourceId] = useState("");
+  const [replyCounts, setReplyCounts] = useState(initialPage?.replyCounts);
+  const visibleConversations = view === "unanswered" ? conversations.filter(row => row.needsReply) : conversations;
+  const [targetId, setTargetId] = useState("");
+  const [selecting, setSelecting] = useState(false);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [transferring, setTransferring] = useState(false);
+  const [notice, setNotice] = useState("");
+  const assignmentQuery = sourceId ? "&assignedUserId=" + encodeURIComponent(sourceId) : "";
+  const seededList = useRef(Boolean(initialPage));
+  const listQuery = useRef<string | null>(initialPage ? "inbox\u0000" : null);
+  const listVersion = useRef(0);
+  const sessionEnded = useRef(false);
+  const loadedPages = useRef(1);
+  const listUrl = `${base}?keyword=${encodeURIComponent(keyword)}&view=${view}${assignmentQuery}`;
+  const timeline = useRef<ChatTimeline<SocialMessage>>(null);
+  const [olderRequest, setOlderRequest] = useState<string | null>(null);
+  const messageCache = useRef(new Map<string, SocialMessage[]>());
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialPage);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
-  const [controlling, setControlling] = useState(false);
-  const [controlRevision, setControlRevision] = useState(0);
+  const [reactivatingBot, setReactivatingBot] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [messageLoading, setMessageLoading] = useState(false);
   const [authorizedAccounts, setAuthorizedAccounts] = useState<number | null>(null);
   const [connectedAccounts, setConnectedAccounts] = useState(0);
   const selectedId = useRef<string | null>(null);
+  const messageVersion = useRef(0);
   const sendLock = useRef(false);
   const sendQueue = useRef<Promise<void>>(Promise.resolve());
   const pendingSendCount = useRef(0);
+  const typingLease = useRef<{ active: boolean; conversationId: string | null; lastRenewedAt: number }>({ active: false, conversationId: null, lastRenewedAt: 0 });
   useEffect(() => { const timer = setTimeout(() => setKeyword(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
-  useEffect(() => { if (followBottom.current) bottom.current?.scrollIntoView({ block: "end" }); }, [messages]);
-  const refresh = useCallback(async () => {
-    if (listQuery.current !== keyword) loadedMore.current = false;
-    listQuery.current = keyword;
+  useEffect(() => {
+    const logout = () => { sessionEnded.current = true; listVersion.current++; listQuery.current = null; clearInboxDrafts(); drafts.clear(); messageCache.current.clear(); messageVersion.current++; selectedId.current = null; setSelected(null); setMessages([]); setConversations([]); setReplyCounts(undefined); };
+    window.addEventListener("super:inbox-logout", logout);
+    return () => window.removeEventListener("super:inbox-logout", logout);
+  }, [drafts]);
+  useEffect(() => {
+    let active = true;
+    const check = async () => {
+      try { const status = await get<{authorizedAccounts:number;connectedAccounts:number}>(`${base}?status=1`);
+        if(active) { setAuthorizedAccounts(status.authorizedAccounts); setConnectedAccounts(status.connectedAccounts); }
+      } catch { return false; /* Connection status must not block the list. */ }
+    };
+    const poller = createInboxPoller({ spreadMs: 1200, run: check, intervalMs: 60000, enabled: () => !document.hidden && !sessionEnded.current });
+    return () => { active = false; poller.stop(); };
+  },[base, get]);
+  const refresh = useCallback(async (fresh = false) => {
+    if (sessionEnded.current) return false;
+    const version = ++listVersion.current;
+    const queryKey = `${view}\u0000${keyword}${assignmentQuery}`;
+    if (listQuery.current !== queryKey) loadedPages.current = 1;
+    listQuery.current = queryKey;
     try {
-      const [page, status] = await Promise.all([get<Page<Conversation>>(`${base}?keyword=${encodeURIComponent(keyword)}`), get<{ authorizedAccounts: number; connectedAccounts: number }>(`${base}?status=1`)]);
-      if (listQuery.current !== keyword) return;
-      setAuthorizedAccounts(status.authorizedAccounts); setConnectedAccounts(status.connectedAccounts);
-      setConversations(previous => loadedMore.current ? [...new Map([...page.data, ...previous.filter(c => !page.data.some(fresh => fresh.id === c.id))].map(c => [c.id, c])).values()] : page.data);
-      if (!loadedMore.current) setCursor(page.nextCursor);
-    } catch (e) { setError((e as Error).message); }
-    finally { setLoading(false); }
-  }, [base, keyword]);
+      const current = () => !sessionEnded.current && listQuery.current === queryKey && listVersion.current === version;
+      const page = await get<ConversationPage>(listUrl, fresh);
+      if (!current()) return true;
+      // Pending chats can leave any page after a reply or transfer. Reconcile
+      // the entire visible range instead of appending stale rows from memory.
+      let next = page.nextCursor;
+      const data = [...page.data];
+      if (view === "unanswered") {
+        for (let i = 1; i < loadedPages.current && next; i++) {
+          const more = await get<ConversationPage>(`${listUrl}&cursor=${encodeURIComponent(next)}`, fresh);
+          if (!current()) return true;
+          data.push(...more.data);
+          next = more.nextCursor;
+        }
+      }
+      setError("");
+      setReplyCounts(page.replyCounts);
+      const keepOlder = loadedPages.current > 1 && view !== "unanswered";
+      setConversations(previous => {
+        const known = new Map(previous.map(row => [row.id, row]));
+        const rows = data.map(row => {
+          const prior = known.get(row.id);
+          if (!prior) return row;
+          return mergeMessengerPreview(prior, row);
+        });
+        const latest = new Map(rows.map(c => [c.id, c]));
+        if (keepOlder) {
+          for (const row of previous) if (!latest.has(row.id)) latest.set(row.id, row);
+        }
+        return [...latest.values()];
+      });
+      if (!keepOlder) setCursor(next);
+      return true;
+    } catch (e) { if ((e as { status?: number }).status === 403) window.dispatchEvent(new Event("super:inbox-logout")); if (listQuery.current === queryKey && listVersion.current === version) setError((e as Error).message); return false; }
+    finally { if (listVersion.current === version) setLoading(false); }
+  }, [listUrl, keyword, view, get, assignmentQuery]);
+  const latestRefresh = useRef(refresh);
+  useEffect(() => { latestRefresh.current = refresh; }, [refresh]);
   useEffect(() => {
-    const initial = setTimeout(() => void refresh(), 0);
-    const timer = setInterval(() => { if (!document.hidden) void refresh(); }, 15000);
-    return () => { clearTimeout(initial); clearInterval(timer); };
+    if (seededList.current) {
+      seededList.current = false;
+    } else if (!document.hidden && !sessionEnded.current) {
+      void refresh();
+    }
   }, [refresh]);
-  const loadMessages = useCallback(async (id: string, older?: string, initial = false) => {
-    const page = await get<Page<SocialMessage> & { botEnabled: boolean }>(`${base}?conversationId=${id}${older ? `&cursor=${encodeURIComponent(older)}` : ""}`);
-    if (selectedId.current !== id) return;
-    setSelected(current => current?.id === id ? { ...current, botEnabled: page.botEnabled } : current);
-    setMessages(previous => {
-      const visibleMessages = page.data.filter(message => !message.systemEvent);
-      // Messenger returns an API acknowledgement first and later its webhook
-      // echo. They use different row ids but share sourceId, so dedupe after
-      // merging with earlier refreshes as well as within this page.
-      return dedupeSocialMessages([...previous, ...visibleMessages])
-        .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-    });
-    if (older || initial) setMessageCursor(page.nextCursor);
-  }, [base]);
   useEffect(() => {
-    if (!selected) return;
-    const timer = setInterval(() => { if (!document.hidden && !sendLock.current) void loadMessages(selected.id).catch(e => setError(e.message)); }, 10000);
-    return () => clearInterval(timer);
-  }, [selected, loadMessages]);
+    const intervalMs = realtimeReady ? 60000 : 15000;
+    const poller = createInboxPoller({ spreadMs: 1200, run: refresh, intervalMs, initialDelayMs: intervalMs, enabled: () => !document.hidden && !sessionEnded.current });
+    window.addEventListener("focus", poller.wake);
+    document.addEventListener("visibilitychange", poller.wake);
+    return () => { poller.stop(); window.removeEventListener("focus", poller.wake); document.removeEventListener("visibilitychange", poller.wake); };
+  }, [refresh, realtimeReady]);
+  const postTypingLease = useCallback((conversationId: string, typing: boolean, keepalive = false) => {
+    void fetch(`${base}/typing?conversationId=${encodeURIComponent(conversationId)}`, {
+      method: "POST", cache: "no-store", keepalive,
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ typing }),
+    }).then(async response => {
+      const body = await response.json().catch(() => null) as { ignored?: boolean } | null;
+      if (typing && body?.ignored && typingLease.current.conversationId === conversationId) {
+        typingLease.current = { active: false, conversationId: null, lastRenewedAt: 0 };
+      }
+    }).catch(() => {
+      // A lease is intentionally best-effort; later keystrokes retry it and
+      // failure must never stop an adviser from composing a reply.
+    });
+  }, [base]);
+  const updateTypingLease = useCallback((conversationId: string, typing: boolean) => {
+    const current = typingLease.current;
+    if (!typing) {
+      if (!current.active || current.conversationId !== conversationId) return;
+      typingLease.current = { active: false, conversationId: null, lastRenewedAt: 0 };
+      postTypingLease(conversationId, false, true);
+      return;
+    }
+    const now = Date.now();
+    if (current.active && current.conversationId === conversationId && now - current.lastRenewedAt < TYPING_LEASE_INPUT_THROTTLE_MS) return;
+    typingLease.current = { active: true, conversationId, lastRenewedAt: now };
+    postTypingLease(conversationId, true);
+  }, [postTypingLease]);
+  const releaseTypingLease = useCallback(() => {
+    const current = typingLease.current;
+    if (!current.active || !current.conversationId) return;
+    typingLease.current = { active: false, conversationId: null, lastRenewedAt: 0 };
+    postTypingLease(current.conversationId, false, true);
+  }, [postTypingLease]);
+  const handleDraftActivity = useCallback((typing: boolean) => {
+    if (channel !== "tiktok" || !canManageBot || !selected) return;
+    if (typing && !selected.botEnabled) return;
+    updateTypingLease(selected.id, typing);
+  }, [channel, canManageBot, selected, updateTypingLease]);
+  useEffect(() => () => releaseTypingLease(), [releaseTypingLease]);
+  const loadMessages = useCallback(async (id: string, older?: string, fresh = false) => {
+    const version = messageVersion.current;
+    let page: Page<SocialMessage> & { botEnabled: boolean };
+    try {
+      page = await get<typeof page>(`${base}?conversationId=${id}${older ? `&cursor=${encodeURIComponent(older)}` : ""}${fresh ? "&fresh=1" : ""}`, fresh);
+    } catch (error) {
+      if (selectedId.current !== id || messageVersion.current !== version) return;
+      if ((error as { status?: number }).status === 403) window.dispatchEvent(new Event("super:inbox-logout"));
+      if ([403, 404].includes((error as { status?: number }).status || 0)) {
+        messageCache.current.delete(id); drafts.set(`${channel}:${id}`, { text: "", attachment: null });
+        selectedId.current = null; setSelected(null); setMessages([]); messageVersion.current++;
+      }
+      setMessageLoading(false);
+      throw error;
+    }
+    if (selectedId.current !== id || messageVersion.current !== version) return;
+    setMessageLoading(false);
+    if (!older) updatePreview(id, page.data);
+    if (!older) setSelected(current => current?.id === id && current.botEnabled !== page.botEnabled ? { ...current, botEnabled: page.botEnabled } : current);
+    setMessages(previous => {
+      const merged = mergeSocialHistory(previous, page.data);
+      if (merged === previous) return previous;
+      messageCache.current.delete(id); messageCache.current.set(id, merged.slice(-120));
+      if (messageCache.current.size > 15) messageCache.current.delete(messageCache.current.keys().next().value!);
+      return merged;
+    });
+    if (older) pagedBack.current = true;
+    if (older || !pagedBack.current) setMessageCursor(page.nextCursor);
+  }, [base, get, channel, drafts, updatePreview]);
+  useEffect(() => {
+    realtimeAction.current = async event => {
+      const id = selectedId.current;
+      const work: Promise<unknown>[] = [refresh(true)];
+      if (id && (event.all || event.ids.includes(id)) && !sendLock.current) {
+        // Let a slow initial page paint and keep its cursor. The event may
+        // describe a newer message, so still read once after it settles.
+        const version = messageVersion.current;
+        const pending = inboxReads.inFlight(`${base}?conversationId=${id}`);
+        if (pending) await pending.catch(() => undefined);
+        if (selectedId.current === id && messageVersion.current === version && !sendLock.current) {
+          work.push(loadMessages(id, undefined, true).catch(error => setError((error as Error).message)));
+        }
+      }
+      await Promise.all(work);
+    };
+  }, [refresh, loadMessages, inboxReads, base]);
+  useEffect(() => {
+    const pump = createInboxEventPump(event => realtimeAction.current(event), 200, 1000);
+    const close = connectInboxEvents(`${base}/events`, event => pump.push(event), setRealtimeReady);
+    return () => { close(); pump.stop(); };
+  }, [base]);
+  const activeConversationId = selected?.id;
+  useEffect(() => {
+    if (!activeConversationId) return;
+    const poller = createInboxPoller({ spreadMs: 1200,
+      run: () => loadMessages(activeConversationId), intervalMs: realtimeReady ? 60000 : 10000, initialDelayMs: realtimeReady ? 60000 : 10000,
+      enabled: () => !document.hidden && !sessionEnded.current && !sendLock.current,
+      onError: error => setError(error instanceof Error ? error.message : "No se pudo actualizar el historial."),
+    });
+    window.addEventListener("focus", poller.wake);
+    document.addEventListener("visibilitychange", poller.wake);
+    return () => { poller.stop(); window.removeEventListener("focus", poller.wake); document.removeEventListener("visibilitychange", poller.wake); };
+  }, [activeConversationId, loadMessages, realtimeReady]);
   async function select(conversation: Conversation) {
-    selectedId.current = conversation.id; setSelected(conversation); setMessages([]); setMessageCursor(null); followBottom.current = true; setUncertain(false); setMessageLoading(true); setError("");
-    try { await loadMessages(conversation.id, undefined, true); } catch (e) { setError((e as Error).message); }
-    finally { if (selectedId.current === conversation.id) setMessageLoading(false); }
+    if (conversation.id === selectedId.current && !error) return;
+    releaseTypingLease();
+    pagedBack.current = false;
+    const version = ++messageVersion.current;
+    const cached = messageCache.current.get(conversation.id) || [];
+    selectedId.current = conversation.id; setSelected(conversation); setMessages(cached); setMessageCursor(null); setOlderRequest(null); setUncertain(false); setReactivatingBot(false); setMessageLoading(cached.length === 0); setError("");
+    try { await loadMessages(conversation.id); } catch (e) { setError((e as Error).message); }
+    finally { if (selectedId.current === conversation.id && messageVersion.current === version) setMessageLoading(false); }
+  }
+  function selectView(nextView: InboxView, advisorId = sourceId) {
+    if (nextView === view && advisorId === sourceId) return;
+    releaseTypingLease();
+    listVersion.current++;
+    listQuery.current = null;
+    loadedPages.current = 1;
+    setConversations([]);
+    setCursor(null);
+    setLoading(true);
+    selectedId.current = null;
+    setSelected(null);
+    setMessages([]);
+    setSelecting(false); setTargetId(""); setNotice("");
+    setSourceId(advisorId);
+    setChecked([]); setView(nextView);
+  }
+  async function loadMore() {
+    if (!cursor) return;
+    const version = listVersion.current;
+    try {
+      const page = await get<ConversationPage>(`${listUrl}&cursor=${encodeURIComponent(cursor)}`);
+      if (version !== listVersion.current || sessionEnded.current) return;
+      listVersion.current++;
+      loadedPages.current++;
+      setConversations(old => [...new Map([...old, ...page.data].map(c => [c.id, c])).values()]);
+      setCursor(page.nextCursor);
+      setReplyCounts(page.replyCounts);
+    } catch (e) { if (version === listVersion.current) setError((e as Error).message); }
   }
   async function send(text: string, mediaFileId?: string) {
     if (!selected || (!text.trim() && !mediaFileId) || uncertain) throw new Error("Revisa la conversación antes de enviar.");
+    // MessageInput normally remains busy, but this synchronous guard also
+    // closes the tiny window before React has painted the disabled composer.
+    if (sendLock.current) return sendQueue.current;
     const id = selected.id;
     const requestId = crypto.randomUUID();
     const pendingId = `pending:${requestId}`;
     const optimisticMessage: SocialMessage = {
       id: pendingId, text: text.trim() || "Archivo adjunto", createdAt: new Date().toISOString(),
-      contactInboxId: "", messageType: "outgoing", deletedAt: null, sendError: null,
+      contactInboxId: "", messageType: "outgoing", authorName: "Tú", deletedAt: null, sendError: null,
     };
     const replacePendingMessage = (message: SocialMessage) => {
       if (selectedId.current !== id) return;
       setMessages(current => {
-        const next = current.map(item => item.id === pendingId ? message : item);
-        // A provider acknowledgement and its echo can have the same id. Keep
-        // only the confirmed delivery so a fast double-click never shows twice.
-        return [...new Map(next.map(item => [item.id, item])).values()]
-          .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+        const remaining = current.filter(item => item.id !== pendingId);
+        if (remaining.length === current.length) return current;
+        return mergeSocialHistory(remaining, [message]);
       });
     };
 
-    followBottom.current = true;
+    timeline.current?.showLatest();
     setError("");
-    setMessages(current => [...current, optimisticMessage]);
+    if (selectedId.current === id) setMessages(current => [...current, optimisticMessage]);
     pendingSendCount.current += 1;
     sendLock.current = true;
     setSending(true);
@@ -120,92 +383,282 @@ export function SocialInbox({ channel, authorizationUrl, configured }: { channel
       let definitiveFailure = false;
       try {
         const response = await fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ conversationId: id, text: text.trim(), mediaFileId, requestId }) });
-        const result = await response.json().catch(() => ({})) as { error?: string; message?: SocialMessage };
+        const result = await readInboxResponse(response) as { error?: string; message?: SocialMessage };
         if (!response.ok) {
           definitiveFailure = response.status < 500;
-          const message = result.error || "No se pudo enviar.";
-          replacePendingMessage({ ...optimisticMessage, sendError: message });
-          setError(message);
-          if (!definitiveFailure) setUncertain(true);
-          return;
+          throw new Error(result.error || "No se pudo enviar.");
         }
 
-        const confirmed = result.message ? { ...optimisticMessage, ...result.message, sendError: null } : optimisticMessage;
+        if (result.message?.sendError) {
+          definitiveFailure = true;
+          throw new Error(result.message.sendError);
+        }
+        const confirmed = result.message ? { ...optimisticMessage, ...result.message } : optimisticMessage;
+        if (selectedId.current === id) messageVersion.current++;
         replacePendingMessage(confirmed);
-        setSelected(current => current?.id === id ? { ...current, botEnabled: false } : current);
-        if (channel === "messenger") setControlRevision(current => current + 1);
+        updatePreview(id, [confirmed]);
+        if (channel === "messenger") {
+          setSelected(current => current?.id === id ? { ...current, botEnabled: false } : current);
+        }
+        void latestRefresh.current(true);
         // Reconcile in the background. The acknowledgement has already made
         // the reply visible, so this must never hold up the composer.
-        void loadMessages(id).catch(error => setError((error as Error).message));
+        if (selectedId.current === id) void loadMessages(id, undefined, true).catch(error => setError((error as Error).message));
       } catch (error) {
         const message = error instanceof Error ? error.message : "No se pudo confirmar el envío.";
         replacePendingMessage({ ...optimisticMessage, sendError: message });
-        setError(message);
-        if (!definitiveFailure) setUncertain(true);
+        if (selectedId.current === id) { setError(message); if (!definitiveFailure) setUncertain(true); }
+        // Let the composer keep its text and attachment until delivery succeeds.
+        throw new Error(message);
       }
     };
 
     const queued = sendQueue.current.catch(() => undefined).then(operation);
     sendQueue.current = queued;
-    void queued.finally(() => {
+    try {
+      await queued;
+    } finally {
       pendingSendCount.current -= 1;
       if (pendingSendCount.current === 0) {
         sendLock.current = false;
         setSending(false);
       }
-    });
+    }
   }
+  async function reactivateSuperBot() {
+    if (!canManageBot || !selected || selected.botEnabled || reactivatingBot) return;
+    const id = selected.id;
+    setReactivatingBot(true);
+    setError("");
+    try {
+      const response = await fetch(base, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId: id, requestId: crypto.randomUUID() }),
+      });
+      const result = await readInboxResponse(response) as { botEnabled?: boolean; error?: string };
+      if (!response.ok || result.botEnabled !== true) {
+        throw new Error(result.error || "No se pudo reactivar Super Bot.");
+      }
+      if (selectedId.current !== id) return;
+      messageVersion.current++;
+      setSelected(current => current?.id === id ? { ...current, botEnabled: true } : current);
+      setConversations(current => current.map(conversation => conversation.id === id ? { ...conversation, botEnabled: true } : conversation));
+      void loadMessages(id, undefined, true).catch(error => setError((error as Error).message));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "No se pudo reactivar Super Bot.");
+    } finally {
+      setReactivatingBot(false);
+    }
+  }
+  async function transferSelected() {
+    if (transferring || !targetId || !checked.length) return;
+    setTransferring(true);
+    try {
+      const response = await fetch("/api/admin/conversations/messenger-transfer", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceId: sourceId || undefined, advisorId: targetId, conversationIds: checked }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "No se pudo transferir la selección.");
+      setNotice(`Conversaciones transferidas: ${result.count}.`);
+      for (const id of checked) {
+        messageCache.current.delete(id);
+        drafts.set(`${channel}:${id}`, { text: "", attachment: null });
+      }
+      setSelecting(false);
+      setChecked([]);
+      setTargetId("");
+      setConversations(current => current.filter(c => !checked.includes(c.id)));
+      loadedPages.current = 1;
+      await latestRefresh.current(true);
+    } catch (error) { setError((error as Error).message); }
+    finally { setTransferring(false); }
+  }
+
   async function upload(file: File) {
     if (!selected) throw new Error("Selecciona una conversación.");
     setUploading(true);
     try {
     const form = new FormData(); form.append("file", file); form.append("conversationId", selected.id);
     const response = await fetch(`${base}/uploads`, { method: "POST", body: form });
-    const result = await response.json();
+    const result = await readInboxResponse(response);
     if (!response.ok) throw new Error(result.error || "No se pudo cargar el archivo.");
     return result.mediaFileId as string;
     } finally { setUploading(false); }
   }
-  return <div className="messages-inbox-page">
+  return <div className={`messages-inbox-page ${styles.mobileInbox} ${wait.scope} ${selected ? styles.chatOpen : ""}`}>
     <header className="messages-page-header"><div><p className="eyebrow">Centro de Mensajes</p><h1>{title}</h1></div>
-      <div className={styles.connection}><span className="messages-live-indicator"><i aria-hidden="true" />{authorizedAccounts === null ? "Comprobando conexión…" : connectedAccounts > 0 ? `${connectedAccounts} cuenta conectada` : "Sin conexión"}</span><a className="btn btn-outline" href={authorizationUrl} target="_blank" rel="noopener noreferrer">{authorizedAccounts ? "Administrar cuentas" : "Vincular cuenta"}</a></div>
+      <div className={styles.connection}><span className="messages-live-indicator"><i aria-hidden="true" />{authorizedAccounts === null ? "Comprobando conexión…" : connectedAccounts > 0 ? `${connectedAccounts} cuenta conectada · ${realtimeReady ? "En tiempo real" : "Actualización periódica"}` : "Sin conexión"}</span></div>
     </header>
-    {authorizedAccounts !== null && !connectedAccounts && <p className={styles.notice}>{configured ? "Vincula tu cuenta o revisa su autorización para recibir y responder mensajes." : "La conexión del servidor está pendiente de configuración."}</p>}
+    {authorizedAccounts !== null && !connectedAccounts && <p className={styles.notice}>{configured ? canManageConnection ? "Vincula tu cuenta o revisa su autorización para recibir y responder mensajes." : "Este canal aún no tiene una cuenta conectada." : "La conexión del servidor está pendiente de configuración."}</p>}
     <div className="messages-inbox-workspace"><div className={`messages-workspace ${selected ? "chat-open" : ""}`}>
       {error && <div className="messages-workspace-alert" role="alert"><span>{error}</span><button className="icon-btn" aria-label="Cerrar aviso" onClick={() => setError("")}>×</button></div>}
       <aside className="messages-sidebar" aria-label="Conversaciones">
-        <div className="messages-sidebar-header"><div className={styles.toolbar}><strong>Conversaciones</strong><button className="icon-btn" aria-label="Actualizar conversaciones" onClick={() => void refresh()}><RefreshCw size={17} /></button></div><input className="messages-search" aria-label="Buscar conversaciones" placeholder="Buscar cliente…" value={search} onChange={e => setSearch(e.target.value)} /></div>
+        <div className="messages-sidebar-header">
+          <div className={styles.toolbar}>
+            <strong>{canManageBot ? "Conversaciones" : "Mi cola"}</strong>
+            <button className="icon-btn" aria-label="Actualizar conversaciones" onClick={() => void refresh()}><RefreshCw size={17} /></button>
+          </div>
+          <div className="messages-filters messages-view-tabs" role="group" aria-label="Vista de conversaciones">
+            <button aria-pressed={view === "inbox"} className={`messages-filter-btn messages-view-tab ${view === "inbox" ? "active" : ""}`} onClick={() => selectView("inbox")} type="button">Todos</button>
+            <button aria-pressed={view === "pending"} className={`messages-filter-btn messages-view-tab ${view === "pending" ? "active" : ""}`} onClick={() => selectView("pending")} type="button">En atención</button>
+            <ReplyFilter active={view === "unanswered"} count={replyCount(replyCounts, sourceId)}
+              onClick={() => selectView("unanswered")} />
+          </div>
+          <input className="messages-search" aria-label="Buscar conversaciones" placeholder="Buscar cliente…" value={search} onChange={e => { setChecked([]); setSearch(e.target.value); }} />
+        </div>
+        {channel === "messenger" && <div className="messages-bulk-transfer">
+          {canManageBot && view === "unanswered" && <ReplyAdvisorFilters
+            advisors={[{ id: "", name: "Todas" }, ...advisors]} counts={replyCounts}
+            disabled={transferring} selected={sourceId} onSelect={id => selectView(view, id)} />}
+          {canManageBot && view !== "unanswered" && <select aria-label="Bandeja asignada" disabled={transferring} value={sourceId}
+            onChange={event => selectView(view, event.target.value)}>
+            <option value="">Todas las bandejas</option>
+            {advisors.map(a => <option key={a.id} value={a.id}>{a.name} · {replyCount(replyCounts, a.id)} por responder</option>)}
+          </select>}
+          {(!canManageBot || sourceId) && <button className="messages-filter-btn" type="button" disabled={transferring || sending || uploading} onClick={() => {
+            setSelecting(!selecting); setChecked([]); setNotice(""); selectedId.current = null; setSelected(null); setMessages([]);
+          }}>{selecting ? "Cancelar selección" : "Seleccionar y transferir"}</button>}
+          {selecting && <div className="messages-bulk-transfer-actions">
+            <select aria-label="Asesor destinatario" value={targetId} disabled={transferring} onChange={e => setTargetId(e.target.value)}>
+              <option value="">Transferir a…</option>
+              {advisors.filter(a => a.id !== sourceId).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+            <button type="button" className="btn btn-primary" disabled={!targetId || !checked.length || transferring} onClick={() => void transferSelected()}>Transferir ({checked.length})</button>
+          </div>}
+          <span role="status" className={wait.orderNote}>{notice || (view === "unanswered" ? "Mayor tiempo de espera primero" : "")}</span>
+        </div>}
+        {channel === "tiktok" && view === "unanswered" && <span role="status" className={wait.orderNote}>Mayor tiempo de espera primero</span>}
         <div className="messages-list">
-          {loading ? <p className="messages-list-loader">Cargando…</p> : conversations.length === 0 ? <p className="messages-list-hint">No hay conversaciones para esta búsqueda.</p> : conversations.map(c => <button key={c.id} disabled={controlling || sending || uploading} aria-pressed={selected?.id === c.id} onClick={() => void select(c)} className={`conversation-item ${selected?.id === c.id ? "active" : ""}`}><div className="conversation-avatar"><DynamicAvatar name={c.name} /></div><div className="conversation-info"><div className="conversation-header"><strong className="conversation-name">{c.name}</strong></div><div className="conversation-preview"><span className="conversation-last-msg">{c.preview}</span></div><span className="conversation-owner">{channel === "messenger" ? "Messenger" : c.botEnabled ? "Bot activo" : "Asesor"}</span></div></button>)}
-          {cursor && <button className="messages-load-older" onClick={async () => { const query = keyword; try { const page = await get<Page<Conversation>>(`${base}?keyword=${encodeURIComponent(query)}&cursor=${encodeURIComponent(cursor)}`); if (listQuery.current !== query) return; loadedMore.current = true; setConversations(old => [...new Map([...old, ...page.data].map(c => [c.id, c])).values()]); setCursor(page.nextCursor); } catch (e) { setError((e as Error).message); } }}>Ver más conversaciones</button>}
+          {loading ? <p className="messages-list-loader">Cargando…</p> : visibleConversations.length === 0 ? <p className="messages-list-hint">{view === "unanswered" ? "No hay conversaciones por responder." : view === "pending" ? "No hay conversaciones en atención." : canManageBot ? "No hay conversaciones para esta búsqueda." : "Los chats nuevos asignados aparecerán aquí."}</p> : visibleConversations.map(c => {
+            const overdue = isReplyOverdue(c, now);
+            return selecting ? <label className="conversation-item" key={c.id} data-overdue={overdue || undefined}>
+              <input type="checkbox" aria-label={`Seleccionar conversación con ${c.name}`} checked={checked.includes(c.id)}
+                disabled={transferring || (!checked.includes(c.id) && checked.length >= 60)}
+                onChange={e => setChecked(current => e.target.checked ? [...current, c.id] : current.filter(id => id !== c.id))} />
+              <span className="conversation-name">{c.name}</span>
+              <WaitTime chat={c} now={now} />
+            </label> : <button
+              key={c.id}
+              type="button"
+              disabled={sending || uploading || reactivatingBot}
+              aria-pressed={selected?.id === c.id}
+              onClick={() => void select(c)}
+              className={`conversation-item ${selected?.id === c.id ? "active" : ""} ${styles.socialRow} ${wait.replyRow}`}
+              data-active={selected?.id === c.id || undefined}
+              data-needs-reply={c.needsReply || undefined}
+              data-overdue={overdue || undefined}
+            >
+              <div className="conversation-avatar"><DynamicAvatar name={c.name} /></div>
+              <div className="conversation-info">
+                <div className="conversation-header">
+                  <strong className="conversation-name" title={c.name}>{c.name}</strong>
+                  {c.needsReply && <ReplyBadge overdue={overdue} />}
+                </div>
+                <div className="conversation-preview"><span className="conversation-last-msg">{c.preview}</span></div>
+                <span className={wait.owner}>
+                  {channel === "tiktok" ? (c.botEnabled ? "Bot activo" : "Pendiente") : c.assignedAdvisorName ? <strong className={wait.advisor}>{c.assignedAdvisorName}</strong> : "Messenger"}
+                  {c.needsReply ? <WaitTime chat={c} now={now} /> : channel === "messenger" && <span>· Envío manual</span>}
+                </span>
+              </div>
+            </button>;
+          })}
+          {cursor && <button className="messages-load-older" onClick={() => void loadMore()}>Ver más conversaciones</button>}
         </div>
       </aside>
       <section className="messages-main" aria-label="Mensajes">
         {!selected ? <div className="empty-state"><MessageCircle size={64} /><h2>Centro de Mensajes</h2><p>Selecciona una conversación de {title} para responder.</p></div> : <>
-          <div className="chat-header"><button className="icon-btn chat-header-back" aria-label="Volver a conversaciones" disabled={controlling || sending || uploading} onClick={() => { selectedId.current = null; setSelected(null); }}><ArrowLeft size={20} /></button><div className="chat-header-info"><div className="chat-header-avatar"><DynamicAvatar name={selected.name} /></div><div><h3 className="chat-header-name">{selected.name}</h3><div className="chat-header-meta">{title}{channel !== "messenger" && ` · ${selected.botEnabled ? "Bot activo" : "Atención por asesor"}`}</div></div></div>{channel === "messenger" && <div className="chat-header-actions chat-header-messenger-control"><MessengerControl key={`control:${selected.id}:${controlRevision}`} conversationId={selected.id} disabled={controlling || sending || uploading} onBusyChange={setControlling} /></div>}</div>
-          <div className="chat-messages" aria-live="polite" onScroll={e => { const el = e.currentTarget; followBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 100; }}>
-            {messageLoading && <p>Cargando mensajes…</p>}
-            {messageCursor && <button className="messages-load-older" onClick={() => { followBottom.current = false; void loadMessages(selected.id, messageCursor).catch(e => setError(e.message)); }}>Ver mensajes anteriores</button>}
-            {messages.map(m => <article key={m.id} className={`message-bubble ${m.messageType === "outgoing" ? "message-agent" : "message-customer"} ${m.sendError ? "message-failed" : ""}`}><div className="message-content"><p className={styles.messageText}>{m.deletedAt ? "Mensaje eliminado" : m.text}</p>{m.attachments?.map(a => <SocialAttachment key={a.id} file={a} />)}</div><span className="message-time">{new Date(m.createdAt).toLocaleString("es-PE")}</span>{m.sendError && <small className={styles.sendError}>{m.sendError}</small>}</article>)}
-            <div ref={bottom} />
+          <div className="chat-header">
+            <button className="icon-btn chat-header-back" aria-label="Volver a conversaciones"
+              disabled={sending || uploading || reactivatingBot}
+              onClick={() => { selectedId.current = null; setSelected(null); }}>
+              <ArrowLeft size={20} />
+            </button>
+            <div className="chat-header-info">
+              <div className="chat-header-avatar"><DynamicAvatar name={selected.name} /></div>
+              <div className={wait.chatIdentity} data-overdue={activeOverdue || undefined}>
+                <h3 className="chat-header-name">{selected.name}</h3>
+                <div className="chat-header-meta">
+                  {channel === "messenger"
+                    ? activeRow?.assignedAdvisorName ? <strong className={wait.advisor}>{activeRow.assignedAdvisorName}</strong> : title
+                    : `${title} · ${selected.botEnabled ? "Super Bot activo" : "Atención humana"}`}
+                  {activeRow?.needsReply ? <ReplyBadge overdue={activeOverdue} /> : channel === "messenger" && " · Envío manual"}
+                  {activeRow?.needsReply && <WaitTime chat={activeRow} now={now} />}
+                </div>
+              </div>
+            </div>
+            {canManageBot && <div className="chat-header-actions">
+              <TagButton key={selected.id} target={{channel,conversationId:selected.id}}/>
+              <Link prefetch={false} className="btn btn-outline" aria-label="Correcciones" href={`/admin/mensajes/correcciones?channel=${channel}&conversationId=${encodeURIComponent(selected.id)}`}>
+                <MessageSquareText size={16} aria-hidden="true" />Correcciones
+              </Link>
+            </div>}
           </div>
-          <div className="chat-count">{messages.length} mensajes cargados · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
+          <ChatTimeline key={`history:${selected.id}`} ref={timeline} live rows={messages}
+            empty={messageLoading && <p>Cargando mensajes…</p>}
+            loadingOlder={olderRequest === selected.id}
+            onOlder={messageCursor ? () => {
+              const id = selected.id;
+              setOlderRequest(id);
+              void loadMessages(id, messageCursor).catch(e => {
+                if (selectedId.current === id) setError(e.message);
+              }).finally(() => setOlderRequest(current => current === id ? null : current));
+            } : undefined}
+            renderMessage={(message, index) => (
+              <SocialMessageBubble key={message.id} message={message} recent={index >= messages.length - 6}
+                channel={channel} conversationId={selected.id} admin={canManageBot} question={questions[index]} />
+            )} />
+          <div className="chat-count">{messages.length} mensajes cargados
+            {messages.length > HISTORY_WINDOW_SIZE && <button className="messages-latest" type="button" onClick={() => timeline.current?.showLatest()}>Ir al último</button>} · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
+          {channel !== "messenger" && !selected.botEnabled && canManageBot && <div className={styles.notice} role="status"><strong>Atención humana activa.</strong> {canManageBot ? <><span>La atención humana no lo reactiva automáticamente. </span><button className="btn btn-outline" type="button" disabled={!configured || sending || uploading || messageLoading || uncertain || reactivatingBot} onClick={() => void reactivateSuperBot()}>{reactivatingBot ? "Reactivando…" : "Reactivar Super Bot"}</button></> : null}</div>}
           {uncertain && <p className={styles.notice}>Comprueba el envío antes de repetirlo. <button className="btn btn-outline" onClick={async () => { try { await loadMessages(selected.id); setUncertain(false); setError(""); } catch (e) { setError((e as Error).message); } }}>Revisar conversación</button></p>}
-          <MessageInput key={`composer:${selected.id}`} disabled={controlling || uploading || messageLoading || uncertain} onSendMessage={send} onUploadFile={upload} maxFileSizeMB={5} maxLength={1000} attachmentsEnabled={channel === "messenger"} accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" />
-          <div className={styles.help}>{channel === "messenger" ? "Adjunta imágenes, PDF, documentos, videos o audio (hasta 5 MB). " : ""}Al responder se pausa la automatización de esta conversación.</div>
+          <MessageInput key={`composer:${selected.id}`}
+            astraDraft={channel === "messenger" && !messageLoading && lastTurn?.messageType === "incoming"
+              && !lastTurn.deletedAt
+              ? { channel: "MESSENGER", conversationId: selected.id, messageId: lastTurn.id } : undefined}
+            initialDraft={drafts.get(`${channel}:${selected.id}`).text} initialAttachment={drafts.get(`${channel}:${selected.id}`).attachment} onDraftChange={text => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), text })} onAttachmentChange={attachment => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), attachment })} disabled={sending || uploading || uncertain || reactivatingBot} onSendMessage={send} onUploadFile={upload} onDraftActivity={canManageBot ? handleDraftActivity : undefined} releaseDraftOnSend={channel !== "tiktok"} maxFileSizeMB={5} maxLength={1000} attachmentsEnabled={channel === "messenger"} accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" />
+          <div className={styles.help}>{channel === "messenger" ? "Adjunta imágenes, PDF, documentos, videos o audio (hasta 5 MB). Tú revisas y envías cada respuesta." : "Mientras un asesor escribe, el bot espera unos segundos antes de responder."}</div>
         </>}
       </section>
     </div></div>
   </div>;
 }
 
-function SocialAttachment({ file }: { file: NonNullable<SocialMessage["attachments"]>[number] }) {
-  if (!file.url) return <span>Adjunto no disponible</span>;
-  const type = file.fileType?.toLowerCase() || file.mimeType?.split("/")[0];
-  if (type === "image") return <a href={file.url} target="_blank" rel="noopener noreferrer" className={styles.image}>{/* Provider media uses signed remote URLs. */}
-    {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={file.url} alt={file.name || "Imagen adjunta"} loading="lazy" /></a>;
+const messageDate = new Intl.DateTimeFormat("es-PE", {
+  year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+});
+
+const SocialMessageBubble = memo(function SocialMessageBubble({ message, recent, channel, conversationId, question, admin }: {
+  message: SocialMessage; recent: boolean; channel: SocialChannel; conversationId: string; question: string; admin: boolean;
+}) {
+  const created = Date.parse(message.createdAt);
+  return (
+    <article className={`message-bubble ${message.messageType === "outgoing" ? "message-agent" : "message-customer"} ${message.sendError ? "message-failed" : ""}`}>
+      {message.messageType === "outgoing" && !message.systemEvent && (
+        <MessageAuthor name={message.authorName} pending={message.id.startsWith("pending:") || Boolean(message.sendError)} />
+      )}
+      <div className="message-content">
+        <p className={styles.messageText}>{message.deletedAt ? "Mensaje eliminado" : message.text}</p>
+        {message.attachments?.map(file => <SocialAttachment key={file.id} file={file} recent={recent} />)}
+      </div>
+      <span className="message-time">
+        {Number.isFinite(created) ? messageDate.format(created) : new Date(created).toString()}
+        <DeliveryReceipt status={message.receipt} />
+      </span>
+      {message.messageType === "outgoing" && message.text && !message.deletedAt && !message.sendError &&
+        !message.systemEvent && !message.id.startsWith("pending:") &&
+        <CoachButton context={{ channel, conversationId, question, reply: message.text, admin }} />}
+      {message.sendError && <small className={styles.sendError}>{message.sendError}</small>}
+    </article>
+  );
+});
+
+function SocialAttachment({ file, recent }: { file: NonNullable<SocialMessage["attachments"]>[number]; recent: boolean }) {
+  if (!file.url) return <span>El proveedor no entregó un enlace descargable para este adjunto.</span>;
+  const type = socialAttachmentKind(file);
+  if (type === "image") return <SocialImageAttachment key={file.url} url={file.url} name={file.name} recent={recent} className={styles.image} />;
   if (type === "audio") return <audio className={styles.media} controls preload="none" src={file.url} />;
-  if (type === "video") return <video className={styles.media} controls preload="metadata" src={file.url} />;
+  if (type === "video") return <video className={styles.media} controls preload="none" src={file.url} />;
   return <DocumentAttachment src={file.url} originalUrl={file.url} metadata={{ filename: file.name }} />;
 }

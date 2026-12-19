@@ -1,0 +1,111 @@
+.draft {
+  flex: 0 0 auto;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 10px 7px 12px;
+  margin-bottom: 6px;
+  border: 1px solid var(--border-color);
+  border-inline-start: 3px solid var(--primary);
+  border-radius: 10px;
+  background: var(--bg-alt);
+  font-size: 13px;
+  line-height: 1.42;
+  text-align: left;
+}
+.top, .body, .draft button { display: flex; align-items: center; gap: 7px; }
+.top { color: var(--primary); }
+.top strong { font-size: 12px; font-weight: 650; }
+.top span, .body small { color: var(--text-muted); font-size: 12px; }
+.body { justify-content: space-between; flex-wrap: wrap; }
+.body p {
+  flex: 1 1 220px;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: min(16dvh, 104px);
+  overflow: auto;
+}
+.draft button {
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  min-height: 30px;
+  border-radius: 7px;
+}
+button.close { margin-inline-start: auto; color: var(--text-muted); min-width: 30px; }
+button.regenerate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 8px;
+  color: var(--primary);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+button.regenerate:hover { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+button.use {
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 650;
+  border: 1px solid var(--border-color);
+  background: var(--surface-bg);
+  padding: 6px 10px;
+}
+.draft button:hover { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+@media (max-width: 600px) {
+  .draft { padding: 4px 8px 6px; }
+  .body { gap: 4px; }
+  .body p { flex-basis: 100%; max-height: 80px; }
+  button.use { margin-inline-start: auto; min-height: 34px; }
+  button.regenerate { min-height: 36px; }
+}
+
+.why { max-height: min(20dvh, 168px); overflow: auto; }
+.why summary { cursor: pointer; color: var(--primary); padding: 4px 0; font-size: 12px; overflow-wrap: anywhere; }
+
+.choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; }
+button.withPhoto { color: white; background: var(--primary); padding: 6px 10px; font-size: 12px; font-weight: 650; }
+.draft button.withPhoto:hover { background: var(--primary); filter: brightness(.92); }
+.draft button:disabled { opacity: .6; cursor: wait; }
+.draft { max-height: min(43dvh, 330px); overflow-y: auto; }
+.models {
+  display: flex; flex: 1 1 100%; min-width: 0; width: 100%; list-style: none;
+  padding: 0 0 5px; margin: 2px 0 4px; gap: 8px;
+  overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-inline: contain;
+}
+.models li {
+  flex: 1 0 min(78%, 214px); min-width: 0; scroll-snap-align: start;
+  padding: 7px; border: 1px solid var(--border-color); border-radius: 9px;
+  background: var(--surface-bg); font-size: 12px; line-height: 1.35;
+  overflow-wrap: anywhere; white-space: pre-line;
+}
+.models li:first-child:nth-last-child(2), .models li:first-child:nth-last-child(2) + li {
+  flex-basis: calc(50% - 4px); box-sizing: border-box;
+}
+.priceAlert { display: block; color: #793e04; background: #fff1d7; padding: 3px 6px; border-radius: 5px; font-size: 12px; }
+.models li.summary { flex-basis: min(90%, 310px); }
+.models .summary strong { display: block; margin-bottom: 6px; color: var(--primary); }
+.models .include { display: flex; align-items: center; gap: 5px; min-height: 24px; cursor: pointer; }
+.models .include input { width: 15px; height: 15px; accent-color: var(--primary); }
+.models li:has(.include input:not(:checked)) { opacity: .65; }
+.models a, .models small {
+  display: grid; place-items: center; height: clamp(64px, 10dvh, 88px);
+  margin-bottom: 5px; border-radius: 6px; color: var(--text-muted);
+}
+.models a { background: white; }
+.models img { height: clamp(64px, 10dvh, 88px); width: 100%; object-fit: contain; }
+.models textarea {
+  display: block; box-sizing: border-box; width: 100%; min-height: 90px;
+  font: inherit; color: inherit; padding: 4px; background: var(--bg-alt);
+  border: 1px solid var(--border-color); border-radius: 6px; resize: vertical;
+}
+.draft > .choices { justify-content: flex-end; }

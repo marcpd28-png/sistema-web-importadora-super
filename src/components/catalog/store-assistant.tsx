@@ -1,9 +1,13 @@
 "use client";
+import { useWebChat } from "./use-web-chat";
+import { CatalogPhotoReply } from "./CatalogPhotoReply";
+import type { PhotoDetails } from "./product-photo";
+import { CustomerIncomingCall } from "@/components/web-call";
 import { trackStoreEvent } from "@/lib/store-analytics-client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, MessageCircle, Minus, Plus, RotateCcw, Square, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUp, ArrowUpRight, Check, MessageCircle, Minus, Plus, RotateCcw, ShoppingCart, Square, X } from "lucide-react";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-assistant-types";
 import styles from "./store-assistant.module.css";
@@ -13,16 +17,23 @@ export type StoreAssistantPanelProps = {
   initialPrompt?: string | null; initialProductCode?: string | null; initialCategorySlug?: string | null;
   onInitialPromptHandled?: () => void;
 };
-type Message = ShopAssistantReply & { id: string; role: "user" | "assistant" };
+type Message = ShopAssistantReply & { agent?: boolean; createdAt?: string; id: string; role: "user" | "assistant" };
 const newId = () => crypto.randomUUID();
 const safeHref = (href: string) => /^(https?:\/\/|\/(?!\/))/.test(href) ? href : null;
 
-function MessageText({ text }: { text: string }) {
+export function MessageText({ text, photo, children, onPreview }: {
+  text: string; photo?: string; children?: ReactNode; onPreview?: (details: PhotoDetails) => void;
+}) {
+  if (photo) return <CatalogPhotoReply photo={photo} text={text} onPreview={onPreview}>{children}</CatalogPhotoReply>;
   return <p>{text.split(/(https?:\/\/[^\s<>]+)/g).map((part, i) => /^https?:\/\//.test(part)
-    ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part)}</p>;
+    ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part)}{children}</p>;
 }
 
-function ProductActions({ product }: { product: ShopAssistantProductCard }) {
+export function ProductActions({ product, carousel = false, children }: {
+  product: ShopAssistantProductCard;
+  carousel?: boolean;
+  children?: (quantity: number) => ReactNode;
+}) {
   const addItem = useCartStore(s => s.addItem);
   const inCart = useCartStore(s => s.items.find(item => item.key === `${product.id}:unit`)?.quantity || 0);
   const [added, setAdded] = useState(0);
@@ -55,25 +66,30 @@ function ProductActions({ product }: { product: ShopAssistantProductCard }) {
       setAdded(Math.max(0, after - before));
     } finally { busy.current = false; setAdding(false); }
   }
-  return <div className={styles.productActions}>
-    <Link href={`/producto/${encodeURIComponent(product.slug)}`}>Ver {product.code}</Link>
+  return <>{children?.(quantity)}<div className={carousel ? styles.carouselActions : styles.productActions}>
+    {!carousel && <Link href={`/producto/${encodeURIComponent(product.slug)}`}>Ver producto</Link>}
     {product.stockUnits > 0 && <>
       <div className={styles.quantityControl} role="group" aria-label={`Cantidad de ${product.name}`}>
         <button type="button" aria-label={`Reducir cantidad de ${product.code}`} disabled={adding || !remaining || quantity <= 1} onClick={() => setSelectedQuantity(quantity - 1)}><Minus size={14} /></button>
-        <input type="number" aria-label={`Cantidad de ${product.code}`} min={1} max={Math.max(1, remaining)} step={1} value={quantity} disabled={adding || !remaining}
+        <input type="number" inputMode="numeric" aria-label={`Cantidad de ${product.code}`} min={1} max={Math.max(1, remaining)} step={1} value={quantity} disabled={adding || !remaining}
           onChange={event => setSelectedQuantity(Math.max(1, Math.min(remaining, Math.floor(Number(event.target.value)) || 1)))} />
         <button type="button" aria-label={`Aumentar cantidad de ${product.code}`} disabled={adding || quantity >= remaining} onClick={() => setSelectedQuantity(quantity + 1)}><Plus size={14} /></button>
       </div>
-      <button type="button" onClick={() => void add()} disabled={adding || !remaining}>
-        <Plus size={13} />{!remaining ? "Stock completo en tu carrito" : `Agregar ${quantity} al carrito`}
+      <button type="button" onClick={() => void add()} disabled={adding || !remaining || (carousel && !product.imageUrl)}>
+        {carousel
+          ? !product.imageUrl ? "Sin foto" : !remaining ? "Máximo" : <><ShoppingCart size={17} /> Agregar</>
+          : <><Plus size={13} />{!remaining ? "Stock completo en tu carrito" : `Agregar ${quantity} al carrito`}</>}
       </button>
-      <span className={styles.cartFeedback} role="status">{added > 0 && <><Check size={13} /> Agregaste {added}. </>}{inCart > 0 && `En tu carrito: ${inCart} unidades.`}</span>
+      <span className={styles.cartFeedback} role="status">{carousel
+        ? inCart > 0 && <><Check size={15} /> {inCart} en tu pedido</>
+        : <>{added > 0 && <><Check size={13} /> Agregaste {added}. </>}{inCart > 0 && `En tu carrito: ${inCart} unidades.`}</>}</span>
     </>}
-  </div>;
+    {carousel && <Link href={`/producto/${encodeURIComponent(product.slug)}`}><ArrowUpRight size={18} /> Ver producto</Link>}
+  </div></>;
 }
 
 export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt, initialProductCode, initialCategorySlug, onInitialPromptHandled }: StoreAssistantPanelProps) {
-  const storageKey = `rocky-chat-v2:${businessName}`;
+  const storageKey = `super-bot-chat-v1:${businessName}`;
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(false);
@@ -84,6 +100,8 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
   const body = useRef<HTMLDivElement>(null);
   const active = useRef<AbortController | null>(null);
   const session = useRef("");
+  const [webId, setWebId] = useState<string | null>(null);
+  const { timeline, label, incoming } = useWebChat(webId, messages, open);
   const productCode = useRef<string | null>(null);
   const category = useRef<string | null>(null);
   const retryText = useRef("");
@@ -101,6 +119,7 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
           category.current = typeof saved.category === "string" ? saved.category : null;
         }
       } catch { /* Chat remains usable without browser storage. */ }
+      setWebId(session.current);
       setReady(true);
     }, 0);
     return () => { window.clearTimeout(timer); active.current?.abort(); };
@@ -121,7 +140,7 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
     return () => { clearTimeout(timer); document.body.style.overflow = overflow; previous?.focus(); };
   }, [open]);
 
-  useEffect(() => { if (body.current) body.current.scrollTop = body.current.scrollHeight; }, [messages, loading, error, open]);
+  useEffect(() => { if (body.current) body.current.scrollTop = body.current.scrollHeight; }, [timeline, loading, error, open]);
   useEffect(() => { if (input.current) { input.current.style.height = "auto"; input.current.style.height = `${Math.min(input.current.scrollHeight, 128)}px`; } }, [draft, open]);
 
   const send = useCallback(async (text: string, retry = false) => {
@@ -133,7 +152,7 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
     const requestSession = session.current;
     const timeout = window.setTimeout(() => controller.abort(), 45000);
     retryText.current = clean;
-    const userMessage: Message = { id: newId(), role: "user", text: clean };
+    const userMessage: Message = { id: newId(), role: "user", createdAt: new Date().toISOString(), text: clean };
     if (!retry) setMessages(current => [...current, userMessage]);
     setDraft(""); setError(null); setLoading(true);
     try {
@@ -142,14 +161,16 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
           recentMessages: (retry ? messages : [...messages, userMessage]).slice(-6).map(m => ({ role: m.role, text: m.text.slice(0, 4000) })) }),
       });
       if (!response.ok) throw new Error("REQUEST_FAILED");
-      const reply: ShopAssistantReply = await response.json();
+      const reply: ShopAssistantReply & { createdAt?: string } = await response.json();
       if (typeof reply.text !== "string") throw new Error("INVALID_RESPONSE");
       if (requestSession !== session.current) return;
+      if (reply.createdAt) setMessages(current => current.map(m => m.id === userMessage.id ? { ...m, createdAt: reply.createdAt } : m));
+      if (!reply.text) return;
       productCode.current = reply.contextProductCode || null;
       category.current = reply.contextCategorySlug || null;
       setMessages(current => [...current, { ...reply, id: newId(), role: "assistant" }]);
     } catch {
-      if (requestSession === session.current) setError(controller.signal.aborted ? "La consulta se detuvo. Puedes volver a intentarlo." : "No se pudo conectar con Rocky. Inténtalo de nuevo.");
+      if (requestSession === session.current) setError(controller.signal.aborted ? "La consulta se detuvo. Puedes volver a intentarlo." : "No se pudo conectar con la tienda. Inténtalo de nuevo.");
     } finally {
       window.clearTimeout(timeout);
       if (active.current === controller) { active.current = null; setLoading(false); }
@@ -168,14 +189,15 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
 
   function reset() {
     active.current?.abort(); active.current = null;
-    session.current = newId(); productCode.current = null; category.current = null; handled.current = null;
+    session.current = newId(); setWebId(session.current); productCode.current = null; category.current = null; handled.current = null;
     setMessages([]); setDraft(""); setError(null); setLoading(false);
     input.current?.focus();
   }
   if (!open) return null;
   return <>
+    {webId && <CustomerIncomingCall key={webId} session={webId} incoming={incoming} />}
     <div className={styles.backdrop} onClick={onClose} aria-hidden="true" />
-    <section ref={panel} className={styles.panel} role="dialog" aria-modal="true" aria-labelledby="rocky-chat-title" onKeyDown={event => {
+    <section ref={panel} className={styles.panel} role="dialog" aria-modal="true" aria-labelledby="super-bot-chat-title" onKeyDown={event => {
       if (event.key === "Escape") { event.preventDefault(); onClose(); }
       if (event.key === "Tab") {
         const elements = panel.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], textarea');
@@ -186,26 +208,26 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
     }}>
       <header className={styles.header}>
         <span className={styles.avatar} aria-hidden="true"><MessageCircle size={21} strokeWidth={1.7} /></span>
-        <div className={styles.identity}><h2 id="rocky-chat-title">Rocky<span>Asistente</span></h2><p>{businessName}</p></div>
+        <div className={styles.identity}><h2 id="super-bot-chat-title">{label || "Chat de la tienda"}</h2><p>{businessName}</p></div>
         <button className={styles.iconButton} type="button" title="Nueva conversación" aria-label="Nueva conversación" onClick={reset} disabled={!ready}><RotateCcw size={17} /></button>
         <button className={styles.iconButton} type="button" title="Cerrar" aria-label="Cerrar asistente" onClick={onClose}><X size={20} /></button>
       </header>
-      <div ref={body} className={styles.body} role="log" aria-live="polite" aria-label="Conversación con Rocky">
+      <div ref={body} className={styles.body} role="log" aria-live="polite" aria-label="Conversación con la tienda">
         {!messages.length && <div className={styles.empty}><span className={styles.emptyIcon}><MessageCircle size={30} strokeWidth={1.3} /></span><h3>¿En qué puedo ayudarte?</h3><p>Consulta productos, precios o detalles de tu compra.<br />Estoy aquí para ayudarte.</p></div>}
-        {messages.map(message => <article key={message.id} className={message.role === "user" ? styles.userMessage : styles.assistantMessage}>
-          <span className={styles.speaker}>{message.role === "user" ? "Tú" : "Rocky"}</span>
-          <MessageText text={message.text} />
+        {timeline.map(message => <article key={message.id} className={message.role === "user" ? styles.userMessage : styles.assistantMessage}>
+          <span className={styles.speaker}>{message.role === "user" ? "Tú" : message.agent ? "Asesor" : "Super Bot"}</span>
+          <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined} />
           {message.role === "assistant" && <>
             {message.products?.map(product => <ProductActions key={product.id} product={product} />)}
-            {message.quickActions?.filter(action => safeHref(action.href)).map(action => <a className={styles.actionLink} key={action.href} href={action.href} target={action.href.startsWith("https://wa.me/") ? "_blank" : undefined} rel="noreferrer">{action.label}<span aria-hidden="true">↗</span></a>)}
+            {message.quickActions?.filter(action => safeHref(action.href)).map(action => <a className={styles.actionLink} key={action.href} href={action.href} target={action.href.startsWith("https://") ? "_blank" : undefined} rel="noreferrer">{action.label}<span aria-hidden="true">↗</span></a>)}
           </>}
         </article>)}
-        {loading && <div className={styles.loading} role="status"><span><i /><i /><i /></span>Rocky está consultando tu mensaje</div>}
+        {loading && !label && <div className={styles.loading} role="status"><span><i /><i /><i /></span>Enviando mensaje…</div>}
         {error && <div className={styles.error} role="alert"><p>{error}</p><button type="button" onClick={() => void send(retryText.current, true)}><RotateCcw size={13} />Reintentar</button></div>}
       </div>
       <footer className={styles.footer}>
         <form className={styles.composer} onSubmit={event => { event.preventDefault(); void send(draft); }}>
-          <textarea ref={input} aria-label="Mensaje para Rocky" placeholder="Escribe tu mensaje…" rows={1} maxLength={1200} value={draft} disabled={!ready} onChange={event => setDraft(event.target.value)} onKeyDown={event => {
+          <textarea ref={input} aria-label="Mensaje para la tienda" placeholder="Escribe tu mensaje…" rows={1} maxLength={1200} value={draft} disabled={!ready} onChange={event => setDraft(event.target.value)} onKeyDown={event => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(draft); }
           }} />
           {loading ? <button className={styles.send} aria-label="Detener respuesta" title="Detener" type="button" onClick={() => active.current?.abort()}><Square size={14} fill="currentColor" /></button>

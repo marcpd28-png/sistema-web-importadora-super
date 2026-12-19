@@ -330,6 +330,7 @@ export class FacturadorClient {
 
     const firstPayload = await this.requestItemsPage(startPage, query);
     const products = extractRecords(firstPayload) as FacturadorProduct[];
+    await options.onProgress?.(products.length);
     const lastPage = getLastPage(firstPayload) ?? 1;
     const maxPage = this.config.maxProductPages
       ? Math.min(lastPage, startPage + this.config.maxProductPages - 1)
@@ -357,6 +358,7 @@ export class FacturadorClient {
       for (const payload of payloads) {
         products.push(...(extractRecords(payload) as FacturadorProduct[]));
       }
+      await options.onProgress?.(products.length);
     }
 
     return products;

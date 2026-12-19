@@ -1,0 +1,32 @@
+import { MessagesWorkspace } from "@/components/admin/messages/MessagesWorkspace";
+import { requireMessagingOwner } from "@/lib/auth";
+import { getAssignableAdvisors } from "@/lib/messages-service";
+import { prisma } from "@/lib/prisma";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Chat Web" };
+
+export default async function AdminWebInboxPage() {
+  const session = await requireMessagingOwner();
+  const [advisors, total, productReplies] = await Promise.all([
+    getAssignableAdvisors(),
+    prisma.shopAssistantLog.count(),
+    prisma.shopAssistantLog.count({ where: { productsCount: { gt: 0 } } }),
+  ]);
+  return (
+    <div className="messages-inbox-page">
+      <header className="messages-page-header">
+        <div>
+          <p className="eyebrow">Centro de Mensajes</p>
+          <h1>Chat Web</h1>
+          <p>Busca al visitante por código de chat, nombre o celular. Cada sesión conserva su historial.</p>
+        </div>
+        <span className="messages-result-count">{total} consultas · {productReplies} con productos</span>
+      </header>
+      <div className="messages-inbox-workspace">
+        <MessagesWorkspace initialChannel="WEB" advisorTargets={advisors}
+          viewer={{ id: session.userId, name: session.name, isMessagingOwner: true }} />
+      </div>
+    </div>
+  );
+}

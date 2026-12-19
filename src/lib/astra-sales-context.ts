@@ -1,0 +1,81 @@
+import { batchDigest, unanswered, validCustomer } from "./astra-conversation";
+import { words, type Evidence } from "./astra-policy";
+import type { Turn } from "./whatsapp-draft";
+import { catalogInstructions } from "./web-assistant-shortcuts";
+
+export const windowMs = 15 * 60_000;
+export function inquiryTurns(turns: Turn[], history: number) {
+  const batch: Turn[] = [];
+  for (const t of turns.slice(0, history + 1)) {
+    if (
+      !validCustomer(t) ||
+      t.messageType !== "TEXT" ||
+      turns[0].createdAt.getTime() - t.createdAt.getTime() > windowMs
+    )
+      break;
+    batch.unshift(t);
+  }
+  return batch;
+}
+
+export function inquiryDigest(turns: Turn[], history: number, evidence?: Evidence | null) {
+  if (!turns.length) return "";
+  // Include the context that selected a model, not just the last incoming text.
+  if (evidence?.resolution) {
+    const alternatives = evidence.resolution.type === "alternatives";
+    const context = turns.slice(0, evidence.resolution.visual || alternatives ? Math.min(13, history * 2 + 1) : history + 1);
+    return batchDigest(
+      context.map((t) => ({
+        ...t,
+        content: JSON.stringify([t.direction, t.senderType, t.status, !!t.astraReply, !!t.outgoingPhoto, t.content,
+          ...(alternatives ? [t.createdAt, t.shopping, t.webCodes] : [])]),
+      })),
+    );
+  }
+  return batchDigest([...unanswered(turns.slice(1), history, turns[0]), turns[0]]);
+}
+
+export function plainCustomer(t: Turn) {
+  return t.content.startsWith("El cliente compartió ") || (t.media && t.content === "Foto de producto")
+    ? ""
+    : t.content;
+}
+export function normalizeRequest(text: string) {
+  return words(text)
+    .replace(/\b(?:catalago|catalgo|catlogo|catalaogo|catalgoo|catalogoo|cataloogo)\b/g, "catalogo")
+    .replace(/\bporfa(?:vor|bor)?\b/g, "por favor")
+    .replace(/\bbuena stardes\b/g, "buenas tardes")
+    .replace(/\b(?:juehos|juegs)\b/g, "juegos")
+    .replace(/\bx mayor\b/g, "por mayor")
+    .replace(
+      /^(?:(?:hola+|buen dia|buenos dias|buenas tardes|buenas noches|buenas(?! tardes\b| noches\b)|por favor) )+/,
+      "",
+    )
+    .replace(/(?: (?:por favor|gracias))+$/, "");
+}
+export const isGreeting = (s: string) => /^(?:hola+|buen dia|buenos dias|buenas tardes|buenas noches|buenas)$/.test(s);
+export function catalogKind(text: string) {
+  const s = normalizeRequest(text);
+  if (/^(?:(?:agradeceria|solicito|quisiera|deseo) )?(?:(?:el|tu|su) )?envio (?:de |del )(?:tu |su |el )?catalogo$/.test(s)) return "catalog";
+  if (
+    /^(?:que|cuales) (?:son los )?productos (?:ofrecen|tienen|hay|venden) (?:en |de )?(?:el |su |tu )?catalogo$/.test(s)
+  )
+    return "categories";
+  if (
+    /^(?:(?:me |nos )?(?:puedes? |pueden |podrias? |podrian )?(?:darme|enviar(?:me)?|enviame|envia[sn]?|mandar(?:me)?|mandame|mandas?|mandan|pasar(?:me)?|pasame|pasas?|pasan|quiero|necesito|deseo|puedo|quisiera|tienen|tienes|hay|compartir(?:me)?|compartes|comparte|comparteme) )?(?:ver )?(?:el |tu |su |un )?catalogos?(?: de productos| completo| general| virtual)?$/.test(
+      s,
+    )
+  )
+    return "catalog";
+}
+export function catalogAnswer(kind: "catalog" | "categories") {
+  return (
+    (kind === "categories"
+      ? "En el catálogo puedes explorar cámaras, parlantes, videojuegos, juguetes y artículos para el hogar y la cocina.\n"
+      : "") + catalogInstructions
+  );
+}
+export const protectedInquiry = (raw: string) =>
+  /\b(?:asesoras?|asesores?|persona|humano|operador|reclamo|pague|pagado|pagar|pago|pedido|voucher|comprobante|transferencia|deposito|tarjeta|devolucion|reembolso|cancelar|denuncia|estafa|dni|ruc|ya compre|ya pague|yapee|plin|garantia|factura|boleta|fallo|falla)\b/.test(
+    words(raw),
+  ) || /\d{8,}|@[\w.-]+|https?:\/\//i.test(raw);

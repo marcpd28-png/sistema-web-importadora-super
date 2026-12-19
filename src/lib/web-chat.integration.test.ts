@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { prisma } from "./prisma";
+import { webIdentity } from "./web-inbox";
+import { readWebAgents, subscribeWebChat, webChatState, webMode } from "./web-chat";
+import {
+  claimConversation, isAdvisorConversationAccessible, releaseWebChat, sendInternalMessage, transferConversation,
+} from "./messages-service";
+
+// Use a disposable local database with the current schema.
+// WEB_CHAT_TEST=1 NODE_PATH=node_modules/next/dist/compiled node --conditions=react-server --import tsx --test src/lib/web-chat.integration.test.ts
+const db = new URL(process.env.DATABASE_URL || "http://invalid");
+const local = process.env.WEB_CHAT_TEST === "1" && ["localhost", "127.0.0.1"].includes(db.hostname);
+
+test("web never auto-replies, including after agent transfer and release", { skip: !local }, async t => {
+  const { createShopAssistantLog } = await import("./shop-assistant-log");
+  const sessionId = randomUUID();
+  const { conversationId: id, externalId } = webIdentity(sessionId, "");
+  const users = [randomUUID(), randomUUID()];
+  const code = "P" + randomUUID();
+  let changes = 0;
+  const unsubscribe = subscribeWebChat(id, () => changes++);
+  t.after(async () => {
+    unsubscribe();
+    await prisma.chatContact.deleteMany({ where: { channel: "WEB", externalId } });
+    await prisma.shopAssistantLog.deleteMany({ where: { sessionId } });
+    await prisma.user.deleteMany({ where: { id: { in: users } } });
+    await prisma.product.deleteMany({ where: { code } });
+    await prisma.$disconnect();
+  });
+  for (const uid of users) await prisma.user.create({ data: {
+    id: uid, role: "ASESOR", name: "Test", email: uid + "@example.invalid", passwordHash: "disabled",
+  } });
+  const [a, b] = users;
+  assert.equal((await createShopAssistantLog({ sessionId, userMessage: "Hola", finalReply: "Hola" })).answered, false);
+  assert.equal(await isAdvisorConversationAccessible(id, a), true);
+  const inFlight = { sessionId, userMessage: "¿Cuánto cuestan tres?", finalReply: "respuesta desactualizada" };
+  await createShopAssistantLog({ sessionId, userMessage: "Asesor", finalReply: "En cola", intent: "web-advisor" });
+  assert.equal(webMode(await webChatState(sessionId)), "waiting");
+  assert.equal(await isAdvisorConversationAccessible(id, a), true);
+  const send = (uid: string, requestId = randomUUID()) =>
+    sendInternalMessage(id, { type: "TEXT", requestId, content: "Hola desde la tienda" }, uid);
+  await assert.rejects(send(a));
+  const claims = await Promise.allSettled(users.map(uid => claimConversation(id, uid)));
+  assert.equal(claims.filter(r => r.status === "fulfilled").length, 1);
+  const owner = claims[0].status === "fulfilled" ? a : b;
+  const other = owner === b ? a : b;
+  assert.equal((await createShopAssistantLog(inFlight)).answered, false);
+  assert.equal(await prisma.chatMessage.count({ where: { conversationId: id, content: inFlight.finalReply } }), 0);
+  assert.equal(await isAdvisorConversationAccessible(id, other), false);
+  await assert.rejects(send(other));
+  await assert.rejects(releaseWebChat(id, other));
+  const key = randomUUID();
+  assert.equal((await send(owner, key)).id, (await send(owner, key)).id);
+  const history = await readWebAgents(sessionId);
+  assert.equal(history.length, 1);
+  assert.equal(JSON.stringify(history).includes(owner), false);
+  assert.equal((await readWebAgents(randomUUID())).length, 0);
+  const photo = "/api/telegram/product-image/" + code;
+  const image = { type: "IMAGE" as const, mediaUrl: photo, content: "¿Este es el producto que buscas?\nProducto de prueba", requestId: randomUUID() };
+  await assert.rejects(sendInternalMessage(id, image, owner), /disponibles/);
+  await prisma.product.create({ data: {
+    code, slug: code, name: "Producto de prueba", unitPrice: 1, stockUnits: 2, localImageUrl: "/uploads/products/sample.webp",
+  } });
+  await assert.rejects(sendInternalMessage(id, image, other));
+  const sentPhoto = await sendInternalMessage(id, image, owner);
+  assert.equal((await sendInternalMessage(id, image, owner)).id, sentPhoto.id);
+  await assert.rejects(sendInternalMessage(id, { ...image, mediaUrl: photo + "2" }, owner), /ya se procesó/);
+  const refreshed = await readWebAgents(sessionId);
+  assert.equal(refreshed.length, 2);
+  const received = refreshed.find(m => m.id === sentPhoto.id);
+  assert.equal(received?.catalogPhoto, photo);
+  assert.equal(received?.text, image.content);
+  await prisma.product.update({ where: { code }, data: { stockUnits: 0 } });
+  await assert.rejects(sendInternalMessage(id, { ...image, requestId: randomUUID() }, owner), /disponibles/);
+  await transferConversation(id, other, { id: owner, isMessagingOwner: false });
+  await assert.rejects(send(owner));
+  await send(other);
+  await releaseWebChat(id, other);
+  assert.equal(webMode(await webChatState(sessionId)), "waiting");
+  await assert.rejects(send(other));
+  assert.equal((await createShopAssistantLog({ sessionId, userMessage: "Hola", finalReply: "De vuelta" })).answered, false);
+  assert.equal(await isAdvisorConversationAccessible(id, a), true);
+  assert.ok(changes >= 6);
+});

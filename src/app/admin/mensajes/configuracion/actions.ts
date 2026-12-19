@@ -1,26 +1,14 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { requireAdmin } from "@/lib/auth";
+import { requireMessagingOwner } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
-import { z } from "zod";
-
-export type MessagingSettingsActionState = {
-  status: "idle" | "success" | "error";
-  message: string;
-};
-
-const webhookSchema = z.object({
-  n8nWebhookUrl: z
-    .string()
-    .trim()
-    .refine((value) => value === "" || z.url().safeParse(value).success, "Ingresa una URL válida.")
-    .refine((value) => value === "" || value.startsWith("https://"), "La URL debe usar HTTPS."),
-});
 
 export async function toggleBotAction() {
-  await requireAdmin();
-  const settings = await prisma.storeSettings.findFirst();
+  await requireMessagingOwner();
+  // StoreSettings is a singleton. Reading another historical row here would
+  // make the visible switch disagree with the one enforced by Super Bot.
+  const settings = await prisma.storeSettings.findUnique({ where: { id: 1 } });
 
   if (settings) {
     await prisma.storeSettings.update({
@@ -28,38 +16,69 @@ export async function toggleBotAction() {
       data: { botMasterSwitch: !settings.botMasterSwitch },
     });
   } else {
-    await prisma.storeSettings.create({ data: { id: 1, botMasterSwitch: false } });
+    // With no singleton row, the UI shows a safe paused state. The action is
+    // therefore an explicit first activation, not an implicit enablement.
+    await prisma.storeSettings.upsert({
+      where: { id: 1 },
+      update: { botMasterSwitch: true },
+      create: { id: 1, botMasterSwitch: true },
+    });
   }
 
   revalidatePath("/admin/mensajes/configuracion");
 }
 
-export async function saveSettingsAction(
-  _previousState: MessagingSettingsActionState,
-  formData: FormData,
-): Promise<MessagingSettingsActionState> {
-  await requireAdmin();
-  const result = webhookSchema.safeParse({ n8nWebhookUrl: formData.get("n8nWebhookUrl") });
+/**
+ * The laboratory has an independent, fail-closed switch. In particular, this
+ * must not turn on the customer-facing bot switch while Messenger/Meta is
+ * being prepared.
+ */
+export async function toggleBotTestEnvironmentAction() {
+  await requireMessagingOwner();
+  const settings = await prisma.storeSettings.findUnique({ where: { id: 1 } });
 
-  if (!result.success) {
-    return { status: "error", message: result.error.issues[0]?.message || "Revisa la URL ingresada." };
-  }
-
-  const settings = await prisma.storeSettings.findFirst();
   if (settings) {
     await prisma.storeSettings.update({
-      where: { id: settings.id },
-      data: { n8nWebhookUrl: result.data.n8nWebhookUrl || null },
+      where: { id: 1 },
+      data: { botTestEnvironmentEnabled: !settings.botTestEnvironmentEnabled },
     });
   } else {
     await prisma.storeSettings.create({
-      data: { id: 1, n8nWebhookUrl: result.data.n8nWebhookUrl || null },
+      data: { id: 1, botMasterSwitch: false, botTestEnvironmentEnabled: true },
     });
   }
 
   revalidatePath("/admin/mensajes/configuracion");
-  return {
-    status: "success",
-    message: result.data.n8nWebhookUrl ? "Webhook guardado correctamente." : "Webhook eliminado.",
-  };
+  revalidatePath("/admin/mensajes/simulador");
+}
+
+export async function updateProductRecommendationSettingsAction(formData: FormData) {
+  await requireMessagingOwner();
+
+  const requestedLimit = Number(formData.get("botProductCardLimit"));
+  const botProductCardLimit = Number.isInteger(requestedLimit)
+    ? Math.max(1, Math.min(5, requestedLimit))
+    : 5;
+  const botMoreOptionsEnabled = formData.get("botMoreOptionsEnabled") === "on";
+  const botCatalogActionEnabled = formData.get("botCatalogActionEnabled") === "on";
+
+  await prisma.storeSettings.upsert({
+    where: { id: 1 },
+    update: {
+      botProductCardLimit,
+      botMoreOptionsEnabled,
+      botCatalogActionEnabled,
+    },
+    create: {
+      id: 1,
+      // Guardar las preferencias no debe publicar automatización. La primera
+      // activación siempre requiere el interruptor explícito del propietario.
+      botMasterSwitch: false,
+      botProductCardLimit,
+      botMoreOptionsEnabled,
+      botCatalogActionEnabled,
+    },
+  });
+
+  revalidatePath("/admin/mensajes/configuracion");
 }

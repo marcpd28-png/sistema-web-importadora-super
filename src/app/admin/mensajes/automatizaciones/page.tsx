@@ -1,11 +1,7 @@
-import { AutomationList } from "@/components/admin/messages/automations/AutomationList";
-import { Metadata } from "next";
+import { BotStudio } from "@/components/admin/messages/BotStudio";
+import { requireMessagingOwner } from "@/lib/auth";
 
-export const metadata: Metadata = {
-  title: "Automatizaciones | Admin",
-  description: "Gestión de flujos conversacionales",
-};
-
-export default function AutomatizacionesPage() {
-  return <AutomationList />;
+export default async function AutomationPage() {
+  await requireMessagingOwner();
+  return <BotStudio />;
 }

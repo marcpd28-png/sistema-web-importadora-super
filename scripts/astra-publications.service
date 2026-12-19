@@ -1,0 +1,23 @@
+[Unit]
+Description=Astra private video index for the sales inbox
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/astra-publications
+EnvironmentFile=/opt/astra-publications/page.env
+Environment=OMP_THREAD_LIMIT=1
+ExecStart=/usr/bin/python3 /opt/astra-publications/astra-publications.py
+TimeoutStartSec=3h
+UMask=0077
+Nice=14
+CPUQuota=180%
+MemoryMax=1400M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/IMPORTADORA-media/astra-posts /home/IMPORTADORA-media/astra-video-auth
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectControlGroups=true

@@ -1,0 +1,58 @@
+/* The advisor area has one destination for messages and one channel picker. */
+.advisor-shell .messages-page-header { display: none; }
+.advisor-shell :is(.admin-mobile-dock a, .icon-btn, button, select):focus-visible { outline: 3px solid var(--brand-primary); outline-offset: 2px; }
+.advisor-shell .chat-send-button:not(:disabled) { background: var(--brand-primary); color: var(--surface-strong); }
+.advisor-shell .message-failed { background: var(--surface-strong); color: var(--foreground); border: 1px solid var(--danger); }
+.advisor-shell .chat-input-wrapper:focus-within { outline: 2px solid var(--brand-primary); outline-offset: 1px; }
+.advisor-shell .chat-input-textarea:focus-visible { outline: none; box-shadow: none; }
+
+@media (max-width: 920px) {
+  .advisor-shell > .admin-sidebar { padding-top: calc(8px + env(safe-area-inset-top)) !important; }
+  .advisor-shell .admin-mobile-dock { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
+  .advisor-shell .admin-mobile-header { padding-inline: 8px; }
+  .advisor-shell .admin-mobile-header > span { font-size: 1rem; }
+  .advisor-shell .admin-mobile-dock a { font-size: 0.75rem; }
+  .advisor-shell .messages-app-shell { border: 0; border-radius: 0; box-shadow: none; }
+  .advisor-shell .admin-content:has(.messages-inbox-page) { padding: 0 0 var(--admin-dock-height) !important; }
+  .advisor-shell:has(.messages-inbox-page):has(input:focus, textarea:focus, select:focus) .admin-content { padding-bottom: 0 !important; }
+  .advisor-shell .messages-sidebar { width: 100%; border: 0; }
+  .advisor-shell .messages-main { display: none; }
+  .advisor-shell .messages-workspace.chat-open .messages-sidebar { display: none; }
+  .advisor-shell .messages-workspace.chat-open .messages-main { display: flex; width: 100%; }
+  .advisor-shell .messages-sidebar-header { padding: 12px 16px; }
+  .advisor-shell .messages-search { min-height: 48px; font-size: 1rem; }
+  .advisor-shell .conversation-item { min-height: 80px; padding: 12px 16px; }
+  .advisor-shell .conversation-name { font-size: 1rem; }
+  .advisor-shell .conversation-last-msg { font-size: 0.875rem; }
+  .advisor-shell :is(.icon-btn, .chat-input-actions .icon-btn) { flex-shrink: 0; min-width: 44px; min-height: 44px; width: 44px; height: 44px; touch-action: manipulation; }
+  .advisor-shell :is(.messages-filter-btn, .messages-load-older, .chat-header select, .chat-header .btn) { min-height: 44px; }
+  .advisor-shell .message-options-toggle { width: 44px; height: 44px; }
+  .advisor-shell .message-reply-actions ~ .message-sender { padding-right: 44px; }
+  .advisor-shell .messages-view-tabs { gap: 8px; }
+  .advisor-shell .messages-view-tab { font-size: 0.875rem; }
+  /* Keep the composer in the visible viewport, including when the keyboard opens. */
+  .advisor-shell:has(.messages-workspace.chat-open) { height: var(--advisor-visual-height, 100dvh); grid-template-rows: minmax(0, 1fr); }
+  .advisor-shell:has(.messages-workspace.chat-open) > :is(.admin-sidebar, .admin-mobile-dock),
+  .advisor-shell:has(.messages-workspace.chat-open) [data-channel-switcher] { display: none; }
+  .advisor-shell:has(.messages-workspace.chat-open) .admin-content,
+  .advisor-shell:has(.messages-workspace.chat-open):has(input:focus, textarea:focus, select:focus) .admin-content:has(.messages-inbox-page) { padding: 0 !important; }
+  .advisor-shell:has(.messages-workspace.chat-open) .messages-app-shell { height: 100%; flex: 1; }
+  .advisor-shell .chat-header { padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; }
+  .advisor-shell .chat-header-back { display: inline-flex; grid-column: 1; grid-row: 1; }
+  .advisor-shell .chat-header-info { grid-column: 2; min-width: 0; }
+  .advisor-shell .chat-header-actions { grid-column: 3; }
+  .advisor-shell .chat-header-assignment { grid-column: 2 / -1; }
+  .advisor-shell .conversation-status-bar { grid-column: 2 / -1; }
+  .advisor-shell .chat-header-name { font-size: 1rem; }
+  .advisor-shell .chat-messages { padding: 16px; overscroll-behavior: contain; }
+  .advisor-shell .message-bubble { font-size: 1rem; line-height: 1.5; }
+  .advisor-shell .chat-count, .advisor-shell .chat-input-help { display: none; }
+  .advisor-shell .chat-input-container { padding: 8px max(8px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+  .advisor-shell .chat-input-wrapper { gap: 8px; padding: 4px; border-radius: 24px; align-items: flex-end; }
+  .advisor-shell .chat-input-textarea { min-height: 44px; max-height: 120px; padding: 10px 2px; font-size: 1rem; line-height: 24px; resize: none; }
+  .advisor-shell .chat-input-actions { gap: 8px; }
+  .advisor-shell .chat-send-button { border-radius: 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .advisor-shell *, .advisor-shell *::before, .advisor-shell *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
+}

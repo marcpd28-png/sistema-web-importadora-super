@@ -1,0 +1,507 @@
+import { createHash } from "node:crypto";
+import type { AstraDraft } from "@prisma/client";
+import { prisma } from "./prisma";
+import { unanswered } from "./astra-conversation";
+import {
+  inquiryTurns,
+  inquiryDigest,
+  plainCustomer,
+  catalogKind,
+  catalogAnswer,
+  protectedInquiry,
+  windowMs,
+} from "./astra-sales-context";
+import { refreshResolution } from "./astra-sales-resolution";
+import { prepareCatalogUpload, type CatalogUpload } from "./astra-catalog-upload";
+import { photoIntent } from "./astra-photo-request";
+import { deliveryPhotos, verifiedGallery } from "./astra-product-delivery";
+import { clarification, delayedDelivery, serviceInquiry, quotationQuery } from "./astra-inquiry-routing";
+import { currentPolicy } from "./astra-policy-store";
+import { words, type Policy, type Evidence } from "./astra-policy";
+import { currentOptions } from "./astra-catalog-retrieval";
+import { renderBundle, serviceText } from "./astra-bundle";
+import { quoteMatch } from "./astra-product-quote";
+import { photoDelivery } from "./astra-photo-delivery";
+import { reviewThread, type DraftTarget } from "./astra-review";
+import { draftServices, type Turn } from "./whatsapp-draft";
+import { lockWebChat } from "./web-chat";
+import { socialConversation, socialRequest, type SocialMessage } from "./social-inbox";
+import { saveSocialAuthor } from "./social-message-authors";
+import { catalogInstructions } from "./web-assistant-shortcuts";
+
+type Key = Pick<AstraDraft, "channel" | "conversationId" | "messageId">;
+const keyOf = ({ channel, conversationId, messageId }: Key) => ({ channel, conversationId, messageId });
+const ageLimit = 120_000;
+export const autoChannel = (channel: string): channel is "WEB" | "MESSENGER" =>
+  channel === "WEB" || channel === "MESSENGER";
+export function currentBatch(
+  job: Key,
+  turns: Turn[] | null,
+  enabledFrom: Date,
+  ev: Evidence,
+  history: number,
+  now = Date.now(),
+) {
+  const last = turns?.[0];
+  if (
+    !autoChannel(job.channel) ||
+    !last ||
+    last.id !== job.messageId ||
+    last.senderType !== "CUSTOMER" ||
+    last.direction !== "INBOUND" ||
+    last.status === "deleted" ||
+    last.status === "failed" ||
+    (last.media && !ev.resolution?.visual) ||
+    !(now - last.createdAt.getTime() >= 5000 && now - last.createdAt.getTime() < ageLimit)
+  )
+    return;
+  const pending = unanswered(turns!.slice(1), history, last);
+  const batch = ev.resolution ? inquiryTurns(turns!, history) : [...pending, last];
+  if (
+    !batch.length ||
+    batch.some(
+      (t) =>
+        t.createdAt < enabledFrom ||
+        (!ev.resolution?.visual && (t.media || t.content.startsWith("El cliente compartió "))),
+    ) ||
+    inquiryDigest(turns!, history, ev) !== ev.batchDigest
+  )
+    return;
+  // When a batch is larger than the analysis window, leave it intact for review.
+  const before = turns![batch.length];
+  if (before?.direction === "INBOUND" && last.createdAt.getTime() - before.createdAt.getTime() < ageLimit)
+    return;
+  if (
+    !ev.resolution &&
+    turns!
+      .slice(0, history + 1)
+      .some((t) => t.media && last.createdAt.getTime() - t.createdAt.getTime() < windowMs) &&
+    !catalogKind(batch.map(plainCustomer).join(" "))
+  )
+    return;
+  const unfiltered =
+    batch.map(plainCustomer).join(" ").trim() ||
+    (ev.resolution?.visual && ev.resolution.type === "dispatchFollowUp"
+      ? "Adjunto del despacho"
+      : ev.resolution?.visual && ev.resolution.groups.length
+        ? "Precios de las fotos"
+        : "");
+  const raw = ev.resolution?.formal && ev.resolution.visual ? quotationQuery(unfiltered) : unfiltered;
+  if (!raw) return;
+  if (!batch.some((t) => t.media) && serviceInquiry(raw)) return raw;
+  if (ev.resolution && protectedInquiry(raw)) return;
+  const query = words(raw);
+  if (
+    !query ||
+    /\b(?:asesor[a]?s?|persona|humano|reclamo|pague|pagado|pedido|voucher|comprobante|transferencia|deposito|tarjeta|devolucion|reembolso|cancelar|denuncia|estafa|dni|ruc|ya compre|ya pague|yapee|plin|garantia aprobada)\b/.test(
+      query,
+    ) ||
+    /\d{8,}|@[\w.-]+|https?:\/\//i.test(raw)
+  )
+    return;
+  return raw;
+}
+
+// Never forward a generated draft verbatim. Only deterministic templates or
+// offers re-rendered from the live inventory can enter the delivery queue.
+export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = Date.now()) {
+  if (!p.enabled || p.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " ")))
+    return;
+  const info = !ev.medium && serviceInquiry(raw);
+  if (info) return info;
+  if (ev.resolution) {
+    if (protectedInquiry(raw)) return;
+    if (ev.resolution.type === "delay" && !delayedDelivery(raw)) return;
+    return (await refreshResolution(ev, p))?.text;
+  }
+  if (ev.catalogRequested && p.catalog !== "advisor" && !ev.medium && !ev.products.length && !ev.bundle) {
+    const kind = catalogKind(raw);
+    if (kind) return catalogAnswer(kind);
+  }
+  if (ev.medium) return;
+  if (
+    (!ev.bundle && (ev.photoIntent === "request" || photoIntent(raw) === "request")) ||
+    ev.products.length > 12
+  )
+    return verifiedGallery(raw, ev, p);
+  const query = words(raw)
+    .replace(/^(?:hola|buenos dias|buenas tardes|buenas noches|buenas) /, "")
+    .replace(/ (?:por favor|porfa|gracias)$/, "");
+  if (!ev.bundle && !ev.products.length) {
+    if (/^(?:hola|hol[a]+|buenos dias|buenas(?: tardes| noches)?|buen dia)$/.test(query))
+      return p.greeting || "¡Hola! Soy Astra. ¿Qué producto o información buscas?";
+    const topic =
+      /^(?:que horario tienen|horarios?|horario de atencion|a que hora abren|a que hora cierran|cual es (?:el|su) horario)$/.test(
+        query,
+      )
+        ? "hours"
+        : /^(?:donde estan|donde se ubican|donde queda (?:la|su) tienda|ubicacion|direccion|direccion de (?:la|su) tienda)$/.test(
+              query,
+            )
+          ? "location"
+          : /^(?:(?:hacen|realizan|tienen) )?envios?$/.test(query)
+            ? "shipping"
+            : undefined;
+    if (topic) {
+      const body = await serviceText(topic, draftServices, p);
+      if (body && !body.startsWith("Necesito ")) return body;
+      return;
+    }
+  }
+  if (
+    ev.catalogRequested &&
+    p.catalog !== "advisor" &&
+    /^(?:(?:hola|buenos dias|buenas tardes|por favor|me pueden? (?:enviar|pasar|mandar)|enviame|mandame|pasame|quisiera|quiero|tienen|ver|el|su|un|catalogos?|gracias|porfa) *)+$/.test(
+      words(raw),
+    )
+  )
+    return catalogInstructions;
+  if (ev.bundle) {
+    const b = ev.bundle;
+    if (
+      (b.expires ?? Infinity) <= now ||
+      b.topics.some(
+        (t) =>
+          !["catalog", "hours", "location", "shipping", "discount", "purchase", "gift", "returns"].includes(
+            t,
+          ),
+      ) ||
+      (b.topics.includes("catalog") && p.catalog === "advisor") ||
+      b.notices.some((n) =>
+        /no pude confirmar el modelo|no tengo disponibilidad confirmada del producto|producto [0-9]+[.?]/i.test(
+          n,
+        ),
+      ) ||
+      b.lines.some((l) => l.details.some((d) => !d.id))
+    )
+      return;
+    if (b.topics.includes("returns") && (b.topics.length !== 1 || b.lines.length)) return;
+    const cards = await currentOptions(ev.products);
+    const result = renderBundle(cards, ev, p);
+    if (result.status !== 200) return;
+    const body = photoDelivery(result.text, result.evidence).text;
+    if (
+      body.length > 1000 ||
+      /asesora|revisar la consulta adicional|aprobad[ao]|confirmamos (?:el|tu) (?:pago|pedido)|pendiente de verificar/i.test(
+        body,
+      )
+    )
+      return;
+    return body;
+  }
+  if (
+    ev.products.length === 1 &&
+    (!ev.focus || ["price", "stock"].includes(ev.focus.topic)) &&
+    !ev.comparison &&
+    /^(?:(?:hola|precio|del|de|codigo|el|modelo|es|cuanto cuesta|stock|hay|por favor) *)*[a-z]{1,6} ?\d{2,6}[a-z]?$/.test(
+      words(raw),
+    )
+  ) {
+    const [card] = await currentOptions(ev.products);
+    if (
+      card &&
+      (" " + words(raw) + " ").endsWith(" " + words(card.code) + " ") &&
+      !/[\r\n]|https?:|www\./i.test(card.name) &&
+      card.unitPriceValue > 1
+    ) {
+      // Photo eligibility is checked separately, including conflicting printed prices.
+      return quoteMatch(card, { ...ev, shopping: { query: card.code, specific: true } }, p).text;
+    }
+  }
+  return verifiedGallery(raw, ev, p);
+}
+
+export const deliveryIO = {
+  enabled: draftServices.enabled,
+  read: reviewThread,
+  policy: currentPolicy,
+  conversation: socialConversation,
+  upload: prepareCatalogUpload,
+  async post(conversationId: string, inboxId: string, text: string, id: string, mediaFile?: CatalogUpload) {
+    return socialRequest<SocialMessage>(
+      "/conversations/" + conversationId + "/messages",
+      { inboxId, ...(text ? { text } : {}), ...(mediaFile ? { mediaFile } : {}) },
+      id,
+    );
+  },
+  author: saveSocialAuthor,
+};
+export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
+  const { channel, conversationId, messageId } = job;
+  if (
+    !autoChannel(channel) ||
+    job.state !== "ready" ||
+    !job.evidence ||
+    Date.now() - job.receivedAt.getTime() >= ageLimit
+  )
+    return;
+  const key = keyOf(job);
+  const target: DraftTarget = { channel, conversationId, messageId };
+  const where = { channel_conversationId_messageId: key };
+  const control = await prisma.astraDeliveryChannel.findUnique({ where: { channel } });
+  const since = control?.enabledFrom;
+  if (!since || job.receivedAt < since || Date.now() - job.receivedAt.getTime() < 5000) return;
+  const ev = job.evidence as unknown as Evidence;
+  if (!ev.batchDigest) return;
+  const claimed = await prisma.astraDispatch.createMany({
+    data: [{ ...key, state: "checking", createdAt: new Date() }],
+    skipDuplicates: true,
+  });
+  if (!claimed.count) {
+    // A recovery can only claim its own new draft generation. Never reuse a
+    // reservation once a provider call could have happened.
+    const retry = await prisma.astraDispatch.updateMany({
+      where: { ...key, state: "regenerated-" + job.attempts },
+      data: { state: "checking" },
+    });
+    if (!retry.count) return;
+  }
+  let status = "review";
+  try {
+    const policy = await io.policy(channel);
+    if (!policy.config.enabled || policy.revision !== job.policyRevision || !(await io.enabled())) return;
+    const check = async () =>
+      currentBatch(key, await io.read(target, policy.config.history), since, ev, policy.config.history);
+    const raw = await check();
+    if (!raw) return;
+    const answer = await verifiedText(ev, policy.config, raw);
+    const text = answer || clarification(raw, ev, policy.config);
+    if (!text || text.length > 1000) {
+      if (job.attempts < 2) status = "deferred";
+      return;
+    }
+    if (!(await io.enabled())) return;
+    const photos = answer ? await deliveryPhotos(ev, policy.config, raw, answer) : [];
+    const id = "astra-" + createHash("sha256").update(JSON.stringify(key)).digest("hex");
+    if (channel === "WEB") {
+      const sent = await prisma.$transaction(async (tx) => {
+        const state = await lockWebChat(tx, conversationId);
+        if (!state?.botEnabled || state.assignedUserId || state.status !== "REQUIERE_ASESOR") return false;
+        const last = await tx.chatMessage.findFirst({
+          where: { conversationId },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        });
+        if (
+          !last ||
+          last.id !== messageId ||
+          last.direction !== "INBOUND" ||
+          last.senderType !== "CUSTOMER" ||
+          !(last.messageType === "TEXT" || (last.messageType === "IMAGE" && ev.resolution?.visual)) ||
+          last.status === "deleted" ||
+          !messageId.startsWith("shop:")
+        )
+          return false;
+        const active = await tx.astraDeliveryChannel.findUnique({ where: { channel } });
+        if (
+          active?.enabledFrom?.getTime() !== since.getTime() ||
+          Date.now() - last.createdAt.getTime() >= ageLimit
+        )
+          return false;
+        const revision = await tx.astraPolicy.findFirst({
+          where: { channel },
+          orderBy: { revision: "desc" },
+        });
+        if (revision && revision.revision !== policy.revision) return false;
+        const createdAt = new Date();
+        await tx.chatMessage.create({
+          data: {
+            id,
+            externalMessageId: id,
+            conversationId,
+            createdAt,
+            messageType: "TEXT",
+            direction: "OUTBOUND",
+            senderType: "BOT",
+            status: "sent",
+            content: text,
+            metadata: { astra: true },
+          },
+        });
+        for (const [i, { code, url }] of photos.entries()) {
+          const photoId = id + "-photo-" + i;
+          await tx.chatMessage.create({
+            data: {
+              id: photoId,
+              externalMessageId: photoId,
+              conversationId,
+              createdAt,
+              messageType: "IMAGE",
+              mediaUrl: url,
+              content: code,
+              direction: "OUTBOUND",
+              senderType: "BOT",
+              status: "sent",
+              metadata: { astra: true },
+            },
+          });
+        }
+        await tx.conversation.update({
+          where: { id: conversationId },
+          data:
+            ev.resolution?.type === "delay" || ev.resolution?.type === "dispatchFollowUp"
+              ? { status: "REQUIERE_ASESOR", botEnabled: false, lastMessageAt: createdAt }
+              : { status: "ESPERANDO_CLIENTE", lastMessageAt: createdAt, unreadCount: 0 },
+        });
+        await tx.astraDispatch.update({ where, data: { state: "sent" } });
+        return true;
+      });
+      if (sent) status = "sent";
+      return;
+    }
+    if (channel !== "MESSENGER" || !/^\d+$/.test(conversationId)) return;
+    const uploads: CatalogUpload[] = [];
+    for (const photo of photos) {
+      try {
+        uploads.push(await io.upload(photo.code, photo.url));
+      } catch {
+        // The upload step cannot contact the recipient. Retry it once, never retry a post.
+        try {
+          uploads.push(await io.upload(photo.code, photo.url));
+        } catch {
+          console.warn("[astra] Foto de catálogo no disponible para la entrega.");
+        }
+      }
+    }
+    if (
+      (await io.policy(channel)).revision !== policy.revision ||
+      !(await check()) ||
+      (photos.length &&
+        ((await verifiedText(ev, policy.config, raw)) !== text ||
+          JSON.stringify(await deliveryPhotos(ev, policy.config, raw, text)) !== JSON.stringify(photos)))
+    )
+      return;
+    const { conversation, inbox } = await io.conversation(conversationId, "messenger");
+    const recent = conversation.messages
+      ?.filter((m) => m.contactInboxId === inbox.id && !m.deletedAt)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+    if (
+      conversation.id !== conversationId ||
+      conversation.botEnabled !== true ||
+      conversation.archivedAt ||
+      conversation.assignedUserId ||
+      inbox.channel !== "messenger" ||
+      !inbox.inboxId ||
+      recent?.messageType !== "incoming" ||
+      recent.id !== messageId ||
+      recent.sendError ||
+      !inbox.lastIncomingMessageAt ||
+      !(Math.abs(Date.now() - Date.parse(inbox.lastIncomingMessageAt)) < ageLimit)
+    )
+      return;
+    const active = await prisma.astraDeliveryChannel.findUnique({ where: { channel } });
+    if (
+      active?.enabledFrom?.getTime() !== since.getTime() ||
+      !(await io.enabled()) ||
+      (ev.bundle?.expires ?? Infinity) <= Date.now()
+    )
+      return;
+    // Persist BEFORE the provider call. Never retry an ambiguous acceptance.
+    await prisma.astraDispatch.update({ where, data: { state: "sending" } });
+    status = "unknown";
+    const notice =
+      uploads.length < photos.length
+        ? "\nNo pude adjuntar todas las imágenes. Puedes ver los modelos en https://tiendavirtualsuper.com/catalogo"
+        : "";
+    const reply = await io.post(
+      conversationId,
+      inbox.inboxId,
+      text.length + notice.length <= 1000 ? text + notice : text,
+      id,
+      uploads[0],
+    );
+    if (!reply?.id || reply.sendError) return;
+    status = "accepted";
+    await io.author("messenger", conversationId, reply.id, "Astra");
+    let lastSent = reply.id;
+    for (let i = 1; i < uploads.length; i++) {
+      status = "partial";
+      const next = await io.conversation(conversationId, "messenger");
+      if (
+        !next.conversation.botEnabled ||
+        next.conversation.assignedUserId ||
+        next.conversation.archivedAt ||
+        next.inbox.id !== inbox.id ||
+        next.conversation.id !== conversationId ||
+        next.inbox.channel !== "messenger" ||
+        next.conversation.messages
+          ?.filter((m) => m.contactInboxId === inbox.id && !m.deletedAt)
+          .sort(
+            (a, b) =>
+              Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
+              b.id.localeCompare(a.id, "en", { numeric: true }),
+          )[0]?.id !== lastSent ||
+        (await io.policy(channel)).revision !== policy.revision ||
+        !(await io.enabled()) ||
+        (await prisma.astraDeliveryChannel.findUnique({ where: { channel } }))?.enabledFrom?.getTime() !==
+          since.getTime()
+      )
+        return;
+      const more = await io.post(conversationId, inbox.inboxId, "", id + "-" + i, uploads[i]);
+      if (!more?.id || more.sendError) return;
+      lastSent = more.id;
+      await io.author("messenger", conversationId, lastSent, "Astra");
+      status = "accepted";
+    }
+  } catch (error) {
+    // No automatic retry after the provider request, even on a timeout.
+    if (status === "review" && job.attempts < 2) status = "deferred";
+    throw error;
+  } finally {
+    if (status !== "sent") await prisma.astraDispatch.update({ where, data: { state: status } });
+    if (channel === "WEB" && status === "review" && ev.medium !== "image") {
+      await prisma.conversation.updateMany({
+        where: {
+          channel,
+          id: conversationId,
+          assignedUserId: null,
+          botEnabled: true,
+          status: "REQUIERE_ASESOR",
+          lastMessageAt: job.receivedAt,
+        },
+        data: { botEnabled: false },
+      });
+    }
+  }
+}
+
+// Recover a bounded number of fresh unanswered jobs. The generation worker
+// re-reads the thread, then delivery verifies policy, owner and latest ID again.
+export async function recoverPending() {
+  return prisma.$executeRaw`
+    WITH candidates AS (
+      SELECT a.channel,a."conversationId",a."messageId",a.attempts FROM "AstraDraft" a
+      JOIN "AstraDeliveryChannel" c ON c.channel=a.channel
+      LEFT JOIN "AstraDispatch" d ON d.channel=a.channel AND d."conversationId"=a."conversationId" AND d."messageId"=a."messageId"
+      WHERE a.channel IN ('WEB','MESSENGER') AND a."receivedAt">=c."enabledFrom"
+        AND a."receivedAt" BETWEEN (now() AT TIME ZONE 'UTC') - interval '95 seconds'
+        AND (now() AT TIME ZONE 'UTC') - interval '15 seconds'
+        AND ((a.state='ready' AND d.state='deferred' AND a.attempts<2 AND d."updatedAt"<(now() AT TIME ZONE 'UTC')-interval '8 seconds')
+          OR (d.channel IS NULL AND a.state IN ('failed','review') AND a.attempts<3))
+        AND NOT EXISTS (SELECT 1 FROM "AstraDraft" newer WHERE newer.channel=a.channel
+          AND newer."conversationId"=a."conversationId" AND newer."receivedAt">a."receivedAt")
+      ORDER BY a."receivedAt" DESC LIMIT 6 FOR UPDATE OF a SKIP LOCKED
+    ), reserved AS (
+      UPDATE "AstraDispatch" d SET state='regenerated-'||(a.attempts+1)::text,"updatedAt"=(now() AT TIME ZONE 'UTC')
+      FROM candidates a WHERE d.channel=a.channel AND d."conversationId"=a."conversationId" AND d."messageId"=a."messageId" AND d.state='deferred'
+      RETURNING d.channel,d."conversationId",d."messageId"
+    )
+    UPDATE "AstraDraft" a SET state='pending',text=NULL,evidence=NULL,"dueAt"=(now() AT TIME ZONE 'UTC')
+    FROM candidates c WHERE a.channel=c.channel AND a."conversationId"=c."conversationId" AND a."messageId"=c."messageId"
+    AND (a.state IN ('failed','review') OR EXISTS (SELECT 1 FROM reserved r WHERE r.channel=a.channel
+       AND r."conversationId"=a."conversationId" AND r."messageId"=a."messageId"))
+  `;
+}
+export async function dispatchLoop() {
+  if (!(await deliveryIO.enabled())) return;
+  await recoverPending();
+  const jobs = await prisma.$queryRaw<AstraDraft[]>`
+    SELECT a.* FROM "AstraDraft" a JOIN "AstraDeliveryChannel" c ON c.channel=a.channel
+    LEFT JOIN "AstraDispatch" d ON d.channel=a.channel AND d."conversationId"=a."conversationId" AND d."messageId"=a."messageId"
+    WHERE a.channel IN ('WEB','MESSENGER') AND (d.channel IS NULL OR d.state='regenerated-'||a.attempts::text) AND a.state='ready'
+      AND a."receivedAt">=c."enabledFrom" AND a."receivedAt" BETWEEN (now() AT TIME ZONE 'UTC') - interval '120 seconds'
+        AND (now() AT TIME ZONE 'UTC') - interval '5 seconds'
+    ORDER BY a."receivedAt" DESC LIMIT 6`;
+  const results = await Promise.allSettled(jobs.map((j) => dispatchVerified(j)));
+  if (results.some((r) => r.status === "rejected"))
+    console.warn("[astra] No se pudo verificar una respuesta automática.");
+}

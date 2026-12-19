@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh Astra publication references every 15 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=15min
+AccuracySec=30s
+Unit=astra-publications.service
+
+[Install]
+WantedBy=timers.target

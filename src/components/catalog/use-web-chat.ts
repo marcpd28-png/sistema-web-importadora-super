@@ -1,0 +1,112 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+
+import type { ShopAssistantReply } from "@/lib/shop-assistant-types";
+
+type AgentMessage = ShopAssistantReply & { status?: never; id: string; text: string; role: "assistant"; agent: true; createdAt: string };
+type Snapshot = { sessionId: string; mode: "bot" | "waiting" | "advisor"; messages: AgentMessage[];
+  incoming?: { id: string; video: boolean; name: string } };
+
+// Stream frames are wakeups only. The snapshot also recovers missed messages
+// after reconnect, browser sleep or a deployment to another server process.
+export function useWebChat<T extends { id: string; createdAt?: string }>(
+  sessionId: string | null, messages: T[], open = true,
+) {
+  const [snapshot, setSnapshot] = useState<Snapshot>();
+  const enabled = open && messages.length > 0;
+  useEffect(() => {
+    if (!sessionId || !enabled) return;
+    const headers = { "x-web-session": sessionId };
+    const controller = new AbortController();
+    const { signal } = controller;
+    let updating = false;
+    let queued = false;
+    let lastSync = 0;
+    let connected = false;
+    let retry: number | undefined;
+    let syncRequest: AbortController | undefined;
+    let human = false;
+    let stream: AbortController | undefined;
+    async function sync() {
+      if (signal.aborted || document.hidden) return;
+      if (updating) { queued = true; return; }
+      updating = true;
+      syncRequest = new AbortController();
+      const timeout = window.setTimeout(() => syncRequest?.abort(), 12000);
+      try {
+        const response = await fetch("/api/shop-assistant/history?live=1", {
+          cache: "no-store", headers, signal: syncRequest.signal,
+        });
+        if (!response.ok) return;
+        const data: Snapshot = await response.json();
+        if (signal.aborted || !Array.isArray(data.messages)) return;
+        lastSync = Date.now();
+        human = data.mode !== "bot";
+        setSnapshot(previous => {
+          if (previous?.sessionId === sessionId && previous.mode === data.mode && previous.incoming?.id === data.incoming?.id &&
+              previous.messages.length === data.messages.length &&
+              previous.messages.every((m, i) => m.id === data.messages[i].id)) return previous;
+          return { ...data, sessionId: headers["x-web-session"] };
+        });
+      } catch { /* the fallback timer will retry */ }
+      finally {
+        window.clearTimeout(timeout);
+        updating = false;
+        if (queued) { queued = false; void sync(); }
+      }
+    }
+    async function connect() {
+      if (signal.aborted || document.hidden || stream) return;
+      stream = new AbortController();
+      try {
+        const response = await fetch("/api/shop-assistant/events", { headers, signal: stream.signal, cache: "no-store" });
+        if (!response.ok || !response.body) return;
+        const reader = response.body.getReader();
+        while (!signal.aborted) {
+          const { done } = await reader.read();
+          if (done) break;
+          connected = true;
+          void sync();
+        }
+      } catch { /* reconnect after transient network failures */ }
+      finally {
+        connected = false;
+        stream = undefined;
+        if (!signal.aborted && !document.hidden) retry = window.setTimeout(connect, 3000);
+      }
+    }
+    function resume() {
+      window.clearTimeout(retry);
+      if (document.hidden) { stream?.abort(); return; }
+      void sync();
+      void connect();
+    }
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
+    const fallback = window.setInterval(() => {
+      if (Date.now() - lastSync > (connected ? (human ? 4500 : 22000) : 1500)) void sync();
+    }, 2000);
+    void connect();
+    return () => {
+      controller.abort();
+      syncRequest?.abort();
+      stream?.abort();
+      window.clearInterval(fallback);
+      window.clearTimeout(retry);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
+    };
+  }, [sessionId, enabled]);
+
+  const current = snapshot?.sessionId === sessionId ? snapshot : undefined;
+  const timeline = useMemo(() => {
+    if (!current?.messages.length) return messages;
+    const known = new Set(messages.map(m => m.id));
+    const additions = current.messages.filter(m => !known.has(m.id));
+    return [...messages, ...additions].sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+  }, [messages, current]);
+  const label = current?.mode === "advisor" ? "Te atiende un asesor" :
+    current?.mode === "waiting" ? "Esperando asesor" : "";
+  return { timeline, label, incoming: current?.incoming };
+}

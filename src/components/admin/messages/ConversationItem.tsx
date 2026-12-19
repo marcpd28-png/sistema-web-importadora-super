@@ -1,10 +1,17 @@
 import type { Conversation } from "@/types/messages";
-import { Bot, Globe, MessageSquare, UserRound, Send } from "lucide-react";
+import { isReplyOverdue, localReplyWait } from "@/lib/inbox-wait";
+import { ReplyBadge, WaitTime } from "./ReplyWait";
+import wait from "./ReplyWait.module.css";
+import { Bot, Globe, MessageSquare, UserRound } from "lucide-react";
 
 interface Props {
   conversation: Conversation;
   isActive: boolean;
+  now: number;
+  isSelected?: boolean;
   onClick: () => void;
+  onToggleSelected?: () => void;
+  selectionMode?: boolean;
 }
 
 const MESSAGE_TYPE_LABELS: Record<string, string> = {
@@ -57,7 +64,7 @@ function getPreview(conversation: Conversation) {
 }
 
 function getStatusLabel(status: Conversation["status"]) {
-  return status === "REQUIERE_ASESOR" ? "Derivado" : status.replace("_", " ");
+  return status === "REQUIERE_ASESOR" ? "Pendiente" : status.replace("_", " ");
 }
 
 export function getInitials(name: string) {
@@ -96,20 +103,38 @@ export function DynamicAvatar({ name }: { name: string }) {
   );
 }
 
-export function ConversationItem({ conversation, isActive, onClick }: Props) {
+export function ConversationItem({ conversation, isActive, now, isSelected = false, onClick, onToggleSelected, selectionMode = false }: Props) {
   const { contact, channel, unreadCount, status, botEnabled, lastMessageAt } = conversation;
-  const ChannelIcon = channel === "WEB" ? Globe : channel === "TELEGRAM" ? Send : MessageSquare;
+  const ChannelIcon = channel === "WEB" ? Globe : MessageSquare;
   const OwnerIcon = botEnabled ? Bot : UserRound;
-  const needsResponse = conversation.lastMessage?.direction === "INBOUND";
+  const ownerLabel = botEnabled ? "Bot" : conversation.assignedUser?.name || "Sin asignar";
+  const pending = localReplyWait(conversation.replyPendingSince);
+  const overdue = isReplyOverdue(pending, now);
+  const webCode = channel === "WEB" ? contact.name.match(/WEB-[A-F0-9]{10}$/)?.[0] : undefined;
+  const displayName = webCode && contact.name === "Visitante " + webCode
+    ? "Visitante web" : contact.name.replace(/ · WEB-[A-F0-9]{10}$/, "");
 
   return (
-    <button className={`conversation-item ${isActive ? "active" : ""}`} onClick={onClick} type="button">
+    <div className={`conversation-item ${wait.replyRow} ${isActive ? "active" : ""} ${isSelected ? "selected" : ""}`}
+      data-needs-reply={pending.needsReply || undefined} data-active={isActive || undefined}
+      data-overdue={overdue || undefined}>
+      {selectionMode ? (
+        <label className="conversation-select">
+          <input
+            aria-label={`Seleccionar conversación con ${contact.name}`}
+            checked={isSelected}
+            onChange={onToggleSelected}
+            type="checkbox"
+          />
+        </label>
+      ) : null}
+      <button className="conversation-item-open" aria-pressed={isActive} onClick={onClick} type="button">
       <div className="conversation-avatar">
         {contact.avatar ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img alt={contact.name} className="conversation-avatar-img" src={contact.avatar} />
         ) : (
-          <DynamicAvatar name={contact.name} />
+            <DynamicAvatar name={displayName} />
         )}
         <div className="conversation-channel-icon">
           <ChannelIcon size={12} />
@@ -118,34 +143,32 @@ export function ConversationItem({ conversation, isActive, onClick }: Props) {
 
       <div className="conversation-info">
         <div className="conversation-header">
-          <span className="conversation-name">
-            {contact.name}
-            {needsResponse ? (
-              <span
-                aria-label="Pendiente de respuesta"
-                className="conversation-response-pending"
-                title="Pendiente de respuesta"
-              />
-            ) : null}
+          <span className="conversation-name" title={contact.name}>
+            {displayName}
           </span>
           <span className="conversation-time">{formatConversationTime(lastMessageAt)}</span>
         </div>
 
-        <div className="conversation-phone">{contact.phone || contact.phoneNormalized || "Sin teléfono"}</div>
+        <div className="conversation-phone">{channel === "WEB" ? (webCode || "Chat Web") + " · " : channel === "WHATSAPP" ? "WhatsApp · " : ""}{contact.phone || contact.phoneNormalized || "Sin teléfono"}</div>
 
         <div className="conversation-preview">
           <span className="conversation-last-msg">{getPreview(conversation)}</span>
           {unreadCount > 0 ? <span className="conversation-unread">{unreadCount}</span> : null}
         </div>
 
+        {pending.needsReply && <div className={wait.owner}>
+          <ReplyBadge overdue={overdue} />
+          <WaitTime chat={pending} now={now} />
+        </div>}
         <div className="conversation-tags">
           <span className={`conversation-badge badge-${status.toLowerCase()}`}>{getStatusLabel(status)}</span>
           <span className="conversation-owner">
             <OwnerIcon size={11} />
-            {botEnabled ? "Bot" : "Asesor"}
+            {ownerLabel}
           </span>
         </div>
       </div>
-    </button>
+      </button>
+    </div>
   );
 }

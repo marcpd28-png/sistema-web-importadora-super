@@ -1,0 +1,215 @@
+name: Verify and deploy to VPS
+
+on:
+  push:
+    branches: [main, codex/n2207-storefront]
+  workflow_dispatch:
+
+concurrency:
+  group: production-vps
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify production build
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: erp_worker_test
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d erp_worker_test"
+          --health-interval 3s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: python3 -m unittest discover -s integrations/chatbotx-tiktok
+      - run: node --import tsx --test src/lib/catalog-family-regression.test.ts
+      - run: npm run test:assistant
+      - run: node --import tsx --test src/lib/social-attachment-index.test.ts src/lib/social-inbox-history.test.ts
+      - run: node --import tsx --test src/lib/inbox-history-client.test.ts src/lib/inbox-single-flight.test.ts src/lib/inbox-realtime.test.ts src/lib/message-client-dedupe.test.ts
+      - run: node --import tsx --test src/lib/inbox-performance.test.ts src/lib/inbox-poller.test.ts src/lib/social-image-preview.test.ts
+      - run: node --import tsx --test src/lib/bot-corrections/*.test.ts
+      - run: npm run test:catalog-sync
+      - run: bash -n scripts/deploy-erp-worker.sh
+      - name: Test ERP handoff during a running sync
+        env:
+          DATABASE_URL: postgresql://postgres:test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/erp_worker_test
+          ERP_WORKER_TEST: "1"
+        run: |
+          npx prisma db push --skip-generate
+          node --import tsx --test src/lib/facturador/worker.integration.test.ts
+      - run: npm run build
+      - name: Render a PDF with the packaged production fonts
+        working-directory: .next/standalone
+        run: |
+          node --input-type=module <<'JS'
+          import PDFDocument from 'pdfkit';
+          const pdf = new PDFDocument();
+          const chunks = [];
+          pdf.on('data', chunk => chunks.push(chunk));
+          pdf.on('end', () => {
+            if (!Buffer.concat(chunks).subarray(0, 5).equals(Buffer.from('%PDF-'))) process.exitCode = 1;
+          });
+          pdf.font('Helvetica-Bold').text('Catálogo').font('Helvetica').text('Precio por unidad').end();
+          JS
+
+  deploy:
+    name: Deploy verified release
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.1
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+      - name: Register the VPS host key
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          for attempt in 1 2 3; do
+            if ssh-keyscan -T 10 -H "$VPS_HOST" >> ~/.ssh/known_hosts; then exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - name: Upload release source
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_RELEASES_PATH: ${{ vars.VPS_RELEASES_PATH }}
+        run: |
+          release="${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}/github-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          ssh "$VPS_USER@$VPS_HOST" "test ! -e '$release' && mkdir -p '$release'"
+          rsync -az --delete \
+            --exclude=.git --exclude=.github --exclude=node_modules --exclude=.next \
+            --exclude=.env --exclude=.env.local --exclude=public/uploads \
+            ./ "$VPS_USER@$VPS_HOST:$release/"
+      - name: Build and switch PM2 to the new release
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_RELEASES_PATH: ${{ vars.VPS_RELEASES_PATH }}
+          VPS_ENV_FILE: ${{ vars.VPS_ENV_FILE }}
+          VPS_SHARED_UPLOADS_PATH: ${{ vars.VPS_SHARED_UPLOADS_PATH }}
+          VPS_RELEASES_TO_KEEP: ${{ vars.VPS_RELEASES_TO_KEEP }}
+        run: |
+          ssh "$VPS_USER@$VPS_HOST" "VPS_RELEASES_PATH='${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}' VPS_ENV_FILE='${VPS_ENV_FILE:-/home/IMPORTADORA/.env}' VPS_SHARED_UPLOADS_PATH='${VPS_SHARED_UPLOADS_PATH:-/home/IMPORTADORA-shared/uploads}' VPS_RELEASES_TO_KEEP='${VPS_RELEASES_TO_KEEP:-3}' RELEASE_NAME='github-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}' bash -s" <<'REMOTE'
+          set -euo pipefail
+          release_root="${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}"
+          release="$release_root/$RELEASE_NAME"
+          env_file="${VPS_ENV_FILE:-/home/IMPORTADORA/.env}"
+          uploads="${VPS_SHARED_UPLOADS_PATH:-/home/IMPORTADORA-shared/uploads}"
+          keep="${VPS_RELEASES_TO_KEEP:-3}"
+
+          test -f "$env_file"
+          test -d "$uploads"
+          cp --preserve=mode "$env_file" "$release/.env"
+          mkdir -p "$release/public"
+          ln -sfn "$uploads" "$release/public/uploads"
+
+          active_release() { readlink -f "/proc/$(pm2 pid importadora)/cwd"; }
+          previous=$(active_release)
+          test -f "$previous/package.json"
+
+          cd "$release"
+          # Give live chat workers priority while compiling the next release.
+          nice -n 10 ionice -c 2 -n 7 npm ci
+          # The VPS has less RAM than the GitHub builder. Capping Node's heap
+          # prevents the kernel OOM killer from taking down the release build.
+          NEXT_SKIP_TYPECHECK=1 NODE_OPTIONS="--max-old-space-size=768" nice -n 10 ionice -c 2 -n 7 npm run build
+
+          # Webpack can regenerate this build cache. The server uses .next/standalone.
+          rm -rf -- "$release/.next/cache/webpack"
+          test "$(active_release)" = "$previous"
+
+          # The suggestions migration is additive. Back up and verify it while
+          # the previous server is still accepting requests.
+          if [[ ! -f "$previous/prisma/migrations/20261217210000_bot_suggestions/migration.sql" ]]; then
+            node --env-file=.env scripts/prepare-corrections-release.mjs "$release_root/.backups"
+            test "$(active_release)" = "$previous"
+          fi
+
+          start_release() {
+            if [[ -f "$1/scripts/deploy-erp-worker.sh" ]]; then
+              ERP_SYNC_EXTERNAL=1 pm2 start /usr/bin/npm --name importadora --cwd "$1" -- start
+            else
+              pm2 start /usr/bin/npm --name importadora --cwd "$1" -- start
+            fi
+          }
+          restore_previous() {
+            trap - ERR
+            if [[ -f "$previous/scripts/deploy-erp-worker.sh" ]]; then
+              bash scripts/deploy-erp-worker.sh activate "$release_root" "$previous" || echo "Check ERP service" >&2
+            else
+              systemctl disable --now importadora-erp.service || true
+            fi
+            pm2 delete importadora >/dev/null 2>&1 || true
+            start_release "$previous" && pm2 save
+          }
+
+          bash scripts/deploy-erp-worker.sh prepare "$release_root" "$previous"
+          test "$(active_release)" = "$previous"
+          pm2 delete importadora
+          trap restore_previous ERR
+          start_release "$release"
+          healthy=false
+          for attempt in {1..45}; do
+            if [[ "$(curl -s --max-time 4 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/login)" == 200 ]]; then
+              healthy=true
+              break
+            fi
+            sleep 2
+          done
+          test "$healthy" = true
+          test "$(active_release)" = "$release"
+          test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/admin/bot-corrections)" = 403
+          test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' 'http://127.0.0.1:4000/api/admin/bot-studio?suggestions=1')" = 403
+          test "$(curl -s --max-time 10 -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/asesor/sugerencias)" = 403
+          test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/admin/mensajes/correcciones)" = 307
+          echo "Corrections routes and active release verified."
+          bash scripts/deploy-erp-worker.sh activate "$release_root" "$release"
+          pm2 save
+          trap - ERR
+
+          # Read-only integration checks. A provider outage is not a reason to
+          # undo a healthy application deployment.
+          node --env-file=.env --import tsx <<'CHECK'
+          const { socialConnectionStatus } = require("./src/lib/social-inbox.ts");
+          const { listCorrections } = require("./src/lib/bot-corrections/service.ts");
+          const { prisma } = require("./src/lib/prisma.ts");
+          (async () => {
+            await listCorrections("PENDING", 0);
+            console.log("Corrections list query verified.");
+            for (const channel of ["messenger", "tiktok"]) {
+              const status = await socialConnectionStatus(channel).catch(() => null);
+              console.log(channel, status?.connectedAccounts ? "connection verified" : "connection not verified");
+            }
+          })().catch(() => { process.exitCode = 1; }).finally(() => prisma.$disconnect());
+          CHECK
+
+          # Remove only CI-created releases, never manually named releases.
+          mapfile -t old_releases < <(find "$release_root" -maxdepth 1 -mindepth 1 -type d -name 'github-*' -printf '%T@ %p\n' | sort -nr | tail -n +$((keep + 1)) | cut -d' ' -f2-)
+          # A long sync may still own a much older release. Defer cleanup if
+          # systemd is switching and the worker directory cannot be confirmed.
+          worker_pid=$(systemctl show importadora-erp.service -p MainPID --value)
+          worker_release=$(readlink -e "/proc/$worker_pid/cwd" || true)
+          if [[ -f "$worker_release/prisma/erp-sync-scheduler.ts" ]]; then
+            for old in "${old_releases[@]}"; do
+              if [[ "$old" != "$worker_release" && "$old" != "$release" && "$old" != "$previous" ]]; then
+                rm -rf -- "$old"
+              fi
+            done
+          fi
+          REMOTE

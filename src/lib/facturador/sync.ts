@@ -15,6 +15,7 @@ import type {
   SyncableProduct,
 } from "@/lib/facturador/types";
 import { mirrorProductImageToLocal } from "@/lib/product-image-storage";
+import { refreshProductVisualImageIndex } from "@/lib/product-visual-image-index";
 import { isBlockedPublicProductCode } from "@/lib/public-product-blocklist";
 import { prisma } from "@/lib/prisma";
 import { slugify } from "@/lib/utils";
@@ -40,6 +41,8 @@ export type FacturadorSyncSummary = {
 };
 
 export type FacturadorSyncOptions = {
+  /** The standalone scheduler holds the exclusive worker lock. */
+  worker?: { resumeId?: string };
   client?: FacturadorClient;
   trigger?: ErpSyncTrigger;
   initiatedByName?: string | null;
@@ -237,32 +240,38 @@ async function ensureSyncNotCancelled(syncLogId: string) {
   }
 }
 
-async function prepareSyncSlot(client: FacturadorClient) {
-  const staleStartedBefore = new Date(Date.now() - client.runningSyncTimeoutMs);
-
-  await prisma.erpSyncLog.updateMany({
-    where: {
-      status: "RUNNING",
-      startedAt: { lt: staleStartedBefore },
-    },
-    data: {
-      status: "ERROR",
-      errorMessage: "Sincronización cerrada automáticamente por exceder el tiempo máximo.",
-      finishedAt: new Date(),
-    },
-  });
-
-  const runningSync = await prisma.erpSyncLog.findFirst({
-    where: { status: "RUNNING" },
-    orderBy: { startedAt: "desc" },
-    select: { id: true, startedAt: true },
-  });
-
-  if (runningSync) {
-    throw new ErpSyncAlreadyRunningError(
-      `Ya hay una sincronización ERP en ejecución desde ${runningSync.startedAt.toISOString()}.`,
+export async function reserveErpSync(client: FacturadorClient, options: FacturadorSyncOptions) {
+  return prisma.$transaction(async tx => {
+    // Serialize the check and insert only. Never hold a transaction during ERP I/O.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('importadora.erp-sync', 0))`;
+    const syncMode = options.syncMode ?? "FULL";
+    const trigger = options.trigger ?? "SCRIPT";
+    if (options.worker?.resumeId) {
+      const job = await tx.erpSyncLog.findFirst({
+        where: { id: options.worker.resumeId, source: client.source, syncMode, trigger,
+          managedByWorker: true, status: "RUNNING", cancelRequestedAt: null },
+        select: { id: true },
+      });
+      if (!job) throw new ErpSyncCancelledError();
+      return job;
+    }
+    await tx.erpSyncLog.updateMany({
+      where: { status: "RUNNING", managedByWorker: false,
+        updatedAt: { lt: new Date(Date.now() - client.runningSyncTimeoutMs) } },
+      data: { status: "ERROR", errorMessage: "Sincronización cerrada por falta de actividad.", finishedAt: new Date() },
+    });
+    const running = await tx.erpSyncLog.findFirst({
+      where: { status: "RUNNING" }, select: { startedAt: true },
+    });
+    if (running) throw new ErpSyncAlreadyRunningError(
+      `Ya hay una sincronización ERP en ejecución desde ${running.startedAt.toISOString()}.`,
     );
-  }
+    return tx.erpSyncLog.create({
+      data: { source: client.source, trigger, syncMode, managedByWorker: !!options.worker,
+        initiatedByName: options.initiatedByName, initiatedByEmail: options.initiatedByEmail },
+      select: { id: true },
+    });
+  });
 }
 
 async function loadIncrementalCheckpoint(source: string) {
@@ -495,6 +504,8 @@ async function loadExistingProductMap(products: PreparedSyncableProduct[]) {
 
   const existingProducts = await prisma.product.findMany({
     where: conditions.length ? { OR: conditions } : undefined,
+    // Deterministic fallback for a genuine code change with historical rows.
+    orderBy: [{ lastSyncedAt: { sort: "desc", nulls: "last" } }, { id: "asc" }],
     select: {
       id: true,
       code: true,
@@ -514,6 +525,9 @@ async function loadExistingProductMap(products: PreparedSyncableProduct[]) {
 
   const existingByCode = new Map<string, ExistingProductSnapshot>();
   const existingByExternal = new Map<string, ExistingProductSnapshot>();
+  const currentCodes = new Map(products.map(product => [
+    buildExternalKey(product.externalSource, product.externalId), product.code,
+  ]));
 
   for (const product of existingProducts) {
     const snapshot = {
@@ -532,10 +546,12 @@ async function loadExistingProductMap(products: PreparedSyncableProduct[]) {
     existingByCode.set(product.code, snapshot);
 
     if (product.externalSource && product.externalId) {
-      existingByExternal.set(
-        buildExternalKey(product.externalSource, product.externalId),
-        snapshot,
-      );
+      // The same ERP ID can appear under old and current SKUs. Preserve the
+      // exact pair so we never try to rename an older row to an occupied code.
+      const key = buildExternalKey(product.externalSource, product.externalId);
+      if (!existingByExternal.has(key) || currentCodes.get(key) === product.code) {
+        existingByExternal.set(key, snapshot);
+      }
     }
   }
 
@@ -552,24 +568,8 @@ export async function syncFacturadorProducts(options: FacturadorSyncOptions = {}
   const isStockOnlyMode = syncMode === "STOCK_ONLY";
   const isNewOnlyMode = syncMode === "NEW_ONLY";
   const isIncrementalMode = syncMode === "INCREMENTAL";
-  await prepareSyncSlot(client);
+  const syncLog = await reserveErpSync(client, options);
   const syncedAt = new Date();
-  const syncLog = await prisma.erpSyncLog.create({
-    data: {
-      source: client.source,
-      trigger: options.trigger ?? "SCRIPT",
-      syncMode,
-      status: "RUNNING",
-      fetchedCount: 0,
-      progressTotalCount: 0,
-      processedCount: 0,
-      errorCount: 0,
-      initiatedByName: options.initiatedByName ?? null,
-      initiatedByEmail: options.initiatedByEmail ?? null,
-      startedAt: syncedAt,
-    },
-    select: { id: true },
-  });
 
   try {
     await ensureSyncNotCancelled(syncLog.id);
@@ -591,7 +591,14 @@ export async function syncFacturadorProducts(options: FacturadorSyncOptions = {}
       ? await client.getCategories()
       : ([] as FacturadorCategory[]);
     const brands = shouldLoadReferenceData ? await client.getBrands() : ([] as FacturadorBrand[]);
+    let lastProgress = 0;
     const products = await client.getProducts({
+      onProgress: async fetchedCount => {
+        if (Date.now() - lastProgress < 15000) return;
+        await ensureSyncNotCancelled(syncLog.id);
+        await updateSyncProgress(syncLog.id, { fetchedCount });
+        lastProgress = Date.now();
+      },
       updatedSince:
         isIncrementalMode && incrementalCheckpoint ? incrementalCheckpoint : null,
       pageConcurrency: isQuickMode || isStockOnlyMode ? null : 1,
@@ -612,6 +619,7 @@ export async function syncFacturadorProducts(options: FacturadorSyncOptions = {}
     const seenExternalKeys = new Set<string>();
     const seenCodes = new Set<string>();
     const syncedExternalIds = new Set<string>();
+    const visualIndexCodes = new Set<string>();
 
     for (const item of products) {
       const mapped = mapFacturadorProduct(
@@ -723,10 +731,9 @@ export async function syncFacturadorProducts(options: FacturadorSyncOptions = {}
             const categoryId = product.categoryName
               ? categoryIdsByName.get(product.categoryName) ?? null
               : null;
-            const existingSnapshot =
-              existingByExternal.get(
-                buildExternalKey(product.externalSource, product.externalId),
-              ) ?? existingByCode.get(product.code);
+            const existingSnapshot = getExistingProductSnapshot(
+              product, existingByCode, existingByExternal,
+            );
 
             if (isBlockedPublicProductCode(product.code)) {
               if (!existingSnapshot) {
@@ -889,6 +896,8 @@ export async function syncFacturadorProducts(options: FacturadorSyncOptions = {}
             if (
               existingSnapshot &&
               existingSnapshot.syncHash === syncHash &&
+              existingSnapshot.syncQuickHash === syncQuickHash &&
+              existingSnapshot.syncStockHash === buildProductStockSyncHash(product) &&
               !imageResolution.imageMetadataChanged
             ) {
               summary.skipped.push({
@@ -922,6 +931,9 @@ export async function syncFacturadorProducts(options: FacturadorSyncOptions = {}
       summary.created += result.created;
       summary.updated += result.updated;
       summary.skipped.push(...result.skipped);
+      if (!isStockOnlyMode) {
+        for (const product of resolvedProducts) visualIndexCodes.add(product.code);
+      }
       processedCount += chunk.length;
       errorCount += result.skipped.length;
 
@@ -972,6 +984,17 @@ export async function syncFacturadorProducts(options: FacturadorSyncOptions = {}
 
     if (completed.count === 0) {
       throw new ErpSyncCancelledError();
+    }
+
+    // Keep the visual lookup current after an ERP image changes. Failure here
+    // must not invalidate an otherwise successful stock/catalogue sync: the
+    // next scheduled run will retry the same source key.
+    if (visualIndexCodes.size) {
+      try {
+        await refreshProductVisualImageIndex({ codes: [...visualIndexCodes] });
+      } catch (error) {
+        console.error("[PRODUCT_VISUAL_INDEX_ERROR]", normalizeErrorMessage(error));
+      }
     }
 
     try {

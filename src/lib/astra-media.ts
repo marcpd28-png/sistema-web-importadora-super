@@ -1,0 +1,218 @@
+import { publishedFields, productSources } from "./astra-fact-sheet";
+import { photoIntent } from "./astra-photo-request";
+import { prepareBundle } from "./astra-bundle";
+import { catalogTitle, resolveCatalog } from "./astra-catalog-retrieval";
+import { catalogPhotoUrls } from "./telegram-product-image";
+import { companionAnswer } from "./astra-catalog-context";
+import { reviewedArtwork } from "./astra-catalog-evidence";
+import { prisma } from "./prisma";
+import { words, type AstraChannel, type Evidence, type Policy } from "./astra-policy";
+import { protectedTurn, prepareDraft, type Context, type Services } from "./astra-decision";
+import { cleanImage, downloadIncoming, transcribe } from "./astra-media-files";
+import { ASSISTANT_PRODUCT_SELECT, mapAssistantProduct } from "./shop-assistant";
+import { matchSimulatorProductImage } from "./super-bot-simulator-image-match";
+import { liveSuperBotModel } from "./super-bot-model";
+import { imageFollowUp, hasQuestion } from "./astra-question";
+import { answerForProduct, comparisonDraft, identifiedProduct } from "./astra-product-quote";
+export { quoteMatch } from "./astra-product-quote";
+import type { Turn } from "./whatsapp-draft";
+
+export type TurnMedia = { kind: "image" | "audio" | "multiple"; id: string; images?: string[] };
+type MediaTurn = Turn & { media: TurnMedia };
+export type MediaContext = Context & { conversationId: string; messageId: string; source: Pick<MediaTurn, "id" | "media">; caption: string; priorQuestion?: string };
+
+export function selectMedia(latest: Turn, previous: Turn[], policy: Policy, channel: AstraChannel): MediaTurn | undefined {
+  if (!policy.enabled) return;
+  let turn = latest;
+  if (!turn.media) {
+    if (!policy.history) return;
+    const target = words(latest.content);
+    const detail = /^(?:(?:quiero|precio de|me interesa) )?(?:(?:el|la) )?(?:(?:de la|de|del|color|de color) )?(?:izquierda|derecha|medio|centro|arriba|abajo|primer[oa]|segund[oa]|tercer[oa]|roj[oa]|azul|verde|amarill[oa]|naranja|negr[oa]|blanc[oa]|rosa(?:d[oa])?|morado|gris|dorado|plateado)(?: por favor| porfa)?$/.test(target);
+    if (!detail && !(previous[0]?.media?.kind === "image" && imageFollowUp(target)) && !/^(?:y |el |su |tiene |tienen )?(?:precio|precios|costo|cuanto cuesta|cuanto esta|cuanto vale|cuanto sale|cuanto|stock|hay stock|disponible|disponibilidad|lo tienen|tienen|este|esta|info|informacion)(?: por favor| porfa)?$/.test(words(latest.content))) return;
+    turn = previous[0];
+    // Only bridge our own explicit disambiguation question, never unrelated turns.
+    if (detail && policy.history >= 2 && turn?.direction === "OUTBOUND" &&
+        /^que producto de la imagen (te|le) interesa /.test(words(turn.content))) turn = previous[1];
+    if (detail && turn?.media?.kind !== "image") return;
+    if (!turn || latest.createdAt.getTime() - turn.createdAt.getTime() > 180_000) return;
+  }
+  if (!turn.media || turn.senderType !== "CUSTOMER" || turn.direction !== "INBOUND" ||
+    ["deleted", "failed"].includes(turn.status ?? "") || (turn.media.kind === "audio" && !policy.voice) ||
+    (turn.media.kind === "image" && !policy.images)) return;
+  if (channel==="WEB" && (turn.media.kind!=="image" || turn.media.id!==turn.id || !/^shop:photo-[a-f0-9]{64}:0$/.test(turn.id))) return;
+  return { ...turn, media: turn.media };
+}
+
+const digitWords: Record<string, string> = {
+  cero: "0", uno: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6", siete: "7", ocho: "8", nueve: "9",
+};
+const letterWords: Record<string, string> = {
+  be: "B", ce: "C", de: "D", efe: "F", ge: "G", hache: "H", jota: "J", ka: "K", ele: "L",
+  eme: "M", ene: "N", pe: "P", erre: "R", ese: "S", te: "T", uve: "V", equis: "X", zeta: "Z",
+};
+
+export function normalizeDictation(text: string) {
+  return text.replace(/\b(ene|eme|ele|equis|erre|uve|ese|efe|hache|jota|ka|ge|zeta|be|ce|de|pe|te|[a-z])[\s-]+((?:(?:cero|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|\d+)\b[\s,-]*){1,7})/gi,
+    (raw: string, letter: string, sequence: string, index: number) => {
+      const prefix = words(text.slice(0, index));
+      if (/^(de|te|a|y|o|e|u)$/i.test(letter) && !/\b(codigo|referencia|modelo)$/.test(prefix)) return raw;
+      const digits = words(sequence).split(" ").map(d => digitWords[d] ?? d).join("");
+      if (digits.length < 2 || digits.length > 6) return raw;
+      return (letterWords[letter.toLowerCase()] ?? letter.toUpperCase()) + digits + " ";
+    }).trim();
+}
+
+export async function currentProduct(code: string, id?: string): Promise<ReturnType<typeof mapAssistantProduct> | null> {
+  const item = await prisma.product.findFirst({
+    where: { code: { equals: code, mode: "insensitive" }, ...(id ? { id } : {}), isVisible: true, unitPrice: { gt: 0 } },
+    select: { ...ASSISTANT_PRODUCT_SELECT, ...publishedFields, media: { ...ASSISTANT_PRODUCT_SELECT.media, take: undefined, where: { type: "IMAGE" } } },
+  });
+  if (!item) return null;
+  const settings = await prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } });
+  return { ...mapAssistantProduct(catalogTitle(item), settings?.currencySymbol || "S/"), ...productSources(item), artwork: reviewedArtwork(item), catalogPhotos: catalogPhotoUrls(item.code, item) };
+}
+
+export const mediaServices = {
+  download: downloadIncoming, transcribe, lookup: currentProduct,
+  identify: async (bytes: Buffer, context: Pick<Context, "message" | "recentMessages">) =>
+    matchSimulatorProductImage(await cleanImage(bytes), { model: liveSuperBotModel(), enabled: true, context }),
+};
+
+export async function prepareMediaDraft(input: MediaContext, policy: Policy, deps: Services, media = mediaServices) {
+  const { channel, recentMessages, source } = input;
+  const kind = source.media.kind;
+  const voice = kind === "audio";
+  const formal = policy.tone === "formal";
+  const evidence: Evidence = {
+    medium: kind === "multiple" ? undefined : kind,
+    writer: voice ? "gpt-transcribe · Catálogo" : liveSuperBotModel() + " · Catálogo",
+    history: recentMessages.length, products: [], reason: voice ? "Producto identificado en el audio" : "Producto identificado en la foto",
+  };
+  const ask = (reason: string, text?: string) => ({
+    status: 200 as const, text: text || (formal ? "¿Podría indicarme el código o modelo del producto para verificar su precio y stock?"
+      : "¿Me indicas el código o modelo del producto para confirmar el precio y el stock?"),
+    evidence: { ...evidence, writer: "Solicitud de aclaración", reason },
+  });
+  if ((channel==="WEB" && (kind!=="image" || !/^shop:photo-[a-f0-9]{64}:0$/.test(source.id))) || !policy.enabled || (voice ? !policy.voice : !policy.images)) {
+    return { status: 422 as const, error: "El análisis está en pausa." };
+  }
+  if (kind === "multiple") return ask("Varios adjuntos en un mensaje", "¿Qué producto de los archivos te interesa consultar primero?");
+  const caption = input.caption.startsWith("El cliente compartió ") ? "" : input.caption;
+  const accompanying = source.id === input.messageId ? caption : [caption, input.message].filter(t => !t.startsWith("El cliente compartió ")).join(" ");
+  const sensitive = (s: string) => /\b(pague|pagado|comprobante|voucher|transferi|reembolso|devolucion|ya deposite|yapee|reclamo|cancelar)\b/.test(words(s));
+  // Do not analyse receipts. Other verifiable questions in the same text
+  // can still be handled through the normal channel policy.
+  async function operation(text: string) {
+    const result = await prepareBundle({...input,message:text},policy,deps,
+      async (query,code) => deps.findFacts({message:query, productContextCode:code, recentMessages:[],maxProductCards:2}),evidence);
+    return result ?? ask("Revisión personal de la operación", "Gracias por avisarnos. Permíteme revisar los detalles antes de confirmar.");
+  }
+  if (sensitive(accompanying) || input.pending?.some(sensitive)) return operation(accompanying);
+  let bytes: Buffer;
+  try {
+    bytes = await media.download(input);
+  } catch {
+    return ask("Adjunto no disponible o de más de 12 MB", "¿Puedes reenviarlo o escribirme el nombre y modelo del producto?");
+  }
+  if (!voice) {
+    const pendingQuestions = input.pending?.filter(imageFollowUp) ?? [];
+    const question = accompanying || pendingQuestions.at(-1) || (input.priorQuestion && imageFollowUp(input.priorQuestion) ? input.priorQuestion : "");
+    let match;
+    try {
+      match = await media.identify(bytes, { message: question || "Identificar el producto de la foto", recentMessages });
+    } catch {
+      return ask("Foto no legible");
+    }
+    if (match.status !== "matched" || !match.product || (match.confidence ?? 0) < 0.9) {
+      if (match.reason === "multiple_objects") return ask("Varios productos en la captura", formal
+        ? "¿Qué producto de la imagen le interesa? Puede indicarme el color o la posición, o enviarme un recorte."
+        : "¿Qué producto de la imagen te interesa? Puedes indicarme el color o la posición, o enviarme un recorte.");
+      if (match.status === "unavailable") return ask("Análisis visual no disponible");
+      return ask("Foto sin coincidencia única", formal
+        ? "¿Podría enviar una foto más cercana del producto o una captura donde se vea el modelo?"
+        : "¿Me envías una foto más cercana del producto o una captura donde se vea el modelo?");
+    }
+    if (match.source === "reference") evidence.reason = "Foto comparada con el catálogo y referencias revisadas";
+    if (match.source === "code") evidence.reason = "Código de la imagen verificado en el catálogo";
+    if (match.capture) evidence.reason += match.capture === "video" ? " · Captura de video" : " · Captura de " + match.capture;
+    if (match.sceneOrigin) evidence.reason += " · Escena similar de " + match.sceneOrigin;
+    const fresh = await media.lookup(match.product.code, match.product.id);
+    if (fresh && question) {
+      const combined = await prepareBundle({ ...input, message: question, productContextCode: fresh.code }, policy, deps,
+        async (_, code) => !code || code === fresh.code
+          ? { text: fresh.name, contextProductCode: fresh.code, products: [fresh] }
+          : { text: "Modelo por verificar" }, evidence);
+      if (combined) return combined;
+    }
+    return fresh ? answerForProduct(fresh, evidence, policy, { message: question, recentMessages }, deps) : ask("Producto sin ficha pública o precio confirmado");
+  }
+  let transcript: string;
+  try {
+    transcript = normalizeDictation(await media.transcribe(bytes));
+  } catch {
+    return ask("No se pudo transcribir el audio completo", "¿Podrías escribirme tu consulta o enviarme una nota de voz más breve?");
+  }
+  const message = [transcript, accompanying].filter(Boolean).join(" ").slice(0, 600);
+  if (sensitive(transcript)) return operation(message);
+  if (source.id === input.messageId) evidence.photoIntent = photoIntent(message);
+  const combined = await prepareBundle({ ...input, message },policy,deps,async (query,code) => {
+    if (!code) return deps.findFacts({message:query,recentMessages,maxProductCards:2});
+    const card = await media.lookup(code);
+    return card ? { text:card.name, products:[card],contextProductCode:card.code } : { text:"Modelo por verificar" };
+  },evidence);
+  if (combined) return combined;
+  const codes = [...new Set((message.toUpperCase().match(/\b[A-Z]{1,4}[-_]?\d{2,6}[A-Z]?\b/g) ?? []))];
+  if (codes.length > 1) return ask("Varios modelos mencionados en el audio");
+  if (codes.length === 1 && !protectedTurn(words(message))) {
+    const exact = await media.lookup(codes[0]);
+    if (exact) return answerForProduct(exact, evidence, policy, { message, recentMessages }, deps);
+  }
+  const companions = !protectedTurn(words(message)) && await companionAnswer(message, policy);
+  if (companions) {
+    const options = comparisonDraft(companions.facts, message, { ...evidence, reason: "Audio · " + companions.reason }, policy);
+    if (options) return options;
+    const cards = companions.facts.products ?? [];
+    if (companions.facts.contextProductCode && cards.length === 1) {
+      const fresh = await media.lookup(cards[0].code, cards[0].id);
+      return fresh ? answerForProduct(fresh, evidence, policy, { message, recentMessages }, deps) : ask("Sin precio o disponibilidad verificados");
+    }
+    return { status: 200 as const, text: companions.facts.text, evidence: {
+      ...evidence, reason: "Audio · " + companions.reason, products: cards.map(c =>
+        ({ name: c.name, code: c.code, price: c.unitPrice, stock: c.stockUnits, photo: null })),
+    } };
+  }
+  // Do not mistake the first result or a related alternative for a positive identification.
+  const facts = await deps.findFacts({ message, recentMessages, maxProductCards: 5,
+    allProductPhotos: policy.allProductPhotos && policy.matchPhoto && !protectedTurn(words(message)) });
+  if (facts.meta?.requiresAdvisor) return { status: 422 as const, error: "Revisión personal necesaria." };
+  const options = (!codes.length || facts.catalogGallery) && !protectedTurn(words(message)) &&
+    comparisonDraft(facts, message, { ...evidence, reason: "Audio · Modelos del catálogo" }, policy);
+  if (options) return options;
+  const exactQuestion = hasQuestion(message) && ["product-detail", "exact-model"].includes(facts.meta?.intent || "");
+  const only = !protectedTurn(words(message)) && identifiedProduct(facts, exactQuestion ? "" : message);
+  if (only &&
+    (!codes.length || words(only.name + " " + only.code).split(" ").includes(words(codes[0])))) {
+    const fresh = await media.lookup(only.code, only.id);
+    if (fresh) return answerForProduct(fresh, { ...evidence, ...(facts.shopping ? { shopping: facts.shopping } : {}) }, policy, { message, recentMessages }, deps);
+  }
+  const interpreted = !protectedTurn(words(message)) && await resolveCatalog(message, facts, policy, recentMessages);
+  if (interpreted) {
+    const options = comparisonDraft(interpreted.facts, message, { ...evidence, reason: "Audio · " + interpreted.reason }, policy);
+    if (options) return options;
+    const cards = interpreted.facts.products ?? [];
+    if (identifiedProduct(interpreted.facts, interpreted.facts.contextProductCode && hasQuestion(message) ? "" : message)) {
+      return answerForProduct(cards[0], { ...evidence, reason: "Audio · " + interpreted.reason }, policy, { message, recentMessages }, deps);
+    }
+    return { status: 200 as const, text: interpreted.facts.text, evidence: {
+      ...evidence, reason: "Audio · " + interpreted.reason,
+      products: cards.map((c, i) => ({ name: c.name, code: c.code, price: c.unitPrice, stock: c.stockUnits,
+        photo: i < policy.photos && c.telegramImageUrl?.startsWith("/api/telegram/product-image/") ? c.telegramImageUrl : null })),
+    } };
+  }
+  if (facts.products?.length || codes.length || facts.searchClarification?.length ||
+      /clarification|unavailable/.test(facts.meta?.intent || "")) return ask("Audio sin un modelo único confirmado");
+  // A question about opening hours or deliveries still uses the channel's normal rules.
+  const result = await prepareDraft({ channel, message, recentMessages }, { ...deps, findFacts: async () => facts }, policy);
+  if (result.status !== 200) return result;
+  return { ...result, evidence: { ...result.evidence, medium: "audio" as const, ...(evidence.photoIntent ? { photoIntent: evidence.photoIntent } : {}), reason: "Audio · " + result.evidence.reason } };
+}

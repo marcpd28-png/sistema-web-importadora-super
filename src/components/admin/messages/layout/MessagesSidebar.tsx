@@ -2,23 +2,33 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Inbox, Zap, FileCode2, Users, Activity, Settings, Bug, MessageCircleMore, Send } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { Activity, Sparkles, Bug, FileCode2, Inbox, ListChecks, MessageCircleMore, Settings, Users, Zap } from "lucide-react";
+import { messageChannelLinks, type ChannelLink } from "../channel-navigation";
+import { useUnreadCounts } from "../use-unread-counts";
+
+const navItems: ChannelLink[] = [
+  { label: "Bandeja", href: "/admin/mensajes", icon: Inbox },
+  ...messageChannelLinks("admin"),
+  { label: "Reglas de Astra", href: "/admin/mensajes/astra", icon: Sparkles },
+  { label: "Automatizaciones", href: "/admin/mensajes/automatizaciones", icon: Zap },
+  { label: "Plantillas", href: "/admin/mensajes/plantillas", icon: FileCode2 },
+  { label: "Contactos", href: "/admin/mensajes/contactos", icon: Users },
+  { label: "Actividad", href: "/admin/mensajes/actividad", icon: Activity },
+  { label: "Correcciones", href: "/admin/mensajes/correcciones", icon: ListChecks },
+  { label: "Comentarios FB (demo)", href: "/admin/mensajes/facebook-comentarios", icon: MessageCircleMore },
+  { label: "Simulador", href: "/admin/mensajes/simulador", icon: Bug },
+  { label: "Configuración", href: "/admin/mensajes/configuracion", icon: Settings },
+];
 
 export function MessagesSidebar() {
   const pathname = usePathname();
+  const unread = useUnreadCounts();
+  const activeLink = useRef<HTMLAnchorElement>(null);
 
-  const navItems = [
-    { name: "Bandeja", href: "/admin/mensajes", icon: Inbox, exact: true },
-    { name: "Telegram", href: "/admin/mensajes/telegram", icon: Send, exact: true },
-    { name: "Messenger", href: "/admin/mensajes/messenger", icon: MessageCircleMore, exact: true },
-    { name: "TikTok", href: "/admin/mensajes/tiktok", icon: MessageCircleMore, exact: true },
-    { name: "Automatizaciones", href: "/admin/mensajes/automatizaciones", icon: Zap, exact: false },
-    { name: "Plantillas", href: "/admin/mensajes/plantillas", icon: FileCode2, exact: false },
-    { name: "Contactos", href: "/admin/mensajes/contactos", icon: Users, exact: false },
-    { name: "Actividad", href: "/admin/mensajes/actividad", icon: Activity, exact: false },
-    { name: "Simulador", href: "/admin/mensajes/simulador", icon: Bug, exact: false },
-    { name: "Configuración", href: "/admin/mensajes/configuracion", icon: Settings, exact: false },
-  ];
+  useEffect(() => {
+    activeLink.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [pathname]);
 
   return (
     <header className="messages-app-navigation">
@@ -33,19 +43,20 @@ export function MessagesSidebar() {
       </div>
       <nav aria-label="Secciones del Centro de Mensajes" className="messages-app-sidebar-nav">
         {navItems.map((item) => {
-          const isActive = item.exact 
-            ? pathname === item.href 
-            : pathname.startsWith(item.href);
+          const isActive = pathname === item.href || (item.href !== "/admin/mensajes" && pathname.startsWith(item.href + "/"));
+          const count = item.unreadKey ? unread[item.unreadKey] : 0;
 
           return (
             <Link
-              key={item.name}
+              key={item.href}
+              ref={isActive ? activeLink : undefined}
               href={item.href}
               aria-current={isActive ? "page" : undefined}
               className={`messages-app-sidebar-link ${isActive ? "is-active" : ""}`}
             >
-              <item.icon size={18} />
-              <span>{item.name}</span>
+              <item.icon size={18} aria-hidden="true" />
+              <span>{item.label}</span>
+              {count > 0 && <span className="admin-nav-badge" aria-label={`${count} sin leer`}>{count > 99 ? "99+" : count}</span>}
             </Link>
           );
         })}

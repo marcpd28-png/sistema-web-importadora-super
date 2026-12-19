@@ -1,0 +1,71 @@
+.page {
+  padding: clamp(16px, 6vw, 68px) 16px;
+  background: #eef7f5;
+  color: #183c37;
+  min-height: 100dvh;
+}
+.page section {
+  max-width: 580px;
+  margin: auto;
+  padding: clamp(20px, 5vw, 42px);
+  border-radius: 22px;
+  background: white;
+  box-shadow: 0 16px 48px #163a3610;
+}
+.page h1 {
+  font-size: clamp(24px, 5vw, 32px);
+  margin: 18px 0;
+}
+.page p,
+.page small {
+  line-height: 1.55;
+  margin: 10px 0;
+}
+.page a {
+  color: #006c60;
+  font-weight: 650;
+}
+.page aside {
+  background: #e6f7f2;
+  padding: 20px;
+  border-radius: 16px;
+  margin-bottom: 20px;
+}
+.page form,
+.page label {
+  display: grid;
+  gap: 8px;
+}
+.page form {
+  margin-top: 24px;
+  gap: 16px;
+}
+.page label {
+  font-weight: 600;
+}
+.page input,
+.page textarea,
+.page select,
+.page button {
+  width: 100%;
+  font: inherit;
+  font-size: 16px;
+  padding: 12px;
+  border: 1px solid #accbc4;
+  border-radius: 10px;
+  color: inherit;
+  font-weight: 400;
+  background: white;
+}
+.page button {
+  background: #007467;
+  color: white;
+  cursor: pointer;
+  font-weight: 650;
+}
+.page button:disabled {
+  opacity: 0.6;
+}
+.page [role="alert"] {
+  color: #91331e;
+}

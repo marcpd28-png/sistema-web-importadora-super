@@ -1,4 +1,5 @@
 import { getStorefrontIndex, getStorefrontCategories, getStorefrontFamilies } from "@/lib/storefront-index";
+import { matchesCatalogProductFamily } from "./catalog-product-family";
 import { categoryMatches, canonicalCategorySlug, getCuratedRelatedProductCodes, groupColorVariants, getStorefrontCategorySlug, variantGroupKey } from "@/lib/storefront-taxonomy";
 import { getStorefrontCampaigns } from "@/lib/storefront-campaigns";
 import { getErpBestSellerSnapshot } from "@/lib/erp-sales";
@@ -82,10 +83,10 @@ export async function getCatalogPageData(input: {
     getStorefrontIndex(), getStorefrontCategories(), getStorefrontCampaigns(), getStoreSettings(),
     getHeroBannerViews({ slot: "HERO" }),
     isHomeView || collection === "mas-vendidos" ? getErpBestSellerSnapshot(1000) : Promise.resolve({ codes: [] as string[], summary: EMPTY_SALES_SUMMARY }),
-    input.query?.trim() ? prisma.product.findMany({ where: buildWhere(input.query), select: { id: true } }) : null,
+    input.query?.trim() ? prisma.product.findMany({ where: buildWhere(input.query), select: { id: true, name: true, category: true, description: true, technicalSpecs: true } }) : null,
   ]);
   const families = getStorefrontFamilies(categories);
-  const searchIds = searchRows ? new Set(searchRows.map(row => row.id)) : null;
+  const searchIds = searchRows ? new Set(searchRows.filter(row => matchesCatalogProductFamily(row, input.query!)).map(row => row.id)) : null;
   const ranked = rankProductsByCode(index.filter(p => [p.code, p.externalCode, p.externalId].some(code => code && snapshot.codes.includes(code))), snapshot.codes);
   const campaign = campaigns.find(item => item.slug === collection);
   const collectionCategory = ["proyectores", "pantallas-proyeccion", "drones", "alexas", "consolas", "mandos", "hogar-inteligente"].includes(collection) ? collection : null;

@@ -1,0 +1,103 @@
+import { createHash } from "node:crypto";
+import type { Prisma, ShopAssistantLog } from "@prisma/client";
+import { prisma } from "./prisma";
+import { buildSellableProductWhere } from "./store-shared";
+import { getPublicProductName } from "./product-name";
+import { lockWebChat, notifyWebChat } from "./web-chat";
+import { syncWebTurn, webIdentity } from "./web-inbox";
+import {
+  orderUnitPrice, storedWebOrder, webDeliveryCents, webOrderText,
+  type WebOrder, type WebOrderInput,
+} from "./web-order";
+
+export class WebOrderConflict extends Error {}
+
+async function verifyOrder(tx: Prisma.TransactionClient, input: WebOrderInput, number: string): Promise<WebOrder> {
+  const codes = [...new Set(input.items.map(item => item.code))];
+  const rows = await tx.product.findMany({
+    where: { AND: [buildSellableProductWhere(), { code: { in: codes } }] },
+    select: {
+      code: true, name: true, stockUnits: true, unitsPerBox: true, boxPrice: true,
+      unitPrice: true, wholesalePrice: true, wholesaleMinQty: true,
+    },
+  });
+  const byCode = new Map(rows.map(row => [row.code, row]));
+  const remaining = new Map(rows.map(row => [row.code, row.stockUnits]));
+  const items = input.items.map(line => {
+    const product = byCode.get(line.code);
+    if (!product) throw new WebOrderConflict("El producto " + line.code + " ya no está disponible.");
+    const box = line.mode === "box";
+    const unitsPerBox = box ? product.unitsPerBox : null;
+    if (line.unitsPerBox !== unitsPerBox || (box && (!unitsPerBox || !product.boxPrice))) {
+      throw new WebOrderConflict("Revisa la presentación de " + line.code + ".");
+    }
+    const available = (remaining.get(line.code) ?? 0) - line.quantity * (unitsPerBox ?? 1);
+    if (available < 0) throw new WebOrderConflict("Stock insuficiente para " + line.code + ". Revisa las cantidades.");
+    remaining.set(line.code, available);
+    const price = orderUnitPrice({
+      mode: line.mode, quantity: line.quantity,
+      unitPrice: Number(product.unitPrice), wholesaleMinQty: product.wholesaleMinQty,
+      wholesalePrice: product.wholesalePrice === null ? null : Number(product.wholesalePrice),
+      boxPrice: product.boxPrice === null ? null : Number(product.boxPrice),
+    });
+    const priceCents = Math.round(price * 100);
+    if (priceCents <= 0 || priceCents !== line.priceCents) {
+      throw new WebOrderConflict("Cambió el precio de " + line.code + ". Revisa el nuevo total.");
+    }
+    return {
+      ...line, name: getPublicProductName(product.name), unitsPerBox, priceCents,
+      wholesale: !box && product.wholesalePrice !== null && line.quantity >= product.wholesaleMinQty,
+      lineCents: line.quantity * priceCents,
+    };
+  });
+  const subtotalCents = items.reduce((sum, line) => sum + line.lineCents, 0);
+  const shippingCents = input.delivery === "delivery" ? webDeliveryCents : 0;
+  const totalCents = subtotalCents + shippingCents;
+  if (totalCents !== input.totalCents) throw new WebOrderConflict("Revisa el total actualizado del pedido.");
+  const store = await tx.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } });
+  return {
+    number, currency: store?.currencySymbol || "S/", items, delivery: input.delivery, note: input.note,
+    subtotalCents, shippingCents, totalCents,
+  };
+}
+
+function orderMessage(row: Pick<ShopAssistantLog, "id" | "userMessage" | "createdAt">, webOrder: WebOrder) {
+  return { id: row.id + ":user", role: "user" as const, text: row.userMessage, createdAt: row.createdAt, webOrder };
+}
+
+export async function submitWebOrder(input: WebOrderInput) {
+  const { sessionId, requestId } = input;
+  const { conversationId, code } = webIdentity(sessionId, "");
+  const digest = createHash("sha256").update(conversationId + ":" + requestId).digest("hex");
+  const id = "order-" + digest;
+  const fingerprint = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+  const result = await prisma.$transaction(async tx => {
+    // Same lock order as customer turns, including a first-ever message.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${conversationId}, 0))`;
+    const state = await lockWebChat(tx, conversationId);
+    const prior = await tx.shopAssistantLog.findUnique({ where: { id } });
+    if (prior) {
+      const stored = storedWebOrder(prior.replyPayload);
+      const payload = prior.replyPayload as { fingerprint?: string } | null;
+      if (prior.sessionId !== sessionId || !stored || payload?.fingerprint !== fingerprint) {
+        throw new WebOrderConflict("Este envío ya fue procesado. Revisa el historial del chat.");
+      }
+      return { chatCode: code, message: orderMessage(prior, stored) };
+    }
+    const webOrder = await verifyOrder(tx, input, "P-" + digest.slice(0, 10).toUpperCase());
+    // A request for confirmation belongs to the chat. It neither reserves
+    // inventory nor creates a charge or a paid sale.
+    const row = await tx.shopAssistantLog.create({ data: {
+      id, sessionId, intent: "web-order", userMessage: webOrderText(webOrder),
+      replyPayload: { webOrder, fingerprint }, createdAt: new Date(),
+    } });
+    await syncWebTurn(tx, row, { customerText: input.note });
+    await tx.conversation.update({
+      where: { id: conversationId },
+      data: { botEnabled: false, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" },
+    });
+    return { chatCode: code, message: orderMessage(row, webOrder) };
+  });
+  notifyWebChat(conversationId);
+  return result;
+}

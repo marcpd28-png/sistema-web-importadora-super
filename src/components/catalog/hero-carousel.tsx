@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { HeroCarouselControls } from "@/components/catalog/hero-carousel-controls";
 import { getOptimizedImageUrl } from "@/lib/media-url";
 import type { HeroSlideView } from "@/lib/store";
 import { useHorizontalCarousel } from "@/components/catalog/use-horizontal-carousel";
@@ -33,39 +33,13 @@ export function HeroCarousel({ slides, intervalSeconds }: HeroCarouselProps) {
         </article>
       ))}
 
-      {slides.length > 1 ? (
-        <>
-          <button
-            aria-label="Slide anterior"
-            className="hero-carousel-nav hero-carousel-nav-prev"
-            onClick={goToPrevious}
-            type="button"
-          >
-            <ChevronLeft size={20} />
-          </button>
-
-          <button
-            aria-label="Siguiente slide"
-            className="hero-carousel-nav hero-carousel-nav-next"
-            onClick={goToNext}
-            type="button"
-          >
-            <ChevronRight size={20} />
-          </button>
-
-          <div className="hero-carousel-dots">
-            {slides.map((slide, index) => (
-              <button
-                aria-label={`Ir al slide ${index + 1}`}
-                className={index === activeIndex ? "is-active" : ""}
-                key={`${slide.imageUrl}-dot-${index}`}
-                onClick={() => scrollToIndex(index)}
-                type="button"
-              />
-            ))}
-          </div>
-        </>
-      ) : null}
+      <HeroCarouselControls
+        activeIndex={activeIndex}
+        dotKeys={slides.map((slide, index) => `${slide.imageUrl}-dot-${index}`)}
+        onNext={goToNext}
+        onPrevious={goToPrevious}
+        onSelect={scrollToIndex}
+      />
     </div>
   );
 }

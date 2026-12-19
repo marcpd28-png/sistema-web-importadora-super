@@ -13,7 +13,7 @@ function invalidateAdminCaches() {
   revalidatePath("/sitemap.xml");
   try {
     revalidateTag("admin-dashboard", "max");
-    revalidateTag("admin-product-stats", "max");
+    revalidateTag("admin-product-stats", { expire: 0 });
   } catch {
     // safe fallback
   }
@@ -23,7 +23,7 @@ import { ZodError } from "zod";
 import { prisma } from "@/lib/prisma";
 import { clearSession, getSession, requireAdmin, createSession } from "@/lib/auth";
 import { FacturadorApiError, FacturadorClient } from "@/lib/facturador/client";
-import { parseFacturadorSyncMode, syncFacturadorProducts } from "@/lib/facturador/sync";
+import { ErpSyncAlreadyRunningError, parseFacturadorSyncMode, reserveErpSync, syncFacturadorProducts } from "@/lib/facturador/sync";
 import { sendComplaintResponseEmail } from "@/lib/complaints-email";
 import { slugify } from "@/lib/utils";
 import type {
@@ -585,13 +585,24 @@ export async function syncProductsFromErpAction(formData: FormData) {
     );
   }
 
-  scheduleErpSync({
+  const request = {
     client,
-    trigger: "MANUAL",
+    trigger: "MANUAL" as const,
     initiatedByName: session.name,
     initiatedByEmail: session.email,
     syncMode,
-  });
+  };
+  if (process.env.ERP_SYNC_EXTERNAL === "1") {
+    // The request survives both a web restart and the handoff to the next release.
+    try {
+      await reserveErpSync(client, { ...request, worker: {} });
+    } catch (error) {
+      if (!(error instanceof ErpSyncAlreadyRunningError)) throw error;
+      redirect(`${returnTo}?syncStatus=error&syncError=${encodeURIComponent(error.message)}`);
+    }
+  } else {
+    scheduleErpSync(request);
+  }
 
   redirect(`${returnTo}?syncStatus=running&syncMode=${syncMode}`);
 }
@@ -843,7 +854,7 @@ export async function deleteAdminUserAction(formData: FormData) {
 
 export async function changeRequiredPasswordAction(prevState: any, formData: FormData) {
   const session = await getSession();
-  if (!session || session.role !== "ADMIN") {
+  if (!session || (session.role !== "ADMIN" && session.role !== "ASESOR")) {
     return { error: "No autorizado.", success: false };
   }
 
@@ -875,11 +886,11 @@ export async function changeRequiredPasswordAction(prevState: any, formData: For
       userId: session.userId,
       email: session.email,
       name: session.name,
-      role: "ADMIN",
+      role: session.role,
       requirePasswordChange: false,
     });
 
-    revalidatePath("/admin");
+    revalidatePath(session.role === "ASESOR" ? "/asesor" : "/admin");
     return { success: true, error: "" };
   } catch (error) {
     console.error(error);

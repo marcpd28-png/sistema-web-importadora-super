@@ -1,0 +1,9 @@
+.nav { display: grid; gap: 8px; padding: 8px 0; }
+.link { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; border-radius: 12px; color: var(--muted); font-size: 1rem; font-weight: 650; text-decoration: none; touch-action: manipulation; }
+.link:hover, .link[data-active="true"] { background: var(--brand-tint); color: var(--brand-ink); }
+.link:focus-visible { outline: 3px solid var(--brand-primary); outline-offset: 2px; }
+.icon { display: grid; flex: 0 0 32px; height: 32px; place-items: center; }
+@media (min-width: 921px) {
+  :global(body.admin-sidebar-collapsed) .link { justify-content: center; padding-inline: 0; }
+  :global(body.admin-sidebar-collapsed) .link > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}

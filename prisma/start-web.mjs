@@ -38,6 +38,12 @@ await linkRuntimeDirectory(
   path.join(standaloneRoot, ".next", "static"),
 );
 
+// The catalogue preparer runs from the release root. Share its private cache
+// with the standalone server before accepting the first Messenger request.
+const catalogPdfCache = path.join(projectRoot, ".cache", "catalog-pdf");
+await mkdir(catalogPdfCache, { recursive: true });
+await linkRuntimeDirectory(catalogPdfCache, path.join(standaloneRoot, ".cache", "catalog-pdf"));
+
 const server = spawn(process.execPath, [serverEntry], {
   env: {
     ...process.env,

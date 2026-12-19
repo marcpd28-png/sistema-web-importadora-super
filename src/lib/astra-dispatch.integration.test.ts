@@ -1,0 +1,395 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import sharp from "sharp";
+import { mkdtemp, readdir, rmdir, unlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { POST } from "../app/api/shop-assistant/photo/route";
+import { downloadIncoming } from "./astra-media-files";
+import { randomUUID } from "node:crypto";
+import { prisma } from "./prisma";
+import { createShopAssistantLog } from "./shop-assistant-log";
+import { webIdentity } from "./web-inbox";
+import { readWebAgents } from "./web-chat";
+import { batchDigest } from "./astra-conversation";
+import { recoverPending, dispatchVerified, deliveryIO } from "./astra-dispatch";
+import { defaults } from "./astra-policy";
+import { resolveSales } from "./astra-sales-resolution";
+import { inquiryDigest } from "./astra-sales-context";
+import { catalogPhotoUrls } from "./telegram-product-image";
+import { reviewThread } from "./astra-review";
+import type { AstraDraft } from "@prisma/client";
+import type { Turn } from "./whatsapp-draft";
+const url = new URL(process.env.DATABASE_URL || "file:///unset");
+const isolated = url.hostname === "127.0.0.1" && url.searchParams.get("schema") === "dispatch_test";
+test(
+  "Astra distingue la entrega web, Messenger y la aprobación exclusiva de WhatsApp",
+  { skip: !isolated },
+  async (t) => {
+    const receivedAt = new Date(Date.now() - 8_000),
+      start = new Date(Date.now() - 18_000);
+    await prisma.astraDeliveryChannel.createMany({
+      data: ["WEB", "MESSENGER"].map((channel) => ({ channel, enabledFrom: start })),
+    });
+    t.after(async () => {
+      await prisma.$disconnect();
+    });
+    let sends = 0,
+      paused = false,
+      newArrival = false,
+      timeout = false;
+    const turn: Turn = {
+      id: "105",
+      content: "Catálogo",
+      senderType: "CUSTOMER",
+      direction: "INBOUND",
+      status: "sent",
+      createdAt: receivedAt,
+      messageType: "TEXT",
+    };
+    function draft(channel: string, conversationId: string, latest: Turn = turn) {
+      return {
+        channel,
+        conversationId,
+        messageId: latest.id,
+        receivedAt,
+        policyRevision: 1,
+        state: "ready",
+        text: "NO COPIAR",
+        attempts: 1,
+        dueAt: receivedAt,
+        updatedAt: receivedAt,
+        createdAt: receivedAt,
+        evidence: {
+          history: 0,
+          batchDigest: batchDigest([latest]),
+          catalogRequested: true,
+          products: [],
+          writer: "a",
+          reason: "b",
+        },
+      } as AstraDraft;
+    }
+    const io: typeof deliveryIO = {
+      upload: async () => assert.fail("Sin imágenes en una petición de catálogo"),
+      enabled: async () => true,
+      policy: async () => ({ config: defaults, revision: 1, date: null }),
+      read: async (target) =>
+        target.channel === "WEB" ? reviewThread(target, 6) : [newArrival ? { ...turn, id: "106" } : turn],
+      conversation: async (id) => {
+        const inbox = {
+          id: "304",
+          inboxId: "402",
+          channel: "messenger",
+          lastIncomingMessageAt: receivedAt.toISOString(),
+          inbox: { name: "qa" },
+        };
+        return {
+          conversation: {
+            id,
+            botEnabled: !paused,
+            contactInboxes: [inbox],
+            messages: [
+              {
+                id: "105",
+                messageType: "incoming",
+                text: turn.content,
+                contactInboxId: inbox.id,
+                createdAt: receivedAt.toISOString(),
+                deletedAt: null,
+                sendError: null,
+              },
+            ],
+          },
+          inbox,
+        };
+      },
+      post: async (_, __, text) => {
+        sends++;
+        assert.match(text, /Enviar pedido/);
+        assert.doesNotMatch(text, /NO COPIAR/);
+        if (timeout) throw Error("timeout");
+        return {
+          id: "991",
+          messageType: "outgoing",
+          text,
+          contactInboxId: "304",
+          createdAt: new Date().toISOString(),
+          deletedAt: null,
+          sendError: null,
+        };
+      },
+      author: async () => "Astra",
+    };
+    await dispatchVerified(draft("WHATSAPP", "123"), io);
+    await dispatchVerified({ ...draft("MESSENGER", "213"), receivedAt: new Date(+start - 1) }, io);
+    assert.equal(await prisma.astraDispatch.count(), 0);
+    await Promise.all([
+      dispatchVerified(draft("MESSENGER", "222"), io),
+      dispatchVerified(draft("MESSENGER", "222"), io),
+    ]);
+    assert.equal(sends, 1);
+    paused = true;
+    await dispatchVerified(draft("MESSENGER", "223"), io);
+    paused = false;
+    newArrival = true;
+    await dispatchVerified(draft("MESSENGER", "224"), io);
+    newArrival = false;
+    assert.equal(sends, 1);
+    timeout = true;
+    await assert.rejects(dispatchVerified(draft("MESSENGER", "225"), io), /timeout/);
+    await dispatchVerified(draft("MESSENGER", "225"), io);
+    assert.equal(sends, 2);
+    assert.equal(await prisma.astraDispatch.count({ where: { state: "unknown" } }), 1);
+    for (const takeover of [false, true]) {
+      const sessionId = randomUUID(),
+        id = webIdentity(sessionId, "").conversationId;
+      await createShopAssistantLog({ sessionId, userMessage: "Catálogo" });
+      const [latest] = (await reviewThread({ channel: "WEB", conversationId: id, messageId: "" }, 6))!;
+      await prisma.chatMessage.update({ where: { id: latest.id }, data: { createdAt: receivedAt } });
+      if (takeover)
+        await prisma.conversation.update({ where: { id }, data: { botEnabled: false, status: "ATENDIENDO" } });
+      await dispatchVerified(draft("WEB", id, latest), io);
+      await dispatchVerified(draft("WEB", id, latest), io);
+      const history = await readWebAgents(sessionId);
+      assert.equal(history.length, takeover ? 0 : 1);
+      if (!takeover) assert.match(history[0].text, /Generar mi pedido/);
+    }
+  },
+);
+test(
+  "La foto web es privada, idempotente y solo se consulta desde la conversación original",
+  { skip: !isolated },
+  async (t) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "astra-private-"));
+    const original = process.env.WEB_VOICE_DIR;
+    process.env.WEB_VOICE_DIR = dir;
+    t.after(async () => {
+      if (original === undefined) delete process.env.WEB_VOICE_DIR;
+      else process.env.WEB_VOICE_DIR = original;
+      for (const f of await readdir(dir)) await unlink(path.join(dir, f));
+      await rmdir(dir);
+      await prisma.$disconnect();
+    });
+    const session = randomUUID(),
+      key = randomUUID(),
+      conversationId = webIdentity(session, "").conversationId;
+    const png = await sharp({ create: { width: 240, height: 220, channels: 3, background: "blue" } })
+      .png()
+      .toBuffer();
+    const send = (origin: string) =>
+      POST(
+        new Request("https://qa.test/api/shop-assistant/photo", {
+          method: "POST",
+          headers: {
+            host: "qa.test",
+            origin,
+            "content-type": "image/png",
+            "x-web-session": session,
+            "x-web-request-id": key,
+          },
+          body: new Uint8Array(png),
+        }),
+      );
+    assert.equal((await send("https://other.test")).status, 403);
+    for (let i = 0; i < 2; i++) assert.equal((await send("https://qa.test")).status, 200);
+    const history = (await reviewThread({ channel: "WEB", conversationId, messageId: "" }, 6))!;
+    assert.equal(history.length, 1);
+    const latest = history[0];
+    assert.equal(latest.media?.kind, "image");
+    const context = {
+      channel: "WEB" as const,
+      conversationId,
+      messageId: latest.id,
+      source: { id: latest.id, media: latest.media! },
+      caption: "",
+      message: "",
+      recentMessages: [],
+    };
+    assert.equal((await sharp(await downloadIncoming(context)).metadata()).format, "jpeg");
+    await assert.rejects(
+      downloadIncoming({ ...context, conversationId: webIdentity(randomUUID(), "").conversationId }),
+    );
+    await assert.rejects(downloadIncoming({ ...context, source: { ...context.source, id: "spoof" } }));
+  },
+);
+test(
+  "Recuperación limitada al último pendiente, jamás a WhatsApp o a entregas inciertas",
+  { skip: !isolated },
+  async (t) => {
+    const then = new Date(Date.now() - 28_000);
+    await prisma.astraDeliveryChannel.updateMany({ data: { enabledFrom: new Date(Date.now() - 60_000) } });
+    const inputs = [
+      "deferred",
+      "unknown",
+      "accepted",
+      "sending",
+      "partial",
+      "older",
+      "failed",
+      "whatsapp",
+      "paused",
+      "before",
+    ];
+    for (const label of inputs) {
+      const key = {
+        channel: label === "whatsapp" ? "WHATSAPP" : "MESSENGER",
+        conversationId: "qa-" + label,
+        messageId: "900",
+      };
+      const receivedAt = label === "before" ? new Date(Date.now() - 70_000) : then;
+      const state = label === "failed" || label === "whatsapp" ? "failed" : "ready";
+      await prisma.astraDraft.create({ data: { ...key, state, receivedAt, attempts: 1 } });
+      if (state === "ready")
+        await prisma.astraDispatch.create({
+          data: {
+            ...key,
+            state: label === "older" || label === "before" ? "deferred" : label === "paused" ? "review" : label,
+            createdAt: then,
+            updatedAt: then,
+          },
+        });
+      if (label === "older")
+        await prisma.astraDraft.create({
+          data: { ...key, messageId: "901", state: "ready", receivedAt: new Date(), attempts: 1 },
+        });
+    }
+    t.after(async () => {
+      await prisma.$disconnect();
+    });
+    await Promise.all([recoverPending(), recoverPending()]);
+    const pending = await prisma.astraDraft.findMany({
+      where: { state: "pending", conversationId: { startsWith: "qa-" } },
+    });
+    assert.deepEqual(pending.map((d) => d.conversationId).sort(), ["qa-deferred", "qa-failed"]);
+    const retry = await prisma.astraDispatch.findFirstOrThrow({ where: { conversationId: "qa-deferred" } });
+    assert.equal(retry.state, "regenerated-2");
+    assert.equal(await recoverPending(), 0);
+  },
+);
+
+test(
+  "Adjunta la foto al precio mayorista, vuelve a verificar el chat y evita duplicados",
+  { skip: !isolated },
+  async (t) => {
+    const then = new Date(Date.now() - 10_000);
+    const item = {
+      id: randomUUID(),
+      slug: randomUUID(),
+      name: "Cámara para niños multimedia",
+      category: "Cámaras infantiles",
+      code: "CA324",
+      localImageUrl: "/uploads/products/camara-prueba.png",
+      isVisible: true,
+      stockUnits: 20,
+      unitPrice: 45,
+      wholesalePrice: 36,
+      wholesaleMinQty: 3,
+    };
+    await prisma.product.create({ data: item });
+    t.after(async () => {
+      await prisma.product.delete({ where: { id: item.id } });
+      await prisma.$disconnect();
+    });
+    const inbound = (id: string, content: string): Turn => ({
+      id,
+      content,
+      direction: "INBOUND",
+      senderType: "CUSTOMER",
+      messageType: "TEXT",
+      createdAt: then,
+      status: "sent",
+    });
+    const turns: Turn[] = [
+      inbound("304", "De los modelos disponibles por favor"),
+      inbound("303", "Me envía fotos"),
+      { ...inbound("302", "Cámara infantil (CA324)"), direction: "OUTBOUND", senderType: "AGENT" },
+      inbound("301", "Cámara de niña x mayor"),
+    ];
+    const result = await resolveSales("MESSENGER", "9100", turns, defaults);
+    assert.ok(result);
+    assert.equal(result.evidence.products[0].photo, catalogPhotoUrls(item.code, item)[0]);
+    const job = {
+      channel: "MESSENGER",
+      conversationId: "9100",
+      messageId: "304",
+      state: "ready",
+      attempts: 1,
+      receivedAt: then,
+      policyRevision: 0,
+      evidence: { ...result.evidence, batchDigest: inquiryDigest(turns, 6, result.evidence) },
+    } as unknown as AstraDraft;
+    let pause = false,
+      uploads = 0,
+      posts = 0;
+    const io: typeof deliveryIO = {
+      enabled: async () => true,
+      policy: async () => ({ config: defaults, revision: 0, date: null }),
+      read: async () => turns,
+      upload: async (code, url) => {
+        assert.equal(code, item.code);
+        assert.equal(url, result.evidence.products[0].photo);
+        uploads++;
+        return { path: "qa.jpg", name: "qa.jpg", mimeType: "image/jpeg", size: 3456, url: "https://qa.test/qa.jpg" };
+      },
+      conversation: async (id) => {
+        const inbox = {
+          id: "7",
+          channel: "messenger",
+          inboxId: "9",
+          lastIncomingMessageAt: then.toISOString(),
+          inbox: { name: "qa" },
+        };
+        return {
+          conversation: {
+            id,
+            botEnabled: !pause,
+            contactInboxes: [inbox],
+            messages: [
+              {
+                id: "304",
+                contactInboxId: "7",
+                text: turns[0].content,
+                createdAt: then.toISOString(),
+                messageType: "incoming",
+                deletedAt: null,
+                sendError: null,
+              },
+            ],
+          },
+          inbox,
+        };
+      },
+      post: async (_id, _inbox, body, _key, media) => {
+        posts++;
+        assert.match(body, /36.00/);
+        assert.match(body, /108.00/);
+        assert.equal(media?.mimeType, "image/jpeg");
+        return {
+          id: "306",
+          contactInboxId: "7",
+          text: body,
+          messageType: "outgoing",
+          createdAt: new Date().toISOString(),
+          deletedAt: null,
+          sendError: null,
+        };
+      },
+      author: async () => "Astra",
+    };
+    await Promise.all([dispatchVerified(job, io), dispatchVerified(job, io)]);
+    assert.equal(uploads, 1);
+    assert.equal(posts, 1);
+    pause = true;
+    await dispatchVerified({ ...job, conversationId: "9101" }, io);
+    assert.equal(uploads, 2);
+    assert.equal(posts, 1);
+    pause = false;
+    await prisma.product.update({ where: { id: item.id }, data: { stockUnits: 0 } });
+    await dispatchVerified({ ...job, conversationId: "9102" }, io);
+    assert.equal(uploads, 2);
+    assert.equal(posts, 1);
+    await dispatchVerified({ ...job, channel: "WHATSAPP" }, io);
+    assert.equal(uploads, 2);
+  },
+);

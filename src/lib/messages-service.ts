@@ -1,29 +1,23 @@
+import { notifyWebChat, requireWebSession, sendWebMessage } from "./web-chat";
 import { z } from "zod";
+import type { ConversationLastMessage } from "@/types/messages";
+import { historyPageResponse } from "./history-page-response";
 import { Channel, ConversationState, MessageType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { normalizeWhatsappPhone } from "@/lib/utils";
+import { normalizePhoneNumber } from "@/lib/utils";
 import { triggerPusherEvent } from "@/lib/pusher-server";
+import { MessageTransportError } from "./message-transport-error";
+import { sendWhatsAppMessage } from "./ycloud-send";
 import {
-  sendYCloudOutboundMessage,
-  YCloudOutboundError,
-  type YCloudOutboundMessageType,
-} from "@/lib/ycloud-outbound";
-import {
-  buildAutomationConversationContext,
-  type AutomationConversationContext,
-} from "@/lib/conversation-context";
-import { scheduleRockyTurn } from "./rocky-inbox-intake";
-import { buildPublicUrl } from "@/lib/site-url";
-import { sendTelegramMessage, controlTelegram } from "./telegram-messages";
+  advisorConversationScope,
+  canTransferConversation,
+  ConversationAssignmentError,
+  isConversationAssignedToAdvisor,
+} from "./conversation-assignment";
 
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const LIMA_DATE_SUFFIX = "T00:00:00-05:00";
-const AUTOMATION_CONTEXT_WINDOW_MS = 30 * 60 * 1000;
-// When Rocky has not replied yet, a customer may return hours later with a
-// greeting. Keep that unanswered turn long enough to recover its request.
-const AUTOMATION_UNANSWERED_CONTEXT_WINDOW_MS = 24 * 60 * 60 * 1000;
-const AUTOMATION_CONTEXT_MESSAGE_LIMIT = 12;
-// Human control persists until an advisor explicitly activates Rocky again.
+// Human control persists until an advisor explicitly reactivates Super Bot.
 
 const optionalTrimmedString = z.preprocess(
   (value) => (typeof value === "string" ? value.trim() || undefined : value),
@@ -69,12 +63,34 @@ export const getConversationsSchema = z.object({
   channel: z.nativeEnum(Channel).optional(),
   includeSimulated: optionalBoolean,
   unreadOnly: optionalBoolean,
+  unanswered: optionalBoolean,
+  openConversationId: z.string().trim().min(1).max(191).optional(),
   botEnabled: optionalBoolean,
+  // Owners may scope the inbox to one advisor (or the unassigned queue).
+  // Routes decide whether the current role is allowed to pass this filter.
+  assignedUserId: z.string().trim().min(1).max(191).optional(),
+  includeTotal: optionalBoolean.default(true),
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(60).default(20),
 });
 
 export type GetConversationsInput = z.infer<typeof getConversationsSchema>;
+
+export type ConversationAccessScope = {
+  /** Set only for an advisor: shared queue plus their own assigned chats. */
+  advisorId?: string;
+};
+
+/**
+ * The primary inbox contains conversations the automation or an active owner
+ * is handling. Human-review work is intentionally isolated in Pendientes so a
+ * bot miss cannot be lost among ordinary incoming chats.
+ */
+export function conversationInboxStatusFilter(status: ConversationState | undefined): Prisma.ConversationWhereInput {
+  return status
+    ? { status }
+    : { status: { not: "REQUIERE_ASESOR" } };
+}
 
 export const getConversationMessagesSchema = z.object({
   conversationId: z.string().min(1),
@@ -116,8 +132,10 @@ type MessageDateFilterInput = Pick<
 type DateRange = Prisma.DateTimeFilter<"ChatMessage">;
 
 export function normalizeMessagePhone(value: string | null | undefined) {
-  return normalizeWhatsappPhone(value);
+  return normalizePhoneNumber(value);
 }
+
+export const UNASSIGNED_ADVISOR_FILTER = "__unassigned__";
 
 function dateOnlyStart(value: string) {
   return new Date(`${value}${LIMA_DATE_SUFFIX}`);
@@ -185,7 +203,7 @@ function buildMessageFilter(input: MessageDateFilterInput & { q?: string }) {
 }
 
 function buildContactSearch(search: string) {
-  const normalizedPhone = normalizeMessagePhone(search);
+  const normalizedPhone = /^[+\d\s()-]+$/.test(search) ? normalizeMessagePhone(search) : null;
   const conditions: Prisma.ChatContactWhereInput[] = [
     { name: { contains: search, mode: "insensitive" } },
     { phone: { contains: search } },
@@ -194,7 +212,7 @@ function buildContactSearch(search: string) {
   if (normalizedPhone) {
     conditions.push(
       { phoneNormalized: { contains: normalizedPhone } },
-      { externalId: { contains: normalizedPhone } },
+      { channel: { not: "WEB" }, externalId: { contains: normalizedPhone } },
     );
   }
 
@@ -208,14 +226,17 @@ function buildPhoneSearch(phone: string) {
   if (normalizedPhone) {
     conditions.push(
       { phoneNormalized: { contains: normalizedPhone } },
-      { externalId: { contains: normalizedPhone } },
+      { channel: { not: "WEB" }, externalId: { contains: normalizedPhone } },
     );
   }
 
   return conditions;
 }
 
-export async function getConversations(input: GetConversationsInput) {
+export async function getConversations(
+  input: GetConversationsInput,
+  scope: ConversationAccessScope = {},
+) {
   const {
     search,
     q,
@@ -229,13 +250,16 @@ export async function getConversations(input: GetConversationsInput) {
     channel,
     includeSimulated,
     unreadOnly,
+    unanswered,
     botEnabled,
+    assignedUserId,
+    includeTotal,
     page,
     limit,
   } = input;
 
   const where: Prisma.ConversationWhereInput = {};
-  const and: Prisma.ConversationWhereInput[] = [];
+  const and: Prisma.ConversationWhereInput[] = [{ channel: { not: "TELEGRAM" } }];
 
   if (!includeSimulated) {
     and.push({
@@ -247,6 +271,10 @@ export async function getConversations(input: GetConversationsInput) {
         },
       },
     });
+  }
+
+  if (scope.advisorId) {
+    and.push(advisorConversationScope(scope.advisorId));
   }
 
   if (search) {
@@ -278,59 +306,116 @@ export async function getConversations(input: GetConversationsInput) {
     where.AND = and;
   }
 
-  if (status) {
-    where.status = status;
-  }
-
   if (channel) {
     where.channel = channel;
-  }
-
-  if (unreadOnly) {
-    where.unreadCount = { gt: 0 };
   }
 
   if (botEnabled !== undefined) {
     where.botEnabled = botEnabled;
   }
 
+  // Count the entire authorized search, including handoffs and already-read
+  // conversations. Selecting an adviser must not change the other team totals.
+  const replyScope: Prisma.ConversationWhereInput = { ...where, replyPendingSince: { not: null } };
+  if (unanswered) {
+    where.replyPendingSince = { not: null };
+  } else {
+    if (unreadOnly) where.unreadCount = { gt: 0 };
+    if (status) where.status = status;
+    else if (!assignedUserId && channel !== "WEB") {
+      where.AND = [...and, { OR: [{ channel: "WHATSAPP" }, conversationInboxStatusFilter(status)] }];
+    }
+  }
+
+  if (assignedUserId === UNASSIGNED_ADVISOR_FILTER) {
+    where.assignedUserId = null;
+  } else if (assignedUserId) {
+    where.assignedUserId = assignedUserId;
+  }
+
   const skip = (page - 1) * limit;
 
-  const [total, conversations] = await Promise.all([
-    prisma.conversation.count({ where }),
+  const [listTotal, groups, fetchedConversations] = await Promise.all([
+    includeTotal && !unanswered ? prisma.conversation.count({ where }) : Promise.resolve(null),
+    page === 1 || (includeTotal && unanswered) ? prisma.conversation.groupBy({
+      by: ["assignedUserId"], where: replyScope, _count: { _all: true },
+    }) : [],
     prisma.conversation.findMany({
       where,
       include: {
         contact: true,
-        assignedUser: { select: { name: true, email: true } },
-        messages: {
-          orderBy: { createdAt: "desc" },
-          take: 1,
-          select: {
-            id: true,
-            content: true,
-            direction: true,
-            messageType: true,
-            senderType: true,
-            createdAt: true,
-          },
-        },
+        assignedUser: { select: { id: true, name: true, email: true } },
       },
-      orderBy: { lastMessageAt: "desc" },
+      orderBy: unanswered
+        ? [{ replyPendingSince: "asc" }, { lastMessageAt: "desc" }, { id: "desc" }]
+        : [{ lastMessageAt: "desc" }, { id: "desc" }],
       skip,
-      take: limit,
+      take: includeTotal ? limit : limit + 1,
     }),
   ]);
 
+  const replyTotal = groups.reduce((sum, group) => sum + group._count._all, 0);
+  const byAdvisor = Object.fromEntries(groups.map(group => [group.assignedUserId ?? UNASSIGNED_ADVISOR_FILTER, group._count._all]));
+  const total = unanswered && includeTotal
+    ? (assignedUserId ? byAdvisor[assignedUserId] ?? 0 : replyTotal)
+    : listTotal;
+  const hasMore = includeTotal
+    ? skip + fetchedConversations.length < (total ?? 0)
+    : fetchedConversations.length > limit;
+  const visible = hasMore && !includeTotal
+    ? fetchedConversations.slice(0, limit)
+    : fetchedConversations;
+
+  // Keep the open chat available after a reply removes it from the filtered
+  // list. Apply the same access, search, channel and owner constraints.
+  const open = unanswered && page === 1 && input.openConversationId &&
+    !visible.some(row => row.id === input.openConversationId)
+    ? await prisma.conversation.findFirst({
+        where: { ...where, replyPendingSince: undefined, id: input.openConversationId },
+        include: { contact: true, assignedUser: { select: { id: true, name: true, email: true } } },
+      })
+    : null;
+  const conversations = open ? [...visible, open] : visible;
+
+  // Prisma's batched relation take: 1 can read every message in every chat
+  // before slicing in memory. Use the existing (conversationId, createdAt, id)
+  // index for a single top row per authorized conversation instead.
+  type Preview = ConversationLastMessage & { conversationId: string; lastInbound: Date | null };
+  const previews = conversations.length ? await prisma.$queryRaw<Preview[]>(Prisma.sql`
+    SELECT m."conversationId", m.id, m.content, m.direction::text, m."messageType"::text,
+           m."senderType"::text, m."createdAt",
+           CASE WHEN c.channel = 'WHATSAPP' THEN (
+             SELECT i."createdAt" FROM "ChatMessage" i WHERE i."conversationId" = c.id
+               AND i.direction = 'INBOUND' AND i."senderType" = 'CUSTOMER'
+             ORDER BY i."createdAt" DESC, i.id DESC LIMIT 1
+           ) END AS "lastInbound"
+    FROM "Conversation" c
+    CROSS JOIN LATERAL (
+      SELECT id, "conversationId", content, direction, "messageType", "senderType", "createdAt"
+      FROM "ChatMessage" WHERE "conversationId" = c.id
+      ORDER BY "createdAt" DESC, id DESC LIMIT 1
+    ) m
+    WHERE c.id IN (${Prisma.join(conversations.map(row => row.id))})
+    ${scope.advisorId ? Prisma.sql`AND (c."assignedUserId" = ${scope.advisorId}
+      OR (c."assignedUserId" IS NULL AND (c.channel <> 'WEB'
+        OR (c.status = 'REQUIERE_ASESOR' AND starts_with(c.id, 'web_')))))` : Prisma.empty}
+  `) : [];
+  const latest = new Map(previews.map(({ conversationId, lastInbound, ...lastMessage }) =>
+    [conversationId, { lastInbound, lastMessage }]));
+
+  const withPreview = (conversation: typeof conversations[number]) => ({
+    ...conversation,
+    lastMessage: latest.get(conversation.id)?.lastMessage ?? null,
+    ...(conversation.channel === "WHATSAPP" ? { whatsappLastInboundAt: latest.get(conversation.id)?.lastInbound ?? null } : {}),
+  });
   return {
-    items: conversations.map(({ messages, ...conversation }) => ({
-      ...conversation,
-      lastMessage: messages[0] ?? null,
-    })),
-    total,
+    items: visible.map(withPreview),
+    openConversation: open ? withPreview(open) : undefined,
+    total: total ?? undefined,
+    replyCounts: page === 1 ? { total: replyTotal, byAdvisor: scope.advisorId ? undefined : byAdvisor } : undefined,
     page,
-    totalPages: Math.ceil(total / limit),
-    hasMore: skip + conversations.length < total,
+    totalPages: total === null ? undefined : Math.ceil(total / limit),
+    hasMore,
   };
 }
 
@@ -339,12 +424,251 @@ export async function getConversation(id: string) {
     where: { id },
     include: {
       contact: true,
-      assignedUser: { select: { name: true, email: true } },
+      assignedUser: { select: { id: true, name: true, email: true } },
     },
   });
 }
 
-export async function getConversationMessages(input: GetConversationMessagesInput) {
+/**
+ * Simulated conversations are a supervision tool, not customer work. Keep
+ * this check close to the message service so every advisor-facing endpoint
+ * can apply the same scope even when a conversation ID is guessed directly.
+ */
+export async function isAdvisorConversationAccessible(id: string, advisorId: string, channel?: Channel) {
+  const conversation = await prisma.conversation.findUnique({
+    where: { id },
+    select: { channel: true, status: true, assignedUserId: true, contact: { select: { externalId: true } } },
+  });
+
+  return Boolean(
+    conversation &&
+      (!channel || conversation.channel === channel) &&
+      conversation.channel !== "TELEGRAM" &&
+      !conversation.contact.externalId?.startsWith("SIMULATOR:") &&
+      (conversation.channel !== "WEB" || conversation.assignedUserId === advisorId ||
+       (id.startsWith("web_") && conversation.status === "REQUIERE_ASESOR")) &&
+      isConversationAssignedToAdvisor(conversation.assignedUserId, advisorId),
+  );
+}
+
+const assignmentInclude = {
+  contact: true,
+  assignedUser: { select: { id: true, name: true, email: true } },
+} as const;
+
+async function assignmentConversation(id: string) {
+  return prisma.conversation.findUnique({ where: { id }, include: assignmentInclude });
+}
+
+function requireCustomerConversation<T extends { contact: { externalId: string | null } }>(conversation: T | null) {
+  if (!conversation || conversation.contact.externalId?.startsWith("SIMULATOR:")) {
+    throw new ConversationAssignmentError("Conversación no encontrada.");
+  }
+  return conversation;
+}
+
+/**
+ * Taking a web chat is an explicit intervention. Other transports retain
+ * their existing control rules.
+ */
+export async function claimConversation(
+  id: string,
+  advisorId: string,
+  { canReassign = false }: { canReassign?: boolean } = {},
+) {
+  const existing = requireCustomerConversation(await assignmentConversation(id));
+  const web = existing.channel === "WEB";
+  if (existing.assignedUserId === advisorId && !(web && existing.botEnabled)) return existing;
+  if (web && !canReassign && existing.assignedUserId !== advisorId && existing.status !== "REQUIERE_ASESOR") {
+    throw new ConversationAssignmentError("Chat web no disponible.");
+  }
+  if (existing.assignedUserId && !canReassign) {
+    throw new ConversationAssignmentError("Otro asesor acaba de tomar esta conversación.", 409);
+  }
+
+  if (web) await requireWebSession(id);
+  const claimed = await prisma.conversation.updateMany({
+    where: { id, assignedUserId: existing.assignedUserId, ...(web ? { status: existing.status } : {}) },
+    data: {
+      ...(web ? { botEnabled: false, status: "ATENDIENDO" as const } : {}),
+      assignedUserId: advisorId,
+      unreadCount: 0,
+      lastReadAt: new Date(),
+    },
+  });
+
+  if (!claimed.count) {
+    const current = await assignmentConversation(id);
+    if (current?.assignedUserId === advisorId) return current;
+    throw new ConversationAssignmentError("Otro asesor acaba de tomar esta conversación.", 409);
+  }
+
+  if (web) notifyWebChat(id);
+  return requireCustomerConversation(await assignmentConversation(id));
+}
+
+export async function releaseWebChat(id: string, agentId: string) {
+  const result = await prisma.conversation.updateMany({
+    where: { id, channel: "WEB", assignedUserId: agentId, botEnabled: false },
+    data: { assignedUserId: null, botEnabled: false, status: "ESPERANDO_CLIENTE" },
+  });
+  if (!result.count) throw new ConversationAssignmentError("Ya no tienes asignado este chat.", 409);
+  notifyWebChat(id);
+  // The advisor loses access on release. Do not send another owner's data.
+  return { id, assignedUser: null, assignedUserId: null, botEnabled: false, status: "ESPERANDO_CLIENTE" };
+}
+
+export async function getAssignableAdvisors() {
+  return prisma.user.findMany({
+    where: { role: "ASESOR" },
+    orderBy: [{ name: "asc" }, { email: "asc" }],
+    select: { id: true, name: true },
+  });
+}
+
+/**
+ * Transfers an owned chat without exposing it to the rest of the team. The
+ * conditional write refuses a handoff while a human message is in flight.
+ */
+export async function transferConversation(
+  id: string,
+  targetAdvisorId: string,
+  actor: { id: string; isMessagingOwner: boolean },
+) {
+  const target = await prisma.user.findUnique({
+    where: { id: targetAdvisorId },
+    select: { id: true, role: true },
+  });
+  if (target?.role !== "ASESOR") {
+    throw new ConversationAssignmentError("Selecciona un asesor válido.", 409);
+  }
+
+  const existing = requireCustomerConversation(await assignmentConversation(id));
+  if (!canTransferConversation({
+    assignedUserId: existing.assignedUserId,
+    actorId: actor.id,
+    isMessagingOwner: actor.isMessagingOwner,
+  })) {
+    throw new ConversationAssignmentError("Conversación no encontrada.");
+  }
+  if (existing.assignedUserId === targetAdvisorId) return existing;
+
+  if (existing.channel === "WEB") await requireWebSession(id);
+  const transferred = await prisma.conversation.updateMany({
+    where: {
+      id,
+      assignedUserId: existing.assignedUserId,
+      messages: {
+        none: {
+          direction: "OUTBOUND",
+          senderType: "AGENT",
+          status: { in: ["pending", "sending"] },
+        },
+      },
+    },
+    data: {
+      assignedUserId: targetAdvisorId,
+      ...(existing.channel === "WEB" ? { botEnabled: false, status: "ATENDIENDO" as const } : {}),
+      // The recipient sees the handoff as work awaiting review.
+      unreadCount: Math.max(existing.unreadCount, 1),
+      lastReadAt: null,
+    },
+  });
+
+  if (!transferred.count) {
+    const current = await assignmentConversation(id);
+    if (current?.assignedUserId !== existing.assignedUserId) {
+      throw new ConversationAssignmentError("La asignación cambió. Actualiza la bandeja.", 409);
+    }
+    throw new ConversationAssignmentError("Espera que termine el mensaje en envío antes de derivar el chat.", 409);
+  }
+
+  if (existing.channel === "WEB") notifyWebChat(id);
+  return requireCustomerConversation(await assignmentConversation(id));
+}
+
+/**
+ * Transfer a deliberate selection as one all-or-nothing operation. Advisors
+ * can only hand off chats they currently own; messaging owners can rebalance
+ * any customer chat. Conditional writes preserve that rule if another user
+ * changes an assignment while the selection dialog is open.
+ */
+export async function transferConversations(
+  ids: string[],
+  targetAdvisorId: string,
+  actor: { id: string; isMessagingOwner: boolean },
+) {
+  const uniqueIds = [...new Set(ids)];
+  if (!uniqueIds.length) {
+    throw new ConversationAssignmentError("Selecciona al menos una conversación.", 409);
+  }
+
+  const target = await prisma.user.findUnique({
+    where: { id: targetAdvisorId },
+    select: { id: true, role: true },
+  });
+  if (target?.role !== "ASESOR") {
+    throw new ConversationAssignmentError("Selecciona un asesor válido.", 409);
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    const conversations = await tx.conversation.findMany({
+      where: { id: { in: uniqueIds } },
+      include: { contact: { select: { externalId: true } } },
+    });
+    if (conversations.length !== uniqueIds.length) {
+      throw new ConversationAssignmentError("Una o más conversaciones ya no están disponibles.");
+    }
+    if (conversations.some((conversation) => conversation.contact.externalId?.startsWith("SIMULATOR:"))) {
+      throw new ConversationAssignmentError("Las conversaciones de simulación no se pueden derivar.");
+    }
+    if (conversations.some((conversation) => !canTransferConversation({
+      assignedUserId: conversation.assignedUserId,
+      actorId: actor.id,
+      isMessagingOwner: actor.isMessagingOwner,
+    }))) {
+      throw new ConversationAssignmentError("Solo puedes derivar conversaciones asignadas a ti.");
+    }
+
+    const changing = conversations.filter((row) => row.assignedUserId !== targetAdvisorId);
+    if (!changing.length) return { transferredIds: uniqueIds, advisorId: targetAdvisorId };
+    const webIds = changing.filter(row => row.channel === "WEB").map(row => row.id);
+    for (const id of webIds) await requireWebSession(id, tx);
+    const eligibility = changing.map(({ id, assignedUserId }) => ({ id, assignedUserId }));
+    const result = await tx.conversation.updateMany({
+      where: {
+        OR: eligibility,
+        messages: {
+          none: {
+            direction: "OUTBOUND",
+            senderType: "AGENT",
+            status: { in: ["pending", "sending"] },
+          },
+        },
+      },
+      data: {
+        assignedUserId: targetAdvisorId,
+        lastReadAt: null,
+      },
+    });
+    if (result.count !== changing.length) {
+      throw new ConversationAssignmentError("Una conversación cambió o tiene un mensaje en envío. Actualiza la bandeja.", 409);
+    }
+
+    if (webIds.length) await tx.conversation.updateMany({
+      where: { id: { in: webIds } }, data: { botEnabled: false, status: "ATENDIENDO" },
+    });
+    await tx.conversation.updateMany({
+      where: { id: { in: changing.map(({ id }) => id) }, unreadCount: 0 },
+      data: { unreadCount: 1 },
+    });
+    return { transferredIds: uniqueIds, advisorId: targetAdvisorId };
+  });
+  result.transferredIds.forEach(notifyWebChat);
+  return result;
+}
+
+export async function getConversationMessages(input: GetConversationMessagesInput, knownPage: string | null) {
   const parsed = getConversationMessagesSchema.parse(input);
   const {
     conversationId,
@@ -391,28 +715,24 @@ export async function getConversationMessages(input: GetConversationMessagesInpu
 
   const order: Prisma.SortOrder = after ? "asc" : "desc";
 
-  const [total, rows] = await Promise.all([
-    prisma.chatMessage.count({ where: baseWhere }),
-    prisma.chatMessage.findMany({
-      where,
-      orderBy: [{ createdAt: order }, { id: order }],
-      take: limit + 1,
-    }),
-  ]);
+  const rows = await prisma.chatMessage.findMany({
+    where,
+    orderBy: [{ createdAt: order }, { id: order }],
+    take: limit + 1,
+  });
 
   const hasMore = rows.length > limit;
   const pageRows = rows.slice(0, limit);
   const items = after ? pageRows : pageRows.reverse();
 
-  return {
+  return historyPageResponse({
     items,
-    total,
     hasMore: after ? false : hasMore,
     nextBeforeId: items[0]?.id ?? null,
     latestId: items[items.length - 1]?.id ?? null,
     nextBefore: items[0]?.createdAt.toISOString() ?? null,
     latestAt: items[items.length - 1]?.createdAt.toISOString() ?? null,
-  };
+  }, async () => !cursorDate && !hasMore ? items.length : prisma.chatMessage.count({ where: baseWhere }), knownPage);
 }
 
 const sendMessageSchema = z.object({
@@ -425,10 +745,20 @@ const sendMessageSchema = z.object({
 
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 
+export type SendInternalMessageOptions = {
+  agentName?: string;
+  /** An advisor route supplies this to close a transfer/send race. */
+  expectedAssigneeId?: string;
+  onWebMessageSent?: (messageId: string) => void;
+};
+
+export { MessageTransportError };
+
 export async function sendInternalMessage(
   conversationId: string,
   input: SendMessageInput,
   agentId: string,
+  options: SendInternalMessageOptions = {},
 ) {
   const parsed = sendMessageSchema.parse(input);
   const conversation = await prisma.conversation.findUnique({
@@ -436,131 +766,15 @@ export async function sendInternalMessage(
     include: { contact: true },
   });
 
-  if (!conversation) {
-    throw new Error("Conversation not found");
+  if (!conversation) throw new Error("Conversation not found");
+  if (conversation.contact.externalId?.startsWith("SIMULATOR:")) {
+    throw new MessageTransportError("No se puede enviar un mensaje real a un contacto de simulación.", 400);
   }
-
-  if (conversation.channel === "TELEGRAM") return sendTelegramMessage(conversation, parsed, agentId);
-
-  const replyTarget = parsed.replyToMessageId ? await prisma.chatMessage.findFirst({
-    where: { id: parsed.replyToMessageId, conversationId, senderType: "CUSTOMER" },
-  }) : null;
-  if (parsed.replyToMessageId && !replyTarget?.externalMessageId?.startsWith("wamid.")) {
-    throw new YCloudOutboundError("El mensaje seleccionado no está disponible para responder en WhatsApp.", {
-      code: "INVALID_REPLY_TARGET", statusCode: 400,
-    });
+  if (conversation.channel === "WEB") return sendWebMessage(conversationId, parsed, agentId, options.onWebMessageSent, options.agentName);
+  if (conversation.channel === "WHATSAPP") {
+    return sendWhatsAppMessage(conversation, parsed, agentId, options.expectedAssigneeId);
   }
-  const replyMetadata = replyTarget ? {
-    replyTo: { id: replyTarget.id, content: replyTarget.content || replyTarget.messageType, senderType: replyTarget.senderType },
-  } : {};
-
-  const recipient = normalizeMessagePhone(
-    conversation.contact.phone ?? conversation.contact.phoneNormalized ?? conversation.contact.externalId,
-  );
-
-  if (!recipient) {
-    throw new Error("La conversación no tiene un teléfono de WhatsApp válido.");
-  }
-
-  if (!["TEXT", "IMAGE", "VIDEO", "DOCUMENT", "AUDIO"].includes(parsed.type)) {
-    throw new Error("El tipo de mensaje no está soportado por ahora.");
-  }
-
-  if (parsed.type !== "TEXT" && !parsed.mediaUrl) {
-    throw new Error("Se requiere mediaUrl para enviar archivos multimedia.");
-  }
-
-  const outboundType = parsed.type.toLowerCase() as YCloudOutboundMessageType;
-  // Local uploads are stored as /uploads paths; YCloud needs a public URL.
-  const mediaUrl = parsed.mediaUrl?.startsWith("/")
-    ? buildPublicUrl(parsed.mediaUrl)
-    : parsed.mediaUrl;
-  // Pause Rocky before attempting delivery, not after YCloud responds. This
-  // closes the race where a customer message can arrive while an advisor's
-  // message is still being sent.
-  const message = await prisma.$transaction(async (tx) => {
-    const pendingMessage = await tx.chatMessage.create({
-      data: {
-        conversationId,
-        direction: "OUTBOUND",
-        senderType: "AGENT",
-        messageType: parsed.type,
-        content: parsed.content,
-        mediaUrl,
-        metadata: { requestId: parsed.requestId, ...replyMetadata },
-        status: "pending",
-      },
-    });
-
-    await tx.conversation.update({
-      where: { id: conversationId },
-      data: {
-        botEnabled: false,
-        status: "ATENDIENDO",
-        assignedUserId: agentId,
-        unreadCount: 0,
-        lastReadAt: pendingMessage.createdAt,
-      },
-    });
-
-    return pendingMessage;
-  });
-
-  console.info("[outbound] pending", { requestId: parsed.requestId, conversationId, messageId: message.id });
-  try {
-    if (conversation.contact.externalId?.startsWith("SIMULATOR:")) {
-      throw new YCloudOutboundError("No se puede enviar un mensaje real a un contacto de simulación.", {
-        code: "SIMULATOR_CONTACT", statusCode: 400,
-      });
-    }
-
-    const sent = await sendYCloudOutboundMessage({
-      replyToExternalMessageId: replyTarget?.externalMessageId ?? undefined,
-      externalId: message.id,
-      content: parsed.content,
-      mediaUrl: mediaUrl ?? null,
-      recipient,
-      type: outboundType,
-    });
-
-    return prisma.$transaction(async (tx) => {
-      await tx.chatMessage.updateMany({
-        where: { id: message.id, status: "pending" },
-        data: {
-          externalMessageId: sent.messageId,
-          metadata: { provider: sent.provider, requestId: parsed.requestId, ...replyMetadata },
-          status: "accepted",
-        },
-      });
-      const sentMessage = await tx.chatMessage.findUniqueOrThrow({ where: { id: message.id } });
-
-      await tx.conversation.update({
-        where: { id: conversationId },
-        data: { lastMessageAt: sentMessage.createdAt },
-      });
-
-      triggerPusherEvent(`chat-${conversationId}`, "new-message", sentMessage);
-      console.info("[outbound] sent", { requestId: parsed.requestId, conversationId, messageId: message.id });
-      return sentMessage;
-    });
-  } catch (error) {
-    const safeReason = error instanceof YCloudOutboundError ? error.message : "No se pudo iniciar el envío hacia YCloud.";
-    const unconfirmed = error instanceof YCloudOutboundError && ["YCLOUD_UNAVAILABLE", "YCLOUD_INVALID_RESPONSE"].includes(error.code);
-    await prisma.chatMessage.updateMany({
-      where: { id: message.id, status: "pending" },
-      data: { status: unconfirmed ? "uncertain" : "failed", metadata: { requestId: parsed.requestId, ...replyMetadata, error: safeReason } },
-    });
-    const failed = await prisma.chatMessage.findUniqueOrThrow({ where: { id: message.id } });
-    triggerPusherEvent(`chat-${conversationId}`, "new-message", failed);
-    if (["accepted", "sent", "delivered", "read"].includes(failed.status ?? "")) return failed;
-    console.warn("[outbound] failed", { requestId: parsed.requestId, conversationId, messageId: message.id });
-    if (error instanceof YCloudOutboundError) {
-      throw error.withContext({ requestId: parsed.requestId, messageId: message.id });
-    }
-    throw new YCloudOutboundError(safeReason, {
-      code: "OUTBOUND_DELIVERY_FAILED", statusCode: 502,
-    }).withContext({ requestId: parsed.requestId, messageId: message.id });
-  }
+  throw new MessageTransportError("Este canal ya no tiene un transporte de envío conectado.");
 }
 
 const updateConversationSchema = z.object({
@@ -576,13 +790,17 @@ export async function updateConversation(id: string, input: UpdateConversationIn
   const parsed = updateConversationSchema.parse(input);
   const { markAsRead, ...conversationChanges } = parsed;
   const existing = await prisma.conversation.findUniqueOrThrow({ where: { id } });
-  let telegramRevision: number | undefined;
-  if (existing.channel === "TELEGRAM" && (parsed.botEnabled !== undefined || parsed.assignedUserId || parsed.status)) {
-    const enabled = parsed.botEnabled ?? (parsed.assignedUserId || parsed.status !== "AUTOMATICO" ? false : existing.botEnabled);
-    telegramRevision = (await controlTelegram(existing, enabled)).revision;
+  if (existing.channel === "WEB" && Object.keys(conversationChanges).length) {
+    throw new ConversationAssignmentError("Usa Tomar chat o Finalizar atención para cambiar la atención web.", 409);
+  }
+  if (existing.channel === "WHATSAPP" && (parsed.botEnabled || parsed.status === "AUTOMATICO")) {
+    throw new ConversationAssignmentError("WhatsApp está configurado para atención manual.", 409);
+  }
+  if (existing.channel === "TELEGRAM") {
+    throw new ConversationAssignmentError("Canal desconectado.", 404);
   }
 
-  // Activar Rocky devuelve la conversación a la cola automática. Esto evita
+  // Activar Super Bot devuelve la conversación al control automático. Esto evita
   // conservar una asignación anterior que impediría al bot retomarla.
   const data = conversationChanges.botEnabled
     ? { ...conversationChanges, assignedUserId: null, status: "AUTOMATICO" as const }
@@ -592,7 +810,6 @@ export async function updateConversation(id: string, input: UpdateConversationIn
     where: { id },
     data: {
       ...data,
-      ...(telegramRevision !== undefined ? { telegramRevision } : {}),
       ...(markAsRead ? { unreadCount: 0, lastReadAt: new Date() } : {}),
     },
     include: {
@@ -602,8 +819,9 @@ export async function updateConversation(id: string, input: UpdateConversationIn
   });
 }
 
-export async function processIncomingMessage(input: IncomingMessageInput, options: { scheduleRocky?: boolean } = {}) {
+export async function processIncomingMessage(input: IncomingMessageInput) {
   const parsed = incomingMessageSchema.parse(input);
+  if (parsed.channel === "WHATSAPP") throw new Error("WhatsApp requiere un evento firmado de YCloud.");
   const timestamp = new Date(parsed.timestamp);
   const isSimulator = parsed.externalContactId.startsWith("SIMULATOR:");
   const normalizedPhone = normalizeMessagePhone(parsed.phone ?? (isSimulator ? "" : parsed.externalContactId));
@@ -734,8 +952,6 @@ export async function processIncomingMessage(input: IncomingMessageInput, option
           unreadCount: { increment: 1 },
         },
       });
-    if (options.scheduleRocky) await scheduleRockyTurn(tx, conversation.id, message.id);
-
     return {
       ok: true,
       duplicate: false,
@@ -755,36 +971,4 @@ export async function processIncomingMessage(input: IncomingMessageInput, option
   const { message, ...result } = outcome;
   if (message) triggerPusherEvent(`chat-${message.conversationId}`, "new-message", message);
   return result;
-}
-
-/**
- * Returns the current customer turn as one intent. A turn begins after the
- * last outgoing reply, so Rocky can combine split WhatsApp bubbles without
- * mixing them with a previous request from the same conversation.
- */
-export async function getAutomationConversationContext(
-  conversationId: string,
-): Promise<AutomationConversationContext> {
-  const since = new Date(Date.now() - AUTOMATION_CONTEXT_WINDOW_MS);
-  const latestOutbound = await prisma.chatMessage.findFirst({
-    where: { conversationId, direction: "OUTBOUND", status: { notIn: ["cancelled", "failed", "uncertain"] } },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { createdAt: true },
-  });
-  const turnStartedAt = latestOutbound?.createdAt && latestOutbound.createdAt > since
-    ? latestOutbound.createdAt
-    : new Date(Date.now() - AUTOMATION_UNANSWERED_CONTEXT_WINDOW_MS);
-  const recentMessages = await prisma.chatMessage.findMany({
-    where: {
-      conversationId,
-      direction: "INBOUND",
-      senderType: "CUSTOMER",
-      createdAt: { gte: turnStartedAt },
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: AUTOMATION_CONTEXT_MESSAGE_LIMIT,
-    select: { id: true, content: true, createdAt: true },
-  });
-
-  return buildAutomationConversationContext(recentMessages.reverse());
 }

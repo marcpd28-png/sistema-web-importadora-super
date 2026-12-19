@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="380" viewBox="0 0 380 380" fill="none" stroke="#8c7966" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+  <defs>
+    <path id="shine" d="M0-6Q1 0 6 0Q1 0 0 6Q-1 0-6 0Q-1 0 0-6Z"/>
+    <path id="star" d="M0-10 3-3 10-2 5 3 6 10 0 6-6 10-5 3-10-2-3-3Z"/>
+    <path id="heart" d="M0 10C-24-6-7-16 0-7C7-16 24-6 0 10ZM-8-4Q-8-7-5-7"/>
+    <path id="bolt" d="M-1-11-8 1-1 0-4 12 9-4 2-3 7-11Z"/>
+    <path id="note" d="M-5 8V-7L9-11V4M-5-3 9-7M-5 8a5 3.5-30 1 1-1-2ZM9 4a5 3.5-30 1 1-1-2Z"/>
+    <g id="face">
+      <circle r="15"/><path d="M-7 4Q0 13 7 4M-8 5l2-2M-5-5v3M5-5v3"/>
+    </g>
+    <g id="saturn">
+      <circle r="13"/><path d="M-12-3C-38-2-16 9 13 4Q34-1 13-3M-12 0Q0 5 13 0M-8-6Q-4-11 0-10"/>
+    </g>
+    <path id="plane" d="M-19-2 18-14 5 16-3 6-9 13-10 2ZM-10 2 10-9-3 6M-9 13-6 4"/>
+    <g id="camera">
+      <path d="M-16-5Q-16-10-12-10H-6L-4-14H4L7-10H13Q16-10 16-6V9Q16 13 12 13H-12Q-16 13-16 9ZM-15-4H-6M6-4H16M-12-7H-10"/>
+      <circle cy="1" r="8"/><circle cy="1" r="5"/>
+    </g>
+    <g id="chat">
+      <path d="M-7 11C-25 2-12-20 7-12C22-6 16 14-2 12L-11 17Z"/>
+      <path d="M-7 0h.1M0 0h.1M7 0h.1" stroke-width="3"/>
+    </g>
+    <g id="headphones">
+      <path d="M-16 7V0C-16-22 16-22 16 0V7M-13 1C-13-18 13-18 13 1M-12 2C-20 2-19 14-12 14M12 2C20 2 19 14 12 14"/>
+      <rect x="-13" y="0" width="6" height="16" rx="3"/><rect x="7" y="0" width="6" height="16" rx="3"/>
+    </g>
+    <g id="pizza">
+      <path d="M0 17-16-10Q0-21 16-10ZM-14-6Q0-16 14-6M-1 9l3-2M0-3 2-5"/>
+      <circle cx="-5" cy="-6" r="3"/><circle cx="4" cy="0" r="3"/>
+    </g>
+    <g id="gift">
+      <path d="M-14-4H14V14H-14ZM-16-10H16V-4H-16ZM-3-10V14M3-10V14M0-10C-19-10-10-25 0-10C8-25 19-10 0-10"/>
+    </g>
+    <g id="phone">
+      <rect x="-10" y="-17" width="20" height="34" rx="4"/><path d="M-10-11H10M-10 10H10M-2-14H2M0 13v1M-5-2l4-4M-4 3l7-7"/>
+    </g>
+    <g id="cup">
+      <path d="M-12-5H9Q10 10 0 11Q-12 12-12-5ZM9-3Q21-5 11 5L7 6M-14 14Q-2 18 12 14M-8-10Q-12-13-8-16M-3-9Q2-12-3-16M3-10Q1-12 4-15"/>
+    </g>
+    <g id="sun">
+      <circle r="10"/>
+      <path d="M0-13V-18M0 13V17M13 0H18M-13 0H-18M9 9l4 4M-9-9l-3-4M-9 9l-4 3M9-9l4-4M-6-1Q-4-4-2-1M2-1Q4-4 6-1M-3 3Q0 6 3 3"/>
+    </g>
+    <g id="music">
+      <rect x="-16" y="-11" width="32" height="22" rx="4"/>
+      <circle cx="-7" cy="-2" r="3"/><circle cx="7" cy="-2" r="3"/>
+      <path d="M-7-5H7M-7 1H7M-11 11l3-6H8l3 6M-14-8h1M13-8h1"/>
+    </g>
+    <g id="balloon">
+      <path d="M-2 6C-21-4-8-22 4-15C16-9 9 3 0 6L3 9H-5L-2 6Q-6 14 1 15T0 21M-6-8l2-3"/>
+    </g>
+    <g id="game">
+      <path d="M0-9C-16-15-16-7-19 6Q-19 17-8 6H8Q18 17 18 6C16-7 16-15 0-9ZM-13-2H-5M-9-6V2"/>
+      <circle cx="7" cy="-1" r="1.6"/><circle cx="11" cy="-5" r="1.6"/>
+    </g>
+    <g id="marks">
+      <path d="M4 20l3-2M48 6l5 3M83 38l4 1M22 48l-1 3M55 65l4 3M6 88l1 2M36 86q3 5 7 1M85 73l4-3M8 55l3 1"/>
+      <circle cx="43" cy="34" r="2"/><circle cx="74" cy="7" r="1.5"/><circle cx="27" cy="69" r="2"/>
+      <use href="#shine" x="94" y="13"/><use href="#shine" x="45" y="53"/>
+    </g>
+    <pattern id="specks" width="95" height="95" patternUnits="userSpaceOnUse"><use href="#marks"/></pattern>
+    <g id="strip">
+      <use href="#camera" transform="translate(23 24) rotate(-19)"/><use href="#heart" transform="translate(65 23) rotate(18)"/>
+      <use href="#saturn" transform="translate(121 25) rotate(-31)"/><use href="#star" transform="translate(163 20) rotate(11)"/>
+      <use href="#phone" transform="translate(210 23) rotate(24)"/><use href="#note" transform="translate(255 23) rotate(-16)"/>
+      <use href="#pizza" transform="translate(309 24) rotate(28)"/><use href="#bolt" transform="translate(355 22) rotate(12)"/>
+      <use href="#bolt" transform="translate(13 69) rotate(-20)"/><use href="#chat" transform="translate(68 68) rotate(11)"/>
+      <use href="#note" transform="translate(113 72) rotate(14)"/><use href="#gift" transform="translate(163 67) rotate(-15)"/>
+      <use href="#heart" transform="translate(209 69) rotate(10)"/><use href="#headphones" transform="translate(258 66) rotate(17)"/>
+      <use href="#star" transform="translate(307 67) rotate(-12)"/><use href="#face" transform="translate(354 68) rotate(24)"/>
+    </g>
+    <g id="other">
+      <use href="#sun" transform="translate(21 26) rotate(12)"/><use href="#bolt" transform="translate(62 29) rotate(-18)"/>
+      <use href="#game" transform="translate(115 20) rotate(-23)"/><use href="#heart" transform="translate(164 28) rotate(23)"/>
+      <use href="#plane" transform="translate(214 24) rotate(-12)"/><use href="#star" transform="translate(258 29) rotate(24)"/>
+      <use href="#music" transform="translate(305 24) rotate(-21)"/><use href="#note" transform="translate(357 25) rotate(12)"/>
+      <use href="#note" transform="translate(22 74) rotate(-22)"/><use href="#balloon" transform="translate(65 65) rotate(24)"/>
+      <use href="#star" transform="translate(117 63) rotate(22)"/><use href="#face" transform="translate(160 70) rotate(-19)"/>
+      <use href="#bolt" transform="translate(208 71) rotate(13)"/><use href="#cup" transform="translate(253 66) rotate(13)"/>
+      <use href="#heart" transform="translate(309 68) rotate(-25)"/><use href="#chat" transform="translate(355 65) rotate(-20)"/>
+    </g>
+  </defs>
+  <g opacity=".16">
+    <path fill="url(#specks)" stroke="none" d="M0 0h380v380H0z"/>
+    <use href="#strip"/><use href="#other" y="95"/>
+    <use href="#strip" transform="translate(190 190) scale(-1 1)"/><use href="#strip" transform="translate(570 190) scale(-1 1)"/>
+    <use href="#other" transform="translate(95 285)"/><use href="#other" transform="translate(-285 285)"/>
+  </g>
+</svg>

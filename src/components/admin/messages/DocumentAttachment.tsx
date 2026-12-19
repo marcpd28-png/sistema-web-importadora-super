@@ -13,7 +13,6 @@ type LoadedDocument = { url: string; pdf: boolean; pages?: PDFDocumentProxy; siz
 export function DocumentAttachment({ src, originalUrl, caption, metadata }: Props) {
   const name = documentAttachmentName(originalUrl, metadata);
   const isPdf = /\.pdf$/i.test(name);
-  const isTelegram = Boolean(metadata && typeof metadata === "object" && "provider" in metadata && metadata.provider === "telegram");
   const dialog = useRef<HTMLDialogElement>(null);
   const card = useRef<HTMLDivElement>(null);
   const controller = useRef<AbortController | null>(null);
@@ -60,13 +59,6 @@ export function DocumentAttachment({ src, originalUrl, caption, metadata }: Prop
       try {
         const response = await fetch(src, { credentials: "same-origin", signal: abort.signal });
         if (!response.ok) throw new Error("unavailable");
-        const size = Number(response.headers.get("content-length"));
-        if (isTelegram && size > 25 * 1024 * 1024) {
-          await response.body?.cancel();
-          if (!mounted.current || abort.signal.aborted) return null;
-          const file: LoadedDocument = { url: src, pdf: isPdf, size, remote: true };
-          loaded.current = file; setDocument(file); return file;
-        }
         const blob = await response.blob();
         const signature = await blob.slice(0, 5).text();
         if (!blob.size || /text\/html|application\/json/i.test(blob.type)) throw new Error("unavailable");
@@ -106,7 +98,7 @@ export function DocumentAttachment({ src, originalUrl, caption, metadata }: Prop
       }
     })();
     return pending.current;
-  }, [src, isTelegram, isPdf]);
+  }, [src, isPdf]);
 
   useEffect(() => {
     if (!card.current || !isPdf) return;

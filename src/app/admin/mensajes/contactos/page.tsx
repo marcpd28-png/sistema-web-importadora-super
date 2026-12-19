@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { messageChannelLabel } from "@/lib/message-channel-label";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import Link from "next/link";
@@ -8,6 +9,7 @@ export const dynamic = "force-dynamic";
 
 export default async function ContactosPage() {
   const contacts = await prisma.chatContact.findMany({
+    where: { channel: { not: "TELEGRAM" } },
     orderBy: { updatedAt: 'desc' },
     take: 50,
   });
@@ -56,7 +58,7 @@ export default async function ContactosPage() {
                   </td>
                   <td style={{ padding: "16px" }}>
                     <span style={{ padding: "4px 8px", background: "rgba(34, 197, 94, 0.1)", color: "#15803d", borderRadius: "999px", fontSize: "12px", fontWeight: 500 }}>
-                      {c.channel || "WhatsApp"}
+                      {messageChannelLabel(c.channel)}
                     </span>
                   </td>
                   <td style={{ padding: "16px", color: "var(--text-muted)", fontSize: "14px" }}>
@@ -72,7 +74,7 @@ export default async function ContactosPage() {
                     </div>
                   </td>
                   <td style={{ padding: "16px", textAlign: "right" }}>
-                    <Link href={`/admin/mensajes`} style={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "var(--primary)", textDecoration: "none", fontSize: "14px", fontWeight: 500 }}>
+                    <Link href={c.channel === "WEB" ? "/admin/mensajes/web" : "/admin/mensajes"} style={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "var(--primary)", textDecoration: "none", fontSize: "14px", fontWeight: 500 }}>
                       <MessageCircle size={16} /> Ver chat
                     </Link>
                   </td>

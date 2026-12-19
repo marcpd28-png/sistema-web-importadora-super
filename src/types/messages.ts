@@ -30,8 +30,9 @@ export type ConversationLastMessage = Pick<
 >;
 
 export type Conversation = PrismaConversation & {
+  whatsappLastInboundAt?: Date | string | null;
   contact: ChatContact;
-  assignedUser?: { name: string; email?: string } | null;
+  assignedUser?: { id: string; name: string; email?: string } | null;
   lastMessage?: ConversationLastMessage | null;
   productContext?: ProductContext;
 };

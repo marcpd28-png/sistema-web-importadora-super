@@ -1,7 +1,14 @@
 import { useId, useState, type UIEvent } from "react";
 import type { Conversation, ConversationState, Channel } from "@/types/messages";
 import { ConversationItem } from "./ConversationItem";
-import { CalendarDays, Hash, Phone, RotateCw, Search, SlidersHorizontal } from "lucide-react";
+import { ReplyAdvisorFilters, ReplyFilter, replyCount } from "./ReplyWait";
+import type { ReplyCounts } from "@/lib/inbox-wait";
+import wait from "./ReplyWait.module.css";
+import { CalendarDays, CheckSquare, Hash, Phone, RotateCw, Search, SlidersHorizontal, UserRound, X } from "lucide-react";
+
+// This must remain client-safe: importing the message service here would pull
+// server-only channel adapters (and node:crypto) into the browser bundle.
+const UNASSIGNED_ADVISOR_FILTER = "__unassigned__";
 
 export type ConversationFilters = {
   channel: Channel | "";
@@ -11,20 +18,34 @@ export type ConversationFilters = {
   q: string;
   search: string;
   status: ConversationState | "";
+  assignedUserId: string;
   unreadOnly: boolean;
+  unanswered: boolean;
 };
 
+type AdvisorTarget = { id: string; name: string };
+
 interface Props {
+  showWebFilter?: boolean;
   activeId?: string;
+  advisorTargets?: AdvisorTarget[];
+  canBulkTransfer?: boolean;
+  canViewAdvisorInbox?: boolean;
   conversations: Conversation[];
+  now: number;
+  replyCounts?: ReplyCounts;
   filters: ConversationFilters;
   hasMore: boolean;
   loading: boolean;
   loadingMore: boolean;
   onFiltersChange: (filters: Partial<ConversationFilters>) => void;
+  onBulkTransfer?: (advisorId: string) => void;
+  onClearSelection?: () => void;
   onLoadMore: () => void;
   onRefresh: () => void;
   onSelect: (id: string) => void;
+  onToggleSelected?: (id: string) => void;
+  selectedIds?: string[];
   total: number;
 }
 
@@ -36,10 +57,11 @@ const FILTERS: Array<{
 }> = [
   { id: "all", label: "Todos", status: "" },
   { id: "unread", label: "No leídos", status: "", unreadOnly: true },
-  { id: "requiere_asesor", label: "Derivados", status: "REQUIERE_ASESOR" },
+  { id: "pending", label: "Pendientes", status: "REQUIERE_ASESOR" },
 ];
 
 function getActiveFilter(filters: ConversationFilters) {
+  if (filters.unanswered) return "unanswered";
   if (filters.unreadOnly) {
     return "unread";
   }
@@ -48,22 +70,40 @@ function getActiveFilter(filters: ConversationFilters) {
 }
 
 export function ConversationList({
+  showWebFilter,
   activeId,
+  advisorTargets = [],
+  canBulkTransfer = false,
+  canViewAdvisorInbox = false,
   conversations,
+  now,
+  replyCounts,
   filters,
   hasMore,
   loading,
   loadingMore,
   onFiltersChange,
+  onBulkTransfer,
+  onClearSelection,
   onLoadMore,
   onRefresh,
   onSelect,
+  onToggleSelected,
+  selectedIds = [],
   total,
 }: Props) {
   const activeFilter = getActiveFilter(filters);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [bulkAdvisorId, setBulkAdvisorId] = useState("");
   const filtersId = useId();
   const extraFilterCount = [filters.phone, filters.q, filters.dateFrom, filters.dateTo].filter(Boolean).length;
+
+  const leaveSelectionMode = () => {
+    setSelectionMode(false);
+    setBulkAdvisorId("");
+    onClearSelection?.();
+  };
 
   const handleScroll = (event: UIEvent<HTMLDivElement>) => {
     const element = event.currentTarget;
@@ -77,20 +117,24 @@ export function ConversationList({
   return (
     <div className="messages-sidebar">
       <div className="messages-sidebar-header">
-        <div className="messages-filters" aria-label="Canal de mensajes" style={{ marginBottom: 12 }}>
-          {([['', 'Todos'], ['WHATSAPP', 'WhatsApp'], ['TELEGRAM', 'Telegram']] as const).map(([channel, label]) => (
-            <button key={channel} type="button" aria-pressed={filters.channel === channel}
-              className={`messages-filter-btn ${filters.channel === channel ? 'active' : ''}`}
-              onClick={() => onFiltersChange({ channel })}>{label}</button>
-          ))}
+        <div className="messages-sidebar-summary">
+          <span className="messages-sidebar-live">
+            <i aria-hidden="true" />
+            En vivo
+          </span>
+          <span className="messages-result-count" aria-live="polite">
+            {loading && conversations.length === 0 ? "Cargando..." : `${conversations.length} de ${total}`}
+          </span>
         </div>
+
         <div className="messages-search-row">
           <div className="messages-field messages-field-grow">
             <Search size={16} />
             <input
               className="messages-search"
               onChange={(event) => onFiltersChange({ search: event.target.value })}
-              placeholder="Cliente"
+              placeholder="Nombre, celular o código"
+              aria-label="Buscar por nombre, celular o código de chat"
               type="search"
               value={filters.search}
             />
@@ -100,6 +144,93 @@ export function ConversationList({
           </button>
         </div>
 
+        <section className="messages-filter-dock" aria-label="Vistas de conversaciones">
+          <div className="messages-filter-dock-heading">
+            {showWebFilter ? (
+              <button type="button" className={`messages-filter-btn ${filters.channel === "WEB" ? "active" : ""}`}
+                aria-pressed={filters.channel === "WEB"}
+                onClick={() => onFiltersChange({ channel: filters.channel === "WEB" ? "" : "WEB", status: "", unreadOnly: false, unanswered: false })}>
+                Chat Web {filters.channel === "WEB" && <X size={13} aria-hidden="true" />}
+              </button>
+            ) : <span className="messages-filter-dock-title">{filters.channel === "WEB" ? "Chat Web" : filters.channel === "WHATSAPP" ? "WhatsApp oficial" : "Vistas"}</span>}
+            <button
+              aria-controls={filtersId}
+              aria-expanded={filtersOpen}
+              className={`messages-filter-btn messages-extra-filters ${extraFilterCount ? "active" : ""}`}
+              onClick={() => setFiltersOpen((open) => !open)}
+              type="button"
+            >
+              <SlidersHorizontal aria-hidden="true" size={14} />
+              Filtros{extraFilterCount ? ` (${extraFilterCount})` : ""}
+            </button>
+          </div>
+          <div className="messages-filters messages-view-tabs" role="group" aria-label="Vista de conversaciones">
+            {FILTERS.map((filter) => (
+              <button
+                aria-pressed={activeFilter === filter.id}
+                className={`messages-filter-btn messages-view-tab ${activeFilter === filter.id ? "active" : ""}`}
+                key={filter.id}
+                onClick={() =>
+                  onFiltersChange({
+                    status: filter.status,
+                    unreadOnly: Boolean(filter.unreadOnly),
+                    unanswered: false,
+                  })
+                }
+                type="button"
+              >
+                {filter.label}
+              </button>
+            ))}
+            <ReplyFilter active={filters.unanswered} count={replyCount(replyCounts, filters.assignedUserId)}
+              onClick={() => onFiltersChange({ unanswered: true, status: "", unreadOnly: false })} />
+          </div>
+        </section>
+
+        {canViewAdvisorInbox && filters.unanswered && <ReplyAdvisorFilters
+          advisors={[{ id: "", name: "Todas" }, { id: UNASSIGNED_ADVISOR_FILTER, name: "Sin asignar" }, ...advisorTargets]}
+          selected={filters.assignedUserId} counts={replyCounts} onSelect={assignedUserId => onFiltersChange({ assignedUserId })} />}
+        {canViewAdvisorInbox && !filters.unanswered ? (
+          <label className="messages-advisor-filter">
+            <UserRound aria-hidden="true" size={15} />
+            <span className="sr-only">Bandeja asignada</span>
+            <select
+              aria-label="Bandeja asignada"
+              onChange={(event) => onFiltersChange({ assignedUserId: event.target.value })}
+              value={filters.assignedUserId}
+            >
+              <option value="">Todas las bandejas</option>
+              <option value={UNASSIGNED_ADVISOR_FILTER}>Sin asignar · {replyCount(replyCounts, UNASSIGNED_ADVISOR_FILTER)} por responder</option>
+              {advisorTargets.map((advisor) => <option key={advisor.id} value={advisor.id}>{advisor.name} · {replyCount(replyCounts, advisor.id)} por responder</option>)}
+            </select>
+          </label>
+        ) : null}
+
+        {canBulkTransfer ? (
+          <div className="messages-bulk-transfer">
+            {!selectionMode ? (
+              <button className="messages-filter-btn messages-selection-toggle" onClick={() => setSelectionMode(true)} type="button">
+                <CheckSquare aria-hidden="true" size={14} /> Seleccionar y transferir
+              </button>
+            ) : (
+              <>
+                <div className="messages-bulk-transfer-heading">
+                  <strong>{selectedIds.length ? `${selectedIds.length} seleccionada${selectedIds.length === 1 ? "" : "s"}` : "Selecciona conversaciones"}</strong>
+                  <button aria-label="Cancelar selección" className="icon-btn" onClick={leaveSelectionMode} title="Cancelar selección" type="button"><X size={15} /></button>
+                </div>
+                <div className="messages-bulk-transfer-actions">
+                  <select aria-label="Asesor destinatario" onChange={(event) => setBulkAdvisorId(event.target.value)} value={bulkAdvisorId}>
+                    <option value="">Transferir a…</option>
+                    {advisorTargets.map((advisor) => <option key={advisor.id} value={advisor.id}>{advisor.name}</option>)}
+                  </select>
+                  <button className="btn btn-primary" disabled={!bulkAdvisorId || selectedIds.length === 0} onClick={() => onBulkTransfer?.(bulkAdvisorId)} type="button">Transferir</button>
+                </div>
+              </>
+            )}
+          </div>
+        ) : null}
+
+        {filters.unanswered && <span className={wait.orderNote} role="status">Mayor tiempo de espera primero</span>}
         <div className="messages-advanced-filters" id={filtersId} hidden={!filtersOpen}>
           <div className="messages-filter-grid">
             <div className="messages-field">
@@ -145,34 +276,6 @@ export function ConversationList({
               />
             </label>
           </div>
-
-        </div>
-
-        <div className="messages-filter-toolbar">
-          <div className="messages-filters">
-            {FILTERS.map((filter) => (
-              <button
-                className={`messages-filter-btn ${activeFilter === filter.id ? "active" : ""}`}
-                key={filter.id}
-                onClick={() =>
-                  onFiltersChange({
-                    status: filter.status,
-                    unreadOnly: Boolean(filter.unreadOnly),
-                  })
-                }
-                type="button"
-              >
-                {filter.label}
-              </button>
-            ))}
-          </div>
-          <button className={`messages-filter-btn messages-extra-filters ${extraFilterCount ? "active" : ""}`} type="button" aria-expanded={filtersOpen} aria-controls={filtersId} onClick={() => setFiltersOpen(open => !open)}>
-            <SlidersHorizontal size={14} /> Filtros{extraFilterCount ? ` (${extraFilterCount})` : ""}
-          </button>
-        </div>
-
-        <div className="messages-result-count">
-          {loading && conversations.length === 0 ? "Cargando..." : `${conversations.length} de ${total}`}
         </div>
       </div>
 
@@ -181,14 +284,18 @@ export function ConversationList({
           conversations.map((conversation) => (
             <ConversationItem
               conversation={conversation}
+              now={now}
               isActive={conversation.id === activeId}
+              isSelected={selectedIds.includes(conversation.id)}
               key={conversation.id}
               onClick={() => onSelect(conversation.id)}
+              onToggleSelected={onToggleSelected ? () => onToggleSelected(conversation.id) : undefined}
+              selectionMode={selectionMode}
             />
           ))
         ) : (
           <div className="empty-state compact">
-            <p>{loading ? "Cargando conversaciones..." : "No se encontraron conversaciones."}</p>
+            <p>{loading ? "Cargando conversaciones..." : filters.unanswered ? "No hay conversaciones por responder." : "No se encontraron conversaciones."}</p>
           </div>
         )}
 

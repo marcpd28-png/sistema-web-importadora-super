@@ -1,5 +1,12 @@
+import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { buildProductsNeedingPhotoWhere } from "@/lib/product-photo-policy";
+
+const getProductsNeedingPhotoCount = unstable_cache(
+  async () => prisma.product.count({ where: buildProductsNeedingPhotoWhere() }),
+  ["admin-nav-products-needing-photo"],
+  { tags: ["admin-product-stats"], revalidate: 30 },
+);
 
 export type AdminNavBadges = {
   pendingQuotesCount: number;
@@ -24,7 +31,7 @@ export async function getAdminNavBadges(): Promise<AdminNavBadges> {
       prisma.order.count({
         where: { status: "PENDING" },
       }),
-      prisma.product.count({ where: buildProductsNeedingPhotoWhere() }),
+      getProductsNeedingPhotoCount(),
     ]);
 
     return {

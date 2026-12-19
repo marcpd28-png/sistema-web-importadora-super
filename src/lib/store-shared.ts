@@ -7,6 +7,7 @@ import type {
   TrendDirection,
 } from "@prisma/client";
 import { cache } from "react";
+import { DEFAULT_STORE_HOURS } from "./store-hours";
 import { prisma } from "@/lib/prisma";
 import type {
   CatalogProduct,
@@ -50,17 +51,17 @@ export const GENERIC_PRODUCT_PHOTO_URLS = [
 
 const DEFAULT_STORE_SETTINGS: StoreSettingsView = {
   businessName: "Importaciones Super",
-  heroTitle: "Catálogo mayorista con pedido directo por WhatsApp",
+  heroTitle: "Catálogo mayorista con compra y cotización directa",
   heroDescription:
     "Explora el stock disponible, arma tu pedido y envíalo en segundos sin llamadas ni pasos innecesarios.",
   heroSlides: [],
   heroAutoplaySeconds: 5,
-  whatsappNumber: "51999999999",
+  messengerUrl: "https://m.me/importacionessuperoficial",
   orderIntro: "Hola, quiero cotizar estos productos:",
   orderFooter: "Quedo atento a la confirmación de stock y total final.",
   currencySymbol: "S/",
   highlightMessage: "Precios por unidad y mayorista sincronizados con el ERP.",
-  supportHours: "Lun a sáb 8:00 am - 7:00 pm",
+  supportHours: DEFAULT_STORE_HOURS,
   primaryColor: BRAND_BLUE,
   accentColor: BRAND_BLUE,
 };
@@ -406,7 +407,7 @@ function mapStoreSettings(
     heroSlides: parseHeroSlides(settings?.heroSlides),
     heroAutoplaySeconds:
       settings?.heroAutoplaySeconds ?? DEFAULT_STORE_SETTINGS.heroAutoplaySeconds,
-    whatsappNumber: settings?.whatsappNumber ?? DEFAULT_STORE_SETTINGS.whatsappNumber,
+    messengerUrl: settings?.messengerUrl ?? DEFAULT_STORE_SETTINGS.messengerUrl,
     orderIntro: settings?.orderIntro ?? DEFAULT_STORE_SETTINGS.orderIntro,
     orderFooter: settings?.orderFooter ?? DEFAULT_STORE_SETTINGS.orderFooter,
     currencySymbol: settings?.currencySymbol ?? DEFAULT_STORE_SETTINGS.currencySymbol,
