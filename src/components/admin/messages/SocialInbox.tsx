@@ -22,6 +22,7 @@ import { readInboxResponse } from "@/lib/inbox-response";
 import { createInboxPoller } from "@/lib/inbox-poller";
 import { createInboxSingleFlight } from "@/lib/inbox-single-flight";
 import { createHistoryIntent } from "@/lib/history-intent";
+import { createAdvisorHistory, likelyChats } from "@/lib/advisor-history-client";
 import { createInboxDraftStore, clearInboxDrafts } from "@/lib/inbox-drafts";
 import { connectInboxEvents, createInboxEventPump } from "@/lib/inbox-realtime-client";
 import type { InboxInvalidation } from "@/lib/inbox-realtime-events";
@@ -34,6 +35,10 @@ type ConversationPage = Page<Conversation> & { replyCounts?: ReplyCounts };
 type InboxView = "inbox" | "pending" | "unanswered";
 
 const TYPING_LEASE_INPUT_THROTTLE_MS = 3000;
+function canAnticipate() {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return !document.hidden && navigator.onLine !== false && !connection?.saveData && !connection?.effectiveType?.includes("2g");
+}
 async function readInbox<T>(inboxReads: ReturnType<typeof createInboxSingleFlight>, url: string, fresh = false, intent?: string): Promise<T> {
   return inboxReads.run(url.replace(/&fresh=1$/, ""), async () => {
     const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(25000),
@@ -137,9 +142,31 @@ export function SocialInbox({
   const sendQueue = useRef<Promise<void>>(Promise.resolve());
   const pendingSendCount = useRef(0);
   const [historyIntent] = useState(createHistoryIntent);
+  const advisorHistory = useMemo(() => base === "/api/asesor/social/messenger" && draftScope !== "ephemeral"
+    ? createAdvisorHistory(base, draftScope) : null, [base, draftScope]);
+  const activeId = selected?.id;
+  const likely = advisorHistory ? likelyChats(visibleConversations, activeId).join(",") : "";
+  useEffect(() => {
+    if (!advisorHistory || !configured || !realtimeReady || !likely || selecting || !canAnticipate()) return;
+    const targets = likely.split(",");
+    let stopped = false;
+    const idle = async () => {
+      if (stopped || !canAnticipate() || sessionEnded.current || sendLock.current) return;
+      const next = targets.shift();
+      if (next && next !== selectedId.current) await advisorHistory.idle(next);
+      if (!stopped && targets.length) timer = setTimeout(idle, 850);
+    };
+    // Let interactive reads win. Only a change of likely targets arms another batch.
+    let timer = setTimeout(idle, 320 + Math.random() * 220);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [advisorHistory, configured, realtimeReady, likely, selecting, listUrl]);
   function prepareHistory(id: string, token: string) {
     if (document.hidden || sessionEnded.current || selectedId.current === id || sendLock.current ||
       messageCache.current.has(id) || inboxReads.inFlight(`${base}?conversationId=${id}`)) return;
+    if (advisorHistory) {
+      if (realtimeReady) void advisorHistory.read(id, "intent", token).catch(() => {});
+      return;
+    }
     void fetch(`${base}?conversationId=${encodeURIComponent(id)}`, {
       cache: "no-store", priority: "low", signal: AbortSignal.timeout(2000),
       headers: { "X-Inbox-Prepare": "1", "X-Inbox-Intent": token },
@@ -149,12 +176,11 @@ export function SocialInbox({
     if (base !== "/api/asesor/social/messenger" || !configured || !globalThis.crypto?.randomUUID ||
       selectedId.current === id || messageCache.current.has(id) || messageLoading ||
       sending || uploading || transferring || reactivatingBot) return;
-    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-    if (connection?.saveData || connection?.effectiveType?.includes("2g")) return;
-    historyIntent.schedule(id, delay, prepareHistory);
+    if (!canAnticipate()) return;
+    historyIntent.schedule(id, Math.min(delay, advisorHistory?.warm(id) ? 15 : 55), prepareHistory);
   }
   useEffect(() => {
-    const clear = () => historyIntent.cancel();
+    const clear = () => { historyIntent.cancel(); advisorHistory?.clear(); };
     window.addEventListener("super:inbox-logout", clear);
     document.addEventListener("visibilitychange", clear);
     return () => {
@@ -162,7 +188,7 @@ export function SocialInbox({
       window.removeEventListener("super:inbox-logout", clear);
       document.removeEventListener("visibilitychange", clear);
     };
-  }, [historyIntent, listUrl, selecting]);
+  }, [historyIntent, listUrl, selecting, advisorHistory]);
   const typingLease = useRef<{ active: boolean; conversationId: string | null; lastRenewedAt: number }>({ active: false, conversationId: null, lastRenewedAt: 0 });
   useEffect(() => { const timer = setTimeout(() => setKeyword(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
   useEffect(() => {
@@ -282,7 +308,12 @@ export function SocialInbox({
     const version = messageVersion.current;
     let page: Page<SocialMessage> & { botEnabled: boolean };
     try {
-      page = await get<typeof page>(`${base}?conversationId=${id}${older ? `&cursor=${encodeURIComponent(older)}` : ""}${fresh ? "&fresh=1" : ""}`, fresh, intent);
+      if (advisorHistory && !older && realtimeReady) {
+        const mode = fresh ? "refresh" : "open";
+        page = await inboxReads.run(`${base}?conversationId=${id}`, () => advisorHistory.read(id, mode, intent), fresh);
+      } else {
+        page = await get<typeof page>(`${base}?conversationId=${id}${older ? `&cursor=${encodeURIComponent(older)}` : ""}${fresh ? "&fresh=1" : ""}`, fresh, intent);
+      }
     } catch (error) {
       if (selectedId.current !== id || messageVersion.current !== version) return;
       if ((error as { status?: number }).status === 403) window.dispatchEvent(new Event("super:inbox-logout"));
@@ -298,15 +329,18 @@ export function SocialInbox({
     if (!older) updatePreview(id, page.data);
     if (!older) setSelected(current => current?.id === id && current.botEnabled !== page.botEnabled ? { ...current, botEnabled: page.botEnabled } : current);
     setMessages(previous => {
-      const merged = mergeSocialHistory(previous, page.data);
-      if (merged === previous) return previous;
+      const firstPageComplete = advisorHistory && !older && !pagedBack.current && !page.nextCursor;
+      const currentIds = firstPageComplete ? new Set(page.data.map(m => m.id)) : null;
+      const keep = (m: SocialMessage) => !currentIds || m.id.startsWith("pending:") || currentIds.has(m.id);
+      const merged = mergeSocialHistory(currentIds && !previous.every(keep) ? previous.filter(keep) : previous, page.data);
+      if (merged === previous || advisorHistory) return merged;
       messageCache.current.delete(id); messageCache.current.set(id, merged.slice(-120));
       if (messageCache.current.size > 15) messageCache.current.delete(messageCache.current.keys().next().value!);
       return merged;
     });
     if (older) pagedBack.current = true;
     if (older || !pagedBack.current) setMessageCursor(page.nextCursor);
-  }, [base, get, channel, drafts, updatePreview]);
+  }, [base, get, channel, drafts, updatePreview, advisorHistory, inboxReads, realtimeReady]);
   useEffect(() => {
     realtimeAction.current = async event => {
       const id = selectedId.current;
@@ -328,10 +362,28 @@ export function SocialInbox({
     const pump = createInboxEventPump(event => realtimeAction.current(event), 200, 1000);
     const close = connectInboxEvents(`${base}/events`, event => {
       historyIntent.invalidate(event);
+      advisorHistory?.invalidate(event.all ? undefined : event.ids);
       pump.push(event);
-    }, setRealtimeReady);
+    }, ready => {
+      if (!ready) { historyIntent.cancel(); advisorHistory?.clear(); }
+      setRealtimeReady(ready);
+    }, removed => {
+      if (!advisorHistory) return;
+      historyIntent.cancel();
+      for (const id of removed) {
+        advisorHistory.remove(id);
+        drafts.set(`${channel}:${id}`, { text: "", attachment: null });
+      }
+      if (selectedId.current && removed.includes(selectedId.current)) {
+        selectedId.current = null;
+        messageVersion.current++;
+        setSelected(null); setMessages([]); setMessageLoading(false);
+      }
+      setConversations(rows => rows.filter(row => !removed.includes(row.id)));
+      void latestRefresh.current(true);
+    });
     return () => { close(); pump.stop(); };
-  }, [base, historyIntent]);
+  }, [base, historyIntent, advisorHistory, drafts, channel]);
   const activeConversationId = selected?.id;
   useEffect(() => {
     if (!activeConversationId) return;
@@ -496,6 +548,7 @@ export function SocialInbox({
       if (!response.ok) throw new Error(result.error || "No se pudo transferir la selección.");
       setNotice(`Conversaciones transferidas: ${result.count}.`);
       for (const id of checked) {
+        advisorHistory?.remove(id);
         messageCache.current.delete(id);
         drafts.set(`${channel}:${id}`, { text: "", attachment: null });
       }

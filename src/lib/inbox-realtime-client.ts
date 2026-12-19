@@ -31,7 +31,7 @@ export function createInboxEventPump(run: (event: InboxInvalidation) => Promise<
   };
 }
 
-export function connectInboxEvents(url: string, onEvent: (event: InboxInvalidation) => void, onStatus: (ready: boolean) => void) {
+export function connectInboxEvents(url: string, onEvent: (event: InboxInvalidation) => void, onStatus: (ready: boolean) => void, onAssignment?: (removed: string[]) => void) {
   let stream: EventSource | undefined, retry: ReturnType<typeof setTimeout> | undefined;
   let watchdog: ReturnType<typeof setInterval> | undefined;
   let stopped = false, failures = 0, lastSignal = Date.now();
@@ -50,6 +50,8 @@ export function connectInboxEvents(url: string, onEvent: (event: InboxInvalidati
         lastSignal = Date.now();
         if (value.type === "status") { onStatus(value.ready === true); if (value.ready === true) { failures = 0; onEvent({ ids: [], all: true }); } }
         else if (value.type === "invalidate" && Array.isArray(value.ids) && value.ids.length <= 200 && value.ids.every((id: unknown) => typeof id === "string" && /^\d{1,30}$/.test(id))) onEvent({ ids: value.ids, all: value.all === true });
+        else if (value.type === "assignment" && Array.isArray(value.removed) && value.removed.length <= 60 &&
+          value.removed.every((id: unknown) => typeof id === "string" && /^\d{1,20}$/.test(id))) onAssignment?.(value.removed);
         else if (value.type === "expired") { window.dispatchEvent(new Event("super:inbox-logout")); disconnect(); }
       } catch { /* Malformed frames are not UI state. */ }
     };

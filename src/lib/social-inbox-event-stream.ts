@@ -5,6 +5,7 @@ import { prisma } from "./prisma";
 import { parseSocialChannel } from "./social-inbox";
 import { filterInboxInvalidation } from "./inbox-realtime-events";
 import { createInboxEventPump } from "./inbox-realtime-client";
+import { watchTransfers } from "./advisor-transfer-events";
 import { reconcileRealtimeQueue, resolveRealtimeMember, subscribeInboxRealtime } from "./social-inbox-realtime";
 
 export async function socialInboxEventStream(request: NextRequest, rawChannel: string, adminOnly: boolean) {
@@ -56,8 +57,12 @@ export async function socialInboxEventStream(request: NextRequest, rawChannel: s
         }
         emit({ type: "invalidate", ...filtered });
       });
+      const unwatch = !adminOnly && channel === "messenger" && session.role === "ASESOR"
+        ? watchTransfers(session.userId, removed => emit({ type: "assignment", removed }))
+        : () => {};
       cleanup = () => {
         if (closed) return;
+        unwatch();
         closed = true; clearInterval(heartbeat); clearTimeout(lifetime); pump.stop(); unsubscribe(); request.signal.removeEventListener("abort", cleanup);
         try { controller.close(); } catch { /* Already cancelled. */ }
       };

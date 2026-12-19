@@ -7,6 +7,79 @@ import { inboxPreviewResponse } from "./inbox-preview-response";
 import { createInboxEventPump } from "./inbox-realtime-client";
 import { createHistoryIntent } from "./history-intent";
 import { createPreparedHistories } from "./prepared-histories";
+import { createAdvisorHistory, likelyChats, restoreAdvisorPage } from "./advisor-history-client";
+import { createAdvisorVersions } from "./advisor-history-versions";
+import { notifyTransfer, watchTransfers } from "./advisor-transfer-events";
+
+test("a recent version only validates for the same tab, conversation and queue revision", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1000 });
+  const table = createAdvisorVersions();
+  const initial = table.encode("A:1", null, "44", { data: [], botEnabled: true, nextCursor: null });
+  assert.ok(initial);
+  assert.ok(table.unchanged("A:1", initial.version, "44"));
+  for (const id of ["B:1", "A:2"]) assert.ok(!table.unchanged(id, initial.version, "44"));
+  assert.ok(!table.unchanged("A:1", initial.version, "45"));
+  t.mock.timers.tick(20000);
+  assert.ok(!table.unchanged("A:1", initial.version, "44"));
+});
+
+test("delta preserves order, notices edits, receipts, removal and new messages without resending old bodies", () => {
+  const table = createAdvisorVersions();
+  const row = (id: string) => ({ id, text: "texto " + id, createdAt: "2026-12-19T15:00:00Z",
+    messageType: "outgoing", contactInboxId: "7", deletedAt: null, sendError: null });
+  const first = { data: ["1","2","3","4"].map(row), botEnabled: false, nextCursor: null };
+  const original = table.encode("A:1", null, "1", first);
+  assert.ok(original);
+  assert.equal(table.encode("A:1", original.version, "1", first), null);
+  const next = { ...first, data: [row("1"), { ...row("2"), receipt: "read" as const },
+    { ...row("3"), text: "corregido" }, row("5")] };
+  const delta = table.encode("A:1", original.version, "2", next);
+  assert.ok(delta);
+  assert.deepEqual(delta.data.map(m => m.id), ["2", "3", "5"]);
+  assert.deepEqual(restoreAdvisorPage(delta, original).data, next.data);
+  assert.throws(() => restoreAdvisorPage(delta));
+  const full = table.encode("B:1", delta.version, "2", next);
+  assert.deepEqual(full?.data, next.data);
+});
+
+test("background reads are bounded and rechecked on intent, transfer drops the stored version", async t => {
+  const candidates = ["1","2","3","4","5"].map(id => ({id, needsReply: id === "5"}));
+  assert.deepEqual(likelyChats(candidates), ["1","5"]);
+  assert.deepEqual(likelyChats(candidates, "2"), ["3","5"]);
+  const headers: Headers[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, req: RequestInit) => {
+    const h = new Headers(req.headers);
+    headers.push(h);
+    if (h.get("X-Inbox-Validate")) return new Response(null, { status: 204 });
+    return Response.json({ data: [], version: "current", nextCursor: null, botEnabled: false });
+  });
+  const pages = createAdvisorHistory("/test", "tab-a");
+  const pending = pages.idle("1");
+  assert.equal(pages.idle("2"), undefined);
+  await pending;
+  assert.equal(pages.idle("1"), undefined);
+  await pages.read("1", "intent", "a");
+  await pages.read("1", "open", "a");
+  assert.equal(headers.length, 2);
+  assert.equal(headers[1].get("X-Inbox-Validate"), "1");
+  assert.equal(headers[1].get("X-Inbox-Scope"), "tab-a");
+  pages.invalidate(["1"]);
+  await pages.read("1", "refresh");
+  assert.equal(headers[2].get("X-Inbox-Known"), "current");
+  assert.equal(headers[2].has("X-Inbox-Validate"), false);
+  pages.remove("1");
+  await pages.read("1", "open");
+  assert.equal(headers[3].has("X-Inbox-Known"), false);
+  pages.clear();
+});
+
+test("transfer only tells the previous advisor which chats to remove", () => {
+  const received: string[][] = [];
+  const stop = ["A","B","C","D"].map(id => watchTransfers(id, ids => received.push([id, ...ids])));
+  try { notifyTransfer("A", "C", ["1", "2"]); } finally { stop.forEach(close => close()); }
+  notifyTransfer("A", "C", ["3"]);
+  assert.deepEqual(received, [["A", "1", "2"], ["C"]]);
+});
 
 test("skip pointer sweeps, coalesce hover and press, and invalidate a chat before the click", t => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });

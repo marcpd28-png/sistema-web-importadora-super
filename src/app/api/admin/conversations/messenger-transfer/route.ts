@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getMessageCenterSession } from "@/lib/auth";
 import { transferQueueConversations } from "@/lib/social-advisor-queue";
 import { SocialInboxError } from "@/lib/social-inbox";
+import { notifyTransfer } from "@/lib/advisor-transfer-events";
 
 const selection = z.object({
   conversationIds: z.array(z.string().regex(/^\d{1,20}$/)).min(1).max(60),
@@ -19,6 +20,7 @@ export async function POST(request: NextRequest) {
   if (!sourceId) return NextResponse.json({ error: "Selecciona la bandeja de origen." }, { status: 400 });
   try {
     const count = await transferQueueConversations(input.data.conversationIds, sourceId, input.data.advisorId);
+    notifyTransfer(sourceId, input.data.advisorId, input.data.conversationIds);
     return NextResponse.json({ count });
   } catch (error) {
     return NextResponse.json({ error: error instanceof SocialInboxError ? error.message : "No se pudo transferir la selección." },

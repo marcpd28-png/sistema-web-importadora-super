@@ -15,11 +15,13 @@ import { z } from "zod";
 import { socialConversationHistory } from "@/lib/social-inbox-history";
 import { createPreparedHistories } from "@/lib/prepared-histories";
 import { inboxDraftScope } from "@/lib/inbox-draft-scope";
+import { createAdvisorVersions } from "@/lib/advisor-history-versions";
 import { saveSocialAuthor } from "@/lib/social-message-authors";
 
 export const dynamic = "force-dynamic";
 
 const prepared = createPreparedHistories<Awaited<ReturnType<typeof socialConversationHistory>>>();
+const versions = createAdvisorVersions();
 
 type Context = { params: Promise<{ channel: string }> };
 
@@ -65,7 +67,18 @@ export async function GET(request: NextRequest, context: Context) {
       const intent = request.headers.get("X-Inbox-Intent");
       const eligible = session.role === "ASESOR" && channel === "messenger" && !cursor && !fresh &&
         revision && intent && /^[a-f0-9-]{36}$/.test(intent);
-      const scope = eligible ? await inboxDraftScope() : undefined;
+      const clientScope = request.headers.get("X-Inbox-Scope");
+      const incremental = clientScope !== null && session.role === "ASESOR" && channel === "messenger" && !cursor && !prepare;
+      const scope = eligible || incremental ? await inboxDraftScope() : undefined;
+      if (clientScope !== null && (!incremental || clientScope !== scope || scope === "anonymous")) {
+        return new NextResponse(null, { status: 403, headers: { "Cache-Control": "no-store" } });
+      }
+      const versionKey = JSON.stringify([scope, session.userId, id]);
+      const known = request.headers.get("X-Inbox-Known");
+      if (incremental && !fresh && revision && request.headers.get("X-Inbox-Validate") === "1" &&
+          versions.unchanged(versionKey, known, revision)) {
+        return new NextResponse(null, { status: 204, headers: { "Cache-Control": "private, no-store", "Server-Timing": "validated" } });
+      }
       const key = JSON.stringify([session.userId, id, revision, intent]);
       const authorized = performance.now();
       if (prepare) {
@@ -80,8 +93,11 @@ export async function GET(request: NextRequest, context: Context) {
       const page = await (ready ?? socialConversationHistory(channel, id, cursor, fresh));
       const loaded = performance.now();
       // A slow provider response can outlive an assignment.
-      await requireSocialQueueAccess(session, channel, id);
-      return NextResponse.json(page, { headers: {
+      const finalRevision = await requireSocialQueueAccess(session, channel, id);
+      const body = incremental && revision && finalRevision === revision
+        ? versions.encode(versionKey, known, revision, page) : page;
+      if (!body) return new NextResponse(null, { status: 204, headers: { "Cache-Control": "private, no-store" } });
+      return NextResponse.json(body, { headers: {
         "Cache-Control": "no-store",
         "Server-Timing": `access;dur=${(authorized - started + performance.now() - loaded).toFixed(1)}, history;dur=${(loaded - authorized).toFixed(1)}${ready ? ", prepared" : ""}`,
       } });
