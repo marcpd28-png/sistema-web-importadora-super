@@ -3,6 +3,7 @@ import {
   catalogKind,
   inquiryTurns,
   isGreeting,
+  modelQuestion,
   normalizeRequest,
   plainCustomer,
   protectedInquiry,
@@ -333,9 +334,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
       continue;
     }
     if (g.kind === "unknown") {
-      out.push(
-        prefix + "No pude identificar el modelo con seguridad. ¿Qué código o marca aparece en la etiqueta?",
-      );
+      out.push(prefix + modelQuestion);
       continue;
     }
     if (!items.length) return;

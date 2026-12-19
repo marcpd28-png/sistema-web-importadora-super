@@ -108,7 +108,7 @@ for (const channel of channels) {
     ])
       assert.ok((await draft(channel, [message])).text.includes("Total S/ " + total), message);
     const mixed = await draft(channel, ["Quiero 2 N299 y 1 M100", "¿Hacen envíos?"]);
-    assert.match(mixed.text, /N299 .*130\.00/);
+    assert.match(mixed.text, /N299 .*Colchón inflable para auto.*130\.00/);
     assert.match(mixed.text, /M100 .*60\.00/);
     assert.match(mixed.text, /Total de productos S\/ 190\.00/);
     assert.match(mixed.text, /envíos/);

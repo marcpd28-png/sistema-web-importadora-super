@@ -1,6 +1,7 @@
 import { catalogFamilyKey, matchesCatalogProductFamily } from "./catalog-product-family";
 import { matchesProductQuery, normalizeProductQuery, productQueryTerms, productTermAlternatives, resolveCatalogQuery, type CatalogIdentity } from "./catalog-query";
 import { isAdultAssistantProduct, isAdultIntent } from "./shop-assistant";
+import { words } from "./astra-policy";
 
 const accessory = /\b(fundas?|estuches?|repuestos?|adaptador(?:es)?|protector(?:es)?|soportes?|holders?|tripodes?|bases?|baterias?|battery|cargador(?:es)?|correas?|almohadillas?|cables?|accesorios?|filtros?|carcasas?|mandos?|controles?|estabilizadores?|mousepads?|alfombrillas?|convertidores?|pedestales?|antenas?|cuchillas?|helices?)\b/;
 export const colors = /\b(roj[oa]|azul|verde|negr[oa]|blanc[oa]|amarill[oa]|gris|rosad[oa]|rosa|purpura|dorad[oa]|morado|celeste|naranja|plateado|camuflado|lila|black|white|red|blue|pink|green|gold)\b/;
@@ -23,11 +24,32 @@ const aliases: Record<string, string> = {
 };
 const alias = (token: string) => Object.hasOwn(aliases, token) ? aliases[token] : token;
 export function normalizeModel(value: string) {
-  return normalizeProductQuery(value)
+  const normalized = normalizeProductQuery(value);
+  // The supplier calls interchangeable massage heads "cabezas". Keep
+  // the requested count and leave other kinds of heads untouched.
+  const query = /\bmasajeador(?:es)?\b/.test(normalized)
+    ? normalized.replace(/\b(\d+) cabezales\b/g, "$1 cabezas") : normalized;
+  return query
     .replace(/\b(?:bombo(?:xs?)?|booms? ?boxs?)(?=\d|\b)/g, "boombox")
     .replace(/\b(boombox|flip|charge|partybox|clip|go)(\d+)\b/g, "$1 $2")
     .replace(/\bsmart watch\b/g, "smartwatch")
     .split(" ").map(alias).join(" ");
+}
+
+// Short suffixes may disappear from the search terms. Require the full
+// variant on the record, including the supplier's code in the title.
+export function matchesCode(code: string, row: { code: string; name: string }) {
+  const sku = words(row.code);
+  const asked = words(code);
+  if (asked === sku) return true;
+  const printed = /^\s*\(([^()]+)\)/.exec(row.name)?.[1];
+  return asked.startsWith(sku + " ") && !!printed && asked === words(printed);
+}
+
+export function matchesVariant(message: string, row: { code: string; name: string }) {
+  const variants = message.match(/\b[a-z]{1,6}\d{2,6}(?:[-_][a-z0-9]+)+\b/gi);
+  if (!variants) return true;
+  return variants.every(v => matchesCode(v, row));
 }
 
 const modifiers = /^(color|claro|oscuro|primero|segundo|tercero|grande|pequeno|mediano|si|ese|esa|aquel|aquella|izquierda|derecha|centro)$/;

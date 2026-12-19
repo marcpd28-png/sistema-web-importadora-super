@@ -4,6 +4,7 @@ import type { Turn } from "./whatsapp-draft";
 import { catalogInstructions } from "./web-assistant-shortcuts";
 
 export const windowMs = 15 * 60_000;
+export const modelQuestion = "No pude identificar el modelo con seguridad. ¿Qué código o marca aparece en la etiqueta?";
 export function inquiryTurns(turns: Turn[], history: number) {
   const batch: Turn[] = [];
   for (const t of turns.slice(0, history + 1)) {
