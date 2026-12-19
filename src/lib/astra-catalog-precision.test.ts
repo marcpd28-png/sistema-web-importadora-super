@@ -8,6 +8,7 @@ import { guidanceSources } from "./astra-guidance";
 import { prepareDraft } from "./astra-decision";
 import { reviewFacts } from "./super-bot";
 import { resolveSales } from "./astra-sales-resolution";
+import { briefInquiry, briefOptions } from "./astra-brief-offer";
 import { mapAssistantProduct } from "./shop-assistant";
 import type { Turn } from "./whatsapp-draft";
 
@@ -133,3 +134,76 @@ test("Una medida no anula restricciones ni preguntas pendientes", async () => {
     assert.equal(await answer("MESSENGER", msg), undefined, msg);
   }
 });
+
+const shortRows = [
+  { ...row("T12", "Foco luz LED ventilador de techo", 3), unitPrice: 49 },
+  { ...row("T13", "Ventilador de torre"), unitPrice: 72 },
+  { ...row("T14", "Ventilador de mesa"), unitPrice: 18 },
+  row("T15", "Ventilador de pared", 0),
+  row("T16", "Reloj de pared"),
+  row("T17", "Soporte de pared para ventilador"),
+  row("T18", "Foco con forma de ventilador de techo"),
+  row("A10", "Audífono Bluetooth duplicado"),
+  row("A11", "Audífono Bluetooth de vincha"),
+  row("A12", "Audífono Bluetooth con pantalla"),
+  row("A13", "Audífono con cable"),
+  row("P21", "Parlante con micrófono K12"),
+  row("P22", "Micrófono para parlante"),
+];
+
+function shortSale(channel: AstraChannel, q: string, bot = "", previous = "", age = 1000) {
+  const turns = [q, bot, previous].filter(Boolean).map((content, i): Turn => ({
+    id: String(i), content, messageType: "TEXT", senderType: i === 1 ? "AGENT" : "CUSTOMER",
+    astraReply: i === 1, direction: i === 1 ? "OUTBOUND" : "INBOUND", status: "sent",
+    createdAt: new Date(Date.now() - i * age),
+  }));
+  return resolveSales(channel, "test", turns, defaults, {
+    identities: async () => shortRows,
+    currentOptions: async records => records.map(r => mapAssistantProduct(shortRows.find(p => p.id === r.id)!, "S/")),
+    observePhoto: async () => assert.fail("Solo texto"),
+  });
+}
+for (const channel of channels) {
+  test(channel + " busca por uso y distingue montaje en pared, en techo y alternativas sin pedir códigos", async () => {
+    const wall = await shortSale(channel, "Hola, tienen ventiladores de pared?");
+    assert.match(wall?.text ?? "", /No tengo confirmado.*pared.*\nComo alternativa.*torre/);
+    assert.deepEqual(wall?.evidence.products.map(p => p.code), ["T13"]);
+    assert.doesNotMatch(wall!.text, /foto|código|modelo exacto|reloj/i);
+    const both = await shortSale(channel, "ventilador de pared o de techo");
+    assert.deepEqual(both?.evidence.products.map(p => p.code), ["T12"]);
+    assert.match(both!.text, /pared.*\nFoco ventilador de techo.*49\.00/);
+    const cheap = await shortSale(channel, "ventilador para la pared hasta S/ 50");
+    assert.deepEqual(cheap?.evidence.products.map(p => p.code), ["T14"]);
+    const unknown = await shortSale(channel, "de pared");
+    assert.match(unknown?.text ?? "", /Qué producto/);
+    assert.equal(unknown!.evidence.products.length, 0);
+    const stock = [...shortRows, row("T19", "Ventilador de pared")];
+    assert.deepEqual(briefOptions(briefInquiry("ventiladores de pared")!, stock, 2)?.items.map(i => i.code), ["T19"]);
+  });
+
+  test(channel + " recuerda el uso y calcula la cantidad solo después de una oferta de Astra", async () => {
+    const start = await shortSale(channel, "algo para el calor");
+    assert.deepEqual(start?.evidence.products.map(p => p.code), ["T14", "T13"]);
+    const second = await shortSale(channel, "el segundo", start!.text, "algo para el calor");
+    assert.deepEqual(second?.evidence.products.map(p => p.code), ["T13"]);
+    const ceiling = await shortSale(channel, "de techo", start!.text, "algo para el calor");
+    assert.deepEqual(ceiling?.evidence.products.map(p => p.code), ["T12"]);
+    const two = await shortSale(channel, "2", ceiling!.text, "de techo");
+    assert.match(two?.text ?? "", /Total S\/ 98\.00.*\n.*envío o recojo/);
+    const extra = await shortSale(channel, "quiero cuatro", ceiling!.text, "de techo");
+    assert.match(extra?.text ?? "", /Solo quedan 3/);
+    assert.doesNotMatch(extra!.text, /Total/);
+    assert.equal(await shortSale(channel, "2", ceiling!.text, "de techo", 30 * 60_000), undefined);
+    assert.equal(await shortSale(channel, "ya pagué", ceiling!.text), undefined);
+    assert.equal(await shortSale(channel, "ventilador de techo sin luz"), undefined);
+  });
+
+  test(channel + " cotiza hasta dos coincidencias con una sola pregunta para avanzar", async () => {
+    const audio = await shortSale(channel, "tienen audífonos inalámbricos");
+    assert.deepEqual(audio?.evidence.products.map(p => p.code), ["A11", "A12"]);
+    assert.equal(audio!.text.match(/\?/g)?.length, 1);
+    assert.ok(audio!.text.length < 190);
+    const speaker = await shortSale(channel, "parlantes con micrófono");
+    assert.deepEqual(speaker?.evidence.products.map(p => p.code), ["P21"]);
+  });
+}

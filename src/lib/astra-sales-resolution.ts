@@ -28,6 +28,7 @@ import { primaryPhoto } from "./astra-product-delivery";
 import { stockAlternatives, unavailableByName } from "./astra-stock-alternative";
 import { catalogConstraint, inches, measuredOptions, namedRobot } from "./astra-catalog-constraints";
 import { catalogCode } from "./astra-gallery-filter";
+import { briefInquiry, briefOptions, briefText, offerReply, type ShortOffer } from "./astra-brief-offer";
 import { isBlockedPublicProductCode } from "./public-product-blocklist";
 import { orderContext, receiptReply, refreshOrder, type OrderReference } from "./astra-web-order";
 import {
@@ -55,6 +56,7 @@ export type SalesPlan = {
   formal?: boolean;
   screenSizes?: number[];
   requestedInches?: number[];
+  brief?: ShortOffer;
   note?: "cooling" | "edition" | "charge" | "cameraExample";
 };
 const sources = { identities, currentOptions, observePhoto };
@@ -329,6 +331,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     return;
   if (p.type === "alternatives")
     return p.alternatives ? alternativesText(p.alternatives, cards, policy) : undefined;
+  if (p.brief) return briefText(p.brief, cards);
   const out: string[] = [];
   if (p.requestedInches) {
     const missing = p.requestedInches.filter(n => !cards.some(c => inches(c.name) === n));
@@ -596,7 +599,9 @@ export async function resolveSales(
   }
   const q = normalizeRequest(raw);
   const prior = fromContext(turns, batch, policy.history);
-  const alternatives = channel !== "WHATSAPP" && !formal
+  const reply = policy.interpretNames && !formal && !turns[0].productContextCode && batch.length === 1 && !batch[0].media
+    ? offerReply(q, turns, policy.history) : undefined;
+  const alternatives = channel !== "WHATSAPP" && !formal && !reply
     ? await findAlternatives(turns, batch, policy, io.identities)
     : undefined;
   let plan: SalesPlan | undefined,
@@ -774,13 +779,26 @@ export async function resolveSales(
     const sizes = requestedScreens(q, turns, batch.length, policy.history);
     const constraint = !alternatives && !sizes && !catalog && !formal && !contextCode
       ? catalogConstraint(raw) : undefined;
-    const inventory = !alternatives && (constraint || /\d/.test(q)) ? await io.identities() : [];
+    const brief = policy.interpretNames && !alternatives && !sizes && !catalog && !formal && !contextCode && !constraint
+      ? briefInquiry(q, prior) : undefined;
+    const inventory = !alternatives && (brief || reply || constraint || /\d/.test(q)) ? await io.identities() : [];
+    const offer = brief && briefOptions(brief, inventory.filter(r => sellable(r) && !isAdultAssistantProduct(r)), policy.products);
     // A split serial can resemble a phone number to the redactor. Only use
     // a complete local SKU match, without forwarding the original text.
     const serial = /\b[a-z]{1,5}\d{4,6}-\d{2,5}\b/i.test(raw) && catalogCode(raw, inventory);
     const exact = serial && inventory.find(r => r.code.toLowerCase() === serial);
     const unavailable = !constraint && !exact && inventory.length ? unavailableByName(q, inventory) : undefined;
-    if (exact && sellable(exact)) {
+    if (reply) {
+      const item = inventory.find(r => r.code === reply.code);
+      if (!item || !safeTitle(item) || isAdultAssistantProduct(item)) return;
+      if (sellable(item)) {
+        rows = [item];
+        plan = { type: "products", brief: { query: item.code, quantity: reply.quantity },
+          groups: [{ kind: "code", codes: [item.code] }] };
+      } else if (!item.isVisible || item.stockUnits <= 0) {
+        plan = { type: "products", groups: [unavailableGroup(item)] };
+      }
+    } else if (exact && sellable(exact)) {
       rows = [exact];
       plan = { type: "products", groups: [{ kind: "code", codes: [exact.code] }] };
     } else if (constraint && (constraint.kind === "inches" || policy.interpretNames)) {
@@ -801,6 +819,9 @@ export async function resolveSales(
           }
         }
       }
+    } else if (offer) {
+      rows = offer.items;
+      plan = { type: "products", brief: offer.offer, groups: [{ kind: "code", codes: rows.map(r => r.code) }] };
     } else if (unavailable) {
       plan = { type: "products", groups: [unavailableGroup(unavailable)], bulk: bulk(q) };
     } else if (alternatives) {
@@ -949,6 +970,9 @@ export async function resolveSales(
       ? "Producto del video verificado con el catálogo"
       : "Consulta verificada · " + plan.type,
     ...(plan.type === "alternatives" && alternatives ? { shopping: alternatives.shopping } : {}),
+    ...(plan.brief?.query ? {
+      shopping: { query: plan.brief.query, shown: codes, max: plan.brief.max },
+    } : {}),
     resolution: plan,
     ...(plan.visual ? { medium: "image" as const } : {}),
     ...(plan.photos ? { photoIntent: "request" as const } : {}),
