@@ -19,6 +19,7 @@ import { catalogImageAliases, imageCodeKey } from "./catalog-image-codes";
 import { words, type AstraChannel, type Evidence, type Policy } from "./astra-policy";
 import { validCustomer } from "./astra-conversation";
 import { alternativesText, findAlternatives, type Alternatives } from "./astra-alternatives";
+import { contentsEvidence, contentsInquiry, contentsProduct, contentsText, type Contents } from "./astra-contents";
 import { catalogPhotoCode } from "./telegram-product-image";
 import { getPublicProductName } from "./product-name";
 import { formatCurrency } from "./utils";
@@ -58,6 +59,7 @@ export type SalesPlan = {
   screenSizes?: number[];
   requestedInches?: number[];
   brief?: ShortOffer;
+  contents?: Contents | "clarify";
   note?: "cooling" | "edition" | "charge" | "cameraExample";
 };
 const sources = { identities, currentOptions, observePhoto };
@@ -298,6 +300,12 @@ function line(c: Card, kind: Kind, volume: boolean) {
 export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   const p = ev.resolution;
   if (!p || !policy.enabled) return;
+  if (p.contents === "clarify") {
+    if (!policy.interpretNames || cards.length || ev.products.length) return;
+    return policy.tone === "formal"
+      ? "¿Qué modelo o color le interesa? También puede enviarme una foto de la caja para revisar qué incluye y darle el precio."
+      : "¿Qué modelo o color te interesa? También puedes enviarme una foto de la caja para revisar qué incluye y darte el precio.";
+  }
   if (p.type === "delay") return delayReply;
   if (p.type === "dispatchFollowUp") return dispatchFollowUpText;
   if (p.type === "greeting") {
@@ -330,6 +338,10 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     )
   )
     return;
+  if (p.contents) {
+    if (cards.length !== 1 || p.groups[0].codes[0] !== cards[0].code || isAdultAssistantProduct(cards[0]) || !safeTitle(cards[0])) return;
+    return contentsText(p.contents, cards[0], policy);
+  }
   if (p.type === "alternatives")
     return p.alternatives ? alternativesText(p.alternatives, cards, policy) : undefined;
   if (p.brief) return briefText(p.brief, cards);
@@ -600,9 +612,11 @@ export async function resolveSales(
   }
   const q = normalizeRequest(raw);
   const prior = fromContext(turns, batch, policy.history);
+  const contents = policy.interpretNames && !formal && batch.length && batch.every(t => !t.media && plainCustomer(t))
+    ? contentsInquiry(raw) : undefined;
   const reply = policy.interpretNames && !formal && !turns[0].productContextCode && batch.length === 1 && !batch[0].media
     ? offerReply(q, turns, policy.history) : undefined;
-  const alternatives = channel !== "WHATSAPP" && !formal && !reply
+  const alternatives = channel !== "WHATSAPP" && !formal && !reply && !contents
     ? await findAlternatives(turns, batch, policy, io.identities)
     : undefined;
   let plan: SalesPlan | undefined,
@@ -774,6 +788,21 @@ export async function resolveSales(
       )
     )
       return;
+  } else if (contents) {
+    const inventory = await io.identities();
+    const match = contentsProduct(contents, turns, batch.length, policy.history, inventory);
+    if (!match) {
+      if (contents.possession && !contents.subject) return;
+      plan = { type: "products", groups: [], contents: "clarify" };
+    } else {
+      if (!safeTitle(match) || isAdultAssistantProduct(match)) return;
+      if (sellable(match)) {
+        rows = [match];
+        plan = { type: "products", groups: [{ kind: "code", codes: [match.code] }] };
+      } else if (!match.isVisible || match.stockUnits <= 0) {
+        plan = { type: "products", groups: [unavailableGroup(match)] };
+      }
+    }
   } else {
     const catalog = catalogKind(raw);
     const contextCode = turns[0]?.productContextCode;
@@ -969,10 +998,15 @@ export async function resolveSales(
   const items = codes.map((code) => rows.find((r) => r.code === code)).filter((r): r is Row => !!r);
   const cards = items.length ? await io.currentOptions(items) : [];
   if (cards.length !== codes.length) return;
+  if (contents && cards.length === 1 && !plan.groups.some(g => g.unavailable)) {
+    if (cards[0].id !== items[0].id || cards[0].name !== items[0].name) return;
+    plan.contents = contentsEvidence(cards[0], contents);
+  }
   const evidence: Evidence = {
     writer: "Datos verificados de la tienda",
     history: policy.history,
-    reason: plan.groups.some(g => g.unavailable && g.codes.length) ? "Producto agotado · Alternativa con stock verificado"
+    reason: plan.contents ? "Contenido del producto"
+      : plan.groups.some(g => g.unavailable && g.codes.length) ? "Producto agotado · Alternativa con stock verificado"
       : plan.groups.some(g => g.kind === "reel" && (g.codes.length || g.unavailable))
       ? "Producto del video verificado con el catálogo"
       : "Consulta verificada · " + plan.type,
@@ -981,6 +1015,7 @@ export async function resolveSales(
       shopping: { query: plan.brief.query, shown: codes, max: plan.brief.max },
     } : {}),
     resolution: plan,
+    ...(plan.contents ? { photoIntent: "avoid" as const, shopping: codes.length ? { query: codes[0], shown: codes, specific: true } : undefined } : {}),
     ...(plan.visual ? { medium: "image" as const } : {}),
     ...(plan.photos ? { photoIntent: "request" as const } : {}),
     products: cards.map((c) => ({
@@ -989,7 +1024,7 @@ export async function resolveSales(
       name: c.name,
       price: c.unitPrice,
       stock: c.stockUnits,
-      photo: policy.matchPhoto && photoIntent(raw) !== "avoid" ? primaryPhoto(c) : null,
+      photo: !plan?.contents && policy.matchPhoto && photoIntent(raw) !== "avoid" ? primaryPhoto(c) : null,
     })),
   };
   if (plan.photos && evidence.products.some((r) => !r.photo)) return;

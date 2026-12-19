@@ -29,6 +29,7 @@ export function productSources(row: {
   return {
     manual: documentation[0],
     published: profile?.status === "PUBLICADA" ? profile.descriptionFull || profile.descriptionShort : null,
+    specsPublished: profile?.status === "PUBLICADA",
   };
 }
 

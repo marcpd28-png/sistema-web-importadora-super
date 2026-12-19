@@ -31,7 +31,8 @@ export function inquiryDigest(turns: Turn[], history: number, evidence?: Evidenc
       context.map((t) => ({
         ...t,
         content: JSON.stringify([t.direction, t.senderType, t.status, !!t.astraReply, !!t.outgoingPhoto, t.content,
-          ...(alternatives ? [t.createdAt, t.shopping, t.webCodes] : [])]),
+          ...(alternatives || evidence.resolution?.contents ? [t.createdAt, t.shopping, t.webCodes] : []),
+          ...(evidence.resolution?.contents ? [t.productContextCode] : [])]),
       })),
     );
   }

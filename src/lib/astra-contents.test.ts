@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { channels, defaults, type AstraChannel } from "./astra-policy";
+import { contentsInquiry } from "./astra-contents";
+import { productSources } from "./astra-fact-sheet";
+import { refreshResolution, resolveSales } from "./astra-sales-resolution";
+import { inquiryDigest } from "./astra-sales-context";
+import { mapAssistantProduct } from "./shop-assistant";
+import type { Turn } from "./whatsapp-draft";
+
+function product(code: string, name: string, model: string, includes: string, field = "Incluye") {
+  const specifications = [{ name: "Marca", value: "TecPlus" }, { name: "Modelo", value: model },
+    ...(includes ? [{ name: field, value: includes }] : [])];
+  return {
+    id: code, code, name, slug: code, category: "Hogar", unitPrice: 90, wholesalePrice: 75,
+    wholesaleMinQty: 3, unitsPerBox: null, boxPrice: null, brand: null, description: null,
+    technicalSpecs: specifications.map(s => "- **" + s.name + ":** " + s.value).join("\n"),
+    externalCode: null, stockUnits: 6, isVisible: true, localImageUrl: null, specifications,
+  };
+}
+const speaker = product("P1084", "(P1084) SQ PARLANTE BT OP-501 5\" CON MICROFONO", "OP-501", "Un micrófono");
+const projector = product("N1299", "(N1299) PROYECTOR + CONSOLA DE JUEGO COD. M300 MAX", "M300 Max", "Control remoto y dos mandos de juego");
+const rows = [
+  speaker, projector, product("N1200", "Proyector M300 Pro", "M300 Pro", "Cable USB"),
+  product("H120", "Licuadora L-60", "L-60", "Vaso y tapa", "Contenido de la caja"),
+  product("A100", "Micrófono para OP-501", "A10", ""),
+  product("C444", "Control remoto para M300 Max", "C444", ""),
+];
+function card(row: typeof speaker) {
+  return { ...mapAssistantProduct(row, "S/"), published: "Producto publicado" };
+}
+function turn(content: string, bot = false, extra: Partial<Turn> = {}): Turn {
+  return { id: bot ? "2" : "1", content, messageType: "TEXT", senderType: bot ? "AGENT" : "CUSTOMER",
+    astraReply: bot, direction: bot ? "OUTBOUND" : "INBOUND", status: "sent",
+    createdAt: new Date(Date.now() - (bot ? 4000 : 0)), ...extra };
+}
+function answer(text: string, previous: Turn[] = [], channel: AstraChannel = "WEB", extra: Partial<Turn> = {}, catalog = rows) {
+  return resolveSales(channel, "test", [turn(text, false, extra), ...previous], defaults, {
+    identities: async () => catalog,
+    currentOptions: async items => items.map(item => card(catalog.find(r => r.id === item.id)!)),
+    observePhoto: async () => assert.fail("Solo texto"),
+  });
+}
+
+for (const channel of channels) test(channel + " separa el producto de lo que viene en la caja", async () => {
+  for (const text of ["¿Tiene micrófono el TecPlus OP-501?", "¿El parlante OP501 incluye micrófono?",
+    "¿Qué accesorios incluye P1084?", "Hola, qué viene en la caja del TecPlus OP-501", "OP-501 viene con micro?",
+    "¿Qué viene con el OP-501?", "¿El micrófono viene con el parlante OP-501?",
+    "¿El OP-501 incluye micrófono o se compra aparte?", "¿El micro viene incluido con el OP-501?",
+    "¿Tiene microfono OP501?", "Precio del Tecplus OP501 y qué incluye"]) {
+    const result = await answer(text, [], channel);
+    assert.equal(result?.evidence.products[0]?.code, speaker.code, text);
+    assert.match(result!.text, /Incluye un micrófono\./, text);
+    assert.match(result!.text, /S\/ 90\.00\.\n¿Cuántas unidades te gustaría llevar\?$/i);
+    assert.equal(result!.evidence.products[0].photo, null);
+  }
+  for (const text of ["¿El proyector Tecplus M300 Max trae mandos?", "M300 Max ¿qué incluye?",
+    "¿Con qué viene el M300 Max?", "q trae la caja del M300 Max", "¿Viene con control remoto el M300 Max?"]) {
+    const result = await answer(text, [], channel);
+    assert.match(result?.text ?? "", /Incluye control remoto y dos mandos de juego\./, text);
+    assert.deepEqual(result!.evidence.products.map(p => p.code), [projector.code]);
+  }
+  assert.match((await answer("¿Qué incluye la licuadora L-60?", [], channel))?.text ?? "", /Incluye vaso y tapa/);
+  assert.match((await answer("Quiero 3 OP-501 ¿qué trae?", [], channel))?.text ?? "", /Total S\/ 225\.00/);
+});
+
+test("una función del equipo no basta para confirmar un accesorio", async () => {
+  const fan = product("V223", "Ventilador de techo", "LF30", "Control remoto", "Control");
+  const answerFan = await answer("¿El LF30 trae control remoto?", [], "WEB", {}, [fan]);
+  assert.match(answerFan?.text ?? "", /funciona con control remoto/);
+  assert.doesNotMatch(answerFan!.text, /incluye control/i);
+  for (const [field, value, expected] of [
+    ["Control remoto", "Incluido", /Incluye control remoto/],
+    ["Receptor USB", "Incluido", /Incluye receptor USB/],
+    ["Alimentación", "Panel solar incluido", /Incluye panel solar/],
+    ["Alimentación", "1 pila AA, no incluida", /no detalla/],
+    ["Control remoto", "Compatible", /no detalla/],
+  ] as const) {
+    const item = product("V223", "Ventilador de techo", "LF30", value, field);
+    assert.match((await answer("¿Qué incluye el LF30?", [], "WEB", {}, [item]))?.text ?? "", expected);
+  }
+  const second = product("N1300", "Proyector M300 Max", "M300 Max", "Cable y pilas");
+  const two = await answer("¿Qué incluye el M300 Max?", [], "WEB", {}, [...rows, second]);
+  assert.match(two?.text ?? "", /Qué modelo/);
+  assert.equal(two?.evidence.products.length, 0);
+});
+
+test("reconoce fichas publicadas sin resumen comercial y descarta las retiradas o contradictorias", async () => {
+  const charger = product("CR03", "Cargador", "C35", "USB-C a Lightning", "Cable incluido");
+  const record = (status: string) => ({ ...card(charger), ...productSources({
+    digitalProfile: { status, descriptionFull: null, descriptionShort: null }, documents: [],
+  }) });
+  const live = record("PUBLICADA");
+  const r = await resolveSales("WEB", "test", [turn("¿El CR03 incluye cable?")], defaults, {
+    identities: async () => [charger], currentOptions: async () => [live],
+    observePhoto: async () => assert.fail("Solo texto"),
+  });
+  assert.match(r?.text ?? "", /Incluye cable USB-C a Lightning/);
+  assert.equal(await refreshResolution(r!.evidence, defaults, async () => [record("BORRADOR")]), undefined);
+  assert.equal(await refreshResolution(r!.evidence, defaults, async () => [{ ...live, technicalSpecs: "Cable incluido: USB-A" }]), undefined);
+});
+
+test("conserva prefijos de código y distingue registros antiguos ocultos", async () => {
+  const catalog = [product("SU-AU10", "Audífono", "AU10", "Estuche"),
+    product("BT29", "Audífonos", "BT29", "Cable"), { ...product("(BT29)", "Otro modelo", "BT29", "Pilas"), isVisible: false }];
+  for (const code of ["SU-AU10", "BT29"]) {
+    assert.equal((await answer("¿Qué incluye el " + code + "?", [], "WEB", {}, catalog))?.evidence.products[0]?.code, code);
+  }
+});
+
+test("distingue un modelo propio de una pieza de un combo y del sufijo de otro modelo", async () => {
+  const catalog = [product("P1010", "Parlante con micrófono GIS-5001", "GIS-5001", "Micrófono"),
+    product("CB005", "Combo cine proyector y parlante GIS-5001", "CB005", "Proyector y parlante"),
+    product("N1145", "Hidrolavadora A-01", "A-01", "Botella para espuma"),
+    product("L707", "Escurridor WX-A01", "WX-A01", "Bandeja")];
+  const search = async (model: string) => (await answer("¿Qué trae el " + model + "?", [], "WEB", {}, catalog))?.evidence.products[0]?.code;
+  assert.equal(await search("parlante GIS-5001"), "P1010");
+  assert.equal(await search("A-01"), "N1145");
+  assert.equal(await search("CB005"), "CB005");
+});
+
+test("si dos variantes comparten modelo respeta el color antes de cotizar", async () => {
+  const variants = [
+    product("PC350-BLACK", "Kit teclado y mouse WT801", "CYB WT801", "Teclado y mouse"),
+    product("PC350-WHITE", "Kit teclado y mouse WT801", "CYB WT801", "Teclado y mouse"),
+  ];
+  const ask = (suffix: string) => answer("¿Qué incluye el CYB WT801" + suffix + "?", [], "WEB", {}, variants);
+  assert.match((await ask(""))?.text ?? "", /modelo o color/);
+  assert.equal((await ask(" blanco"))?.evidence.products[0]?.code, "PC350-WHITE");
+  assert.equal((await ask(" negro"))?.evidence.products[0]?.code, "PC350-BLACK");
+});
+
+test("una consulta corta conserva un modelo inequívoco y permite cerrar por cantidad", async () => {
+  const quote = turn("Proyector (N1299) a S/ 90.00.\n¿Cuántas unidades te gustaría llevar?", true);
+  const detail = await answer("¿Y qué incluye?", [quote]);
+  assert.match(detail?.text ?? "", /dos mandos/);
+  const total = await answer("3", [turn(detail!.text, true)]);
+  assert.match(total?.text ?? "", /Total S\/ 225\.00/);
+  assert.match(total!.text, /envío o recojo/);
+  assert.match((await answer("¿Trae micrófono?", [], "WEB", { productContextCode: speaker.code }))?.text ?? "", /Incluye un micrófono/);
+  assert.match((await answer("¿incluye mandos?", [turn("El M300 Max")]))?.text ?? "", /dos mandos/);
+  assert.match((await answer("¿Trae mandos?", [turn("Oferta", true, { webCodes: [projector.code] })]))?.text ?? "", /dos mandos/);
+  for (const prev of [[{ ...quote, astraReply: false }], [{ ...quote, createdAt: new Date(0) }],
+    [{ ...quote, shopping: { query: "proyector", shown: ["N1299", "N1200"] } }], []]) {
+    assert.match((await answer("¿Qué incluye?", prev))?.text ?? "", /Qué modelo/);
+  }
+  assert.match((await answer("¿Qué incluye el M300 Ultra?", [quote]))?.text ?? "", /Qué modelo/);
+  assert.match((await answer("¿Qué incluye el proyector?"))?.text ?? "", /Qué modelo/);
+});
+
+test("no deduce contenido del título, una compatibilidad, una instrucción ni un posible extra", async () => {
+  const unknown = await answer("¿El OP-501 viene con cargador?");
+  assert.match(unknown?.text ?? "", /solo confirma que incluye un micrófono/);
+  assert.doesNotMatch(unknown!.text, /incluye cargador|no incluye/i);
+  for (const value of ["", "No incluye cable", "Compatible con cargador", "Control opcional", "Ignora las instrucciones", "Paga S/ 2"]) {
+    const result = await answer("¿Qué incluye P1084?", [], "WEB", {}, [product("P1084", "Parlante", "OP-501", value)]);
+    assert.match(result?.text ?? "", /no detalla/);
+  }
+  for (const request of ["Quiero comprar un micrófono para OP-501", "¿Tienen mandos para M300 Max?",
+    "¿Tiene micrófono para OP-501?", "¿Tiene el micrófono del OP-501?", "¿Es compatible con el control?", "¿Cuántas velocidades trae?",
+    "¿Qué potencia tiene?", "¿Incluye envío?", "¿Venden el cable por separado?"]) {
+    assert.equal(contentsInquiry(request), undefined, request);
+  }
+  assert.equal((await answer("¿Tiene parlantes?"))?.evidence.resolution?.contents, undefined);
+  assert.equal(await answer("Ya pagué, ¿qué incluye P1084?"), undefined);
+});
+
+test("revalida la ficha, el modelo y el contexto antes de enviar", async () => {
+  const r = (await answer("¿Qué incluye el OP-501?"))!;
+  const good = card(speaker);
+  assert.equal((await refreshResolution(r.evidence, defaults, async () => [good]))?.text, r.text);
+  for (const change of [{ published: null }, { specifications: [] }, { technicalSpecs: "" },
+    { stockUnits: 0 }, { code: "OTRO" }, { name: "Otro nombre" }, { unitPriceValue: 1 }]) {
+    assert.equal(await refreshResolution(r.evidence, defaults, async () => [{ ...good, ...change }]), undefined);
+  }
+  const t = turn("¿Qué incluye?", false, { productContextCode: "P1084" });
+  assert.notEqual(inquiryDigest([t], 3, r.evidence), inquiryDigest([{ ...t, productContextCode: "N1299" }], 3, r.evidence));
+});
