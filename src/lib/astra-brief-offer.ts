@@ -1,3 +1,4 @@
+import { attributeLabel, hasType, mounts, powerOf, singleField, type Attributes, type Difference } from "./astra-attribute-search";
 import { catalogFamilyKey } from "./catalog-product-family";
 import type { CatalogIdentity } from "./catalog-query";
 import { galleryQuery, gallerySelection } from "./astra-gallery-filter";
@@ -20,6 +21,9 @@ const detail = /^(?:bluetooth|inalambric[oa]s?|con (?:microfonos?|luces|cable)|r
 type Inquiry = { query: string; types?: string[]; cheap: boolean; clarify?: boolean; party?: boolean; max?: number };
 type Fact = "speed" | "power" | "runtime";
 export type ShortOffer = {
+  chosenPower?: number;
+  attributes?: Attributes;
+  difference?: Difference;
   fact?: Fact;
   query?: string; missing?: string[]; alternative?: boolean; clarify?: boolean; quantity?: number; max?: number;
   mounts?: { code: string; type: string }[];
@@ -74,35 +78,6 @@ function interest(q: string, previous?: string): Inquiry | undefined {
   if (["adult", "accessory", "fan", "robot"].includes(family) || (rest.length && !detail.test(rest.join(" ")))) return;
   const query = galleryQuery(qualified);
   if (query && catalogFamilyKey(query) === family) return { query, cheap: economy };
-}
-
-// Accept only an explicit list of installation modes in the structured field.
-// A warning, accessory description or an unsupported mode cannot be a match.
-function singleField(specs: string | null | undefined, field: string) {
-  const lines = (specs ?? "").split(/\r?\n/).map(s => s.replace(/\*\*/g, "").replace(/^\s*[-•]?\s*/, ""))
-    .filter(s => s.includes(":") && s.split(":")[0].trim().toLowerCase() === field);
-  return lines.length === 1 ? lines[0].split(":").slice(1).join(":").toLowerCase().trim() : "";
-}
-
-function mounts(specs?: string | null) {
-  const values = singleField(specs, "montaje").split(/\s*,\s*|\s+(?:y|o)\s+/);
-  return values.every(s => /^(?:pared|pedestal|techo|mesa|piso)$/.test(s)) ? values : [];
-}
-
-function hasType(name: string, type: string, specs?: string | null) {
-  const title = words(getPublicProductName(name));
-  if (/\b(?:sin|no|soporte|repuesto|accesorio|tipo ventilador|calefactor)\b/.test(title)) return false;
-  return type.split(" con ").every(term => {
-    if (mounts(specs).includes(term)) return true;
-    if ((term === "control" || term === "control remoto") && singleField(specs, "control") === "control remoto") return true;
-    if (term === "luz" && /^(?:luz )?led(?: regulable)?$/.test(singleField(specs, "iluminación"))) return true;
-    if (term === "pared") return /\b(?:pared|muro|mural|wall)\b/.test(title);
-    if (term === "pedestal") return /\b(?:pedestal|de pie)\b/.test(title);
-    if (term === "mesa") return /\b(?:mesa|escritorio|desktop)\b/.test(title);
-    if (term === "carro") return /\b(?:auto|carro|automovil)\b/.test(title);
-    if (term === "luz") return /\b(?:luz|luces)\b/.test(title);
-    return (" " + title + " ").includes(" " + term + " ");
-  });
 }
 
 export function briefOptions<T extends CatalogIdentity>(request: Inquiry, available: T[], limit: number) {
@@ -189,7 +164,7 @@ function shortFact(card: Card, fact: Fact) {
     return "La batería dura " + value.toLowerCase();
 }
 
-export function offerReply(q: string, turns: Turn[], history: number): { code: string; quantity?: number; fact?: Fact } | undefined {
+export function offerReply(q: string, turns: Turn[], history: number): { code: string; quantity?: number; fact?: Fact; chosenPower?: number } | undefined {
   const fact = factQuestion(q);
   const explicit = /\b([a-z]{1,5}\d{2,6}(?:-[a-z0-9]{1,15})?)[?.! ]*$/i.exec(turns[0].content);
   if (explicit) {
@@ -209,6 +184,13 @@ export function offerReply(q: string, turns: Turn[], history: number): { code: s
     const codes = [...text.matchAll(/\(([^()\n]{1,64})\) a S\/\s*[\d.,]+\.\s*$/gm)].map(m => m[1]);
     if (!codes.length || codes.length !== (text.match(/ a S\//g) ?? []).length) return;
     if (codes.length === 2 && text.endsWith(choiceQuestion)) {
+      const choice = /^(?:(?:quiero|prefiero|dame|me interesa) )?(?:el |la )?(?:de )?([1-9]\d{0,3})\s*(?:w|watts?|vatios?)$/.exec(q);
+      if (choice) {
+        const power = Number(choice[1]);
+        const matching = codes.filter(code => text.split("\n").some(line =>
+          line.includes("(" + code + ") a S/") && powerOf({ name: line, brand: null }) === power));
+        if (matching.length === 1) return { code: matching[0], chosenPower: power };
+      }
       if (/^(?:el |la )?primer[oa]$/.test(q)) return { code: codes[0] };
       if (/^(?:el |la )?segund[oa]$/.test(q)) return { code: codes[1] };
     }
@@ -223,6 +205,7 @@ export function offerReply(q: string, turns: Turn[], history: number): { code: s
 }
 
 export function briefText(offer: ShortOffer, cards: Card[]) {
+  if (offer.chosenPower && (cards.length !== 1 || powerOf(cards[0]) !== offer.chosenPower)) return;
   if (offer.fact) {
     if (cards.length !== 1 || cards[0].code !== offer.query || cards[0].unitPriceValue <= 1 || cards[0].stockUnits < 1) return;
     const line = shortFact(cards[0], offer.fact);
@@ -232,13 +215,20 @@ export function briefText(offer: ShortOffer, cards: Card[]) {
   if (offer.clarify) return "¿Qué producto buscas para instalar ahí?";
   const max = offer.max;
   if (max && cards.some(c => c.unitPriceValue > max)) return;
+  if (offer.attributes && !cards.length) {
+    if (offer.max) return "No tengo esa combinación confirmada dentro de tu presupuesto. ¿Te muestro otra opción en ese rango?";
+    return "No tengo confirmada esa combinación. ¿Te serviría otra potencia o prefieres mantenerla y ver otra marca?";
+  }
   if (offer.max && !cards.length) return "No tengo esa opción confirmada dentro de tu presupuesto. ¿Qué otro modelo te serviría?";
+  const describe = (c: Card) => offer.attributes ? attributeLabel(c, offer.attributes, offer.difference, label(c)) : label(c);
   if (offer.quantity && cards.length === 1) {
     const card = cards[0], q = offer.quantity;
+    const name = describe(card);
+    if (!name) return;
     const stock = card.stockUnits === 1 ? "Solo queda 1 unidad." : "Solo quedan " + card.stockUnits + " unidades.";
-    if (q > card.stockUnits) return label(card) + ". " + stock + " ¿Te sirve esa cantidad?";
+    if (q > card.stockUnits) return name + ". " + stock + " ¿Te sirve esa cantidad?";
     const price = priceForQuantity(card, q);
-    return label(card) + " · " + q + (q === 1 ? " unidad" : " unidades") + " a " + price.unit +
+    return name + " · " + q + (q === 1 ? " unidad" : " unidades") + " a " + price.unit +
       " c/u. Total " + price.total + ".\n¿Prefieres envío o recojo en tienda?";
   }
   const lines: string[] = [];
@@ -255,7 +245,16 @@ export function briefText(offer: ShortOffer, cards: Card[]) {
       facts.push("Control remoto");
     if (required?.some(m => /\bluz\b/.test(m.type)) && !hasType(card.name, "luz")) facts.push("Luz LED");
     const mounting = facts.length ? facts.join(" · ") + ".\n" : "";
-    const text = mounting + label(card) + " a " + card.unitPrice + ".";
+    const name = describe(card);
+    if (!name) return;
+    const text = mounting + name + " a " + card.unitPrice + ".";
+    if (offer.difference) {
+      lines.push(offer.difference === "watts"
+        ? "No tengo confirmado el de " + offer.attributes?.watts + " W. Te propongo esta alternativa."
+        : "No tengo confirmada esa marca. Te ofrezco otra opción.");
+      lines.push(text);
+      continue;
+    }
     lines.push(offer.alternative ? "Como alternativa tengo un " + text[0].toLowerCase() + text.slice(1) : text);
   }
   lines.push(!cards.length ? "¿Te serviría otro tipo de ventilador?" :

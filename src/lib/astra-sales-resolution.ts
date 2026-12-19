@@ -1,3 +1,4 @@
+import { attributeOptions, attributeRequest } from "./astra-attribute-search";
 import {
   catalogAnswer,
   catalogKind,
@@ -781,8 +782,12 @@ export async function resolveSales(
       ? catalogConstraint(raw) : undefined;
     const brief = policy.interpretNames && !alternatives && !sizes && !catalog && !formal && !contextCode && !constraint
       ? briefInquiry(q, prior) : undefined;
-    const inventory = !alternatives && (brief || reply || constraint || /\d/.test(q)) ? await io.identities() : [];
-    const offer = brief && briefOptions(brief, inventory.filter(r => sellable(r) && !isAdultAssistantProduct(r)), policy.products);
+    const attributes = policy.interpretNames && !brief && !reply && !alternatives && !sizes && !catalog && !formal && !contextCode && constraint?.kind !== "robot"
+      ? attributeRequest(raw) : undefined;
+    const inventory = !alternatives && (attributes || brief || reply || constraint || /\d/.test(q)) ? await io.identities() : [];
+    const available = brief || attributes ? inventory.filter(r => sellable(r) && !isAdultAssistantProduct(r)) : [];
+    const offer = brief ? briefOptions(brief, available, policy.products) :
+      attributes && attributeOptions(attributes, available, policy.products, inventory);
     // A split serial can resemble a phone number to the redactor. Only use
     // a complete local SKU match, without forwarding the original text.
     const serial = /\b[a-z]{1,5}\d{4,6}-\d{2,5}\b/i.test(raw) && catalogCode(raw, inventory);
@@ -795,7 +800,7 @@ export async function resolveSales(
       if (!item || !safeTitle(item) || isAdultAssistantProduct(item)) return;
       if (sellable(item)) {
         rows = [item];
-        plan = { type: "products", brief: { query: item.code, quantity: reply.quantity, fact: reply.fact },
+        plan = { type: "products", brief: { query: item.code, quantity: reply.quantity, fact: reply.fact, chosenPower: reply.chosenPower },
           groups: [{ kind: "code", codes: [item.code] }] };
       } else if (!reply.fact && (!item.isVisible || item.stockUnits <= 0)) {
         plan = { type: "products", groups: [unavailableGroup(item)] };
@@ -803,7 +808,7 @@ export async function resolveSales(
     } else if (exact && sellable(exact)) {
       rows = [exact];
       plan = { type: "products", groups: [{ kind: "code", codes: [exact.code] }] };
-    } else if (constraint && (constraint.kind === "inches" || policy.interpretNames)) {
+    } else if (!offer && constraint && (constraint.kind === "inches" || policy.interpretNames)) {
       if (constraint.kind === "inches") {
         rows = measuredOptions(constraint, inventory.filter(sellable), policy.products);
         if (rows.length) plan = {

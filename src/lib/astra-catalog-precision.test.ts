@@ -52,6 +52,106 @@ function answer(channel: AstraChannel, ...messages: string[]) {
   });
 }
 
+function fanModel(code: string, watts: number, brand = "Opalux", stock = 6, mount = "Techo") {
+  return { ...row(code, "Foco ventilador con control " + watts + "W", stock),
+    technicalSpecs: [
+      "- **Marca:** " + brand, "- **Montaje:** " + mount, "- **Potencia declarada:** " + watts + " W",
+      "- **Control:** Control remoto", "- **Iluminación:** LED de tres tonos",
+    ].join("\n") };
+}
+
+const small = { ...fanModel("FV11", 30), unitPrice: 59, wholesalePrice: 45 };
+const large = { ...fanModel("FV12", 48), unitPrice: 120, wholesalePrice: 100 };
+const wrong = [
+  fanModel("FV13", 30, "Opalux", 4, "Pared"),
+  { ...fanModel("FV14", 30), name: "Soporte para ventilador de techo 30W" },
+  { ...fanModel("FV15", 30), name: "Ventilador de laptop 30W" },
+  { ...fanModel("FV16", 30), unitPrice: 1 },
+  { ...fanModel("FV17", 30), isVisible: false },
+  { ...fanModel("FV18", 30), name: "Foco tipo ventilador de techo 30W" },
+  { ...fanModel("FV19", 30), name: "Ventilador Opalux 130W" },
+  { ...row("FV20", "Ventilador Opalux 30W"), description: "También se busca como ventilador de techo" },
+];
+
+type SearchItem = Omit<ReturnType<typeof row>, "technicalSpecs" | "description"> & {
+  technicalSpecs: string | null; description: string | null;
+};
+function searchSale(channel: AstraChannel, catalog: SearchItem[], text: string, previous?: string) {
+  const turns = [text, ...(previous ? [previous] : [])].map((content, i): Turn => ({
+    id: String(i), content, messageType: "TEXT", senderType: i ? "AGENT" : "CUSTOMER",
+    astraReply: !!i, direction: i ? "OUTBOUND" : "INBOUND", status: "sent",
+    createdAt: new Date(Date.now() - i * 1000),
+  }));
+  return resolveSales(channel, "test", turns, defaults, {
+    identities: async () => catalog,
+    currentOptions: async items => items.map(item => mapAssistantProduct(catalog.find(r => r.id === item.id)!, "S/")),
+    observePhoto: async () => assert.fail("Solo texto"),
+  });
+}
+
+const target = "ventilador de techo Opalux 30w";
+for (const channel of channels) {
+  test(channel + " combina tipo, montaje, marca de la ficha y potencia sin código", async () => {
+    for (const q of [target, "Hola! tienen ventiladores Opalux de 30 watts para el techo?",
+      "precio del ventilador de techo con luz y control remoto Opalux de 30 W",
+      "Opalux 30 vatios ventilador de techo", "30 W ventilador de techo marca Opalux"]) {
+      const quote = await searchSale(channel, [...wrong, large, small], q);
+      assert.deepEqual(quote?.evidence.products.map(p => p.code), [small.code], q);
+      assert.match(quote!.text, /techo Opalux de 30 W.*59\.00.*\n¿Cuántas unidades/);
+      assert.doesNotMatch(quote!.text, /alternativa|modelo exacto|código|48 W/i);
+    }
+    const options = await searchSale(channel, [large, small], "ventiladores Opalux de techo");
+    assert.deepEqual(options?.evidence.products.map(p => p.code), [small.code, large.code]);
+    const choice = await searchSale(channel, [large, small], "el de 30 watts", options!.text);
+    assert.deepEqual(choice?.evidence.products.map(p => p.code), [small.code]);
+    for (const [count,total] of [["1","59.00"],["dos","118.00"],["3","135.00"]]) {
+      const result = await searchSale(channel, [large, small], count, choice!.text);
+      assert.ok(result?.text.includes("Total S/ " + total));
+      assert.match(result!.text, /envío o recojo/);
+    }
+    assert.match((await searchSale(channel, [small], "quiero 3 ventiladores de techo opalux de 30w"))!.text, /Total S\/ 135.00/);
+  });
+
+  test(channel + " ofrece otra potencia con confirmación, conserva montaje, marca y presupuesto", async () => {
+    const catalog = [...wrong, { ...small, stockUnits: 0 }, large, fanModel("FV22", 70)];
+    const option = await searchSale(channel, catalog, target);
+    assert.deepEqual(option?.evidence.products.map(p => p.code), [large.code]);
+    assert.match(option!.text, /30 W.*alternativa.*\n.*techo Opalux de 48 W.*120\.00.*\n¿Te sirve/);
+    assert.doesNotMatch(option!.text, /Total|agotado/);
+    const yes = await searchSale(channel, catalog, "sí", option!.text);
+    assert.match(yes!.text, /FV12.*\n¿Cuántas unidades/);
+    const budget = await searchSale(channel, catalog, target + " hasta S/ 60");
+    assert.equal(budget?.evidence.products.length, 0);
+    assert.doesNotMatch(budget!.text, /120|FV1/);
+    const different = await searchSale(channel, [{ ...small, stockUnits: 0 }, fanModel("FV24", 30, "Otra")], target);
+    assert.match(different!.text, /esa marca.*\n.*Otra de 30 W.*\n¿Te sirve/);
+    const changed = { ...large, technicalSpecs: large.technicalSpecs.replace("Techo", "Mesa") };
+    assert.equal(briefText(option!.evidence.resolution!.brief!, [mapAssistantProduct(changed, "S/")]), undefined);
+  });
+}
+
+test("El tamaño del parlante y su marca se cruzan sin mezclar accesorios ni micrófonos", async () => {
+  const speaker = { ...row("PA10", 'Parlante BT con micrófono 8"'), technicalSpecs: "Marca: Greatnice" };
+  const found = await searchSale("WEB", [speaker,
+    { ...speaker, name: 'Parlante 18"', code: "PA11", id: "PA11" },
+    { ...speaker, name: 'Micrófono para parlante de 8"', code: "PA12", id: "PA12" }],
+    "parlante Bluetooth Greatnice de 8 pulgadas");
+  assert.deepEqual(found?.evidence.products.map(p => p.code), ["PA10"]);
+  assert.match(found!.text,/Greatnice.*PA10.*\n¿Cuántas/);
+});
+
+test("Conserva las condiciones y no usa un número como una potencia aproximada", async () => {
+  for (const q of [target + " sin luz", target + " y un parlante", target + " garantía", "asesora " + target,
+    target + " por mayor", target + " modelo XZ43", "ventilador de techo Opalux 1,30 W",
+    "necesito soporte para " + target, "cargador opalux 30W", "ventilador de techo Opalux 30 V"]) {
+    assert.equal(await searchSale("WEB", [small, large], q), undefined, q);
+  }
+  for (const spec of ["Montaje: Pared", "Montaje: Techo\nMontaje: Mesa", "Incluye: soporte para techo"]) {
+    const bad = { ...small, technicalSpecs: spec + "\nMarca: Opalux" };
+    assert.ok(!(await searchSale("WEB", [bad], target))?.evidence.products.length);
+  }
+});
+
 for (const channel of channels) {
   test(channel + " mantiene el modelo al cotizar cantidades y al responder varias preguntas", async () => {
     const deps = {
