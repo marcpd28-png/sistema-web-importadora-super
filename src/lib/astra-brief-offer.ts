@@ -18,7 +18,10 @@ const fan = /^ventilador(?:es)?\b/;
 const mount = /^(?:(?:para|de|del|en|con|tipo) )?(?:(?:la|el) )?(pared|muro|techo|pedestal|pie|piso|torre|mesa|escritorio|mano|carro|auto|industrial(?:es)?|portatil(?:es)?|recargables?|control(?: remoto)?|luz)(?: (?:con )?(luz|control(?: remoto)?))?$/;
 const detail = /^(?:bluetooth|inalambric[oa]s?|con (?:microfonos?|luces|cable)|recargables?|portatil(?:es)?|de (?:vincha|diadema|seguridad|vigilancia|aire|mano|agua|mesa|pared)|para (?:ninos|ninas|carro|karaoke)|karaoke|gamer|led|wifi|solar(?:es)?|inteligentes?)$/;
 type Inquiry = { query: string; types?: string[]; cheap: boolean; clarify?: boolean; party?: boolean; max?: number };
-export type ShortOffer = { query?: string; missing?: string[]; alternative?: boolean; clarify?: boolean; quantity?: number; max?: number };
+export type ShortOffer = {
+  query?: string; missing?: string[]; alternative?: boolean; clarify?: boolean; quantity?: number; max?: number;
+  mounts?: { code: string; type: string }[];
+};
 const quantityQuestion = "¿Cuántas unidades te gustaría llevar?";
 const alternativeQuestion = "¿Te sirve esta opción?";
 const choiceQuestion = "¿Cuál te interesa para tu pedido?";
@@ -71,10 +74,21 @@ function interest(q: string, previous?: string): Inquiry | undefined {
   if (query && catalogFamilyKey(query) === family) return { query, cheap: economy };
 }
 
-function hasType(name: string, type: string) {
+// Accept only an explicit list of installation modes in the structured field.
+// A warning, accessory description or an unsupported mode cannot be a match.
+function mounts(specs?: string | null) {
+  const lines = (specs ?? "").split(/\r?\n/).map(s => s.replace(/\*\*/g, "").replace(/^\s*[-•]?\s*/, ""))
+    .filter(s => /^montaje\s*:/i.test(s));
+  if (lines.length !== 1) return [];
+  const values = lines[0].split(":").slice(1).join(":").toLowerCase().trim().split(/\s*,\s*|\s+(?:y|o)\s+/);
+  return values.every(s => /^(?:pared|pedestal|techo|mesa|piso)$/.test(s)) ? values : [];
+}
+
+function hasType(name: string, type: string, specs?: string | null) {
   const title = words(getPublicProductName(name));
   if (/\b(?:sin|no|soporte|repuesto|accesorio|tipo ventilador|calefactor)\b/.test(title)) return false;
   return type.split(" con ").every(term => {
+    if (mounts(specs).includes(term)) return true;
     if (term === "pared") return /\b(?:pared|muro|mural|wall)\b/.test(title);
     if (term === "pedestal") return /\b(?:pedestal|de pie)\b/.test(title);
     if (term === "mesa") return /\b(?:mesa|escritorio|desktop)\b/.test(title);
@@ -106,8 +120,11 @@ export function briefOptions<T extends CatalogIdentity>(request: Inquiry, availa
   if (!request.types.length && request.cheap && rows.length) return { items: rows.slice(0, 1), offer };
   const missing: string[] = [];
   for (const type of types) {
-    const match = rows.find(r => hasType(r.name, type));
-    if (match) picks.add(match);
+    const match = rows.find(r => hasType(r.name, type)) ?? rows.find(r => hasType(r.name, type, r.technicalSpecs));
+    if (match) {
+      picks.add(match);
+      if (!hasType(match.name, type)) (offer.mounts ??= []).push({ code: match.code, type });
+    }
     else if (request.types.length) missing.push(type);
   }
   if (missing.length) offer.missing = missing;
@@ -183,7 +200,10 @@ export function briefText(offer: ShortOffer, cards: Card[]) {
     lines.push("No tengo confirmado un ventilador " + offer.missing.map(fanLabel).join(" ni ") +
       (offer.max ? " dentro de tu presupuesto." : "."));
   for (const card of cards) {
-    const text = label(card) + " a " + card.unitPrice + ".";
+    const required = offer.mounts?.filter(m => m.code === card.code);
+    if (required?.some(m => !hasType(card.name, m.type, card.technicalSpecs))) return;
+    const mounting = required?.length ? "Montaje en " + mounts(card.technicalSpecs).join(", ") + ".\n" : "";
+    const text = mounting + label(card) + " a " + card.unitPrice + ".";
     lines.push(offer.alternative ? "Como alternativa tengo un " + text[0].toLowerCase() + text.slice(1) : text);
   }
   lines.push(!cards.length ? "¿Te serviría otro tipo de ventilador?" :

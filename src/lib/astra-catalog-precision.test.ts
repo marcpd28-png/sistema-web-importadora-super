@@ -8,7 +8,7 @@ import { guidanceSources } from "./astra-guidance";
 import { prepareDraft } from "./astra-decision";
 import { reviewFacts } from "./super-bot";
 import { resolveSales } from "./astra-sales-resolution";
-import { briefInquiry, briefOptions } from "./astra-brief-offer";
+import { briefInquiry, briefOptions, briefText } from "./astra-brief-offer";
 import { mapAssistantProduct } from "./shop-assistant";
 import type { Turn } from "./whatsapp-draft";
 
@@ -150,6 +150,21 @@ const shortRows = [
   row("P21", "Parlante con micrófono K12"),
   row("P22", "Micrófono para parlante"),
 ];
+
+test("El montaje verificado permite encontrar un ventilador aunque no esté en el título", () => {
+  const item = { ...row("FA10", "Ventilador industrial de 18 pulgadas con 5 aspas"),
+    technicalSpecs: "- **Montaje:** Pared, mesa y pedestal\n- **Potencia:** 160 W" };
+  const request = briefInquiry("ventiladores de pared")!;
+  const result = briefOptions(request, [...shortRows, item], 2)!;
+  assert.deepEqual(result.items.map(r => r.code), ["FA10"]);
+  assert.match(briefText(result.offer, [mapAssistantProduct(item, "S/")])!, /Montaje en pared.*\n.*FA10/);
+  for (const spec of ["No apto para pared", "Montaje: mesa", "Montaje: pared sin confirmar",
+    "Incluye: base para pared", "Montaje: pared\nMontaje: no apto para pared"]) {
+    const edited = { ...item, technicalSpecs: spec };
+    assert.equal(briefText(result.offer, [mapAssistantProduct(edited, "S/")]), undefined);
+    assert.ok(!briefOptions(request, [...shortRows, edited], 2)?.items.some(r => r.code === item.code));
+  }
+});
 
 function shortSale(channel: AstraChannel, q: string, bot = "", previous = "", age = 1000) {
   const turns = [q, bot, previous].filter(Boolean).map((content, i): Turn => ({
