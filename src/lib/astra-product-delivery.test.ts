@@ -149,3 +149,21 @@ test("La consulta comercial no expone datos de facturación ni admite operacione
   assert.equal(quotationQuery("cotización formal RUC 00000000000 / wsp 000 000 000"), "cotizacion formal");
   assert.equal(quotationQuery("cotización formal RUC 00000000000 / confirmar pedido"), undefined);
 });
+test("Orienta la falla posterior a la compra sin ofrecer una venta ni aprobar cambios", async () => {
+  const msg = "Hola. Compré tres audífonos. El izquierdo prende y se conecta pero no se escucha.";
+  for (const ch of ["WEB", "MESSENGER"] as const) {
+    const r = await resolveSales(ch, "1", [inbound(msg)], defaults, io);
+    assert.match(r?.text ?? "", /audífono izquierdo.*\/posventa.*evaluación técnica/);
+    assert.doesNotMatch(r?.text ?? "", /S\/|aprobado|aprobada/);
+    assert.deepEqual(r?.evidence.products, []);
+  }
+  for (const suffix of [
+    " Quiero una asesora",
+    " Estoy pidiendo un reembolso",
+    " ¿cuánto cuesta otro?",
+    " mi DNI 00000000",
+  ]) {
+    assert.equal(serviceInquiry(msg + suffix), undefined);
+  }
+  assert.equal(serviceInquiry("El parlante no suena, quiero comprar otro"), undefined);
+});

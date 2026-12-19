@@ -23,6 +23,29 @@ export const formalQuote =
 // "reclamo" to respond to a payment, dispute or a request for an adviser.
 export function serviceInquiry(raw: string) {
   const q = normalizeRequest(raw);
+  // A reported failure after a purchase is a support inquiry even when
+  // it contains a model and a quantity. Never turn it into a new offer.
+  if (
+    /\b(?:compre|compre aqui|les compre|adquiri|me vendieron|mi compra)\b/.test(q) &&
+    /\b(?:se dejo de escuchar|dejo de (?:funcionar|sonar|cargar|prender|encender)|no (?:se escucha|se oye|enciende|funciona|carga|prende|suena)|no da (?:sonido|imagen)|vino (?:danado|danada|defectuoso|defectuosa))\b/.test(
+      q,
+    ) &&
+    !protectedInquiry(raw) &&
+    !/\b(?:hablar con|asesor\w*|agente|cobro|precio|reclam\w*|devolver|cancel\w*|dinero|cuanto|pagu\w*|banco|abono|deposit\w*|comprar|otra consulta|operador|supervisor)\b/.test(
+      q,
+    )
+  ) {
+    const side =
+      /\b(?:audifonos?|auriculares?|buds)\b/.test(q) &&
+      /\bizquierd[oa]\b/.test(q) &&
+      !/\bderech[oa]\b/.test(q)
+        ? "Lamento el problema con el audífono izquierdo."
+        : "Lamento el problema con tu producto.";
+    return (
+      side +
+      " Registra el caso en https://tiendavirtualsuper.com/posventa con la referencia del comprobante, el modelo y la falla que observaste. Allí podrás seguir el caso. La cobertura se confirma después de verificar la compra y realizar la evaluación técnica."
+    );
+  }
   if (
     /^(?:como (?:puedo )?contactar (?:con )?|contacto (?:de )?|numero (?:de )?)?(?:el |al |del )?(?:area tecnica|servicio tecnico|soporte tecnico|posventa|reclamos?)(?: (?:o|y) (?:reclamos?|soporte tecnico))?$/.test(
       q,
