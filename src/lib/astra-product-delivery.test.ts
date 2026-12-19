@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { defaults, type Evidence } from "./astra-policy";
+import { chooseText, resolveSales } from "./astra-sales-resolution";
+import { normalizeRequest } from "./astra-sales-context";
+import { catalogPhotoUrls } from "./telegram-product-image";
+import type { Turn } from "./whatsapp-draft";
+import { deliveryPhotos } from "./astra-product-delivery";
+import { clarification, serviceInquiry, delayedDelivery, quotationQuery } from "./astra-inquiry-routing";
+
+type Entry = Parameters<typeof chooseText>[2][number];
+const rows = [
+  "Foco ventilador LED",
+  "Foco ventilador blanco",
+  "Foco ventilador con control",
+  "Foco ventilador calefactor",
+  "JBL parlante CHARGE 6 azul",
+  "Mini robot Loona",
+].map(
+  (name, i) =>
+    ({
+      id: "item" + i,
+      code: "TT" + (20 + i),
+      name,
+      stockUnits: 8,
+      unitPrice: 50,
+      isVisible: true,
+      category: "Hogar",
+    }) as unknown as Entry,
+);
+const cards = rows.map((r) => ({
+  ...r,
+  unitPrice: "S/ 50.00",
+  unitPriceValue: 50,
+  catalogPhotos: catalogPhotoUrls(r.code, { localImageUrl: "/uploads/products/" + r.code + ".png" }),
+}));
+const io = {
+  identities: async () => rows,
+  currentOptions: async (rs: Entry[]) => rs.map((r) => cards.find((c) => c.id === r.id)),
+  observePhoto: async () => null,
+} as unknown as NonNullable<Parameters<typeof resolveSales>[4]>;
+const inbound = (content: string): Turn => ({
+  id: "2",
+  createdAt: new Date(),
+  senderType: "CUSTOMER",
+  direction: "INBOUND",
+  messageType: "TEXT",
+  content,
+  status: "sent",
+});
+test("Resuelve nombres en distinto orden y adjunta imágenes sin petición explícita", async () => {
+  for (const content of [
+    "Foco ventilador",
+    "Buenas, precio del foco ventilador",
+    "precio de ventilador foco",
+  ]) {
+    const r = await resolveSales("MESSENGER", "1", [inbound(content)], defaults, io);
+    assert.ok(r);
+    assert.deepEqual(
+      r.evidence.products.map((p) => p.code),
+      ["TT20", "TT21", "TT22"],
+    );
+    assert.ok(r.evidence.products.every((p) => p.photo));
+    assert.match(r.text, /TT22/);
+  }
+});
+test("La petición de fotos se limita a las referencias de la última respuesta", async () => {
+  const prev = {
+    ...inbound("TT22 a S/ 49. TT21 a S/ 59. TT20 a S/ 79."),
+    id: "1",
+    direction: "OUTBOUND" as const,
+    senderType: "AGENT" as const,
+    astraReply: true,
+  };
+  const r = await resolveSales(
+    "MESSENGER",
+    "1",
+    [inbound("Quisiera ver en imagen los 3 modelos"), prev],
+    defaults,
+    io,
+  );
+  assert.deepEqual(
+    r?.evidence.products.map((p) => p.code),
+    ["TT22", "TT21", "TT20"],
+  );
+  assert.equal(r?.evidence.photoIntent, "request");
+});
+test("Un error en la palabra Charge no cambia el número del modelo", () => {
+  const match = (s: string) => chooseText(normalizeRequest(s), "", rows, 3)?.groups[0].codes;
+  assert.deepEqual(match("Hola, cuentas con el JBL Chatge 6 ? Cual es su precio ?"), ["TT24"]);
+  assert.equal(match("JBL Chatge 5"), undefined);
+  assert.equal(match("JBL Chatge 6 más el precio de mi televisor"), undefined);
+});
+test("La foto sale de la referencia vigente, incluso si el borrador no trae imagen", async () => {
+  const ev: Evidence = {
+    reason: "consulta",
+    history: 1,
+    writer: "qa",
+    products: cards
+      .slice(0, 3)
+      .map((c) => ({ id: c.id, code: c.code, name: c.name, price: c.unitPrice, photo: null })),
+  };
+  const load = (async () => cards) as unknown as NonNullable<Parameters<typeof deliveryPhotos>[4]>;
+  const res = await deliveryPhotos(ev, defaults, "¿Cuánto cuestan?", "TT21 S/ 50. TT22 S/ 50.", load);
+  assert.deepEqual(
+    res.map((r) => r.code),
+    ["TT21", "TT22"],
+  );
+  assert.equal(res[0].url, cards[1].catalogPhotos[0]);
+  assert.deepEqual(await deliveryPhotos(ev, defaults, "Solo texto", "TT22", load), []);
+  assert.deepEqual(await deliveryPhotos(ev, defaults, "Precio", "TT222", load), []);
+  assert.deepEqual(await deliveryPhotos(ev, { ...defaults, matchPhoto: false }, "Precio", "TT22", load), []);
+  const bad = (async () => [
+    { ...cards[2], artwork: { conflict: true } },
+    { ...cards[1], catalogPhotos: cards[0].catalogPhotos },
+  ]) as unknown as typeof load;
+  assert.deepEqual(await deliveryPhotos(ev, defaults, "Precio", "TT21 TT22", bad), []);
+});
+test("Web toma el modelo seleccionado, sin adivinarlo ni aceptar un código inexistente", async () => {
+  const ask = (productContextCode: string) =>
+    resolveSales("WEB", "1", [{ ...inbound("Precio de este producto"), productContextCode }], defaults, io);
+  assert.equal((await ask("TT21"))?.evidence.products[0].photo, cards[1].catalogPhotos[0]);
+  assert.equal(await ask("ZZ98"), undefined);
+});
+test("Los contactos verificados son distintos de reclamar una operación", () => {
+  assert.match(serviceInquiry("Buenas tardes algun numero para pedido")!, /WhatsApp/);
+  assert.match(serviceInquiry("Cómo puedo contactar con el área técnica o reclamos")!, /libro-reclamaciones/);
+  assert.equal(serviceInquiry("reclamo sobre mi pago"), undefined);
+  assert.equal(delayedDelivery("Compré en la mañana y aún no me llega"), true);
+  assert.equal(delayedDelivery("Compré, ya pagué y aún no me llega"), false);
+  const ev = { products: [], reason: "", history: 0, writer: "" };
+  for (const raw of [
+    "Quiero una asesora",
+    "cancela mi pedido",
+    "ya pagué",
+    "reclamo",
+    "necesito un humano",
+    "quiero hablar con un agente",
+  ])
+    assert.equal(clarification(raw, ev, defaults), undefined);
+  assert.match(clarification("quiero fotos", ev, defaults)!, /producto/);
+});
+test("La consulta comercial no expone datos de facturación ni admite operaciones", () => {
+  assert.equal(
+    quotationQuery("Deseo una cotización formal RUC 00000000000 / wsp 000000000"),
+    "deseo una cotizacion formal",
+  );
+  assert.equal(quotationQuery("Ya pagué mi cotización formal RUC 00000000000"), undefined);
+  assert.equal(quotationQuery("cotización formal RUC 00000000000 / wsp 000 000 000"), "cotizacion formal");
+  assert.equal(quotationQuery("cotización formal RUC 00000000000 / confirmar pedido"), undefined);
+});

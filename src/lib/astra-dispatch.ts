@@ -14,6 +14,8 @@ import {
 import { refreshResolution } from "./astra-sales-resolution";
 import { prepareCatalogUpload, type CatalogUpload } from "./astra-catalog-upload";
 import { photoIntent } from "./astra-photo-request";
+import { deliveryPhotos, verifiedGallery } from "./astra-product-delivery";
+import { clarification, delayedDelivery, serviceInquiry, quotationQuery } from "./astra-inquiry-routing";
 import { currentPolicy } from "./astra-policy-store";
 import { words, type Policy, type Evidence } from "./astra-policy";
 import { currentOptions } from "./astra-catalog-retrieval";
@@ -67,16 +69,22 @@ export function currentBatch(
     return;
   // When a batch is larger than the analysis window, leave it intact for review.
   const before = turns![batch.length];
-  if (before?.direction === "INBOUND" && last.createdAt.getTime() - before.createdAt.getTime() < ageLimit) return;
+  if (before?.direction === "INBOUND" && last.createdAt.getTime() - before.createdAt.getTime() < ageLimit)
+    return;
   if (
     !ev.resolution &&
-    turns!.slice(0, history + 1).some((t) => t.media && last.createdAt.getTime() - t.createdAt.getTime() < windowMs) &&
+    turns!
+      .slice(0, history + 1)
+      .some((t) => t.media && last.createdAt.getTime() - t.createdAt.getTime() < windowMs) &&
     !catalogKind(batch.map(plainCustomer).join(" "))
   )
     return;
-  const raw =
+  const unfiltered =
     batch.map(plainCustomer).join(" ").trim() ||
-    (ev.resolution?.visual && ev.resolution.groups.length > 1 ? "Precios de las fotos" : "");
+    (ev.resolution?.visual && ev.resolution.groups.length ? "Precios de las fotos" : "");
+  const raw = ev.resolution?.formal && ev.resolution.visual ? quotationQuery(unfiltered) : unfiltered;
+  if (!raw) return;
+  if (!batch.some((t) => t.media) && serviceInquiry(raw)) return raw;
   if (ev.resolution && protectedInquiry(raw)) return;
   const query = words(raw);
   if (
@@ -93,16 +101,25 @@ export function currentBatch(
 // Never forward a generated draft verbatim. Only deterministic templates or
 // offers re-rendered from the live inventory can enter the delivery queue.
 export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = Date.now()) {
-  if (!p.enabled || p.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " "))) return;
+  if (!p.enabled || p.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " ")))
+    return;
+  const info = !ev.medium && serviceInquiry(raw);
+  if (info) return info;
   if (ev.resolution) {
     if (protectedInquiry(raw)) return;
+    if (ev.resolution.type === "delay" && !delayedDelivery(raw)) return;
     return (await refreshResolution(ev, p))?.text;
   }
   if (ev.catalogRequested && p.catalog !== "advisor" && !ev.medium && !ev.products.length && !ev.bundle) {
     const kind = catalogKind(raw);
     if (kind) return catalogAnswer(kind);
   }
-  if (ev.medium || ev.photoIntent === "request" || ev.products.length > 12 || photoIntent(raw) === "request") return;
+  if (ev.medium) return;
+  if (
+    (!ev.bundle && (ev.photoIntent === "request" || photoIntent(raw) === "request")) ||
+    ev.products.length > 12
+  )
+    return verifiedGallery(raw, ev, p);
   const query = words(raw)
     .replace(/^(?:hola|buenos dias|buenas tardes|buenas noches|buenas) /, "")
     .replace(/ (?:por favor|porfa|gracias)$/, "");
@@ -140,11 +157,16 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
     if (
       (b.expires ?? Infinity) <= now ||
       b.topics.some(
-        (t) => !["catalog", "hours", "location", "shipping", "discount", "purchase", "gift", "returns"].includes(t),
+        (t) =>
+          !["catalog", "hours", "location", "shipping", "discount", "purchase", "gift", "returns"].includes(
+            t,
+          ),
       ) ||
       (b.topics.includes("catalog") && p.catalog === "advisor") ||
       b.notices.some((n) =>
-        /no pude confirmar el modelo|no tengo disponibilidad confirmada del producto|producto [0-9]+[.?]/i.test(n),
+        /no pude confirmar el modelo|no tengo disponibilidad confirmada del producto|producto [0-9]+[.?]/i.test(
+          n,
+        ),
       ) ||
       b.lines.some((l) => l.details.some((d) => !d.id))
     )
@@ -178,10 +200,11 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
       !/[\r\n]|https?:|www\./i.test(card.name) &&
       card.unitPriceValue > 1
     ) {
-      // Only text is delivered. A conflicting price printed on an old image is never sent.
+      // Photo eligibility is checked separately, including conflicting printed prices.
       return quoteMatch(card, { ...ev, shopping: { query: card.code, specific: true } }, p).text;
     }
   }
+  return verifiedGallery(raw, ev, p);
 }
 
 export const deliveryIO = {
@@ -193,7 +216,7 @@ export const deliveryIO = {
   async post(conversationId: string, inboxId: string, text: string, id: string, mediaFile?: CatalogUpload) {
     return socialRequest<SocialMessage>(
       "/conversations/" + conversationId + "/messages",
-      { inboxId, text, ...(mediaFile ? { mediaFile } : {}) },
+      { inboxId, ...(text ? { text } : {}), ...(mediaFile ? { mediaFile } : {}) },
       id,
     );
   },
@@ -237,15 +260,14 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
       currentBatch(key, await io.read(target, policy.config.history), since, ev, policy.config.history);
     const raw = await check();
     if (!raw) return;
-    const text = await verifiedText(ev, policy.config, raw);
+    const answer = await verifiedText(ev, policy.config, raw);
+    const text = answer || clarification(raw, ev, policy.config);
     if (!text || text.length > 1000) {
       if (job.attempts < 2) status = "deferred";
       return;
     }
     if (!(await io.enabled())) return;
-    const photos = ev.resolution?.photos ? ev.products.map((p) => p.photo) : [];
-    if (ev.resolution?.photos && !photos.length) return;
-    if (photos.some((p) => !p) || photos.length > 5) return;
+    const photos = answer ? await deliveryPhotos(ev, policy.config, raw, answer) : [];
     const id = "astra-" + createHash("sha256").update(JSON.stringify(key)).digest("hex");
     if (channel === "WEB") {
       const sent = await prisma.$transaction(async (tx) => {
@@ -266,9 +288,15 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
         )
           return false;
         const active = await tx.astraDeliveryChannel.findUnique({ where: { channel } });
-        if (active?.enabledFrom?.getTime() !== since.getTime() || Date.now() - last.createdAt.getTime() >= ageLimit)
+        if (
+          active?.enabledFrom?.getTime() !== since.getTime() ||
+          Date.now() - last.createdAt.getTime() >= ageLimit
+        )
           return false;
-        const revision = await tx.astraPolicy.findFirst({ where: { channel }, orderBy: { revision: "desc" } });
+        const revision = await tx.astraPolicy.findFirst({
+          where: { channel },
+          orderBy: { revision: "desc" },
+        });
         if (revision && revision.revision !== policy.revision) return false;
         const createdAt = new Date();
         await tx.chatMessage.create({
@@ -285,7 +313,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
             metadata: { astra: true },
           },
         });
-        for (const [i, url] of photos.entries()) {
+        for (const [i, { code, url }] of photos.entries()) {
           const photoId = id + "-photo-" + i;
           await tx.chatMessage.create({
             data: {
@@ -295,7 +323,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
               createdAt,
               messageType: "IMAGE",
               mediaUrl: url,
-              content: ev.products[i].code,
+              content: code,
               direction: "OUTBOUND",
               senderType: "BOT",
               status: "sent",
@@ -305,7 +333,10 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
         }
         await tx.conversation.update({
           where: { id: conversationId },
-          data: { status: "ESPERANDO_CLIENTE", lastMessageAt: createdAt, unreadCount: 0 },
+          data:
+            ev.resolution?.type === "delay"
+              ? { status: "REQUIERE_ASESOR", botEnabled: false, lastMessageAt: createdAt }
+              : { status: "ESPERANDO_CLIENTE", lastMessageAt: createdAt, unreadCount: 0 },
         });
         await tx.astraDispatch.update({ where, data: { state: "sent" } });
         return true;
@@ -315,11 +346,24 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     }
     if (channel !== "MESSENGER" || !/^\d+$/.test(conversationId)) return;
     const uploads: CatalogUpload[] = [];
-    for (const [index, url] of photos.entries()) uploads.push(await io.upload(ev.products[index].code, url!));
+    for (const photo of photos) {
+      try {
+        uploads.push(await io.upload(photo.code, photo.url));
+      } catch {
+        // The upload step cannot contact the recipient. Retry it once, never retry a post.
+        try {
+          uploads.push(await io.upload(photo.code, photo.url));
+        } catch {
+          console.warn("[astra] Foto de catálogo no disponible para la entrega.");
+        }
+      }
+    }
     if (
       (await io.policy(channel)).revision !== policy.revision ||
       !(await check()) ||
-      (uploads.length && (await verifiedText(ev, policy.config, raw)) !== text)
+      (photos.length &&
+        ((await verifiedText(ev, policy.config, raw)) !== text ||
+          JSON.stringify(await deliveryPhotos(ev, policy.config, raw, text)) !== JSON.stringify(photos)))
     )
       return;
     const { conversation, inbox } = await io.conversation(conversationId, "messenger");
@@ -350,7 +394,17 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     // Persist BEFORE the provider call. Never retry an ambiguous acceptance.
     await prisma.astraDispatch.update({ where, data: { state: "sending" } });
     status = "unknown";
-    const reply = await io.post(conversationId, inbox.inboxId, text, id, uploads[0]);
+    const notice =
+      uploads.length < photos.length
+        ? "\nNo pude adjuntar todas las imágenes. Puedes ver los modelos en https://tiendavirtualsuper.com/catalogo"
+        : "";
+    const reply = await io.post(
+      conversationId,
+      inbox.inboxId,
+      text.length + notice.length <= 1000 ? text + notice : text,
+      id,
+      uploads[0],
+    );
     if (!reply?.id || reply.sendError) return;
     status = "accepted";
     await io.author("messenger", conversationId, reply.id, "Astra");
@@ -363,7 +417,15 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
         next.conversation.assignedUserId ||
         next.conversation.archivedAt ||
         next.inbox.id !== inbox.id ||
-        next.conversation.messages?.find((m) => m.contactInboxId === inbox.id && !m.deletedAt)?.id !== lastSent ||
+        next.conversation.id !== conversationId ||
+        next.inbox.channel !== "messenger" ||
+        next.conversation.messages
+          ?.filter((m) => m.contactInboxId === inbox.id && !m.deletedAt)
+          .sort(
+            (a, b) =>
+              Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
+              b.id.localeCompare(a.id, "en", { numeric: true }),
+          )[0]?.id !== lastSent ||
         (await io.policy(channel)).revision !== policy.revision ||
         !(await io.enabled()) ||
         (await prisma.astraDeliveryChannel.findUnique({ where: { channel } }))?.enabledFrom?.getTime() !==

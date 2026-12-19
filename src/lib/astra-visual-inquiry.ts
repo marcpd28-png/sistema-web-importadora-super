@@ -12,7 +12,19 @@ const schema = {
   type: "object",
   additionalProperties: false,
   properties: {
-    category: { type: "string", enum: ["red_stick", "kids_sphere", "desktop_robot", "pan", "other", "unknown"] },
+    category: {
+      type: "string",
+      enum: [
+        "red_stick",
+        "kids_sphere",
+        "desktop_robot",
+        "pan",
+        "starlink_standard",
+        "starlink_mini",
+        "other",
+        "unknown",
+      ],
+    },
     sku: { type: "string" },
     model: { type: "string" },
     noun: { type: "string" },
@@ -56,7 +68,8 @@ export async function observePhoto(channel: AstraChannel, conversationId: string
       fetch,
       apiKey,
       liveSuperBotModel(),
-      instructions,
+      instructions +
+        " Para el kit de internet Starlink, usa starlink_standard solo si la imagen indica el kit estándar V4 o generación 4, y starlink_mini solo si se lee kit Starlink Mini. No los confundas con repuestos, soportes ni routers sueltos.",
       [{ role: "user", content: [{ type: "input_image", image_url, detail: "high" }] }],
       schema,
       "product_observation",
@@ -77,6 +90,17 @@ export function photoCandidates(obs: Observation, rows: Row[]) {
     sku = obs.sku.trim().toUpperCase(),
     noun = words(obs.noun);
   if (obs.category === "unknown") return [];
+  if (obs.category === "starlink_standard" || obs.category === "starlink_mini") {
+    const matches = rows.filter(
+      (r) =>
+        (!sku || r.code.toUpperCase() === sku) &&
+        !/\b(?:soporte|funda|adaptador|cable|base|repuesto|accesorios?)\b/.test(name(r)) &&
+        (obs.category === "starlink_mini"
+          ? /\bkit starlink mini\b/.test(name(r))
+          : /\bstarlink (?:estandar|standard) v?4\b/.test(name(r))),
+    );
+    return matches.length === 1 ? matches : [];
+  }
   // Family evidence never identifies a colour or robot revision.
   if (obs.category === "red_stick" && model && !/\bx2\b/.test(model)) return [];
   if (sku && ["red_stick", "kids_sphere", "desktop_robot"].includes(obs.category)) {
@@ -86,7 +110,10 @@ export function photoCandidates(obs: Observation, rows: Row[]) {
   }
   if (obs.category === "red_stick")
     return rows.filter(
-      (r) => / (?:game ?stick) x2 /.test(name(r)) && / (?:caja roja|red) /.test(name(r)) && !/ ultra /.test(name(r)),
+      (r) =>
+        / (?:game ?stick) x2 /.test(name(r)) &&
+        / (?:caja roja|red) /.test(name(r)) &&
+        !/ ultra /.test(name(r)),
     );
   if (obs.category === "kids_sphere")
     return rows.filter((r) => / echo dot /.test(name(r)) && / kids /.test(name(r)) && !/ pop /.test(name(r)));
@@ -109,8 +136,17 @@ export function albumFiles(batch: Turn[]) {
   for (const turn of batch) {
     if (!turn.media) continue;
     const ids =
-      turn.media.kind === "image" ? [turn.media.id] : turn.media.kind === "multiple" ? turn.media.images : null;
-    if (!ids?.length || new Set(ids).size !== ids.length || ids.some((s) => !s) || files.length + ids.length > 5)
+      turn.media.kind === "image"
+        ? [turn.media.id]
+        : turn.media.kind === "multiple"
+          ? turn.media.images
+          : null;
+    if (
+      !ids?.length ||
+      new Set(ids).size !== ids.length ||
+      ids.some((s) => !s) ||
+      files.length + ids.length > 5
+    )
       return null;
     for (const id of ids) files.push({ turn, id });
   }

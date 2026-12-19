@@ -1,0 +1,89 @@
+import { normalizeRequest, protectedInquiry } from "./astra-sales-context";
+import { whatsappContact } from "./super-bot";
+import { catalogInstructions } from "./web-assistant-shortcuts";
+import { photoIntent } from "./astra-photo-request";
+import { words, type Evidence, type Policy } from "./astra-policy";
+
+// A business quotation often ends with billing and contact details. Only
+// discard that terminal contact block, never accept a payment or repeat it.
+export function quotationQuery(raw: string) {
+  const q = words(raw);
+  if (!/\bcotizacion formal\b/.test(q) || /https?:|@/i.test(raw)) return;
+  const request = q.replace(
+    /(cotizacion formal) ruc \d{11}(?: (?:wsp|whatsapp|celular) (?:51 )?\d{3} ?\d{3} ?\d{3})?$/,
+    "$1",
+  );
+  if (protectedInquiry(request) || !/\bcotizacion formal$/.test(request)) return;
+  return request;
+}
+export const formalQuote =
+  "Para preparar una cotización formal, indica cuántas unidades necesitas de cada modelo y si prefieres recojo o envío. El equipo de ventas debe validar la cotización antes del pago.";
+
+// Closed informational templates. Do not use a broad match on "pedido" or
+// "reclamo" to respond to a payment, dispute or a request for an adviser.
+export function serviceInquiry(raw: string) {
+  const q = normalizeRequest(raw);
+  if (
+    /^(?:como (?:puedo )?contactar (?:con )?|contacto (?:de )?|numero (?:de )?)?(?:el |al |del )?(?:area tecnica|servicio tecnico|soporte tecnico|posventa|reclamos?)(?: (?:o|y) (?:reclamos?|soporte tecnico))?$/.test(
+      q,
+    )
+  )
+    return "Para solicitar asistencia técnica, registra el producto y lo que ocurre en https://tiendavirtualsuper.com/posventa\nPara presentar una queja o reclamo, usa https://tiendavirtualsuper.com/libro-reclamaciones";
+  if (
+    /^(?:(?:me (?:pueden? )?(?:dar|pasar)|tienen|hay|algun|cual es|quisiera|necesito) )?(?:un |su |el )?(?:numero|telefono|whatsapp|wasap)(?: de (?:whatsapp|contacto|ventas))?(?: para (?:hacer |realizar )?(?:mi |un )?pedidos?| de pedidos?)?$/.test(
+      q,
+    )
+  )
+    return (
+      whatsappContact.replace("; ", ". ") +
+      "\nTambién puedes elegir los productos y enviar tu pedido en https://tiendavirtualsuper.com/catalogo"
+    );
+  if (/^(?:(?:por ?que|como|donde) )?(?:no )?(?:puedo )?(?:ver |veo |encuentro )?(?:las )?novedades$/.test(q))
+    return "Puedes revisar los productos disponibles en https://tiendavirtualsuper.com/catalogo. Si no aparecen, abre el enlace en tu navegador y quita los filtros. ¿No carga la página o buscas un producto en particular?";
+  return undefined;
+}
+
+export function delayedDelivery(raw: string) {
+  const q = normalizeRequest(raw);
+  return (
+    /\b(?:compre|mi compra|mi envio)\b/.test(q) &&
+    /\b(?:no (?:me )?(?:llega|llego|ha llegado)|a que hora (?:me )?llegara)\b/.test(q) &&
+    !protectedInquiry(raw) &&
+    !/\b(?:cancel\w*|abono|banco|reclam\w*|agente|asesor\w*|reintegr\w*|queja|denuncia)\b/.test(q)
+  );
+}
+export const delayReply =
+  "Lamento la demora y la atención que recibiste. No tengo una hora de entrega confirmada. Para que el equipo revise el despacho, indica solo la referencia de tu compra en este chat. No compartas datos de pago. También puedes registrar tu caso en https://tiendavirtualsuper.com/libro-reclamaciones";
+
+export function clarification(raw: string, ev: Evidence, p: Policy) {
+  const q = normalizeRequest(raw);
+  if (
+    !p.enabled ||
+    !q ||
+    protectedInquiry(raw) ||
+    ev.medium ||
+    ev.resolution ||
+    ev.bundle?.expires ||
+    /\b(?:asesor\w*|agente|representante|operador\w*|supervisor\w*|reclam\w*|queja\w*|tecnic\w*|cancel\w*|denunci\w*|molest\w*|demora|llega|llego|compre|deposit\w*|pagu\w*|transfer\w*|clave|banco|yape|estafa|garantia|legal|direccion personal|ubicacion en vivo|deuda|factur\w*)\b/.test(
+      q,
+    ) ||
+    p.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " "))
+  )
+    return;
+  if (/^(?:ok|listo|muchas gracias|gracias|perfecto|entendido|ok gracias)$/.test(q))
+    return "¡Gracias por escribirnos! Si tienes otra consulta, aquí estoy.";
+  if (photoIntent(raw) === "request")
+    return "¿De qué producto te gustaría ver la foto? Con el nombre o código puedo buscar la imagen correcta del catálogo.";
+  if (ev.catalogRequested && p.catalog !== "advisor" && !ev.products.length && !ev.bundle)
+    return catalogInstructions + "\n¿Qué producto te gustaría consultar?";
+  if (ev.products.length > 1)
+    return "Encontré varias opciones. ¿Qué modelo o código te interesa? También puedes enviarme una foto para distinguirlo.";
+  if (
+    /\b(?:hola+|saludos|buenas|buenos dias|buen dia|buenas noches|informacion|info|consulta|consultar|ayuda)\b/.test(
+      q,
+    ) &&
+    q.split(" ").length < 6
+  )
+    return "¡Hola! ¿Sobre qué producto o servicio necesitas información? Puedes enviarme el nombre, código o una foto.";
+  return "Para darte una respuesta precisa, ¿puedes indicarme qué necesitas confirmar? Si es un producto, envíame el modelo, código o una foto de la etiqueta.";
+}
