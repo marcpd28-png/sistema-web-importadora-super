@@ -168,6 +168,7 @@ test("Orienta la falla posterior a la compra sin ofrecer una venta ni aprobar ca
     assert.equal(serviceInquiry(msg + suffix), undefined);
   }
   assert.equal(serviceInquiry("El parlante no suena, quiero comprar otro"), undefined);
+  assert.equal(serviceInquiry("Compré un power band y no funciona. ¿Lo puedo cambiar?"), undefined);
 });
 test("Una captura tras solicitar la referencia del envío conserva el contexto y no va al reconocimiento de productos", async () => {
   const previous = {

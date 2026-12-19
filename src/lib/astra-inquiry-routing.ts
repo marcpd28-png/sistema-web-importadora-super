@@ -23,6 +23,9 @@ export const formalQuote =
 // "reclamo" to respond to a payment, dispute or a request for an adviser.
 export function serviceInquiry(raw: string) {
   const q = normalizeRequest(raw);
+  // Keep the specialised returns flow, which asks which product the
+  // ambiguous name refers to and preserves the original channel.
+  if (/\bpower band\b/.test(q)) return;
   // A reported failure after a purchase is a support inquiry even when
   // it contains a model and a quantity. Never turn it into a new offer.
   if (
