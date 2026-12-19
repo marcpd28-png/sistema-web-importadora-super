@@ -232,3 +232,35 @@ test("Enviar el catálogo no implica cotizar un reparto", async () => {
   assert.match(res?.text ?? "", /Enviar pedido/);
   assert.doesNotMatch(res?.text ?? "", /delivery|cobertura/);
 });
+test("Tabletas grandes conserva las medidas en mensajes separados, sin confundir memoria con pulgadas", async () => {
+  const screens = [
+    'Pantalla interactiva 22"',
+    'Pantalla interactivo Android 28"',
+    "Pantalla interactiva de 32GB 12 pulgadas",
+  ].map((name, i) => ({ ...rows[i], name }));
+  const deps = {
+    ...io,
+    identities: async () => screens,
+    currentOptions: async (rs: Entry[]) =>
+      rs.map((r) => ({ ...cards.find((c) => c.id === r.id), name: r.name })),
+  } as unknown as typeof io;
+  const history = [
+    {
+      ...inbound("¿Qué medidas buscas?"),
+      direction: "OUTBOUND" as const,
+      senderType: "BOT" as const,
+      astraReply: true,
+      id: "10",
+    },
+    { ...inbound("Quisiera información de tableta gigantes"), id: "8" },
+  ];
+  const latest = [inbound("Me das el precio de los 3"), { ...inbound("Hay de 22, 28 y 32 no?"), id: "4" }];
+  const r = await resolveSales("MESSENGER", "1", [...latest, ...history], defaults, deps);
+  assert.match(r?.text ?? "", /TT20[\s\S]*TT21[\s\S]*32 pulgadas no tengo disponibilidad/);
+  assert.equal(r?.evidence.products.filter((c) => c.photo).length, 2);
+  assert.equal(await resolveSales("MESSENGER", "1", latest, defaults, deps), undefined);
+  assert.equal(
+    await resolveSales("WEB", "1", [inbound("Tablets gigantes 22 y 28 con presupuesto 70")], defaults, deps),
+    undefined,
+  );
+});

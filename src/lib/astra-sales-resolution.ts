@@ -40,6 +40,7 @@ export type SalesPlan = {
   comas?: boolean;
   visual?: boolean;
   formal?: boolean;
+  screenSizes?: number[];
   note?: "cooling" | "edition" | "charge" | "cameraExample";
 };
 const sources = { identities, currentOptions, observePhoto };
@@ -50,6 +51,43 @@ const sellable = (r: Row) =>
   !/https?:|www\.|[@\r\n<>]/i.test(r.name + r.code);
 const priceOrder = (a: Row, b: Row) =>
   Number(a.unitPrice) - Number(b.unitPrice) || a.code.localeCompare(b.code);
+const largeScreen =
+  /^(?:(?:quisiera|quiero|necesito|busco|me interesa|tienes?|tienen|hay|deseo|me das|me da|informacion|sobre|precio|precios|de|las|una) )*(?:tabletas? gigantes?|tablets? gigantes?|pantallas? interactiv[oa]s?)(?: |$)/;
+function requestedScreens(q: string, turns: Turn[], offset: number, history: number) {
+  let query = q;
+  if (!largeScreen.test(query)) {
+    if (!turns[offset]?.astraReply || !/\b(?:[1-9]\d|precios?|cuanto)\b/.test(q)) return;
+    for (const t of turns.slice(offset, history + 1)) {
+      if (
+        t.status === "deleted" ||
+        t.status === "failed" ||
+        t.media ||
+        turns[0].createdAt.getTime() - t.createdAt.getTime() > windowMs
+      )
+        break;
+      if (t.astraReply) continue;
+      if (!validCustomer(t)) break;
+      query = normalizeRequest(t.content) + " " + query;
+      if (largeScreen.test(query)) break;
+    }
+  }
+  const subject = largeScreen.exec(query);
+  if (!subject) return;
+  const details = query.slice(subject[0].length).trim();
+  if (!details) return [];
+  if (
+    !/^(?:(?:hay|tienen|de|y|o|pulgadas?|pulg|[1-9]\d) )*[1-9]\d(?: pulg(?:adas?)?)?(?: no)?(?: (?:me das|dame|quiero|quisiera|cuanto cuestan|cuanto cuesta|precios?)(?: (?:el |los )?precios?)?(?: de (?:los |las )?(?:[1-5]|dos|tres|cuatro|cinco))?)?$/.test(
+      details,
+    )
+  )
+    return;
+  const sizes = [...new Set((details.match(/\b[1-9]\d\b/g) ?? []).map(Number))];
+  return sizes.length > 0 && sizes.length <= 5 ? sizes : undefined;
+}
+function inches(name: string) {
+  const size = /\b([1-9]\d)\s*(?:"|″|”|pulgadas?\b|inch\b)/i.exec(name);
+  return size ? Number(size[1]) : 0;
+}
 const hasCamera = (t: string) =>
   /\bcamaras? (?:digital(?:es)? )?(?:para |de )?(?:nin[oa]s?|infantil(?:es)?|kids)\b/.test(t);
 const wantsPhotos = (t: string) =>
@@ -259,6 +297,10 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   )
     return;
   const out: string[] = [];
+  if (p.screenSizes)
+    out.push(
+      "Si te refieres a las pantallas interactivas tipo tablet gigante, estas son las opciones disponibles.",
+    );
   if (p.note === "charge")
     out.push("¿Te refieres al JBL Charge? Esta es la opción que tengo en el catálogo.");
   if (p.note === "edition")
@@ -340,12 +382,19 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     out.push("¿Te interesa uno de estos parlantes o viste otro modelo?");
   else if (
     !p.note &&
+    !p.screenSizes &&
     !p.formal &&
     p.groups.length === 1 &&
     !["desktop_robot", "unknown"].includes(p.groups[0].kind) &&
     cards.length
   )
     out.push("¿Cuántas unidades necesitas?");
+  if (p.screenSizes) {
+    for (const n of p.screenSizes)
+      if (!cards.some((c) => inches(c.name) === n))
+        out.push("De " + n + " pulgadas no tengo disponibilidad confirmada.");
+    out.push("¿Qué tamaño te interesa más?");
+  }
   if (p.formal) out.push(formalQuote);
   const body = out.join("\n");
   return body.length <= 1000 ? body : undefined;
@@ -627,7 +676,29 @@ export async function resolveSales(
   } else {
     const catalog = catalogKind(raw);
     const contextCode = turns[0]?.productContextCode;
-    if (
+    const sizes = requestedScreens(q, turns, batch.length, policy.history);
+    if (sizes && !contextCode) {
+      rows = (await io.identities())
+        .filter(
+          (r) =>
+            sellable(r) &&
+            /\bpantalla interactiv[oa]\b/.test(words(r.name)) &&
+            inches(r.name) >= 20 &&
+            (!sizes.length || sizes.includes(inches(r.name))) &&
+            !/\b(?:repuesto|protector|funda|cable|soporte para)\b/.test(words(r.name)),
+        )
+        .sort((a, b) => inches(a.name) - inches(b.name) || priceOrder(a, b));
+      const first = sizes.flatMap((n) => rows.filter((r) => inches(r.name) === n).slice(0, 1));
+      const options = [...new Set([...first, ...rows])]
+        .slice(0, Math.max(policy.products, first.length))
+        .sort((a, b) => inches(a.name) - inches(b.name) || priceOrder(a, b));
+      if (options.length)
+        plan = {
+          type: "products",
+          screenSizes: sizes,
+          groups: [{ kind: "code", codes: options.map((c) => c.code) }],
+        };
+    } else if (
       channel === "WEB" &&
       contextCode &&
       /^(?:(?:me interesa|quiero ver|quiero|cuanto cuesta|precio|foto|fotos|imagen|stock|esta disponible)(?: de| del)?)?(?: ?(?:este|ese|el) (?:producto|modelo))?$/.test(
