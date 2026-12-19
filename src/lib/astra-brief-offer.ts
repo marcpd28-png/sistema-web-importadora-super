@@ -18,7 +18,9 @@ const fan = /^ventilador(?:es)?\b/;
 const mount = /^(?:(?:para|de|del|en|con|tipo) )?(?:(?:la|el) )?(pared|muro|techo|pedestal|pie|piso|torre|mesa|escritorio|mano|carro|auto|industrial(?:es)?|portatil(?:es)?|recargables?|control(?: remoto)?|luz)(?: (?:con )?(luz|control(?: remoto)?))?$/;
 const detail = /^(?:bluetooth|inalambric[oa]s?|con (?:microfonos?|luces|cable)|recargables?|portatil(?:es)?|de (?:vincha|diadema|seguridad|vigilancia|aire|mano|agua|mesa|pared)|para (?:ninos|ninas|carro|karaoke)|karaoke|gamer|led|wifi|solar(?:es)?|inteligentes?)$/;
 type Inquiry = { query: string; types?: string[]; cheap: boolean; clarify?: boolean; party?: boolean; max?: number };
+type Fact = "speed" | "power" | "runtime";
 export type ShortOffer = {
+  fact?: Fact;
   query?: string; missing?: string[]; alternative?: boolean; clarify?: boolean; quantity?: number; max?: number;
   mounts?: { code: string; type: string }[];
 };
@@ -165,7 +167,39 @@ function label(card: Card) {
 
 // A bare number is a quantity only after Astra asked for it on a single
 // verified offer. Never infer this from a buyer's pasted text or an old chat.
-export function offerReply(q: string, turns: Turn[], history: number) {
+function factQuestion(q: string): Fact | undefined {
+  const question = q.replace(/^y /, "").replace(/ por favor$/, "");
+  if (/^cuantas velocidades(?: tiene| trae)?$/.test(question)) return "speed";
+  if (/^(?:que potencia|cuantos (?:watts|vatios))(?: tiene| trae)?$/.test(question)) return "power";
+  if (/^(?:cuanto (?:le )?dura (?:la|su) bateria|que autonomia tiene)$/.test(question)) return "runtime";
+}
+
+// The verified offer carries a field selector only. Re-read the published record
+// on refresh and reject duplicate, missing, inconsistent or free-form values.
+function shortFact(card: Card, fact: Fact) {
+  if (!card.published || !card.technicalSpecs || !card.specifications) return;
+  const field = fact === "speed" ? "Velocidad" : fact === "power" ? "Potencia declarada" : "Autonomía máxima";
+  const values = card.specifications.filter(s => s.name.toLowerCase() === field.toLowerCase());
+  if (values.length !== 1) return;
+  const value = values[0].value;
+  if (singleField(card.technicalSpecs, field.toLowerCase()) !== value.toLowerCase()) return;
+  if (fact === "speed" && /^[1-9]\d? velocidades$/.test(value)) return "Tiene " + value;
+  if (fact === "power" && /^[1-9]\d{0,3}(?:,\d)? W$/.test(value)) return "Su potencia declarada es de " + value;
+  if (fact === "runtime" && /^Hasta [1-9]\d?(?:,\d)? h(?: según uso| sin ANC| por carga)?$/.test(value))
+    return "La batería dura " + value.toLowerCase();
+}
+
+export function offerReply(q: string, turns: Turn[], history: number): { code: string; quantity?: number; fact?: Fact } | undefined {
+  const fact = factQuestion(q);
+  const explicit = /\b([a-z]{1,5}\d{2,6}(?:-[a-z0-9]{1,15})?)[?.! ]*$/i.exec(turns[0].content);
+  if (explicit) {
+    const code = explicit[1].toUpperCase();
+    const ending = " " + words(code);
+    if (q.endsWith(ending)) {
+      const requested = factQuestion(q.slice(0, -ending.length).replace(/ (?:de|del|el|la|de la)$/, ""));
+      if (requested) return { code, fact: requested };
+    }
+  }
   const previous = turns.slice(1, history + 1);
   for (const t of previous) {
     if (!t.astraReply || t.direction !== "OUTBOUND" || t.status === "failed" || t.status === "deleted" ||
@@ -179,6 +213,7 @@ export function offerReply(q: string, turns: Turn[], history: number) {
       if (/^(?:el |la )?segund[oa]$/.test(q)) return { code: codes[1] };
     }
     if (codes.length !== 1 || !(text.endsWith(quantityQuestion) || text.endsWith(alternativeQuestion))) return;
+    if (fact && text.endsWith(quantityQuestion)) return { code: codes[0], fact };
     if (/^(?:si|dale|me sirve|si me sirve|lo quiero)$/.test(q)) return { code: codes[0] };
     const n = /^(?:si )?(?:quiero |dame |necesito |llevo |serian )?([1-9]\d{0,2}|un[oa]?|dos|tres|cuatro|cinco|seis|diez)(?: unidad(?:es)?)?(?: por favor)?$/.exec(q)?.[1];
     if (!n) return;
@@ -188,6 +223,12 @@ export function offerReply(q: string, turns: Turn[], history: number) {
 }
 
 export function briefText(offer: ShortOffer, cards: Card[]) {
+  if (offer.fact) {
+    if (cards.length !== 1 || cards[0].code !== offer.query || cards[0].unitPriceValue <= 1 || cards[0].stockUnits < 1) return;
+    const line = shortFact(cards[0], offer.fact);
+    if (!line) return;
+    return line + ".\n" + label(cards[0]) + " a " + cards[0].unitPrice + ".\n" + quantityQuestion;
+  }
   if (offer.clarify) return "¿Qué producto buscas para instalar ahí?";
   const max = offer.max;
   if (max && cards.some(c => c.unitPriceValue > max)) return;

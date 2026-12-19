@@ -8,7 +8,7 @@ import { guidanceSources } from "./astra-guidance";
 import { prepareDraft } from "./astra-decision";
 import { reviewFacts } from "./super-bot";
 import { resolveSales } from "./astra-sales-resolution";
-import { briefInquiry, briefOptions, briefText } from "./astra-brief-offer";
+import { briefInquiry, briefOptions, briefText, offerReply } from "./astra-brief-offer";
 import { questionFocus, detailById } from "./astra-question";
 import { mapAssistantProduct } from "./shop-assistant";
 import type { Turn } from "./whatsapp-draft";
@@ -195,6 +195,26 @@ test("Responde con el campo exacto de la ficha y descarta valores contradictorio
   }
   const other = { ...card, technicalSpecs: card.technicalSpecs + "\nVelocidad: 5 velocidades" };
   assert.equal((await questionFocus(other, "¿Cuántas velocidades tiene?", [], offline))?.detail, undefined);
+});
+
+test("Una pregunta técnica breve exige una sola ficha publicada y un campo comprobable al enviar", () => {
+  const fan = { ...row("FA62", "Ventilador de techo"), technicalSpecs: "- **Velocidad:** 3 velocidades" };
+  const card = { ...mapAssistantProduct(fan, "S/"), published: "Ventilador de techo",
+    specifications: [{name:"Velocidad", value:"3 velocidades"}] };
+  const previous = briefText({query:"ventilador"}, [card])!;
+  const fromHistory = (q: string, text = previous) => offerReply(q, [
+    { content: q, createdAt:new Date() }, { content:text, createdAt:new Date(), astraReply:true, direction:"OUTBOUND" },
+  ] as Turn[], 3);
+  const choice = fromHistory("cuantas velocidades tiene")!;
+  assert.deepEqual(choice, {code:"FA62", fact:"speed"});
+  assert.deepEqual(fromHistory("cuantas velocidades tiene el fa62"), choice);
+  assert.equal(fromHistory("cuantas velocidades tiene y consume poco"), undefined);
+  assert.equal(fromHistory("cuantas velocidades tiene", "FA62"), undefined);
+  const request = {query:choice.code, fact:choice.fact};
+  assert.match(briefText(request, [card])!, /Tiene 3 velocidades.*\n.*FA62.*\n¿Cuántas unidades/);
+  for (const change of [{published:null}, {stockUnits:0}, {unitPriceValue:1}, {technicalSpecs:"Velocidad: 5 velocidades"},
+    {specifications:[...card.specifications,...card.specifications]}]) assert.equal(briefText(request,[{...card,...change}]),undefined);
+  assert.equal(briefText(request,[card,card]),undefined);
 });
 
 function shortSale(channel: AstraChannel, q: string, bot = "", previous = "", age = 1000) {

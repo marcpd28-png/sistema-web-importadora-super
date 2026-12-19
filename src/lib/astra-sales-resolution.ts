@@ -789,13 +789,15 @@ export async function resolveSales(
     const exact = serial && inventory.find(r => r.code.toLowerCase() === serial);
     const unavailable = !constraint && !exact && inventory.length ? unavailableByName(q, inventory) : undefined;
     if (reply) {
-      const item = inventory.find(r => r.code === reply.code);
+      const matching = inventory.filter(r => r.code.toUpperCase() === reply.code.toUpperCase());
+      if (matching.length !== 1) return;
+      const item = matching[0];
       if (!item || !safeTitle(item) || isAdultAssistantProduct(item)) return;
       if (sellable(item)) {
         rows = [item];
-        plan = { type: "products", brief: { query: item.code, quantity: reply.quantity },
+        plan = { type: "products", brief: { query: item.code, quantity: reply.quantity, fact: reply.fact },
           groups: [{ kind: "code", codes: [item.code] }] };
-      } else if (!item.isVisible || item.stockUnits <= 0) {
+      } else if (!reply.fact && (!item.isVisible || item.stockUnits <= 0)) {
         plan = { type: "products", groups: [unavailableGroup(item)] };
       }
     } else if (exact && sellable(exact)) {
