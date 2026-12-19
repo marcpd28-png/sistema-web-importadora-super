@@ -12,6 +12,7 @@ import { albumFiles, observePhoto, photoCandidates, type Observation } from "./a
 import { currentOptions, identities } from "./astra-catalog-retrieval";
 import { words, type AstraChannel, type Evidence, type Policy } from "./astra-policy";
 import { validCustomer } from "./astra-conversation";
+import { alternativesText, findAlternatives, type Alternatives } from "./astra-alternatives";
 import { catalogPhotoCode } from "./telegram-product-image";
 import { getPublicProductName } from "./product-name";
 import { formatCurrency } from "./utils";
@@ -31,7 +32,8 @@ type Row = Awaited<ReturnType<typeof identities>>[number];
 type Kind = "camera" | "carSpeaker" | "speakers" | "panel" | "code" | Observation["category"];
 type Group = { kind: Kind; codes: string[] };
 export type SalesPlan = {
-  type: "catalog" | "categories" | "greeting" | "ask" | "products" | "delay" | "dispatchFollowUp";
+  type: "catalog" | "categories" | "greeting" | "ask" | "products" | "delay" | "dispatchFollowUp" | "alternatives";
+  alternatives?: Alternatives;
   groups: Group[];
   photos?: boolean;
   availabilityReply?: boolean;
@@ -296,6 +298,8 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     )
   )
     return;
+  if (p.type === "alternatives")
+    return p.alternatives ? alternativesText(p.alternatives, cards, policy) : undefined;
   const out: string[] = [];
   if (p.screenSizes)
     out.push(
@@ -517,6 +521,9 @@ export async function resolveSales(
   }
   const q = normalizeRequest(raw);
   const prior = fromContext(turns, batch, policy.history);
+  const alternatives = channel !== "WHATSAPP" && !formal
+    ? await findAlternatives(turns, batch, policy, io.identities)
+    : undefined;
   let plan: SalesPlan | undefined,
     rows: Row[] = [];
   let files = albumFiles(batch);
@@ -677,7 +684,14 @@ export async function resolveSales(
     const catalog = catalogKind(raw);
     const contextCode = turns[0]?.productContextCode;
     const sizes = requestedScreens(q, turns, batch.length, policy.history);
-    if (sizes && !contextCode) {
+    if (alternatives) {
+      rows = alternatives.items;
+      plan = {
+        type: "alternatives",
+        alternatives: alternatives.detail,
+        groups: [{ kind: "code", codes: rows.map(r => r.code) }],
+      };
+    } else if (sizes && !contextCode) {
       rows = (await io.identities())
         .filter(
           (r) =>
@@ -790,6 +804,7 @@ export async function resolveSales(
     writer: "Datos verificados de la tienda",
     history: policy.history,
     reason: "Consulta verificada · " + plan.type,
+    ...(plan.type === "alternatives" && alternatives ? { shopping: alternatives.shopping } : {}),
     resolution: plan,
     ...(plan.visual ? { medium: "image" as const } : {}),
     ...(plan.photos ? { photoIntent: "request" as const } : {}),

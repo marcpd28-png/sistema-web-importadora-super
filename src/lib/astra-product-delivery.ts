@@ -95,6 +95,8 @@ export async function deliveryPhotos(
     if (!card || !ev.products.some((p) => p.id === card.id && p.code === code)) continue;
     if (!quoted.some((p) => p.id === card.id)) continue;
     const url = primaryPhoto(card);
+    if (ev.resolution?.type === "alternatives" && ev.photoIntent !== "request" &&
+        ev.products.some(p => p.code === code && p.omitted && !p.photo)) continue;
     if (url) photos.push({ code, url });
     if (photos.length === 5) break;
   }

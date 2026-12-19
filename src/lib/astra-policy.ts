@@ -51,6 +51,7 @@ export type StudioData = {
 };
 export type ShoppingMemory = {
   query: string;
+  shown?: string[];
   use?: string;
   room?: string;
   color?: string;

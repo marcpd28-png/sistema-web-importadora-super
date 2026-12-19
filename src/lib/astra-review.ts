@@ -123,6 +123,10 @@ export async function reviewThread(target: DraftTarget, history = 0,
   const seen = new Set(raw.map(m => m.id));
   const turns: Turn[] = [...raw, ...previous.filter(t => !seen.has(t.id))].map(m => {
     const meta = m.metadata as Record<string, unknown> | null;
+    const webCodes = channel === "WEB" && m.senderType === "BOT" && m.direction === "OUTBOUND" &&
+      m.id.startsWith("shop:") && Array.isArray(meta?.webProducts)
+      ? meta.webProducts.slice(0, 12).flatMap(item => typeof item?.code === "string" ? [item.code] : [])
+      : undefined;
     const label = media[m.messageType];
     const caption = m.content.trim();
     const imageCaption = ["IMAGE", "VIDEO"].includes(m.messageType) &&
@@ -133,6 +137,7 @@ export async function reviewThread(target: DraftTarget, history = 0,
       media: (channel === "WHATSAPP" || (channel==="WEB" && m.messageType==="IMAGE" && /^shop:photo-[a-f0-9]{64}:0$/.test(m.id))) && m.direction === "INBOUND" && m.status !== "deleted" &&
         (m.messageType === "IMAGE" || m.messageType === "AUDIO") && caption !== "Sticker"
         ? { kind: m.messageType === "IMAGE" ? "image" as const : "audio" as const, id: m.id } : undefined,
+      webCodes,
       productContextCode: typeof meta?.productContextCode === "string" ? meta.productContextCode : undefined,
       contextCategorySlug: typeof meta?.contextCategorySlug === "string" ? meta.contextCategorySlug : undefined,
     };

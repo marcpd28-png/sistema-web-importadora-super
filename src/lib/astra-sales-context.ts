@@ -22,11 +22,13 @@ export function inquiryDigest(turns: Turn[], history: number, evidence?: Evidenc
   if (!turns.length) return "";
   // Include the context that selected a model, not just the last incoming text.
   if (evidence?.resolution) {
-    const context = turns.slice(0, evidence.resolution.visual ? Math.min(13, history * 2 + 1) : history + 1);
+    const alternatives = evidence.resolution.type === "alternatives";
+    const context = turns.slice(0, evidence.resolution.visual || alternatives ? Math.min(13, history * 2 + 1) : history + 1);
     return batchDigest(
       context.map((t) => ({
         ...t,
-        content: JSON.stringify([t.direction, t.senderType, t.status, !!t.astraReply, !!t.outgoingPhoto, t.content]),
+        content: JSON.stringify([t.direction, t.senderType, t.status, !!t.astraReply, !!t.outgoingPhoto, t.content,
+          ...(alternatives ? [t.createdAt, t.shopping, t.webCodes] : [])]),
       })),
     );
   }

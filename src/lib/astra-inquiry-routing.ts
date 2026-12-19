@@ -98,6 +98,8 @@ export function clarification(raw: string, ev: Evidence, p: Policy) {
     return;
   if (/^(?:ok|listo|muchas gracias|gracias|perfecto|entendido|ok gracias)$/.test(q))
     return "¡Gracias por escribirnos! Si tienes otra consulta, aquí estoy.";
+  if (/\bno (?:tengo|se|conozco|recuerdo) (?:el |los |su |sus )?(?:codigos?|modelos?)\b/.test(q))
+    return "Puedes describirme el producto o contarme para qué lo necesitas. Con eso puedo buscar opciones.";
   if (photoIntent(raw) === "request")
     return "¿De qué producto te gustaría ver la foto? Con el nombre o código puedo buscar la imagen correcta del catálogo.";
   if (ev.catalogRequested && p.catalog !== "advisor" && !ev.products.length && !ev.bundle)

@@ -37,7 +37,10 @@ function photo(m: Turn) {
 // compact view is only used for sales context, in chronological order.
 export function recentTurns(previous: Turn[], limit: number) {
   if (!limit) return [];
-  const turns = previous.filter(m => m.messageType === "TEXT" && !photo(m) &&
+  // Messenger sends the offer as the first photo caption. Keep that offer,
+  // while ignoring the separate image-only messages in both channels.
+  const turns = previous.filter(m => m.messageType === "TEXT" &&
+    (!photo(m) || (m.astraReply && /\bs\s*\/\s*\d/i.test(m.content))) &&
     (validCustomer(m) || (m.direction === "OUTBOUND" && ["AGENT", "BOT"].includes(m.senderType) &&
       !["deleted", "failed"].includes(m.status ?? "") && !!m.content.trim())));
   const selected = new Set(turns.filter(validCustomer).slice(0, limit));

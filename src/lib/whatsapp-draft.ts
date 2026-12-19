@@ -21,6 +21,7 @@ export type Turn = Pick<ChatMessage, "id" | "direction" | "senderType" | "messag
   media?: TurnMedia;
   outgoingPhoto?: boolean;
   astraReply?: boolean;
+  webCodes?: string[];
   mediaUrl?: string | null;
   shopping?: Evidence["shopping"];
   productContextCode?: string;
