@@ -28,6 +28,16 @@ async function main() {
     assert.equal((await q.listAdvisorQueue('c','inbox','',null)).data.length,4);
     await assert.rejects(q.requireSocialQueueAccess({role:'ASESOR',userId:'k'},'messenger','1'),/no está asignada/);
     await q.requireSocialQueueAccess({role:'ADMIN',userId:'admin'},'messenger','1');
+    const revision = () => q.requireSocialQueueAccess({role:'ASESOR',userId:'c'},'messenger','1');
+    const beforeSync = await revision();
+    assert.ok(beforeSync);
+    await q.syncQueueConversations([make(1)]);
+    assert.equal(await revision(), beforeSync, 'identical synchronization preserves the prepared page');
+    await q.transferQueueConversations(['1'], 'c', 'k');
+    await assert.rejects(revision, /no está asignada/);
+    await q.transferQueueConversations(['1'], 'k', 'c');
+    const afterTransfer = await revision();
+    assert.notEqual(afterTransfer, beforeSync, 'returning to the previous advisor requires reloading');
     await prisma.$executeRawUnsafe(`INSERT INTO "User" VALUES ('n','new@example.test','New','ASESOR','2026-12-04')`);
     await q.syncQueueConversations([make(11),make(12),make(13)]);
     const added=await prisma.$queryRaw<{advisorId:string}[]>`SELECT "advisorId" FROM "SocialAdvisorQueue" WHERE "conversationId"::int>10 ORDER BY "conversationId"::int`;
@@ -38,6 +48,7 @@ async function main() {
       createdAt: '2026-12-05T00:01:00Z', deletedAt: null, sendError: null,
     };
     await q.syncQueueConversations([{ ...make(1), messages: [incoming] }]);
+    assert.notEqual(await revision(), afterTransfer, 'a new message invalidates the prepared page');
     const team = (advisorId: string | null = null, keyword = '', cursor: string | null = null) =>
       q.listAdvisorQueue({ admin: true, advisorId }, 'unanswered', keyword, cursor);
     const mine = (advisorId: string) => q.listAdvisorQueue(advisorId, 'unanswered', '', null);
