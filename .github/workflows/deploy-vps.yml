@@ -2,7 +2,7 @@ name: Verify and deploy to VPS
 
 on:
   push:
-    branches: [main, codex/n2207-storefront]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -67,6 +67,7 @@ jobs:
 
   deploy:
     name: Deploy verified release
+    if: github.ref == 'refs/heads/main'
     needs: verify
     runs-on: ubuntu-latest
     environment: production

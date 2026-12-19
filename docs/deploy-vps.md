@@ -1,9 +1,35 @@
 # Despliegue automático al VPS
 
-El workflow `.github/workflows/deploy-vps.yml` se ejecuta cuando un cambio llega
-a `main` o a la rama de despliegue activa `codex/n2207-storefront`: valida
-pruebas y build, publica un release aislado y solo después reinicia el proceso
-`importadora` de PM2.
+La rama permanente es `main`. Al recibir cambios en esa rama, el flujo
+`.github/workflows/deploy-vps.yml` ejecuta las pruebas, compila la tienda,
+publica una versión aislada y después reinicia `importadora` en PM2.
+En una ejecución manual, el paso de publicación también exige `main`.
+
+## Cómo trabajar con una sola versión
+
+1. Abre la carpeta que corresponde a `[main]` en `git worktree list`.
+   Comprueba la rama y los cambios pendientes con `git status -sb`.
+2. Antes de empezar, ejecuta `git fetch origin` y revisa
+   `git log --oneline --left-right main...origin/main`. Si solo hay cambios
+   remotos y la carpeta está limpia, actualiza con `git merge --ff-only origin/main`.
+3. Guarda cada mejora en un commit de `main`. Si hay varios trabajos en paralelo,
+   parte de la misma `main` y vuelve a integrar cada trabajo en ella antes de
+   iniciar otro que dependa de él.
+4. Para revisar una rama pendiente, reemplaza `RAMA` por su nombre en
+   `git log --oneline main..RAMA` y `git diff --stat main...RAMA`.
+   Si toda la rama corresponde a la mejora, usa `git merge --no-ff RAMA` desde
+   una `main` limpia. Si incluye versiones antiguas, identifica los commits que
+   siguen vigentes y aplica solo esos con `git cherry-pick SHA`.
+5. Revisa `git branch --no-merged main` y `git branch -r --no-merged main`.
+   Una rama puede seguir figurando si se integró por partes. Revisa también
+   `git status -sb` en las otras carpetas. Los archivos sin commit quedan allí.
+6. Prueba los módulos afectados y ejecuta `npm run build`. Publicar `main` en
+   GitHub inicia el despliegue automático.
+
+Durante la transición, la antigua rama `codex/n2207-storefront` conserva su
+propia copia del flujo. Evita subir cambios a esa rama. Para limitar también
+las versiones antiguas del flujo, restringe el entorno `production` de GitHub
+a la rama `main` al realizar la migración remota.
 
 ## Secretos de GitHub
 
