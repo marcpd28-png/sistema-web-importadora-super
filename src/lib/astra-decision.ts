@@ -120,8 +120,8 @@ function backup(facts: ShopAssistantReply, p: Policy) {
     const text = facts.text.split("Ubicación:")[0].trim();
     if (text && text.length <= 280 && !/https?:|www\./i.test(text)) return text;
   }
-  return formal ? "¿Podría indicarme el nombre o el código del producto que busca?"
-    : "¿Me indicas el nombre o el código del producto que buscas?";
+  return formal ? "Con gusto le ayudo. ¿Podría indicarme qué producto busca?"
+    : "¡Con gusto te ayudo! ¿Qué producto estás buscando?";
 }
 
 // A packaging colour or an advertised price cannot identify a catalog variant.

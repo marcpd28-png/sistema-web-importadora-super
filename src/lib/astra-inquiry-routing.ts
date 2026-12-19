@@ -113,5 +113,6 @@ export function clarification(raw: string, ev: Evidence, p: Policy) {
     q.split(" ").length < 6
   )
     return "¡Hola! ¿Sobre qué producto o servicio necesitas información? Puedes enviarme el nombre, código o una foto.";
-  return "Para darte una respuesta precisa, ¿puedes indicarme qué necesitas confirmar? Si es un producto, envíame el modelo, código o una foto de la etiqueta.";
+  return p.tone === "formal" ? "Con gusto le ayudo. ¿Podría contarme un poco más sobre su consulta?" :
+    "¡Con gusto te ayudo! ¿Me cuentas un poquito más sobre lo que necesitas?";
 }

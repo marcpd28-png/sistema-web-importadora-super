@@ -42,7 +42,8 @@ export function receiptReply(order: WebOrder, topic: Topic) {
     "Envío estimado de " + money(order.shippingCents) + ".";
   const summary = "Subtotal de " + money(order.subtotalCents) + ". " + delivery +
     " Total estimado de " + money(order.totalCents) + ".";
-  const lines = ["Recibí tu solicitud " + order.number + "."];
+  const lines = [topic === "received" ? "¡Gracias por enviarme tu pedido! Recibí tu solicitud " + order.number + "." :
+    "Con gusto. Este es el detalle de tu pedido " + order.number + "."];
   if (topic === "items" || topic === "received") {
     for (const item of order.items) {
       const unit = item.mode === "box"
@@ -59,7 +60,7 @@ export function receiptReply(order: WebOrder, topic: Topic) {
       lines.push(line);
     }
   }
-  lines.push(summary, "Un asesor debe confirmar la disponibilidad y el monto final.");
+  lines.push(summary, "Queda pendiente que un asesor confirme el stock y el monto final.");
   return lines.join("\n");
 }
 

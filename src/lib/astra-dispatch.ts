@@ -9,6 +9,7 @@ import {
   catalogKind,
   catalogAnswer,
   modelQuestion,
+  astraGreeting,
   reelQuestion,
   normalizeRequest,
   protectedInquiry,
@@ -49,7 +50,8 @@ function requestedCode(raw: string) {
 // answers that question with a single independently verifiable product code.
 function answeredModelQuestion([last, question, image]: Turn[], ev: Evidence) {
   if (!question?.astraReply || question.direction !== "OUTBOUND" ||
-      question.status === "deleted" || question.status === "failed" || ![modelQuestion, reelQuestion].includes(question.content.trim()) ||
+      question.status === "deleted" || question.status === "failed" ||
+      ![modelQuestion, reelQuestion, "No pude identificar el modelo con seguridad. ¿Qué código o marca aparece en la etiqueta?"].includes(question.content.trim()) ||
       image?.media?.kind !== "image" || !validCustomer(image) || protectedInquiry(plainCustomer(image)) ||
       ev.medium || ev.products.length !== 1 || !ev.recognized) return false;
   const code = requestedCode(last.content);
@@ -161,7 +163,7 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
     .replace(/ (?:por favor|porfa|gracias)$/, "");
   if (!ev.bundle && !ev.products.length) {
     if (/^(?:hola|hol[a]+|buenos dias|buenas(?: tardes| noches)?|buen dia)$/.test(query))
-      return p.greeting || "¡Hola! Soy Astra. ¿Qué producto o información buscas?";
+      return p.greeting || astraGreeting;
     const topic =
       /^(?:que horario tienen|horarios?|horario de atencion|a que hora abren|a que hora cierran|cual es (?:el|su) horario)$/.test(
         query,

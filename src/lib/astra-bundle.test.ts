@@ -73,6 +73,31 @@ async function draft(channel: (typeof channels)[number], messages: string[], his
   return { text: result.text, evidence };
 }
 const questions = ["¿Cuánto cuestan 3 unidades del N299?", "¿Hay stock?", "¿Hacen envíos a Cusco?"];
+test("Las consultas incompletas conservan la cotización y piden una sola aclaración sin numerar productos", async () => {
+  const reply = await draft("MESSENGER", ["Quiero 3 N299 y 2 XY998 y 1 XX555", "¿Hacen envíos?"]);
+  assert.match(reply.text, /165\.00/);
+  assert.match(reply.text, /XY998/);
+  assert.match(reply.text, /XX555/);
+  assert.equal(reply.text.match(/¿Me ayudas a confirmar/g)?.length, 1);
+  assert.doesNotMatch(reply.text, /disponibilidad confirmada|No pude confirmar|del producto \d|Total de productos/i);
+});
+test("Al abrir un borrador anterior no reaparecen avisos numerados ni se pierde la información útil", () => {
+  const notices = [
+    "No tengo disponibilidad confirmada del producto 1.",
+    "No pude confirmar el modelo y la disponibilidad del producto 3. ¿Me indicas el código exacto o una foto?",
+    "Hacemos envíos a provincias.",
+  ];
+  const old: Evidence = { products: [], history: 6, reason: "Aclaración pendiente", writer: "Tienda",
+    bundle: { lines: [], notices, complete: false, topics: ["shipping"], bulk: false } };
+  for (const tone of ["formal", "natural", "direct"] as const) {
+    const answer = renderBundle([], old, { ...policy, tone });
+    assert.equal(answer.status, 200);
+    assert.match(answer.text, /Hacemos envíos/);
+    assert.match(answer.text, tone === "formal" ? /Podría compartirme/ : /Me compartes/);
+    assert.equal(answer.text.match(/¿/g)?.length, 1);
+    assert.doesNotMatch(answer.text, /producto \d|disponibilidad confirmada|No pude confirmar|código exacto/);
+  }
+});
 for (const channel of channels) {
   test(channel + " answers all parts in one message and consecutive messages", async () => {
     const one = await draft(channel, [questions.join(" ")]);

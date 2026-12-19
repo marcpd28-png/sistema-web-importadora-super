@@ -4,6 +4,7 @@ import {
   inquiryTurns,
   isGreeting,
   modelQuestion,
+  astraGreeting,
   reelQuestion,
   normalizeRequest,
   plainCustomer,
@@ -307,12 +308,12 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
         cards[0].code +
         ") o buscas otro producto?"
       );
-    return "¡Hola! Soy Astra. ¿Qué producto o información buscas?";
+    return astraGreeting;
   }
   if (p.type === "catalog" || p.type === "categories")
     return policy.catalog === "advisor" ? undefined : catalogAnswer(p.type);
   if (p.type === "ask")
-    return "¡Hola! Con gusto te doy los precios. ¿Qué productos te interesan? Puedes enviarme los nombres, códigos o fotos.";
+    return "¡Con gusto te ayudo con los precios! ¿Qué productos te interesan? Puedes enviarme sus nombres o fotos.";
   if ((p.visual && !policy.images) || (p.photos && !policy.matchPhoto) || !p.groups.length) return;
   if (
     cards.length !== ev.products.length ||
@@ -370,7 +371,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
             isAdultAssistantProduct(other) || !primaryPhoto(other)) return;
         out.push("Como alternativa tengo en stock " + line(other, "code", !!p.bulk));
       } else if (original.soldOut) {
-        out.push("No encontré una alternativa similar disponible.");
+        out.push("¿Qué característica te interesa más? Con ese dato puedo buscar otra opción.");
       }
       continue;
     }
@@ -379,7 +380,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
       continue;
     }
     if (g.kind === "starlink_mini" && !items.length) {
-      out.push(prefix + "No tengo disponibilidad confirmada del kit Starlink Mini.");
+      out.push(prefix + "Necesito verificar el stock del kit Starlink Mini. ¿Te gustaría ver otros kits disponibles?");
       continue;
     }
     if (g.kind === "unknown") {
@@ -440,7 +441,8 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     !["desktop_robot", "unknown"].includes(p.groups[0].kind) &&
     cards.length
   )
-    out.push(p.groups[0].unavailable ? "¿Te interesa este modelo?" : "¿Cuántas unidades necesitas?");
+    out.push(p.groups[0].unavailable ? "¿Te gustaría conocer más sobre esta opción?" :
+      policy.tone === "formal" ? "¿Cuántas unidades le gustaría llevar?" : "¿Cuántas unidades te gustaría llevar?");
   if (p.screenSizes) {
     for (const n of p.screenSizes)
       if (!cards.some((c) => inches(c.name) === n))

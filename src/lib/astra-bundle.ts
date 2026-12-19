@@ -103,6 +103,21 @@ const review: { status: 422; error: string; text?: never; evidence?: never } = {
   error: "Esta consulta requiere una respuesta personal.",
 };
 
+// Never show an internal line number as a product name. Older drafts can still
+// contain a separate rejection for every unresolved line.
+const retiredNotice = (s: string) =>
+  /^(?:no tengo disponibilidad confirmada|no pude confirmar el modelo y la disponibilidad) del /i.test(s.trim());
+
+function askForModel(codes: string[], quoted: boolean, policy: Policy) {
+  const formal = policy.tone === "formal";
+  const reference = [...new Set(codes.filter(s => /^[a-z0-9()_-]{2,32}$/i.test(s)))].join(", ");
+  const subject = quoted ? " de los demás modelos" : " del producto";
+  const intro = quoted || policy.tone === "direct" ? "" : formal ? "Con gusto le ayudo. " : "¡Con gusto te ayudo! ";
+  if (reference) return intro + (formal ? "¿Podría confirmar" : "¿Me ayudas a confirmar") +
+    (reference.includes(",") ? " estas referencias" : " esta referencia") + " (" + reference + ")?";
+  return intro + (formal ? "¿Podría compartirme" : "¿Me compartes") + " el nombre o una foto" + subject + "?";
+}
+
 export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) {
   const bundle = evidence.bundle;
   if (!bundle || cards.length !== bundle.lines.length) return review;
@@ -186,7 +201,11 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
   }
   if (complete && cards.length > 1 && !bundle.lines.some((l) => l.option))
     lines.push("Total de productos " + formatCurrency(total / 100, currency) + ".");
-  lines.push(...bundle.notices);
+  const notices = bundle.notices.filter(n => !retiredNotice(n));
+  lines.push(...notices);
+  if (notices.length !== bundle.notices.length && !notices.some(n => n.includes("?"))) {
+    lines.push(askForModel([], !!cards.length, policy));
+  }
   const text = lines.join("\n");
   // Never silently truncate the tail of a multi-part answer.
   if (!text || text.length > 1000 || products.length !== bundle.lines.length) return review;
@@ -232,6 +251,7 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
   const needsReview = new Set<string>();
   const labels: string[] = [];
   const unresolved = new Set<number>();
+  const missingModels: string[] = [];
   const choices = new Set<number>();
   let guidedGift = false;
   for (const [index, line] of lines.entries()) {
@@ -283,7 +303,6 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
     ) {
       bundle.complete = false;
       unresolved.add(index);
-      const label = line.code ? "del " + line.code : lines.length > 1 ? "del producto " + (index + 1) : "del producto";
       const candidates =
         !line.code && facts.meta?.intent !== "product-unavailable" && !facts.searchClarification?.length
           ? facts.products?.filter((c) => c.id && c.stockUnits > 0 && c.unitPriceValue > 0 && /^[()a-z0-9_-]+$/i.test(c.code))
@@ -318,7 +337,7 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
             ". ¿Puedes compartir el código de la tienda o una foto de la etiqueta con la marca y el modelo?",
         );
       else if (facts.meta?.intent === "product-unavailable")
-        needsReview.add("No tengo disponibilidad confirmada " + label + ".");
+        missingModels.push(line.code ?? "");
       else if (!line.code && /\b(?:robot|robots) (?:con )?(?:ia|inteligencia artificial)\b/.test(words(line.query)))
         needsReview.add(
           "¿Buscas un robot de compañía u otro tipo de robot? Así puedo revisar qué funciones de inteligencia artificial incluye cada modelo.",
@@ -340,10 +359,7 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
         );
       else if (lines.length === 1 && plan.bulk)
         needsReview.add("Necesito confirmar el modelo para verificar el precio por mayor. ¿Tienes el código o una foto?");
-      else
-        needsReview.add(
-          "No pude confirmar el modelo y la disponibilidad " + label + ". ¿Me indicas el código exacto o una foto?",
-        );
+      else missingModels.push(line.code ?? "");
       continue;
     }
     if (cards.some((c) => c.id === card.id || c.code === card.code)) return review;
@@ -387,8 +403,10 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
       answers.add("Necesito confirmar el costo del envío según el destino.");
     labels.push(topics[topic]);
   }
-  if (quantityUnclear) needsReview.add("¿Qué cantidad exacta deseas cotizar?");
-  if (choices.size && !bundle.expires && !requested.includes("purchase")) answers.add("¿Qué modelo te interesa?");
+  if (quantityUnclear) needsReview.add(policy.tone === "formal" ? "¿Qué cantidad exacta le gustaría cotizar?" : "¿Qué cantidad exacta te gustaría cotizar?");
+  if (missingModels.length && !needsReview.size)
+    needsReview.add(askForModel(missingModels, !!cards.length, policy));
+  if (choices.size && !needsReview.size && !bundle.expires && !requested.includes("purchase")) answers.add("¿Qué modelo te interesa?");
   if (plan.other) needsReview.add("Necesito revisar la consulta adicional con una asesora.");
   if (needsReview.size) labels.push("Aclaración pendiente");
   bundle.notices = [...answers, ...needsReview];
