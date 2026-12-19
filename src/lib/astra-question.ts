@@ -60,6 +60,19 @@ export function detailById(card: ShopAssistantProductCard, id?: string) {
 
 export async function pickDetail(question: string, recent: SuperBotLiveRecentMessage[], card: ShopAssistantProductCard, http: typeof fetch) {
   const details = verifiedDetails(card);
+  const query = words(question);
+  // Use only unambiguous fields. The same value can arrive both as a structured
+  // attribute and as its Markdown rendering. Keep a pointer to the original.
+  const targets = [
+    [/\bcuantas velocidades\b/, /^velocidad \d+ velocidades?$/],
+    [/\b(?:cuantos (?:watts|vatios)|que potencia|cual es (?:la|su) potencia)\b/, /^potencia (?:declarada |maxima )?\d/],
+    [/\b(?:cuanto (?:le )?dura (?:la|su) bateria|autonomia)\b/, /^autonomia (?:maxima )?(?:hasta |aprox |de )?\d/],
+  ] as const;
+  const matches = targets.filter(([pattern]) => pattern.test(query));
+  if (matches.length === 1 && !/\b(?:y|o|tambien|estuche|caja|cargando|cargar|carga|motor|salida|entrada|microfono|luces|luz|rms|maxima|minima|nominal|si|con|sin)\b/.test(query)) {
+    const candidates = details.filter(t => matches[0][1].test(words(t)));
+    if (candidates.length && new Set(candidates.map(words)).size === 1) return key(candidates[0]);
+  }
   const field = words(question).match(/\b(material|voltaje|potencia|capacidad|garantia|medidas|colores|autonomia)\b/)?.[1];
   const exact = field && details.filter(t => words(t).startsWith(field + " "));
   if (exact && exact.length === 1) return key(exact[0]);

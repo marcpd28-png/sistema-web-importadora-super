@@ -9,6 +9,7 @@ import { prepareDraft } from "./astra-decision";
 import { reviewFacts } from "./super-bot";
 import { resolveSales } from "./astra-sales-resolution";
 import { briefInquiry, briefOptions, briefText } from "./astra-brief-offer";
+import { questionFocus, detailById } from "./astra-question";
 import { mapAssistantProduct } from "./shop-assistant";
 import type { Turn } from "./whatsapp-draft";
 
@@ -164,6 +165,36 @@ test("El montaje verificado permite encontrar un ventilador aunque no esté en e
     assert.equal(briefText(result.offer, [mapAssistantProduct(edited, "S/")]), undefined);
     assert.ok(!briefOptions(request, [...shortRows, edited], 2)?.items.some(r => r.code === item.code));
   }
+});
+
+test("El control remoto y el montaje se verifican juntos incluso si cambia la ficha", () => {
+  const data = "- **Montaje:** Techo\n- **Control:** Control remoto";
+  const fan = { ...row("FA62", "Mini ventilador con luz"), technicalSpecs: data };
+  const request = briefInquiry("ventilador de techo con control")!;
+  const choice = briefOptions(request, [...shortRows, fan], 2)!;
+  assert.deepEqual(choice.items.map(x => x.code), ["FA62"]);
+  const card = mapAssistantProduct(fan, "S/");
+  assert.match(briefText(choice.offer, [card])!, /Montaje en techo · Control remoto/);
+  for (const spec of ["Control: sin control remoto", "Control: control remoto opcional",
+    "Control: control remoto\nControl: manual", "Accesorios: control remoto"]) {
+    const edited = { ...fan, technicalSpecs: "Montaje: Techo\n" + spec };
+    assert.equal(briefText(choice.offer, [mapAssistantProduct(edited, "S/")]), undefined);
+    assert.ok(!briefOptions(request, [...shortRows, edited], 2)?.items.some(x => x.code === fan.code));
+  }
+});
+
+test("Responde con el campo exacto de la ficha y descarta valores contradictorios", async () => {
+  const card = mapAssistantProduct({ ...row("FA62", "Ventilador"), technicalSpecs:
+    "- **Velocidad:** 3 velocidades\n- **Potencia declarada:** 50 W\n- **Autonomía máxima:** Hasta 6 h" }, "S/");
+  const offline = async () => new Response(null, { status: 503 });
+  for (const [question, expected] of [["¿Cuántas velocidades tiene?", "3 velocidades"], ["¿Qué potencia tiene?", "50 W"],
+    ["¿Cuánto dura la batería?", "Hasta 6 h"]]) {
+    const focus = await questionFocus(card, question, [], offline);
+    assert.ok(detailById(card, focus?.detail)?.includes(expected));
+    assert.equal(detailById({ ...card, technicalSpecs: null }, focus?.detail), undefined);
+  }
+  const other = { ...card, technicalSpecs: card.technicalSpecs + "\nVelocidad: 5 velocidades" };
+  assert.equal((await questionFocus(other, "¿Cuántas velocidades tiene?", [], offline))?.detail, undefined);
 });
 
 function shortSale(channel: AstraChannel, q: string, bot = "", previous = "", age = 1000) {

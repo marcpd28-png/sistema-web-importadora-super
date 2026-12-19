@@ -76,11 +76,14 @@ function interest(q: string, previous?: string): Inquiry | undefined {
 
 // Accept only an explicit list of installation modes in the structured field.
 // A warning, accessory description or an unsupported mode cannot be a match.
-function mounts(specs?: string | null) {
+function singleField(specs: string | null | undefined, field: string) {
   const lines = (specs ?? "").split(/\r?\n/).map(s => s.replace(/\*\*/g, "").replace(/^\s*[-•]?\s*/, ""))
-    .filter(s => /^montaje\s*:/i.test(s));
-  if (lines.length !== 1) return [];
-  const values = lines[0].split(":").slice(1).join(":").toLowerCase().trim().split(/\s*,\s*|\s+(?:y|o)\s+/);
+    .filter(s => s.includes(":") && s.split(":")[0].trim().toLowerCase() === field);
+  return lines.length === 1 ? lines[0].split(":").slice(1).join(":").toLowerCase().trim() : "";
+}
+
+function mounts(specs?: string | null) {
+  const values = singleField(specs, "montaje").split(/\s*,\s*|\s+(?:y|o)\s+/);
   return values.every(s => /^(?:pared|pedestal|techo|mesa|piso)$/.test(s)) ? values : [];
 }
 
@@ -89,6 +92,8 @@ function hasType(name: string, type: string, specs?: string | null) {
   if (/\b(?:sin|no|soporte|repuesto|accesorio|tipo ventilador|calefactor)\b/.test(title)) return false;
   return type.split(" con ").every(term => {
     if (mounts(specs).includes(term)) return true;
+    if ((term === "control" || term === "control remoto") && singleField(specs, "control") === "control remoto") return true;
+    if (term === "luz" && /^(?:luz )?led(?: regulable)?$/.test(singleField(specs, "iluminación"))) return true;
     if (term === "pared") return /\b(?:pared|muro|mural|wall)\b/.test(title);
     if (term === "pedestal") return /\b(?:pedestal|de pie)\b/.test(title);
     if (term === "mesa") return /\b(?:mesa|escritorio|desktop)\b/.test(title);
@@ -202,7 +207,13 @@ export function briefText(offer: ShortOffer, cards: Card[]) {
   for (const card of cards) {
     const required = offer.mounts?.filter(m => m.code === card.code);
     if (required?.some(m => !hasType(card.name, m.type, card.technicalSpecs))) return;
-    const mounting = required?.length ? "Montaje en " + mounts(card.technicalSpecs).join(", ") + ".\n" : "";
+    const modes = mounts(card.technicalSpecs);
+    const facts: string[] = [];
+    if (required?.length && modes.length) facts.push("Montaje en " + modes.join(", "));
+    if (required?.some(m => /\bcontrol\b/.test(m.type)) && singleField(card.technicalSpecs, "control") === "control remoto")
+      facts.push("Control remoto");
+    if (required?.some(m => /\bluz\b/.test(m.type)) && !hasType(card.name, "luz")) facts.push("Luz LED");
+    const mounting = facts.length ? facts.join(" · ") + ".\n" : "";
     const text = mounting + label(card) + " a " + card.unitPrice + ".";
     lines.push(offer.alternative ? "Como alternativa tengo un " + text[0].toLowerCase() + text.slice(1) : text);
   }
