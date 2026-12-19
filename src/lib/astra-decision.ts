@@ -16,6 +16,7 @@ import { liveSuperBotModel } from "./super-bot-model";
 
 export type Context = {
   channel: AstraChannel;
+  regenerate?: boolean;
   message: string;
   pending?: string[];
   publications?: string[];
@@ -200,7 +201,7 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
   const locked = fixed || ["stock-limit","multi-product-quote","payment","shipping","location","hours","human-assistance"].includes(facts.meta?.intent ?? "");
   const draft = locked ? verifiedReply : await deps.compose({
     message: context.message, recentMessages: context.recentMessages, verifiedReply,
-    textOnlyDraft: true, draftChannel: context.channel, style: { tone: config.tone, emoji: config.emoji },
+    textOnlyDraft: true, draftChannel: context.channel, style: { tone: config.tone, emoji: config.emoji, regenerate: context.regenerate },
   });
   const fallback = !locked && draft === verifiedReply;
   if (fallback && !allowBackup) {

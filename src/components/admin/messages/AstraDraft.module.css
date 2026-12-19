@@ -36,6 +36,22 @@
   border-radius: 7px;
 }
 button.close { margin-inline-start: auto; color: var(--text-muted); min-width: 30px; }
+button.regenerate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 8px;
+  color: var(--primary);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+button.regenerate:hover { background: color-mix(in srgb, var(--primary) 10%, transparent); }
 button.use {
   color: var(--primary);
   font-size: 12px;
@@ -50,6 +66,7 @@ button.use {
   .body { gap: 4px; }
   .body p { flex-basis: 100%; max-height: 80px; }
   button.use { margin-inline-start: auto; min-height: 34px; }
+  button.regenerate { min-height: 36px; }
 }
 
 .why { max-height: min(20dvh, 168px); overflow: auto; }

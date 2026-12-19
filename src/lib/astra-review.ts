@@ -84,7 +84,7 @@ async function restoreConversation(target: DraftTarget, turns: Turn[], history: 
   const saved = await prisma.$queryRaw<SavedSearch[]>`
     SELECT "messageId", "evidence"->>'turnDigest' AS digest, "evidence"->'shopping' AS shopping
     FROM "AstraDraft" WHERE "channel" = ${target.channel} AND "conversationId" = ${target.conversationId}
-    AND "messageId" = ANY(${ids}::text[]) AND "state" = 'ready'`;
+    AND "messageId" = ANY(${ids}::text[]) AND "state" IN ('ready','manual-ready')`;
   return restoreSearch(turns, saved);
 }
 
@@ -148,17 +148,18 @@ export async function reviewThread(target: DraftTarget, history = 0,
 export function latestCustomer(turns: Turn[] | null, messageId: string) {
   const m = turns?.[0];
   if (!m || m.id !== messageId || m.senderType !== "CUSTOMER" || m.direction !== "INBOUND" ||
-      m.status === "deleted" || !m.content.trim() || !(Date.now() - m.createdAt.getTime() < draftLifetime)) return null;
+      m.status === "deleted" || m.status === "failed" || !m.content.trim() || !(Date.now() - m.createdAt.getTime() < draftLifetime)) return null;
   return m;
 }
 
 // Background discovery and inbox requests race safely on this unique key.
 // Only the worker can generate text. Neither side can deliver it to a customer.
-export async function queueDrafts(rows: Array<DraftTarget & { receivedAt: Date }>) {
+export async function queueDrafts(rows: Array<DraftTarget & { receivedAt: Date }>, manual = false) {
   if (!rows.length) return;
   // Prisma writes DateTime as UTC into timestamp(3) without a time zone.
   const dueAt = new Date();
-  await prisma.astraDraft.createMany({ data: rows.map(row => ({ ...row, dueAt })), skipDuplicates: true });
+  const state = manual ? "manual-pending" : "pending";
+  await prisma.astraDraft.createMany({ data: rows.map(row => ({ ...row, dueAt, state })), skipDuplicates: true });
 }
 
 // Use the authoritative outbound history, separate from the short window
@@ -202,18 +203,22 @@ export async function runDraft(job: AstraDraft) {
   const target: DraftTarget = {
     channel: job.channel as DraftTarget["channel"], conversationId: job.conversationId, messageId: job.messageId,
   };
-  const where = { ...target, state: "running", attempts: job.attempts };
+  // The dispatcher and its recovery loop only consume unprefixed states.
+  // A manual draft stays private across retries, policy changes and worker restarts.
+  const manual = job.state === "manual-running";
+  const where = { ...target, state: manual ? "manual-running" : "running", attempts: job.attempts, dueAt: job.dueAt };
   let policyRevision = job.policyRevision;
   let evidence: Evidence | undefined;
   const finish = (state: string, text: string | null = null, delay = 0) =>
-    prisma.astraDraft.updateMany({ where, data: { state, text, policyRevision, evidence: state === "ready" ? evidence : undefined, dueAt: new Date(Date.now() + delay) } });
+    prisma.astraDraft.updateMany({ where, data: { state: manual ? "manual-" + state : state, text, policyRevision,
+      evidence: state === "ready" ? evidence : undefined, dueAt: new Date(Date.now() + delay) } });
   try {
     const policy = await currentPolicy(target.channel);
     policyRevision = policy.revision;
     if (!policy.config.enabled) return await finish("paused");
     let digest: string | undefined;
     const photos = messengerPhotoHistory();
-    const result = await whatsappDraft(target, { ...draftServices, readThread: async (_, history) => {
+    const result = await whatsappDraft({ ...target, regenerate: manual }, { ...draftServices, readThread: async (_, history) => {
       const turns = await reviewThread(target, history, history !== undefined ? photos.observe : undefined);
       if (turns?.[0] && history) digest = turnDigest(turns[0]);
       return turns;
@@ -235,10 +240,11 @@ export async function runDraft(job: AstraDraft) {
 
 export async function claimDraft() {
   const jobs = await prisma.$queryRaw<AstraDraft[]>`
-    UPDATE "AstraDraft" SET state='running', attempts=attempts+1, "dueAt"=(now() AT TIME ZONE 'UTC')+interval '150 seconds'
+    UPDATE "AstraDraft" SET state=CASE WHEN state IN ('manual-pending','manual-running') THEN 'manual-running' ELSE 'running' END,
+      attempts=attempts+1, "dueAt"=(now() AT TIME ZONE 'UTC')+interval '150 seconds'
     WHERE ("channel","conversationId","messageId") = (
       SELECT "channel","conversationId","messageId" FROM "AstraDraft"
-      WHERE "state" IN ('pending','running') AND "dueAt"<=(now() AT TIME ZONE 'UTC')
+      WHERE "state" IN ('pending','running','manual-pending','manual-running') AND "dueAt"<=(now() AT TIME ZONE 'UTC')
         AND "receivedAt">(now() AT TIME ZONE 'UTC')-interval '24 hours'
       ORDER BY "dueAt" LIMIT 1 FOR UPDATE SKIP LOCKED
     ) RETURNING *`;

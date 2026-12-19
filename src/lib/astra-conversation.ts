@@ -35,7 +35,7 @@ function photo(m: Turn) {
 
 // Keep the immediate turns intact for attachment proximity checks. This
 // compact view is only used for sales context, in chronological order.
-export function recentTurns(previous: Turn[], limit: number) {
+export function recentTurns(previous: Turn[], limit: number, preferRecent = false) {
   if (!limit) return [];
   // Messenger sends the offer as the first photo caption. Keep that offer,
   // while ignoring the separate image-only messages in both channels.
@@ -43,7 +43,9 @@ export function recentTurns(previous: Turn[], limit: number) {
     (!photo(m) || (m.astraReply && /\bs\s*\/\s*\d/i.test(m.content))) &&
     (validCustomer(m) || (m.direction === "OUTBOUND" && ["AGENT", "BOT"].includes(m.senderType) &&
       !["deleted", "failed"].includes(m.status ?? "") && !!m.content.trim())));
-  const selected = new Set(turns.filter(validCustomer).slice(0, limit));
+  // On manual regeneration keep the adviser's latest questions alongside the
+  // customer's answers, even if older customer messages fill the window.
+  const selected = new Set((preferRecent ? turns : turns.filter(validCustomer)).slice(0, limit));
   // Preserve a short numbered comparison for "el segundo", without letting
   // a long series of captions crowd out customer preferences.
   const leading = turns.slice(0, limit);

@@ -27,7 +27,7 @@ export type Turn = Pick<ChatMessage, "id" | "direction" | "senderType" | "messag
   productContextCode?: string;
   contextCategorySlug?: string;
 };
-type Target = { channel?: "WHATSAPP" | "WEB" | "MESSENGER"; conversationId: string; messageId: string; advisorId?: string };
+type Target = { channel?: "WHATSAPP" | "WEB" | "MESSENGER"; conversationId: string; messageId: string; advisorId?: string; regenerate?: boolean };
 
 async function readThread({ conversationId, advisorId }: Target, history = 0): Promise<Turn[] | null> {
   const chat = await prisma.conversation.findFirst({
@@ -55,7 +55,7 @@ async function readThread({ conversationId, advisorId }: Target, history = 0): P
 
 function eligible(turn: Turn | undefined, messageId: string) {
   return turn && turn.id === messageId && turn.direction === "INBOUND" && turn.senderType === "CUSTOMER"
-    && turn.messageType === "TEXT" && turn.status !== "deleted" && turn.content.trim().length > 0
+    && turn.messageType === "TEXT" && turn.status !== "deleted" && turn.status !== "failed" && turn.content.trim().length > 0
     && Date.now() - turn.createdAt.getTime() < 86_400_000;
 }
 
@@ -80,9 +80,9 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
   const message = cleanText(latest.content);
   const pending = unanswered(previous, policy.history, latest);
   const publications = [...new Set([...pending,latest].flatMap(t=>publicationIds(t.content)))];
-  const recentMessages = recentTurns(previous, policy.history);
+  const recentMessages = recentTurns(previous, policy.history, target.regenerate);
   const context = {
-    message, recentMessages, pending: pending.map(t => cleanText(t.content)), channel: target.channel ?? "WHATSAPP",
+    message, recentMessages, regenerate: target.regenerate, pending: pending.map(t => cleanText(t.content)), channel: target.channel ?? "WHATSAPP",
     productContextCode: latest.productContextCode, contextCategorySlug: latest.contextCategorySlug, publications,
   };
   const source = selectMedia(latest, previous, policy, context.channel);
@@ -108,6 +108,7 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
   const current = refreshed?.[0];
   if (!eligible(current, latest.id) || current?.content !== latest.content || !await deps.enabled()) return stale;
   if (!refreshed || inquiryDigest(refreshed,policy.history,evidence) !== digest) return stale;
+  if (target.regenerate && JSON.stringify(recentTurns(refreshed.slice(1), policy.history, true)) !== JSON.stringify(recentMessages)) return stale;
   const checked = current && refreshed ? selectMedia(current, refreshed.slice(1), policy, context.channel) : undefined;
   if (priorQuestion && (refreshed?.[1]?.id !== prior?.id || refreshed[1].content !== prior.content || refreshed[1].status !== prior.status)) return stale;
   if (source?.id !== checked?.id || source?.media.id !== checked?.media.id || source?.media.kind !== checked?.media.kind ||

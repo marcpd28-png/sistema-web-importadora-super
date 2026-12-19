@@ -66,6 +66,33 @@ test("all channels discard in-flight wording when an agent replies or a newer me
   }
 });
 
+test("una regeneración usa el intercambio más reciente y descarta aclaraciones modificadas durante la redacción", async () => {
+  for (const channel of ["WHATSAPP", "WEB", "MESSENGER"] as const) {
+    const turns = messengerTurns([
+      { ...row, id: "103", text: "Para mi casa" },
+      { ...row, id: "102", messageType: "outgoing", text: "¿Dónde lo usarás? demo@example.invalid" },
+      { ...row, id: "101", text: "Estoy buscando un parlante" },
+    ]);
+    let wrote = false;
+    const result = await whatsappDraft({ channel, conversationId: "1", messageId: "103", regenerate: true }, {
+      readThread: async () => turns,
+      enabled: async () => true,
+      findFacts: async () => ({ text: "¿Qué tipo de parlante buscas?" }),
+      compose: async input => {
+        assert.equal(input.style?.regenerate, true);
+        assert.equal(input.draftChannel, channel);
+        assert.deepEqual(input.recentMessages?.at(-1), { role: "assistant", text: "¿Dónde lo usarás? [correo]" });
+        wrote = true;
+        turns[1].content = "¿Qué tamaño necesitas?";
+        return { text: "Propuesta desactualizada" };
+      },
+    });
+    assert.equal(wrote, true);
+    assert.equal(result.status, 409);
+    assert.ok(!("text" in result));
+  }
+});
+
 test("greetings, thanks and attachments can be drafted even without a catalog match", async () => {
   for (const message of ["¡Hola!", "Gracias", "Ya pagué", "El cliente compartió una imagen sin contenido verificado."]) {
     const facts = await reviewFacts({ message });

@@ -205,17 +205,21 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
       }} />
   </div>;
 
+  const composing = Boolean(message || attachment || webPhoto);
   return (
     <div className="chat-input-container">
-      {astraDraft && !message && !attachment && !webPhoto && !disabled && !isUploading && !isRecording
+      {astraDraft && !disabled && !isUploading && !isRecording
         && (!replyTo || replyTo.id === astraDraft.messageId) && (
-        <AstraDraft key={[astraDraft.channel, astraDraft.conversationId, astraDraft.messageId].join(":")} {...astraDraft} onReview={setModels} onUse={(text, photo) => {
-          if (typeof photo === "string") setWebPhoto(photo);
-          else if (photo) selectAttachment(photo);
-          setMessage(text);
-          onDraftChange?.(text);
-          textareaRef.current?.focus();
-        }} />
+        <AstraDraft key={[astraDraft.channel, astraDraft.conversationId, astraDraft.messageId].join(":")} {...astraDraft}
+          composing={composing} onReview={composing ? undefined : setModels} onUse={(text, photo) => {
+            // The adviser can keep typing while a catalog check is in flight.
+            if (textareaRef.current?.value !== message) return;
+            if (typeof photo === "string") setWebPhoto(photo);
+            else if (photo) selectAttachment(photo);
+            setMessage(text);
+            onDraftChange?.(text);
+            textareaRef.current?.focus();
+          }} />
       )}
       {replyTo ? <div className="chat-reply-preview" role="status"><div className="message-quoted-reply"><strong>Respondiendo al cliente</strong><span>{replyTo.content}</span></div><button type="button" className="icon-btn" aria-label="Cancelar respuesta" onClick={onCancelReply}><X size={18} /></button></div> : null}
       {attachment || webPhoto ? (

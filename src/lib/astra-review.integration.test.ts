@@ -6,6 +6,8 @@ import { catalogPhotoUrls } from "./telegram-product-image";
 import { turnDigest } from "./astra-conversation";
 import { webIdentity } from "./web-inbox";
 import { claimDraft, localSentPhotos, queueDrafts, reviewThread, runDraft } from "./astra-review";
+import { draftResponse } from "./astra-review-request";
+import { dispatchVerified } from "./astra-dispatch";
 import { currentPolicy, revisions, savePolicy } from "./astra-policy-store";
 import { defaults } from "./astra-policy";
 import { draftServices } from "./whatsapp-draft";
@@ -15,6 +17,87 @@ import type { Evidence } from "./astra-policy";
 
 const local = process.env.WEB_CHAT_TEST === "1" &&
   new URL(process.env.DATABASE_URL || "http://invalid").searchParams.get("schema") === "ycloud_test";
+
+test("Regenerar relee el chat tomado y mantiene privada la propuesta incluso tras un reinicio", { skip: !local }, async t => {
+  const id = randomUUID();
+  const viewer = { role: "ASESOR", userId: id };
+  const target = { channel: "WEB", conversationId: id, messageId: randomUUID() } as const;
+  const regenerate = { ...target, regenerate: true };
+  const original = { ...draftServices };
+  t.after(async () => {
+    Object.assign(draftServices, original);
+    await prisma.astraDraft.deleteMany({ where: { conversationId: id } });
+    await prisma.chatContact.deleteMany({ where: { id } });
+    await prisma.user.deleteMany({ where: { id } });
+    await prisma.$disconnect();
+  });
+  await prisma.user.create({ data: { id, name: "Prueba", email: id + "@example.invalid", passwordHash: "", role: "ASESOR" } });
+  await prisma.chatContact.create({ data: { id, name: "Prueba", channel: "WEB",
+    conversations: { create: { id, channel: "WEB" } } } });
+  const inbound = { conversationId: id, direction: "INBOUND", senderType: "CUSTOMER" } as const;
+  const now = Date.now();
+  await prisma.chatMessage.createMany({ data: [
+    ...Array.from({ length: 7 }, (_, i) => ({ ...inbound, content: "Consulta anterior", createdAt: new Date(now - 20000 + i) })),
+    { ...inbound, content: "Busco un parlante", createdAt: new Date(now - 16000) },
+    { conversationId: id, content: "¿Para la casa o el auto?", senderType: "AGENT", direction: "OUTBOUND", createdAt: new Date(now - 14000) },
+    { ...inbound, id: target.messageId, content: "Para la casa", createdAt: new Date(now - 10000) },
+  ] });
+  draftServices.enabled = async () => true;
+  draftServices.findFacts = async () => ({ text: "¿Cuál prefieres?" });
+  let calls = 0;
+  draftServices.compose = async input => {
+    calls++;
+    if (!input.style?.regenerate) return { text: "Primera propuesta" };
+    assert.equal(input.message, "Para la casa");
+    assert.deepEqual(input.recentMessages?.at(-1), { role: "assistant", text: "¿Para la casa o el auto?" });
+    return { text: "¿Qué tamaño de parlante buscas para tu casa?" };
+  };
+  assert.equal((await draftResponse(regenerate, { ...viewer, role: "ADMIN" })).status, 404);
+  await prisma.conversation.update({ where: { id }, data: { assignedUserId: id, botEnabled: false } });
+  assert.equal((await draftResponse(regenerate, { ...viewer, userId: randomUUID() })).status, 404);
+  assert.equal((await draftResponse(target, viewer)).status, 202);
+  await runDraft(await claimDraft());
+  assert.equal((await (await draftResponse(target, viewer)).json()).text, "Primera propuesta");
+  assert.equal((await (await draftResponse({ ...target, retry: true }, viewer)).json()).text, "Primera propuesta");
+  assert.equal(calls, 1);
+  const requests = await Promise.all([draftResponse(regenerate, viewer), draftResponse(regenerate, viewer)]);
+  assert.deepEqual(requests.map(r => r.status), [202, 202]);
+  const first = await claimDraft();
+  assert.equal(first.state, "manual-running");
+  assert.equal(await claimDraft(), undefined);
+  assert.equal((await draftResponse(regenerate, viewer)).status, 202);
+  await prisma.astraDraft.updateMany({ where: target, data: { dueAt: new Date(0) } });
+  const recovered = await claimDraft();
+  assert.equal(recovered.state, "manual-running");
+  await runDraft(recovered);
+  const saved = await prisma.astraDraft.findFirstOrThrow({ where: target });
+  assert.equal(saved.state, "manual-ready");
+  await dispatchVerified(saved);
+  assert.equal(await prisma.astraDispatch.count({ where: target }), 0);
+  assert.equal((await (await draftResponse(target, viewer)).json()).text, "¿Qué tamaño de parlante buscas para tu casa?");
+  assert.equal(calls, 2);
+  assert.equal(await claimDraft(), undefined);
+  assert.equal((await draftResponse(regenerate, viewer)).status, 202);
+  const again = await claimDraft();
+  assert.equal(again.attempts, 1);
+  await prisma.chatMessage.create({ data: { ...inbound, content: "Mejor uno para el auto" } });
+  await runDraft(again);
+  assert.equal((await draftResponse(regenerate, viewer)).status, 409);
+  const next = await prisma.chatMessage.findFirstOrThrow({ where: { conversationId: id }, orderBy: { createdAt: "desc" } });
+  const followUp = { ...target, messageId: next.id };
+  await queueDrafts([{ ...followUp, receivedAt: next.createdAt }]);
+  const automatic = await claimDraft();
+  assert.equal(automatic.state, "running");
+  assert.equal((await draftResponse({ ...followUp, regenerate: true }, viewer)).status, 202);
+  assert.equal((await runDraft(automatic)).count, 0);
+  assert.equal((await claimDraft()).state, "manual-running");
+  await prisma.conversation.update({ where: { id }, data: { assignedUserId: null } });
+  assert.equal((await draftResponse(followUp, viewer)).status, 404);
+  assert.equal(await prisma.chatMessage.count({ where: { conversationId: id, direction: "OUTBOUND" } }), 1);
+  const chat = await prisma.conversation.findUniqueOrThrow({ where: { id } });
+  assert.equal(chat.botEnabled, false);
+  assert.equal(chat.assignedUserId, null);
+});
 
 test("comparisons refresh in the original order, excluding unavailable and substituted rows", { skip: !local }, async t => {
   const ids = [randomUUID(), randomUUID()];

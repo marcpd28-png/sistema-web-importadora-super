@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Sparkles, PencilLine, ImagePlus, X } from "lucide-react";
+import { Loader2, Sparkles, PencilLine, ImagePlus, RefreshCw, X } from "lucide-react";
 import type { DraftTarget } from "@/lib/astra-review";
 import { AstraEvidence } from "./AstraEvidence";
 import { CatalogPhotoReply } from "@/components/catalog/CatalogPhotoReply";
@@ -9,13 +9,17 @@ import styles from "./AstraDraft.module.css";
 
 type Result = { text?: string; revision?: number; evidence?: Evidence; pending?: boolean; error?: string; retryable?: boolean; stale?: boolean };
 
-export function AstraDraft({ channel, conversationId, messageId, onUse, onReview }: DraftTarget & {
+type DraftRequest = { action: "read" | "retry" | "regenerate"; previous?: string };
+
+export function AstraDraft({ channel, conversationId, messageId, composing = false, onUse, onReview }: DraftTarget & {
+  composing?: boolean;
   onUse?: (text: string, photo?: File | string) => void;
   onReview?: (list: ModelList) => void;
 }) {
-  const [version, setVersion] = useState(0);
+  const [request, setRequest] = useState<DraftRequest>({ action: "read" });
   const [value, setValue] = useState<Result>({ pending: true });
   const [hidden, setHidden] = useState(false);
+  const compact = hidden || (composing && request.action === "read");
 
   const [checking, setChecking] = useState(false);
   const [warning, setWarning] = useState("");
@@ -30,6 +34,19 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
   const showPhoto = !models && photo && photo !== failedPhoto;
   const medium = value.evidence?.medium;
   const catalog = value.evidence?.catalogLink;
+
+  function loadSuggestion(action: DraftRequest["action"]) {
+    setRequest({ action, previous: value.text });
+    setValue({ pending: true });
+    setWarning("");
+    setFailedPhoto(undefined);
+    setHidden(false);
+  }
+
+  function applySuggestion(text: string, file?: File | string) {
+    onUse?.(text, file);
+    setRequest({ action: "read" });
+  }
 
   // Chat Web can use the verified local path. Other channels upload the JPEG on Send.
   async function stageProduct(withPhoto: boolean) {
@@ -49,8 +66,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
       const latest: Result = await response.json();
       if (signal.aborted) return;
       if (response.status === 202) {
-        setValue({ pending: true });
-        setVersion(v => v + 1);
+        loadSuggestion("read");
         return;
       }
       if (!response.ok || !latest.text) {
@@ -64,7 +80,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
         setWarning("La sugerencia cambió. Revisa los datos actualizados antes de usarla.");
         return;
       }
-      onUse(latest.text, file);
+      applySuggestion(latest.text, file);
     } catch {
       if (active.current === controller) setWarning(withPhoto
         ? "No se pudo preparar la foto o verificar la ficha. Reintenta o elige solo texto."
@@ -76,7 +92,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
   }
 
   useEffect(() => {
-    if (hidden) return;
+    if (compact) return;
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     let polls = 0;
@@ -89,7 +105,8 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
       try {
         const response = await fetch("/api/admin/astra-draft", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ channel, conversationId, messageId, retry: version > 0 && polls === 0 }),
+          body: JSON.stringify({ channel, conversationId, messageId,
+            ...(polls === 0 && request.action !== "read" ? { [request.action]: true } : {}) }),
           signal: abort.signal, cache: "no-store",
         });
         const result: Result = await response.json();
@@ -101,6 +118,9 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
         }
         clearTimeout(timeout);
         setValue(response.ok || result.error ? result : { stale: true });
+        if (request.action === "regenerate" && result.text && request.previous === result.text) {
+          setWarning("Astra revisó el chat y mantuvo la misma respuesta.");
+        }
       } catch {
         if (abort.signal.aborted) return;
         clearTimeout(timeout);
@@ -111,18 +131,25 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
     return () => {
       abort.abort();
       active.current?.abort();
-      active.current = null;
       clearTimeout(timeout);
       clearTimeout(timer);
     };
-  }, [channel, conversationId, messageId, version, hidden]);
+  }, [channel, conversationId, messageId, request, compact]);
 
-  if (hidden || value.stale) return null;
+  if (value.stale) return null;
+  const regenerate = onUse && <button type="button" className={styles.regenerate} disabled={checking}
+    aria-label="Regenerar sugerencia" title="Generar otra sugerencia con los últimos mensajes del chat"
+    onClick={() => loadSuggestion("regenerate")}>
+    <RefreshCw size={14} aria-hidden /> {compact ? "Regenerar sugerencia" : "Regenerar"}
+  </button>;
+  if (compact) return regenerate || null;
   return (
     <aside className={styles.draft} aria-label="Sugerencia de Astra">
       <div className={styles.top}>
         {value.pending ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Sparkles size={15} aria-hidden />}
-        <strong>{value.pending ? "Astra está preparando una respuesta…" : value.evidence?.writer === "Respaldo de la tienda" ? "Sugerencia de respaldo" : "Sugerencia de Astra"}</strong>
+        <strong role="status">{value.pending
+          ? request.action === "regenerate" ? "Regenerando con los últimos mensajes…" : "Astra está preparando una respuesta…"
+          : value.evidence?.writer === "Respaldo de la tienda" ? "Sugerencia de respaldo" : "Sugerencia de Astra"}</strong>
         {value.text && <span>{medium === "image" ? "Foto · " : medium === "audio" ? "Audio · " : ""}Sin enviar</span>}
         <button type="button" className={styles.close} title="Descartar" aria-label="Descartar sugerencia"
           onClick={() => setHidden(true)}><X size={16} /></button>
@@ -138,15 +165,16 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
         {models && !onlySummary ? <ModelCards products={models} /> : showPhoto ? <CatalogPhotoReply text={value.text} photo={photo} compact onUnavailable={() => setFailedPhoto(photo)} />
           : <p role="status">{value.text}</p>}
         {onUse ? <div className={styles.choices}>
+          {regenerate}
           {models && !onlySummary && onReview && <button type="button" disabled={checking} className={styles.withPhoto}
             onClick={() => onReview({ target: { channel, conversationId, messageId }, revision: value.revision, products: models })}>
             <ImagePlus size={15} aria-hidden /> Revisar {models.filter(item => item.photo).length} fotos · {models.length} mensajes
           </button>}
-          {showPhoto && <button type="button" disabled={checking} className={styles.withPhoto} onClick={() => void stageProduct(true)}>
+          {showPhoto && !composing && <button type="button" disabled={checking} className={styles.withPhoto} onClick={() => void stageProduct(true)}>
             <ImagePlus size={15} aria-hidden /> Usar con foto
           </button>}
-          <button type="button" disabled={checking} className={styles.use} onClick={() => match || models || bundle ? void stageProduct(false) : onUse(value.text!)}>
-            <PencilLine size={14} aria-hidden /> {catalog ? "Usar enlace y editar" : showPhoto || models ? "Solo texto" : "Usar y editar"}
+          <button type="button" disabled={checking} className={styles.use} onClick={() => match || models || bundle ? void stageProduct(false) : applySuggestion(value.text!)}>
+            <PencilLine size={14} aria-hidden /> {composing ? "Reemplazar texto" : catalog ? "Usar enlace y editar" : showPhoto || models ? "Solo texto" : "Usar y editar"}
           </button>
         </div> : <small>Toma el chat para usarla.</small>}
       </div>}
@@ -159,10 +187,7 @@ export function AstraDraft({ channel, conversationId, messageId, onUse, onReview
         <AstraEvidence evidence={value.evidence} revision={value.revision} />
       </details>}
       {value.error && <div className={styles.body} role="status">{value.error}
-        {value.retryable && <button type="button" className={styles.use} onClick={() => {
-          setValue({ pending: true });
-          setVersion(v => v + 1);
-        }}>Reintentar</button>}
+        {value.retryable && <button type="button" className={styles.use} onClick={() => loadSuggestion("retry")}>Reintentar</button>}
       </div>}
     </aside>
   );

@@ -25,15 +25,19 @@ const input = z.object({
   conversationId: z.string().trim().min(1).max(191),
   messageId: z.string().trim().min(1).max(191),
   retry: z.boolean().optional(),
-}).strict();
+  regenerate: z.boolean().optional(),
+}).strict().refine(data => !(data.regenerate && data.retry));
 
 const limiter = createSuperBotRateLimiter({ perClientLimit: 120, globalLimit: 900 });
+const regenerationLimiter = createSuperBotRateLimiter({ perClientLimit: 12, globalLimit: 90 });
 
 function respond(body: object, status: number) {
   return Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 }
 
-async function mayRead(target: DraftTarget, session: { userId: string; role: string }) {
+type Viewer = { userId: string; role: string };
+
+async function mayRead(target: DraftTarget, session: Viewer, regenerate = false) {
   const { channel, conversationId } = target;
   if (channel === "MESSENGER") {
     if (!/^\d{1,30}$/.test(conversationId)) return false;
@@ -43,7 +47,8 @@ async function mayRead(target: DraftTarget, session: { userId: string; role: str
   }
   const owner = session.role === "ADMIN";
   return !!await prisma.conversation.findFirst({
-    where: { id: conversationId, channel, ...(owner ? {} : { assignedUserId: session.userId }) },
+    where: { id: conversationId, channel, ...(regenerate && channel === "WEB"
+      ? { assignedUserId: session.userId, botEnabled: false } : owner ? {} : { assignedUserId: session.userId }) },
     select: { id: true },
   });
 }
@@ -60,24 +65,41 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
   const parsed = input.safeParse(legacyWhatsAppId ?
     { channel: "WHATSAPP", conversationId: legacyWhatsAppId, messageId: body?.messageId } : body);
   if (!parsed.success) return respond({ error: "Solicitud inválida." }, 400);
-  const { retry, ...target } = parsed.data;
+  return draftResponse(parsed.data, session);
+}
+
+export async function draftResponse({ retry, regenerate, ...target }: z.infer<typeof input>, session: Viewer) {
   const unavailable = () => respond({ error: "Conversación no disponible." }, 404);
   const pending = () => respond({ pending: true }, 202);
   try {
-    if (!await mayRead(target, session)) return unavailable();
+    if (!await mayRead(target, session, regenerate)) return unavailable();
     const policy = await currentPolicy(target.channel);
     if (!policy.config.enabled || !await draftServices.enabled()) return respond({ error: "Las sugerencias están en pausa." }, 503);
     const cached = await prisma.astraDraft.findUnique({ where: { channel_conversationId_messageId: target } });
-    if (cached?.state === "pending" || cached?.state === "running") return pending();
+    const phase = cached?.state.replace(/^manual-/, "");
+    const manual = cached?.state.startsWith("manual-");
+    const inProgress = phase === "pending" || phase === "running";
+    if (inProgress && (!regenerate || manual)) return pending();
+    if (regenerate && !regenerationLimiter.check(session.userId).allowed) {
+      return respond({ error: "Espera un momento antes de regenerar otra sugerencia." }, 429);
+    }
 
     const thread = await reviewThread(target,policy.config.history);
     const latest = latestCustomer(thread, target.messageId);
-    if (!latest || cached?.state === "stale") return respond({ stale: true }, 409);
-    if (!await mayRead(target, session)) return unavailable();
-    if (!cached) {
-      await queueDrafts([{ ...target, receivedAt: latest.createdAt }]);
+    if (!latest || phase === "stale") return respond({ stale: true }, 409);
+    if (!await mayRead(target, session, regenerate)) return unavailable();
+    if (!cached) await queueDrafts([{ ...target, receivedAt: latest.createdAt }], regenerate);
+    // The adviser may already be typing when background discovery starts.
+    // Supersede an automatic job, or only the specific manual result we read.
+    if (regenerate && (!cached || inProgress || phase === "ready")) {
+      await prisma.astraDraft.updateMany({
+        where: { ...target, ...(manual && cached ? { state: cached.state, dueAt: cached.dueAt }
+          : { state: { in: ["pending", "running", "ready"] } }) },
+        data: { state: "manual-pending", dueAt: new Date(), attempts: 0, text: null, evidence: Prisma.DbNull },
+      });
       return pending();
     }
+    if (!cached) return pending();
     const medium = selectMedia(latest, thread?.slice(1) ?? [], policy.config, target.channel)?.media.kind;
     const evidence = cached.evidence as Evidence | null;
     const needsAnalysis = medium && medium !== "multiple" && !evidence?.medium;
@@ -88,14 +110,16 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
       !medium && !evidence?.medium && (!!evidence?.products.length || !!galleryQuery(latest.content));
     const changed = (evidence?.bundle?.expires ?? Infinity) <= Date.now() ||
       evidence?.batchDigest !== inquiryDigest(thread??[],policy.config.history,evidence);
-    if (cached.policyRevision !== policy.revision || (cached.state === "ready" && (!evidence || changed || needsAnalysis || legacyProduct || legacyList || legacyPhotos))) {
+    const pendingState = manual || regenerate ? "manual-pending" : "pending";
+    if (cached.policyRevision !== policy.revision || (phase === "ready" &&
+      (!evidence || changed || needsAnalysis || legacyProduct || legacyList || legacyPhotos))) {
       await prisma.astraDraft.updateMany({
-        where: { ...target, policyRevision: cached.policyRevision, state: cached.state },
-        data: { state: "pending", dueAt: new Date(), attempts: 0, text: null, evidence: Prisma.DbNull },
+        where: { ...target, policyRevision: cached.policyRevision, state: cached.state, dueAt: cached.dueAt },
+        data: { state: pendingState, dueAt: new Date(), attempts: 0, text: null, evidence: Prisma.DbNull },
       });
       return pending();
     }
-    if (cached.state === "ready" && cached.text) {
+    if (phase === "ready" && cached.text) {
       // Refresh stock and prices first. Recheck confirmed local deliveries
       // before preview and again before the operator approves sending.
       const preview = async (draft: { text: string; evidence: Evidence }) => {
@@ -131,11 +155,11 @@ export async function readDraft(request: Request, legacyWhatsAppId?: string) {
       if (evidence) return await preview({ text: cached.text, evidence });
       return unavailable();
     }
-    if (cached.state === "review") return respond({ error: "Esta consulta necesita tu revisión personal." }, 422);
-    if (cached.state === "failed" && retry && cached.attempts < 4) {
+    if (phase === "review") return respond({ error: "Esta consulta necesita tu revisión personal." }, 422);
+    if (phase === "failed" && (retry || regenerate) && cached.attempts < 4) {
       await prisma.astraDraft.updateMany({
-        where: { ...target, state: "failed", attempts: cached.attempts },
-        data: { state: "pending", dueAt: new Date() },
+        where: { ...target, state: cached.state, attempts: cached.attempts, dueAt: cached.dueAt },
+        data: { state: pendingState, dueAt: new Date() },
       });
       return pending();
     }

@@ -53,7 +53,7 @@ export type SuperBotLiveReplyInput = {
   message: string;
   /** Adviser drafts go into a plain-text composer with no automatic attachments. */
   textOnlyDraft?: boolean;
-  style?: { tone: "natural" | "formal" | "direct"; emoji: boolean };
+  style?: { tone: "natural" | "formal" | "direct"; emoji: boolean; regenerate?: boolean };
   draftChannel?: "WHATSAPP" | "WEB" | "MESSENGER";
   recentMessages?: SuperBotLiveRecentMessage[];
   /** Trusted channel state. The model never decides whether to introduce itself. */
