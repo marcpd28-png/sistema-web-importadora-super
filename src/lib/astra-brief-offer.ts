@@ -256,7 +256,7 @@ function chooseOffer(q: string, raw: string, text: string, codes: string[]): Rep
   const quantity = order ? offerQuantity(order[1]) : undefined;
   if (order && !quantity) return;
   const choice = (order?.[2] ?? q).replace(/^(?:quiero|prefiero|dame|me interesa) /, "");
-  const family = /^(?:el |la )?(?:alexa )?(?:echo )?(pop|dot|emo|looi|loona|ebo se|enfriador)$/.exec(choice);
+  const family = /^(?:el |la )?(?:alexa )?(?:echo )?(pop|dot|emo|looi|loona|ebo se|enfriador|buho|dragon|galaxia|rainbow)$/.exec(choice);
   if (family) {
     const names = text.split("\n").filter(line => line.includes(") a S/")).map(line => words(line.split(") a S/")[0]));
     const matches = names.map(name => new RegExp("\\b" + family[1] + (family[1] === "emo" ? " ?[12]?" : "") + "\\b").test(name));
@@ -296,15 +296,18 @@ const destinations = ["Amazonas", "Áncash", "Apurímac", "Arequipa", "Ayacucho"
   "Cusco", "Huancavelica", "Huánuco", "Ica", "Junín", "La Libertad", "Lambayeque", "Lima", "Loreto",
   "Madre de Dios", "Moquegua", "Pasco", "Piura", "Puno", "San Martín", "Tacna", "Tumbes", "Ucayali",
   "Chiclayo", "Trujillo", "Huancayo", "Chimbote", "Iquitos", "Tarapoto", "Juliaca"];
+export function deliveryDestination(place: string) {
+  return destinations.find(city => words(city) === place.replace(/^cuzco$/, "cusco"));
+}
 function quantityReply(code: string, q: string, raw: string, prior?: number): Reply | undefined {
   if (!q || /[-−+%$\/]|\d[.,]\d/.test(raw)) return;
   if (prior) {
-    const destination = destinations.find(city => words(city) === q.replace(/^cuzco$/, "cusco"));
+    const destination = deliveryDestination(q);
     if (destination) return { code, quantity: prior, destination, fulfillment: "shipping" };
   }
   const region = /(?:^| )(?:(?:con )?(?:envio|delivery) )?(?:a|al|para el|para) ([a-z]+(?: [a-z]+){0,2})$/.exec(q);
   if (region) {
-    const destination = destinations.find(city => words(city) === region[1].replace(/^cuzco$/, "cusco"));
+    const destination = deliveryDestination(region[1]);
     const request = q.slice(0, region.index).replace(/^(?:me gustaria |quisiera |quiero |deseo )?(?:pedir|comprar|llevar) /, "");
     const quantity = request ? offerQuantity(request) : prior;
     if (destination && quantity) return { code, quantity, destination, fulfillment: "shipping" };

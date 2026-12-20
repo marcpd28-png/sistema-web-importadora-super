@@ -183,6 +183,42 @@ test("Una consulta antigua no contamina los envíos a provincia ni sirve para ad
   assert.notEqual(run(), message.content);
 });
 
+test("Máquina de hielo conserva el equipo y descarta moldes, trituradoras, repuestos y modelos agotados", async () => {
+  const items = [product("M01", "Molde para hielo"), product("M02", "Trituradora de hielo"),
+    product("M03", "Cooler para celular hielo"), product("M04", "Máquina de hacer hielo RAF", 0),
+    product("M05", "Máquina para hacer hielo repuesto filtro"), product("M06", "Máquina para hacer hielo TX-H334")];
+  for (const q of ["Información sobre la máquina de hielo costo", "Máquina para hacer hielo", "Precio de la fabricadora de hielo"]) {
+    const answer = await ask(q, [], items);
+    assert.deepEqual(answer?.evidence.products.map(p => p.code), ["M06"]);
+    assert.match(answer!.text, /TX-H334.*30\.00.*\n¿Cuántas/);
+    assert.match((await ask("una", [turn(answer!.text, true)], items))!.text, /M06.*Total/);
+  }
+  for (const q of ["máquina de hielo RAF", "máquina de hielo de 2 litros", "molde de hielo"])
+    assert.ok(!(await ask(q, [], items))?.evidence.products.some(p => p.code === "M06"));
+});
+
+test("Recupera las variantes verificadas de Echo Dot Kids y acepta un diseño sin prometer video", async () => {
+  const prev = turn("Alexa Echo Dot Kids esférico a S/ 89.00 por unidad. Diseños disponibles según catálogo, búho, dragón.\n¿Cuántas unidades necesitas?", true);
+  const items = [product("A10", "Alexa Echo Dot 5ta generación Kids búho"), product("A11", "Alexa Echo Dot Kids dragón"),
+    product("A12", "Funda Alexa Echo Dot Kids")];
+  const answer = await ask("Estos modelos tiene tiene algún videito", [prev], items);
+  assert.deepEqual(answer?.evidence.products.map(p => p.code), ["A10", "A11"]);
+  assert.match(answer!.text, /No tengo un video verificado/);
+  assert.match((await ask("el dragón", [turn(answer!.text, true)], items))!.text, /A11.*30\.00/);
+  assert.equal((await ask("estos modelos tiene", [{ ...prev, astraReply: false }], items))?.evidence.products.length ?? 0, 0);
+});
+
+test("Pide detalles de compatibilidad y promoción y no promete una fecha de entrega", async () => {
+  const quoted = turn("Ventilador (V12) a S/ 50.00 por unidad.\n¿Es el modelo que buscas?", true);
+  const deadline = await ask("Quiero saber si llega max el martes a Arequipa siii ese", [quoted]);
+  assert.match(deadline!.text, /no puedo confirmar la entrega.*\n.*V12.*30\.00/);
+  assert.doesNotMatch(deadline!.text, /martes|Arequipa|50\.00/);
+  assert.equal((await ask("Si llega el martes a Arequipa gratis", [quoted]))?.evidence.products.length ?? 0, 0);
+  assert.match((await ask("¿Sigue vigente esta promoción?"))!.text, /precio que viste/);
+  const screen = turn("El producto del video es SQ monitor portátil para laptop extensor 16. Por ahora está agotado.\n¿Qué característica te interesa más?", true);
+  assert.match((await ask("Tengo una laptop marca Dell", [screen]))!.text, /modelo exacto.*puertos/);
+});
+
 test("Distingue el contenido de una caja del resumen de un carrito web y nunca confirma un panel sin respaldo", async () => {
   const item = { code: tablet.code, name: tablet.name, quantity: 1, mode: "unit" as const,
     priceCents: 3000, unitsPerBox: null, lineCents: 3000, wholesale: false };

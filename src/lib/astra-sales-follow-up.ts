@@ -1,4 +1,5 @@
 import { hasType, singleField } from "./astra-attribute-search";
+import { deliveryDestination } from "./astra-brief-offer";
 import type { identities } from "./astra-catalog-retrieval";
 import { words } from "./astra-policy";
 import { normalizeRequest, plainCustomer, windowMs } from "./astra-sales-context";
@@ -26,9 +27,12 @@ const leads = {
   cooler: "Se venden por unidad. El enfriador incluye humidificador. No tengo una temperatura de enfriamiento confirmada.",
   photos: "Te muestro los modelos que pude verificar de tu lista.",
   fewerPhotos: "De tu lista, solo pude verificar estas opciones con stock y foto.",
+  designs: "Te muestro una selección de Echo Dot Kids con stock.",
+  designsVideo: "No tengo un video verificado. Te muestro opciones de Echo Dot Kids disponibles.",
+  deadline: "Aún no puedo confirmar la entrega para esa fecha. Hay que verificar la cobertura y el plazo.",
 };
 export type Lead = keyof typeof leads;
-type Kind = Lead | "kids" | "smart" | "camera" | "larger" | "substitute";
+type Kind = Lead | "kids" | "smart" | "camera" | "larger" | "substitute" | "iceMaker";
 type Request = { kind: Kind; keys?: string[]; source?: string };
 const tv = /\b(?:smart tv|tv smart)\b/;
 const robot = /^(?:sq )?(?:mini )?robot inteligente (?:emo ?[12]|looi|loona|ebo se)$/;
@@ -42,6 +46,9 @@ const cooler = (r: Item) => /^ventilador enfriador de aire\b/.test(name(r)) &&
   /\bhumidificador\b/.test(singleField(r.technicalSpecs, "incluye")) &&
   !/\b(?:no|sin|opcional)\b/.test(singleField(r.technicalSpecs, "incluye"));
 const original = (r: Item) => /^parlante jbl charge 6 original\b/.test(name(r));
+const dotKids = (r: Item) => /^(?:asistente )?alexa echo dot\b.*\bkids\b/.test(name(r)) &&
+  !/\b(?:base|soporte|funda|cable|adaptador|repuesto)\b/.test(name(r));
+const iceMaker = /^(?:maquina (?:(?:para |de )?hacer |de )hielo|fabricadora de hielo|ice maker)\b/;
 
 // Recheck changing attributes on the live cards, including those inferred
 // from specifications. No customer text is used as a sales claim.
@@ -49,6 +56,7 @@ export function followUpLead(key: Lead, cards: Item[]) {
   if (!cards.length) return;
   const first = cards[0];
   if ((key === "tripod" && !tripod(first)) || (key === "game" && !game(first)) ||
+      ((key === "designs" || key === "designsVideo") && !cards.every(dotKids)) ||
       (key === "original" && !original(first)) || (key === "stand" && !fan16(first)) ||
       ((key === "solar" || key === "largerFan") && !pedestal(first)) ||
       ((key === "clip" || key === "clipPower") && !clip(first)) ||
@@ -58,6 +66,9 @@ export function followUpLead(key: Lead, cards: Item[]) {
 }
 
 export function followUpRequest(q: string, turns: Turn[], count: number, history: number): Request | undefined {
+  const appliance = q.replace(/^(?:informacion (?:sobre|de)|tienen?|busco|quiero|precio (?:de|del)|cuanto cuesta) /, "")
+    .replace(/^(?:una|la) /, "").replace(/ (?:precio|costo)$/, "");
+  if (iceMaker.exec(appliance)?.[0] === appliance) return { kind: "iceMaker" };
   const subject = q.replace(/^(?:consulta |precio (?:del? |de la )?|quiero |kiero |busco |tienen? )/, "")
     .replace(/^(?:un|una|el|la) /, "");
   if (/^(?:alexa|echo) kids$/.test(subject)) return { kind: "kids" };
@@ -78,6 +89,9 @@ export function followUpRequest(q: string, turns: Turn[], count: number, history
   const last = context[index];
   if (!last?.astraReply || last.direction !== "OUTBOUND" || !recent(last)) return;
   const text = last.content.trim();
+  if (/^Alexa Echo Dot Kids esférico a S\/ [\d,.]+ por unidad\. Diseños disponibles según catálogo, /i.test(text) &&
+      /^(?:(?:estos modelos tienen?|tienen? estos modelos|que disenos tienen?)(?: tienen? (?:algun |un )?(?:video|videito))?|tienen? (?:algun |un )?(?:video|videito))$/.test(q))
+    return { kind: /\b(?:video|videito)\b/.test(q) ? "designsVideo" : "designs" };
   const prior = context[index + 1];
   if (/^(?:o )?(?:si hay )?de (?:escrito|escritorio|mesa)(?: tambien puede ser)?$/.test(q) &&
       prior?.direction === "INBOUND" && prior.senderType === "CUSTOMER" && !prior.media && recent(prior) &&
@@ -97,6 +111,10 @@ export function followUpRequest(q: string, turns: Turn[], count: number, history
   const photos = /^(?:(?:quiero|quisiera|puedo) ver (?:en )?(?:imagen(?:es)?|fotos?)|(?:mandame |enviame )?(?:fotos?|imagen(?:es)?) de) (?:los |las )?(2|3|dos|tres) modelos(?: fotos?)?$/.exec(q);
   if (photos && keys.length === (/^(?:dos|2)$/.test(photos[1]) ? 2 : 3)) return { kind: "photos", keys };
   if (keys.length !== 1) return;
+  const deadline = /^(?:quiero saber )?si llega (?:max |maximo |hasta )?(?:el )?(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|hoy|manana)(?: a ([a-z]+(?: [a-z]+){0,2}?))?(?: si+ (?:ese|esa|este|esta))?$/.exec(q);
+  if (/\n¿Es (?:este )?el modelo que buscas\?$/.test(text) && deadline &&
+      (!deadline[1] || deliveryDestination(deadline[1])))
+    return { kind: "deadline", keys };
   if (/^(?:ya |aun )?(?:esta disponible|hay stock|lo tienen)(?: en (?:la )?tienda)?$/.test(q)) return { kind: "available", keys };
   if (/^informacion (?:de |sobre )?la replica$/.test(q)) return { kind: "original", keys };
   if (/^(?:(?:una?|otro|otra) )?mas grande$/.test(q)) return { kind: "larger", keys };
@@ -113,6 +131,16 @@ export function followUpSelection(request: Request, available: Row[], catalog: R
   };
   const previous = request.keys?.length === 1 ? fromKey(request.keys[0]) : undefined;
   const kind = request.kind;
+  if (kind === "deadline") return one(previous, "deadline");
+  if (kind === "iceMaker") {
+    const items = cap(available.filter(r => iceMaker.test(name(r)) &&
+      !/\b(?:molde|triturador|trituradora|raspadillera|cuchilla|bolsa|repuesto|bandeja|accesorio|filtro)\b/.test(name(r))));
+    if (items.length) return { items };
+  }
+  if (kind === "designs" || kind === "designsVideo") {
+    const items = cap(available.filter(dotKids));
+    if (items.length) return { items, lead: kind };
+  }
   if (kind === "available" && previous) return one(previous, "available");
   if (kind === "original" && previous && original(previous)) return one(previous, "original", true);
   if (kind === "photos" && request.keys && request.keys.length <= limit) {

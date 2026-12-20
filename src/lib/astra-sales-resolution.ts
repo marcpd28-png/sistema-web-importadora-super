@@ -71,7 +71,7 @@ export type SalesPlan = {
   pair?: PairOffer;
   followUp?: Lead;
   poolSize?: boolean;
-  clarifyProduct?: "inches" | "panel" | "brand" | "delivery";
+  clarifyProduct?: "inches" | "panel" | "brand" | "delivery" | "promotion" | "screenPorts";
   clarifyPhoto?: "label" | "several" | "conflict" | "fan" | "robot" | "camera" | "woofer";
   comparedWith?: { id: string; code: string; name: string; price: number };
   contents?: Contents | "clarify" | "choose";
@@ -368,6 +368,10 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     if (!policy.interpretNames || cards.length || ev.products.length) return;
     if (p.clarifyProduct === "brand")
       return "¿Qué producto de esa marca buscas? Con el tipo de artículo o el modelo puedo cotizarlo.";
+    if (p.clarifyProduct === "promotion")
+      return "¿Me compartes el producto y el precio que viste en la promoción? Así puedo compararlo con el precio vigente.";
+    if (p.clarifyProduct === "screenPorts")
+      return "Para buscar otra pantalla compatible y cotizarla, ¿qué modelo exacto de laptop tienes y qué puertos de video usa?";
     if (p.clarifyProduct === "delivery")
       return "¿Qué producto buscas y en qué distrito o ciudad lo recibirías? Así puedo revisar el precio y el envío.";
     return p.clarifyProduct === "inches"
@@ -1191,6 +1195,13 @@ export async function resolveSales(
           photos: photoIntent(q) === "request",
         };
     } else if (catalog && policy.catalog !== "advisor") plan = { type: catalog, groups: [] };
+    else if (policy.interpretNames && !contextCode && !formal && /^sigue vigente (?:esta|la|esa) promocion$/.test(q) &&
+        !/ s \d/.test(lastAnswer))
+      plan = { type: "ask", groups: [], clarifyProduct: "promotion" };
+    else if (policy.interpretNames && !contextCode && !formal &&
+        /^el producto del video es (?:sq )?monitor portatil para laptop extensor\b.*\bpor ahora esta agotado\b/.test(lastAnswer) &&
+        /^(?:(?:esa parte )?no se cual elegir )?tengo una (?:laptop|portatil) (?:marca )?(?:dell|lenovo|hp|asus|acer)(?: quiero el extensor para (?:portatil|laptop)(?: no tienes? ahora)?(?: cual es el precio del extensor para (?:laptop|portatil))?)?$/.test(q))
+      plan = { type: "ask", groups: [], clarifyProduct: "screenPorts" };
     else if (policy.interpretNames && !contextCode && !formal && lastAnswer === normalizeRequest(modelQuestion) &&
         /^(?:es (?:de )?)?(?:la )?marca (?:amazon|opalux|jbl|xiaomi|samsung|sony|lg|philips)(?: uhm)?$/.test(q))
       plan = { type: "ask", groups: [], clarifyProduct: "brand" };
