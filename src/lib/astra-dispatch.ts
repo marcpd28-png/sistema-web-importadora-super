@@ -123,6 +123,15 @@ export function currentBatch(
   const raw = ev.resolution?.formal && ev.resolution.visual ? quotationQuery(unfiltered) : unfiltered;
   if (!raw) return;
   if (!batch.some((t) => t.media) && serviceInquiry(raw)) return raw;
+  // The pending draft can span a whole day. For a fresh service question,
+  // use the same 15-minute window as resolveSales, but only after checking
+  // the full batch digest and excluding protected or ambiguous messages.
+  if (!ev.resolution && !ev.medium && !ev.bundle && !ev.products.length && !protectedInquiry(raw) &&
+      batch.some(t => last.createdAt.getTime() - t.createdAt.getTime() > windowMs)) {
+    const recent = batch.filter(t => last.createdAt.getTime() - t.createdAt.getTime() <= windowMs);
+    const service = recent.map(plainCustomer).join(" ").trim();
+    if (service && serviceInquiry(service)) return service;
+  }
   if (ev.resolution && protectedInquiry(raw)) return;
   const query = words(raw);
   if (

@@ -71,7 +71,7 @@ export type SalesPlan = {
   pair?: PairOffer;
   followUp?: Lead;
   poolSize?: boolean;
-  clarifyProduct?: "inches" | "panel";
+  clarifyProduct?: "inches" | "panel" | "brand" | "delivery";
   clarifyPhoto?: "label" | "several" | "conflict" | "fan" | "robot" | "camera" | "woofer";
   comparedWith?: { id: string; code: string; name: string; price: number };
   contents?: Contents | "clarify" | "choose";
@@ -366,6 +366,10 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     return policy.catalog === "advisor" ? undefined : catalogAnswer(p.type);
   if (p.type === "ask" && p.clarifyProduct) {
     if (!policy.interpretNames || cards.length || ev.products.length) return;
+    if (p.clarifyProduct === "brand")
+      return "¿Qué producto de esa marca buscas? Con el tipo de artículo o el modelo puedo cotizarlo.";
+    if (p.clarifyProduct === "delivery")
+      return "¿Qué producto buscas y en qué distrito o ciudad lo recibirías? Así puedo revisar el precio y el envío.";
     return p.clarifyProduct === "inches"
       ? "¿Qué producto buscas en esa medida? Así puedo revisar el precio y la disponibilidad."
       : "¿Buscas un panel solar u otro tipo de panel portátil? Así puedo verificar la potencia y el precio.";
@@ -1187,6 +1191,13 @@ export async function resolveSales(
           photos: photoIntent(q) === "request",
         };
     } else if (catalog && policy.catalog !== "advisor") plan = { type: catalog, groups: [] };
+    else if (policy.interpretNames && !contextCode && !formal && lastAnswer === normalizeRequest(modelQuestion) &&
+        /^(?:es (?:de )?)?(?:la )?marca (?:amazon|opalux|jbl|xiaomi|samsung|sony|lg|philips)(?: uhm)?$/.test(q))
+      plan = { type: "ask", groups: [], clarifyProduct: "brand" };
+    else if (policy.interpretNames && !contextCode && !formal && last && validCustomer(last) &&
+        turns[0].createdAt.getTime() - last.createdAt.getTime() > windowMs && !protectedInquiry(plainCustomer(last)) &&
+        /^(?:(?:tendra el precio )?puedo saber (?:el )?)?precio(?: con (?:delivery|envio))?$/.test(q))
+      plan = { type: "ask", groups: [], clarifyProduct: q.includes(" con ") ? "delivery" : undefined };
     else if (policy.interpretNames && !contextCode && !formal && !sizes &&
         (!prior || isGreeting(prior) || prior.startsWith(normalizeRequest(astraGreeting))) &&
         /^(?:(?:les? )?quedan?|tienen|hay|busco|quiero) (?:de )?[1-9]\d{0,2} pulgadas$/.test(

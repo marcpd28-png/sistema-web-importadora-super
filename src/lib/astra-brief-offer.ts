@@ -347,10 +347,16 @@ export function offerReply(q: string, turns: Turn[], history: number): Reply | u
     if (!codes.length || codes.length !== (text.match(/ a S\//g) ?? []).length) return;
     if ((codes.length === 2 || codes.length === 3) && text.endsWith(choiceQuestion))
       return chooseOffer(q, turns[0].content, text, codes);
-    if (codes.length === 1 && (text.endsWith(confirmPhotoQuestion) || text.endsWith(photoOptionQuestion))) {
-      if (accepted.test(q)) return { code: codes[0] };
+    if (codes.length === 1 && (text.endsWith(confirmPhotoQuestion) || text.endsWith(photoOptionQuestion) ||
+        text.endsWith("\n¿Es el modelo que buscas?"))) {
+      if (accepted.test(q) || /^(?:si )?(?:ese|esa|este|esta) (?:deseo|quiero|me interesa)$/.test(q))
+        return { code: codes[0] };
       return q.startsWith("si ") ? quantityReply(codes[0], q, turns[0].content) : undefined;
     }
+    if (codes.length === 1 && text.includes("\nComo alternativa tengo en stock ") &&
+        (text.endsWith(alternativeQuestion) || text.endsWith("\n¿Te gustaría conocer más sobre esta opción?")) &&
+        /^(?:y )?(?:este|esta|ese|esa)(?: (?:q|que) precio(?: tiene)?| cuanto (?:esta|cuesta))$/.test(q))
+      return { code: codes[0] };
     if (codes.length === 1 && text.endsWith(shipQuantity)) {
       const reply = quantityReply(codes[0], q, turns[0].content);
       return reply && { ...reply, fulfillment: reply.fulfillment ?? "shipping" };

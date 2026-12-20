@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defaults, channels } from "./astra-policy";
-import { protectedInquiry } from "./astra-sales-context";
+import { inquiryDigest, modelQuestion, protectedInquiry } from "./astra-sales-context";
+import { currentBatch, verifiedText } from "./astra-dispatch";
 import { refreshResolution, resolveSales } from "./astra-sales-resolution";
 import { mapAssistantProduct } from "./shop-assistant";
 import { stockAlternatives } from "./astra-stock-alternative";
@@ -141,6 +142,45 @@ test("El precio de un código ya cotizado sigue disponible sin repetir la presen
     assert.match(delivery!.text, /verificar la presentación.*\(N88\) · 1 unidad.*Subtotal S\/ 30\.00/);
     assert.doesNotMatch(quote!.text + delivery!.text, /verde|https?:|carrito/i);
   }
+});
+
+test("Recupera el modelo confirmado en una cotización previa sin asumir una compra ni confundir dos productos", async () => {
+  const offer = turn("Ventilador Chen C39 (V12) a S/ 12.00 por unidad.\n¿Es el modelo que buscas?", true);
+  const chosen = await ask("Sí ese deseo", [offer]);
+  assert.match(chosen!.text, /V12.*30\.00.*\n¿Cuántas/);
+  const qty = await ask("3", [turn(chosen!.text, true)]);
+  assert.match(qty!.text, /V12.*3 unidades.*75\.00/);
+  assert.equal((await ask("Sí ese deseo", [{ ...offer, astraReply: false }]))?.evidence.products.length ?? 0, 0);
+  assert.equal((await ask("Sí ese deseo pero de otro color", [offer]))?.evidence.products.length ?? 0, 0);
+  const previous = turn("Por ahora está agotado.\nComo alternativa tengo en stock Ventilador (V12) a S/ 25.00 por unidad.\n¿Te gustaría conocer más sobre esta opción?", true);
+  assert.match((await ask("Y este q precio", [previous]))!.text, /V12.*30\.00/);
+  const pair = turn("Uno (V11) a S/ 25.00 por unidad.\n" + previous.content, true);
+  assert.equal((await ask("Y este q precio", [pair]))?.evidence.products.length ?? 0, 0);
+  assert.match((await ask("Marca Amazon", [turn(modelQuestion, true)]))!.text, /Qué producto de esa marca/);
+});
+
+test("Una consulta antigua no contamina los envíos a provincia ni sirve para adivinar un precio", async () => {
+  const previous = turn("Modelo anterior", false, { id: "old", createdAt: new Date(Date.now() - 7200000) });
+  const quote = await ask("Precio con delivery", [previous]);
+  assert.equal(quote!.evidence.products.length, 0);
+  assert.match(quote!.text, /Qué producto.*distrito o ciudad/);
+  const message = turn("Hacen envío a provincia");
+  const info = await ask(message.content, [previous]);
+  const job = { channel: "MESSENGER" as const, messageId: message.id, conversationId: "test" };
+  const ev = info!.evidence;
+  const batch = [message, previous];
+  ev.batchDigest = inquiryDigest(batch, defaults.history, ev);
+  const run = () => currentBatch(job, batch, new Date(0), ev, defaults.history, message.createdAt.getTime() + 8000);
+  assert.equal(run(), message.content);
+  assert.equal(await verifiedText(ev, defaults, run()!), info!.text);
+  previous.content = "Ya pagué";
+  assert.equal(run(), undefined);
+  ev.batchDigest = inquiryDigest(batch, defaults.history, ev);
+  assert.notEqual(run(), message.content);
+  previous.content = "Quiero dos";
+  previous.createdAt = new Date(message.createdAt.getTime() - 12000);
+  ev.batchDigest = inquiryDigest(batch, defaults.history, ev);
+  assert.notEqual(run(), message.content);
 });
 
 test("Distingue el contenido de una caja del resumen de un carrito web y nunca confirma un panel sin respaldo", async () => {
