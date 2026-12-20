@@ -119,6 +119,23 @@ test("distingue un modelo propio de una pieza de un combo y del sufijo de otro m
   assert.equal(await search("CB005"), "CB005");
 });
 
+test("un modelo usado como código antiguo no oculta el SKU vigente de la misma consola", async () => {
+  const active = product("N756", "(N756-S) Consola de videojuego X2 Ultra", "X2 Ultra", "Dos mandos recargables");
+  const archived = { ...product("x2 ultra", "(N756) Consola gamer X2 Ultra", "X2 Ultra", "Otro accesorio"),
+    stockUnits: 0, isVisible: false, technicalSpecs: "" };
+  const sold = { ...archived, id: "N2018", code: "N2018", name: "(N2018) Consola X2 Ultra 128gb" };
+  const catalog = [sold, archived, active];
+  for (const q of ["¿Qué trae el X2 Ultra?", "¿La consola X2 Ultra incluye mandos?", "¿Qué incluye N756?"]) {
+    const result = await answer(q, [], "WEB", {}, catalog);
+    assert.equal(result?.evidence.products[0]?.code, "N756");
+    assert.match(result!.text, /dos mandos recargables/);
+  }
+  const other = product("N757", "Consola X2 Ultra", "X2 Ultra", "Cable");
+  assert.match((await answer("¿Qué trae el X2 Ultra?", [], "WEB", {}, [...catalog, other]))?.text ?? "", /modelo o color/);
+  assert.equal((await answer("¿Qué incluye N2018?", [], "WEB", {}, catalog))?.evidence.resolution?.contents, undefined);
+  assert.equal((await answer("¿Qué incluye X2 Ultra?", [], "WEB", {}, [archived, other]))?.evidence.resolution?.contents, undefined);
+});
+
 test("si dos variantes comparten modelo respeta el color antes de cotizar", async () => {
   const variants = [
     product("PC350-BLACK", "Kit teclado y mouse WT801", "CYB WT801", "Teclado y mouse"),

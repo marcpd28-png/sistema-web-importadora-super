@@ -100,7 +100,21 @@ export function contentsProduct<T extends CatalogIdentity>(ask: Inquiry, turns: 
   const query = norm(strip(ask.subject));
   if (!query) return;
   const exact = rows.filter(r => words(r.code) === ask.subject);
-  if (exact.length === 1) return exact[0];
+  if (exact.length === 1) {
+    const row = exact[0];
+    // An old import can use a model name as its code and keep the real
+    // SKU in the title. Require both identifiers before following that link.
+    const printed = !row.isVisible && row.stockUnits <= 0 && /^\s*\(([^()]+)\)/.exec(row.name)?.[1];
+    if (printed && printed !== row.code) {
+      const current = rows.find(r => r.code === printed && r.isVisible && r.stockUnits > 0 && Number(r.unitPrice) > 1);
+      if (current && norm(singleField(current.technicalSpecs, "modelo")) === query) {
+        const live = rows.filter(r => r.isVisible && r.stockUnits > 0 && Number(r.unitPrice) > 1 &&
+          norm(singleField(r.technicalSpecs, "modelo")) === query);
+        return live.length === 1 ? current : live.find(r => r.code === linked);
+      }
+    }
+    return row;
+  }
   if (exact.length > 1) {
     // Some legacy codes include literal parentheses. Never let a hidden
     // "(ABC)" win over a unique, visible "ABC" in a direct SKU request.
@@ -128,6 +142,13 @@ export function contentsProduct<T extends CatalogIdentity>(ask: Inquiry, turns: 
     matches.push(r);
   }
   const candidates = byModel.length ? byModel : matches;
+  if (candidates.length > 1) {
+    const visible = candidates.filter(r => r.isVisible);
+    if (visible.length === 1 && visible[0].stockUnits > 0 && candidates.every(r => r.isVisible || r.stockUnits <= 0)) {
+      const model = norm(singleField(visible[0].technicalSpecs, "modelo"));
+      if (model && phrase(query, model)) return visible[0];
+    }
+  }
   if (candidates.length) return candidates.length === 1 ? candidates[0] : candidates.find(r => r.code === linked);
   const attrs = attributeRequest(ask.subject);
   if (!attrs) return;
