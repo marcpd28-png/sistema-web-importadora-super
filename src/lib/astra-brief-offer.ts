@@ -2,7 +2,8 @@ import { attributeLabel, hasType, mounts, powerOf, singleField, type Attributes,
 import { catalogFamilyKey } from "./catalog-product-family";
 import type { CatalogIdentity } from "./catalog-query";
 import { galleryQuery, gallerySelection } from "./astra-gallery-filter";
-import { words } from "./astra-policy";
+import { words, type Policy } from "./astra-policy";
+import { offerQuantity } from "./astra-requests";
 import { getPublicProductName } from "./product-name";
 import { publicLabel } from "./astra-product-quote";
 import { priceForQuantity } from "./astra-question";
@@ -20,7 +21,10 @@ const mount = /^(?:(?:para|de|del|en|con|tipo) )?(?:(?:la|el) )?(pared|muro|tech
 const detail = /^(?:bluetooth|inalambric[oa]s?|con (?:microfonos?|luces|cable)|recargables?|portatil(?:es)?|de (?:vincha|diadema|seguridad|vigilancia|aire|mano|agua|mesa|pared)|para (?:ninos|ninas|carro|karaoke)|karaoke|gamer|led|wifi|solar(?:es)?|inteligentes?)$/;
 type Inquiry = { query: string; types?: string[]; cheap: boolean; clarify?: boolean; party?: boolean; max?: number };
 type Fact = "speed" | "power" | "runtime";
+type Fulfillment = "shipping" | "pickup";
 export type ShortOffer = {
+  fulfillment?: Fulfillment;
+  wholesale?: boolean;
   chosenPower?: number;
   attributes?: Attributes;
   difference?: Difference;
@@ -29,6 +33,7 @@ export type ShortOffer = {
   mounts?: { code: string; type: string }[];
 };
 const quantityQuestion = "¿Cuántas unidades te gustaría llevar?";
+const deliveryQuestion = "¿Prefieres envío o recojo en tienda?";
 const alternativeQuestion = "¿Te sirve esta opción?";
 const choiceQuestion = "¿Cuál te interesa para tu pedido?";
 
@@ -164,7 +169,25 @@ function shortFact(card: Card, fact: Fact) {
     return "La batería dura " + value.toLowerCase();
 }
 
-export function offerReply(q: string, turns: Turn[], history: number): { code: string; quantity?: number; fact?: Fact; chosenPower?: number } | undefined {
+type Reply = { code: string } & Pick<ShortOffer, "quantity" | "fact" | "chosenPower" | "fulfillment" | "wholesale">;
+
+// A generated quote contains a code and a quantity. Never reuse its old
+// price or available stock, even when the customer only changes delivery.
+const quoted = /^(?:Incluye [^\n]+\.\n)?[^\n]+ \(([^()\n]{1,64})\) · ([1-9]\d{0,2}) unidad(?:es)? a S\/ [\d,.]+ c\/u\. Total S\/ [\d,.]+\.$/;
+const remaining = /^[^\n]+ \(([^()\n]{1,64})\)\. Solo quedan? ([1-9]\d{0,2}) unidad(?:es)?\. ¿Te sirve esa cantidad\?$/;
+const accepted = /^(?:si|dale|me sirve|si me sirve|lo quiero|de acuerdo)$/;
+function quantityReply(code: string, q: string, raw: string, prior?: number): Reply | undefined {
+  if (!q || /[-−+%$\/]|\d[.,]\d/.test(raw)) return;
+  const mode = /(?:^| )(?:(?:para|con|por|prefiero|quiero|y) )?(?:el )?(envio|delivery|recojo(?: en (?:la )?tienda)?|recoger en (?:la )?tienda|lo recojo(?: en (?:la )?tienda)?)$/.exec(q);
+  const fulfillment = mode && (/^(?:envio|delivery)$/.test(mode[1]) ? "shipping" : "pickup");
+  const request = mode ? q.slice(0, mode.index) : q;
+  // An isolated "2" after a choice of shipping or pickup is ambiguous.
+  if (prior && !mode && /^[a-z0-9]+$/.test(request)) return;
+  const quantity = request ? offerQuantity(request) : prior;
+  if (quantity) return fulfillment ? { code, quantity, fulfillment } : { code, quantity };
+}
+
+export function offerReply(q: string, turns: Turn[], history: number): Reply | undefined {
   const fact = factQuestion(q);
   const explicit = /\b([a-z]{1,5}\d{2,6}(?:-[a-z0-9]{1,15})?)[?.! ]*$/i.exec(turns[0].content);
   if (explicit) {
@@ -181,6 +204,14 @@ export function offerReply(q: string, turns: Turn[], history: number): { code: s
       turns[0].createdAt.getTime() - t.createdAt.getTime() > windowMs) return;
     const text = t.content.trim();
     if (t.outgoingPhoto && !text.includes("S/")) continue;
+    if (text.endsWith("\n" + deliveryQuestion)) {
+      const quote = quoted.exec(text.slice(0, -deliveryQuestion.length - 1));
+      if (!quote) return;
+      return quantityReply(quote[1], q, turns[0].content, Number(quote[2]));
+    }
+    const limited = remaining.exec(text);
+    if (limited) return accepted.test(q) ? { code: limited[1], quantity: Number(limited[2]) }
+      : quantityReply(limited[1], q, turns[0].content);
     const codes = [...text.matchAll(/\(([^()\n]{1,64})\) a S\/\s*[\d.,]+\.\s*$/gm)].map(m => m[1]);
     if (!codes.length || codes.length !== (text.match(/ a S\//g) ?? []).length) return;
     if (codes.length === 2 && text.endsWith(choiceQuestion)) {
@@ -196,15 +227,14 @@ export function offerReply(q: string, turns: Turn[], history: number): { code: s
     }
     if (codes.length !== 1 || !(text.endsWith(quantityQuestion) || text.endsWith(alternativeQuestion))) return;
     if (fact && text.endsWith(quantityQuestion)) return { code: codes[0], fact };
-    if (/^(?:si|dale|me sirve|si me sirve|lo quiero)$/.test(q)) return { code: codes[0] };
-    const n = /^(?:si )?(?:quiero |dame |necesito |llevo |serian )?([1-9]\d{0,2}|un[oa]?|dos|tres|cuatro|cinco|seis|diez)(?: unidad(?:es)?)?(?: por favor)?$/.exec(q)?.[1];
-    if (!n) return;
-    const numbers: Record<string, number> = { un: 1, uno: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, diez: 10 };
-    return { code: codes[0], quantity: numbers[n] || Number(n) };
+    if (accepted.test(q)) return { code: codes[0] };
+    if (/^(?:y )?(?:(?:cuanto (?:es|esta|sale|cuesta)|precio|a como) )?(?:al por mayor|por mayor|al mayor|mayorista)$/.test(q))
+      return { code: codes[0], wholesale: true };
+    return quantityReply(codes[0], q, turns[0].content);
   }
 }
 
-export function briefText(offer: ShortOffer, cards: Card[]) {
+export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
   if (offer.chosenPower && (cards.length !== 1 || powerOf(cards[0]) !== offer.chosenPower)) return;
   if (offer.fact) {
     if (cards.length !== 1 || cards[0].code !== offer.query || cards[0].unitPriceValue <= 1 || cards[0].stockUnits < 1) return;
@@ -221,15 +251,29 @@ export function briefText(offer: ShortOffer, cards: Card[]) {
   }
   if (offer.max && !cards.length) return "No tengo esa opción confirmada dentro de tu presupuesto. ¿Qué otro modelo te serviría?";
   const describe = (c: Card) => offer.attributes ? attributeLabel(c, offer.attributes, offer.difference, label(c)) : label(c);
-  if (offer.quantity && cards.length === 1) {
+  if (offer.quantity || offer.wholesale || offer.fulfillment) {
+    if (cards.length !== 1 || (!offer.attributes && offer.query !== cards[0].code) || cards[0].stockUnits < 1 ||
+        cards[0].unitPriceValue <= 1 || policy?.interpretNames === false) return;
     const card = cards[0], q = offer.quantity;
     const name = describe(card);
     if (!name) return;
+    if (offer.wholesale && !q && !offer.fulfillment)
+      return name + " a " + card.unitPrice + ".\n" + priceForQuantity(card, 1).terms.trim() + "\n" + quantityQuestion;
+    if (!q || !Number.isInteger(q) || q < 1 || q > 999 || offer.wholesale) return;
     const stock = card.stockUnits === 1 ? "Solo queda 1 unidad." : "Solo quedan " + card.stockUnits + " unidades.";
     if (q > card.stockUnits) return name + ". " + stock + " ¿Te sirve esa cantidad?";
     const price = priceForQuantity(card, q);
-    return name + " · " + q + (q === 1 ? " unidad" : " unidades") + " a " + price.unit +
-      " c/u. Total " + price.total + ".\n¿Prefieres envío o recojo en tienda?";
+    const line = name + " · " + q + (q === 1 ? " unidad" : " unidades") + " a " + price.unit + " c/u.";
+    const formal = policy?.tone === "formal";
+    if (offer.fulfillment === "shipping") {
+      const ask = formal ? "¿En qué distrito o ciudad desea recibirlo?" : "¿En qué distrito o ciudad lo recibirías?";
+      return line + " Subtotal " + price.total + ".\n" + (policy?.shipping || "Envío por cotizar. " + ask);
+    }
+    if (offer.fulfillment === "pickup") {
+      const ask = formal ? "¿Qué día desea recogerlo en tienda?" : "¿Qué día te gustaría recogerlo en tienda?";
+      return line + " Total " + price.total + ".\n" + (policy?.location ? policy.location + "\n" : "") + ask;
+    }
+    return line + " Total " + price.total + ".\n" + deliveryQuestion;
   }
   const lines: string[] = [];
   if (offer.missing?.length)

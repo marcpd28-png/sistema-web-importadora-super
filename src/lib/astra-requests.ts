@@ -34,6 +34,26 @@ const wholesale = /\b(por mayor|x mayor|al mayor|mayorista|docenas?|caja cerrada
 const technical =
   /\b(garantia|soporta|medidas?|mide|pesa|peso|talla|material|potencia|voltaje|capacidad|bateria|duracion|compatible|incluye|funciona|resiste|autonomia|dimensiones|tamano|colores|especificaciones|caracteristicas|litros|watts|impermeable)\b/;
 
+// Only after a single Astra offer. Unlike requestedQuantity, the entire
+// message must describe one quantity, with no other model, range or amount.
+const offerCount = new RegExp("^" + count + "(?: (unidades|unidad|unids?|unds?|uds?|piezas?|docenas?))?$");
+export function offerQuantity(normalized: string) {
+  const value = normalized
+    .replace(/^(?:y |si )/, "")
+    .replace(/^(?:mejor |en realidad |solo )/, "")
+    .replace(/^(?:cuanto (?:es|serian?|(?:me )?salen?|cuestan?)|a como(?: me salen?)?|precio|total) (?:por |para |si (?:me )?llevo )?/, "")
+    .replace(/^cuanto por /, "")
+    .replace(/^(?:quiero|quisiera|deseo|dame|deme|necesito|(?:me )?(?:llevo|llevare)|serian?|por|para) /, "")
+    .replace(/ (?:por favor|mejor|cuanto (?:es|serian?|(?:me )?salen?|cuestan?))$/, "")
+    .replace(/^(\d+)(unids?|unds?|uds?|unidades|unidad)$/, "$1 $2");
+  if (value === "media docena") return 6;
+  if (value === "la docena") return 12;
+  const match = offerCount.exec(value);
+  if (!match) return;
+  const n = (Number(match[1]) || quantities[match[1]]) * (match[2]?.startsWith("docena") ? 12 : 1);
+  if (n <= 999) return n;
+}
+
 export function requestedQuantity(text: string, code?: string) {
   const value = words(text);
   if (

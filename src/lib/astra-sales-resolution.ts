@@ -354,7 +354,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   }
   if (p.type === "alternatives")
     return p.alternatives ? alternativesText(p.alternatives, cards, policy) : undefined;
-  if (p.brief) return briefText(p.brief, cards);
+  if (p.brief) return briefText(p.brief, cards, policy);
   const out: string[] = [];
   if (p.requestedInches) {
     const missing = p.requestedInches.filter(n => !cards.some(c => inches(c.name) === n));
@@ -845,7 +845,8 @@ export async function resolveSales(
       if (!item || !safeTitle(item) || isAdultAssistantProduct(item)) return;
       if (sellable(item)) {
         rows = [item];
-        plan = { type: "products", brief: { query: item.code, quantity: reply.quantity, fact: reply.fact, chosenPower: reply.chosenPower },
+        plan = { type: "products", brief: { query: item.code, quantity: reply.quantity, fact: reply.fact,
+          chosenPower: reply.chosenPower, fulfillment: reply.fulfillment, wholesale: reply.wholesale },
           groups: [{ kind: "code", codes: [item.code] }] };
       } else if (!reply.fact && (!item.isVisible || item.stockUnits <= 0)) {
         plan = { type: "products", groups: [unavailableGroup(item)] };

@@ -112,6 +112,45 @@ for (const channel of channels) {
     assert.match((await searchSale(channel, [small], "quiero 3 ventiladores de techo opalux de 30w"))!.text, /Total S\/ 135.00/);
   });
 
+  test(channel + " conserva la oferta al cotizar, cambiar cantidad y elegir cómo recibirla", async () => {
+    const inventory = [{ ...small, stockUnits: 25 }, large];
+    const ask = (q: string, last?: string) => searchSale(channel, inventory, q, last);
+    const start = (await ask(target))!.text;
+    for (const q of ["me llevo dos", "llevaré 2", "dame 2 und.", "2 unid", "2uds", "¿y por 2 cuánto sería?",
+      "a cómo me sale por dos", "cuánto sería por dos", "cuánto me sale si llevo 2", "cuánto por 2"]) {
+      const result = await ask(q, start);
+      assert.deepEqual(result?.evidence.products.map(p => p.code), [small.code], q);
+      assert.match(result!.text, /Total S\/ 118\.00\.\n¿Prefieres envío o recojo/, q);
+    }
+    const terms = (await ask("¿y por mayor?", start))!.text;
+    assert.match(terms, /Desde 3 unidades, S\/ 45\.00 c\/u\.\n¿Cuántas unidades/);
+    for (const [q, total] of [["media docena",270],["siete",315],["una docena",540],["dos docenas",1080]] as const) {
+      const result = await ask(q, terms);
+      assert.ok(result?.text.replaceAll(",", "").includes("Total S/ " + total + ".00"), q);
+    }
+    const first = (await ask("uno", start))!.text;
+    const changed = (await ask("mejor tres", first))!.text;
+    assert.match(changed, /3 unidades a S\/ 45\.00 c\/u\. Total S\/ 135\.00/);
+    assert.match((await ask("recojo en tienda", first))!.text, /Total S\/ 59\.00\.\n¿Qué día/);
+    for (const [q, last] of [["envío", changed], ["con delivery", changed], ["quiero 3 con envío", start]]) {
+      const result = (await ask(q, last))!.text;
+      assert.match(result, /Subtotal S\/ 135\.00.*\n.*distrito o ciudad/);
+      assert.doesNotMatch(result, /Prefieres|confirmado|reservado|gratis/i);
+    }
+    const edited = await searchSale(channel, [{...small, wholesalePrice: 40}], "envío", changed);
+    assert.match(edited!.text, /Subtotal S\/ 120\.00/);
+    const limited = await searchSale(channel, [{...small, stockUnits: 2}], "envío", changed);
+    assert.match(limited!.text, /Solo quedan 2/);
+    assert.doesNotMatch(limited!.text, /Total|Subtotal|distrito/);
+    assert.match((await ask("sí", limited!.text))!.text, /Total S\/ 118\.00/);
+    const options = (await ask("ventiladores Opalux de techo"))!.text;
+    for (const [q, last] of [["me llevo 2", options], ["envío", start], ["2", first], ["-2", start], ["2 o 3", start],
+      ["2.5", start], ["dos con cable", start], ["3 de otro modelo", changed], ["ya pagué 2", changed],
+      ["2 a 3 unidades", start], ["no quiero 2", first], ["recojo", first + "\nOtro producto"]]) {
+      assert.equal((await ask(q,last))?.evidence.resolution?.brief?.quantity, undefined, q);
+    }
+  });
+
   test(channel + " ofrece otra potencia con confirmación, conserva montaje, marca y presupuesto", async () => {
     const catalog = [...wrong, { ...small, stockUnits: 0 }, large, fanModel("FV22", 70)];
     const option = await searchSale(channel, catalog, target);
