@@ -124,6 +124,25 @@ test("Omite la consola con foto en conflicto antes de elegir una alternativa y v
   assert.equal((await ask("Otra opción para jugar", [offer(robot)], items))?.evidence.products.length ?? 0, 0);
 });
 
+test("El precio de un código ya cotizado sigue disponible sin repetir la presentación dudosa, enviar foto o enlazar la compra", async () => {
+  const row = { ...product("N88", "Consola M8 verde", 5), localImageUrl: "/uploads/products/erp-n88-ac5a04f80643.webp" };
+  const previous = turn("Consola M8 verde (N88) a S/ 12.00 por unidad.\n¿Cuántas unidades te gustaría llevar?", true);
+  const resolve = async (messages: Turn[]) =>
+    resolveSales("MESSENGER", "test", messages, defaults, {
+      identities: async () => [row],
+      currentOptions: async () => [{ ...card(row), imageUrl: "/m8.webp", artwork: { conflict: true, note: "En revisión" } }],
+      observePhoto: async () => null,
+    });
+  for (const messages of [[turn("1"), previous], [turn("???"), turn("1"), previous]]) {
+    const quote = await resolve(messages);
+    assert.match(quote!.text, /verificar la presentación.*\(N88\) · 1 unidad.*Total S\/ 30\.00/);
+    assert.equal(quote!.evidence.products[0].photo, null);
+    const delivery = await resolve([turn("envío"), turn(quote!.text, true), ...messages]);
+    assert.match(delivery!.text, /verificar la presentación.*\(N88\) · 1 unidad.*Subtotal S\/ 30\.00/);
+    assert.doesNotMatch(quote!.text + delivery!.text, /verde|https?:|carrito/i);
+  }
+});
+
 test("Distingue el contenido de una caja del resumen de un carrito web y nunca confirma un panel sin respaldo", async () => {
   const item = { code: tablet.code, name: tablet.name, quantity: 1, mode: "unit" as const,
     priceCents: 3000, unitsPerBox: null, lineCents: 3000, wholesale: false };

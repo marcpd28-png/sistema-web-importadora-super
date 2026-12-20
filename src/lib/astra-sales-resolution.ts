@@ -422,7 +422,13 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     return pairText(p.pair, cards, policy);
   }
   if (p.brief) {
-    if (!policy.interpretNames || cards.some(c => c.artwork?.conflict)) return;
+    if (!policy.interpretNames) return;
+    // A buyer can still ask for the live total of an already quoted SKU.
+    // Never recommend a disputed presentation or use it as a photo match.
+    if (cards.some(c => c.artwork?.conflict) && (cards.length !== 1 || !p.brief.quantity ||
+        p.brief.query !== cards[0].code || p.brief.attributes || p.brief.preference || p.brief.fact ||
+        p.brief.carton || p.brief.wholesale || p.brief.photoOption || p.brief.alternative ||
+        p.photos || p.visual || p.followUp || p.poolSize || p.comparedWith)) return;
     if (p.brief.photoOption && (!p.visual || p.groups.length !== 1 || p.groups[0].codes.length !== 1 ||
         p.groups[0].codes[0] !== p.brief.query)) return;
     const line = briefText(p.brief, cards, policy);

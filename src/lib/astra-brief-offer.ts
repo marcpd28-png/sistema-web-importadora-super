@@ -413,7 +413,11 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
     if (cards.length !== 1 || (!offer.attributes && offer.query !== cards[0].code) || cards[0].stockUnits < 1 ||
         cards[0].unitPriceValue <= 1 || policy?.interpretNames === false) return;
     const card = cards[0], q = offer.quantity;
-    const name = describe(card);
+    // Only price and quantity are verified for an existing quote whose
+    // artwork conflicts with its title. Do not repeat the disputed title.
+    const name = card.artwork?.conflict
+      ? "Falta verificar la presentación antes de cerrar el pedido. Producto (" + offerCode(card.code) + ")"
+      : describe(card);
     if (!name) return;
     if (offer.wholesale && !q && !offer.fulfillment)
       return (offer.preference === "humidifier" ? "Con humidificador integrado.\n" : "") +
