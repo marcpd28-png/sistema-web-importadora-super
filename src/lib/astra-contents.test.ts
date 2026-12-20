@@ -231,6 +231,24 @@ test("un modelo usado como código antiguo no oculta el SKU vigente de la misma 
   assert.equal((await answer("¿Qué incluye X2 Ultra?", [], "WEB", {}, [archived, other]))?.evidence.resolution?.contents, undefined);
 });
 
+test("resuelve cortadora de césped sin ofrecer discos ni cambiar el modelo", async () => {
+  const cutter = product("N616", "Cortador de grama Biyoti BYT-BC51", "BYT-BC51", "Dos baterías y cargador");
+  const blade = product("R18", "Disco para cortadora de césped Biyoti BYT-BC51", "R18", "Un disco");
+  const other = product("N650", "Cortadora de pasto Biyoti BYT-BC52", "BYT-BC52", "Una batería");
+  for (const channel of channels) {
+    const ask = (name: string, catalog = [cutter, blade]) =>
+      answer("¿Qué trae la " + name + "?", [], channel, {}, catalog);
+    for (const name of ["cortadora de grama Biyoti BYT-BC51", "cortadora de césped", "cortador de pasto"]) {
+      const reply = await ask(name);
+      assert.deepEqual(reply?.evidence.products.map(p => p.code), ["N616"]);
+      assert.match(reply?.text ?? "", /dos baterías y cargador/i);
+    }
+    assert.deepEqual((await ask("cortadora de grama Biyoti BYT-BC52"))?.evidence.products, []);
+    assert.deepEqual((await ask("cortadora de grama Biyoti BYT-BC51", [blade]))?.evidence.products, []);
+    assert.doesNotMatch((await ask("cortadora de grama", [cutter, other]))?.text ?? "", /Incluye /);
+  }
+});
+
 test("si dos variantes comparten modelo respeta el color antes de cotizar", async () => {
   const variants = [
     product("PC350-BLACK", "Kit teclado y mouse WT801", "CYB WT801", "Teclado y mouse"),

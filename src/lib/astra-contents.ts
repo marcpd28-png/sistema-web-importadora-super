@@ -95,7 +95,9 @@ const norm = (s: string) => words(s).replace(colors, color => normalizeModel(col
   .replace(/\b([a-z]{1,3}) (\d{2,6}[a-z]?)\b/g, "$1$2");
 const phrase = (s: string, term: string) => (" " + s + " ").includes(" " + term + " ");
 const strip = (s: string) => words(s.replace(/\b(?:de|el|la|del|marca|modelo|codigo)\b/g, " "));
-const productWords = (s: string) => norm(strip(s)).replace(/\bafeitadora(s?)\b/g, "rasuradora$1");
+const productWords = (s: string) => norm(strip(s))
+  .replace(/\bafeitadora(s?)\b/g, "rasuradora$1")
+  .replace(/\bcortador(?:a|es|as)? (?:grama|pasto|cesped)\b/g, "cortador grama");
 const audience = /\bpara (?:ninos?|ninas?|bebes?|adultos?|mascotas?)$/;
 function subjectTitle(name: string, query: string) {
   // Keep the audience in "cámara para niños", but stop at compatibility
@@ -183,8 +185,8 @@ export function contentsProduct<T extends CatalogIdentity>(ask: Inquiry, turns: 
     // bundle by its own identity, not by the serial of one of its components.
     const explicitModel = model && phrase(query, model);
     if (/\b(?:combo|pack)\b/.test(head) && !/\b(?:combo|pack)\b/.test(query) && !explicitModel && !phrase(query, key)) continue;
-    const audienceMatch = audience.test(query) && head.startsWith(query + " ");
-    if (r.code !== linked && !phrase(query, key) && !explicitModel && !exactType && !audienceMatch && head !== query &&
+    const namedCategory = (audience.test(query) || query === "cortador grama") && head.startsWith(query + " ");
+    if (r.code !== linked && !phrase(query, key) && !explicitModel && !exactType && !namedCategory && head !== query &&
         !(tokens.some(t => /\d/.test(t)) && phrase(head, query))) continue;
     if (model === query) byModel.push(r);
     matches.push(r);
