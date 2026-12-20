@@ -95,16 +95,25 @@ const norm = (s: string) => words(s).replace(colors, color => normalizeModel(col
   .replace(/\b([a-z]{1,3}) (\d{2,6}[a-z]?)\b/g, "$1$2");
 const phrase = (s: string, term: string) => (" " + s + " ").includes(" " + term + " ");
 const strip = (s: string) => words(s.replace(/\b(?:de|el|la|del|marca|modelo|codigo)\b/g, " "));
-const subjectTitle = (name: string) => norm(strip(words(getPublicProductName(name))
-  .split(/\b(?:para|compatible con|incluye|con)\b/)[0]));
+const productWords = (s: string) => norm(strip(s)).replace(/\bafeitadora(s?)\b/g, "rasuradora$1");
+const audience = /\bpara (?:ninos?|ninas?|bebes?|adultos?|mascotas?)$/;
+function subjectTitle(name: string, query: string) {
+  // Keep the audience in "cámara para niños", but stop at compatibility
+  // phrases such as "funda para cámara". Never search the accessory list.
+  const title = words(getPublicProductName(name)).split(/\b(?:compatible con|incluye|con)\b/)[0];
+  const head = query.includes(" para ")
+    ? title.split(/\bpara\b(?! (?:ninos?|ninas?|bebes?|adultos?|mascotas?)\b)/)[0]
+    : title.split(/\bpara\b/)[0];
+  return productWords(head);
+}
 
 // An ambiguous title can be a useful choice without being proof of a model.
 // Do not search the list of accessories or compatibility descriptions.
 export function contentsChoices<T extends CatalogIdentity>(subject: string, rows: T[], limit: number) {
-  const query = norm(strip(subject));
+  const query = productWords(subject);
   if (query.split(" ").filter(t => /^[a-z]{3,}$/.test(t)).length < 2) return [];
   const found = rows.filter(r => {
-    const title = subjectTitle(r.name);
+    const title = subjectTitle(r.name, query);
     return !/\b(?:pack|combo|repuesto|accesorio)\b/.test(title) && phrase(title, query);
   });
   if (found.some(r => norm(singleField(r.technicalSpecs, "modelo")) === query)) return [];
@@ -134,7 +143,7 @@ export function contentsChoiceReply(q: string, turns: Turn[], history: number) {
 export function contentsProduct<T extends CatalogIdentity>(ask: Inquiry, turns: Turn[], count: number, history: number, rows: T[]) {
   const linked = previousCode(turns, count, history);
   if (!ask.subject) return linked ? rows.find(r => r.code === linked) : undefined;
-  const query = norm(strip(ask.subject));
+  const query = productWords(ask.subject);
   if (!query) return;
   const exact = rows.filter(r => words(r.code) === ask.subject);
   if (exact.length === 1) {
@@ -162,7 +171,7 @@ export function contentsProduct<T extends CatalogIdentity>(ask: Inquiry, turns: 
   const matches: T[] = [];
   const byModel: T[] = [];
   for (const r of rows) {
-    const head = subjectTitle(r.name);
+    const head = subjectTitle(r.name, query);
     const brand = singleField(r.technicalSpecs, "marca") || r.brand || "";
     const model = norm(singleField(r.technicalSpecs, "modelo"));
     const key = norm(r.code);
@@ -174,7 +183,8 @@ export function contentsProduct<T extends CatalogIdentity>(ask: Inquiry, turns: 
     // bundle by its own identity, not by the serial of one of its components.
     const explicitModel = model && phrase(query, model);
     if (/\b(?:combo|pack)\b/.test(head) && !/\b(?:combo|pack)\b/.test(query) && !explicitModel && !phrase(query, key)) continue;
-    if (r.code !== linked && !phrase(query, key) && !explicitModel && !exactType && head !== query &&
+    const audienceMatch = audience.test(query) && head.startsWith(query + " ");
+    if (r.code !== linked && !phrase(query, key) && !explicitModel && !exactType && !audienceMatch && head !== query &&
         !(tokens.some(t => /\d/.test(t)) && phrase(head, query))) continue;
     if (model === query) byModel.push(r);
     matches.push(r);

@@ -127,6 +127,38 @@ test("acepta el tipo de producto verificado y la marca con modelo, sin usar acce
   }
 });
 
+test("reconoce nombres de uso común sin confundir el producto con una pieza compatible", async () => {
+  const shaver = product("N564", "Máquina rasuradora de cabello KM-TX1", "KM-TX1", "Un cable USB");
+  shaver.technicalSpecs = shaver.technicalSpecs.replace("TecPlus", "Kemei");
+  const camera = product("N1435", "(N1435) Cámara para niños multimedia", "", "Una cámara y una correa");
+  const cover = product("F20", "Funda para cámara para niños multimedia", "F20", "Una funda");
+  const spare = product("R10", "Repuesto para afeitadora Kemei KM-TX1", "R10", "Una cuchilla");
+  const catalog = [shaver, camera, cover, spare];
+  for (const channel of channels) {
+    const ask = (s: string, list = catalog) => answer("¿Qué trae la " + s + "?", [], channel, {}, list);
+    for (const name of ["afeitadora Kemei KM-TX1", "rasuradora Kemei KM-TX1"]) {
+      const reply = await ask(name);
+      assert.deepEqual(reply?.evidence.products.map(p => p.code), ["N564"]);
+      assert.match(reply?.text ?? "", /Incluye un cable USB/);
+    }
+    for (const name of ["cámara para niños", "cámara para niños multimedia"]) {
+      const reply = await ask(name);
+      assert.deepEqual(reply?.evidence.products.map(p => p.code), ["N1435"]);
+      assert.match(reply?.text ?? "", /Incluye una cámara y una correa/);
+      assert.match(reply?.text ?? "", /unidades te gustaría llevar/);
+    }
+    for (const name of ["afeitadora Kemei KM-TX2", "afeitadora Kemei KM-TX1 Pro", "cámara para niños roja"]) {
+      assert.deepEqual((await ask(name))?.evidence.products, []);
+    }
+    assert.deepEqual((await ask("cámara para niños multimedia", [cover]))?.evidence.products, []);
+    assert.deepEqual((await ask("afeitadora Kemei KM-TX1", [spare]))?.evidence.products, []);
+    const other = product("N888", "Cámara para niños azul", "XY24", "Un cargador");
+    const options = await ask("cámara para niños", [...catalog, other]);
+    assert.deepEqual(options?.evidence.products.map(p => p.code).sort(), ["N1435", "N888"]);
+    assert.doesNotMatch(options?.text ?? "", /Incluye una cámara/);
+  }
+});
+
 test("una función del equipo no basta para confirmar un accesorio", async () => {
   const fan = product("V223", "Ventilador de techo", "LF30", "Control remoto", "Control");
   const answerFan = await answer("¿El LF30 trae control remoto?", [], "WEB", {}, [fan]);
