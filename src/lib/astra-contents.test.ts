@@ -84,6 +84,49 @@ test("admite retráctil y abreviaturas sin intercambiar generaciones ni accesori
   }
 });
 
+test("ofrece los modelos que comparten un nombre y conserva la pregunta por la caja al elegir", async () => {
+  const round = product("P213", "(P213) PT PARLANTE REDONDO DCOLOR cod. (P213)", "", "Parlante con reloj");
+  const fifth = product("P41", "(P41) PARLANTE REDONDO DCOLOR 5TA GEN cod. (P41)", "", "");
+  const accessory = product("C31", "Cable para parlante redondo Dcolor", "CAB", "Cable");
+  const hidden = { ...round, id: "OLD", code: "OLD", isVisible: false, stockUnits: 0 };
+  const catalog = [round, fifth, accessory, hidden];
+  for (const channel of channels) {
+    const ask = (q: string, prev: Turn[] = []) => answer(q, prev, channel, {}, catalog);
+    const offer = (await ask("¿Qué incluye el parlante redondo Dcolor?"))!;
+    assert.deepEqual(offer.evidence.products.map(p => p.code), ["P213", "P41"]);
+    assert.match(offer.text, /¿De cuál quieres saber qué incluye\?$/);
+    assert.doesNotMatch(offer.text, /con reloj|C31|OLD/);
+    const t = turn(offer.text, true, { shopping: offer.evidence.shopping });
+    for (const question of ["el primero", "P213"]) {
+      assert.match((await ask(question, [t]))?.text ?? "", /Incluye parlante con reloj/);
+    }
+    assert.match((await ask("el segundo", [t]))?.text ?? "", /no detalla/);
+    assert.match((await ask("¿Qué incluye P213?"))?.text ?? "", /Incluye parlante con reloj/);
+    for (const prev of [{ ...t, astraReply: false }, { ...t, status: "failed" }, { ...t, createdAt: new Date(0) }]) {
+      assert.notEqual((await ask("el primero", [prev]))?.evidence.resolution?.contents, "choose");
+      assert.doesNotMatch((await ask("el primero", [prev]))?.text ?? "", /Incluye parlante con reloj/);
+    }
+    assert.equal(await refreshResolution(offer.evidence, defaults, async () =>
+      [card(round), { ...card(fifth), stockUnits: 0 }]), undefined);
+  }
+});
+
+test("acepta el tipo de producto verificado y la marca con modelo, sin usar accesorios como identidad", async () => {
+  const toy = product("JUGT378", "Trompo S1 Rotate Ball T001", "", "Un trompo por caja");
+  toy.technicalSpecs += "\n- **Tipo de producto:** Trompo de presión";
+  const blender = product("L361", "Licuadora 2 litros 2800W BM-998", "BM-998", "Jarra de dos litros");
+  blender.technicalSpecs = blender.technicalSpecs.replace("TecPlus", "Boma");
+  const box = product("Z31", "Set para niños", "R12", "Un trompo de presión");
+  const catalog = [toy, blender, box];
+  for (const channel of channels) {
+    const ask = (subject: string) => answer("¿Qué incluye " + subject + "?", [], channel, {}, catalog);
+    assert.match((await ask("el trompo de presión"))?.text ?? "", /Incluye un trompo por caja/);
+    assert.match((await ask("la licuadora Boma BM-998"))?.text ?? "", /Incluye jarra de dos litros/);
+    assert.deepEqual((await ask("la licuadora Boma BM-999"))?.evidence.products, []);
+    assert.deepEqual((await ask("el trompo de presión rojo"))?.evidence.products, []);
+  }
+});
+
 test("una función del equipo no basta para confirmar un accesorio", async () => {
   const fan = product("V223", "Ventilador de techo", "LF30", "Control remoto", "Control");
   const answerFan = await answer("¿El LF30 trae control remoto?", [], "WEB", {}, [fan]);

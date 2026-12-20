@@ -95,6 +95,39 @@ const norm = (s: string) => words(s).replace(colors, color => normalizeModel(col
   .replace(/\b([a-z]{1,3}) (\d{2,6}[a-z]?)\b/g, "$1$2");
 const phrase = (s: string, term: string) => (" " + s + " ").includes(" " + term + " ");
 const strip = (s: string) => words(s.replace(/\b(?:de|el|la|del|marca|modelo|codigo)\b/g, " "));
+const subjectTitle = (name: string) => norm(strip(words(getPublicProductName(name))
+  .split(/\b(?:para|compatible con|incluye|con)\b/)[0]));
+
+// An ambiguous title can be a useful choice without being proof of a model.
+// Do not search the list of accessories or compatibility descriptions.
+export function contentsChoices<T extends CatalogIdentity>(subject: string, rows: T[], limit: number) {
+  const query = norm(strip(subject));
+  if (query.split(" ").filter(t => /^[a-z]{3,}$/.test(t)).length < 2) return [];
+  const found = rows.filter(r => {
+    const title = subjectTitle(r.name);
+    return !/\b(?:pack|combo|repuesto|accesorio)\b/.test(title) && phrase(title, query);
+  });
+  if (found.some(r => norm(singleField(r.technicalSpecs, "modelo")) === query)) return [];
+  return found.length >= 2 && found.length <= Math.min(limit, 3) ? found : [];
+}
+
+export const chooseContents = "¿De cuál quieres saber qué incluye?";
+export const chooseContentsFormal = "¿De cuál desea saber qué incluye?";
+
+export function contentsChoiceReply(q: string, turns: Turn[], history: number) {
+  const t = turns[1];
+  if (!history || !t?.astraReply || t.direction !== "OUTBOUND" || t.status === "failed" ||
+      t.status === "deleted" || turns[0].createdAt.getTime() - t.createdAt.getTime() > windowMs) return;
+  const lines = t.content.trim().split(/\r?\n/);
+  const ending = lines.pop();
+  if (ending !== chooseContents && ending !== chooseContentsFormal) return;
+  const codes = lines.map(l => /\(([^()\n]{1,64})\) a S\/\s*[\d.,]+\.$/.exec(l)?.[1]);
+  if (codes.length < 2 || codes.length > 3 || codes.some(c => !c) || new Set(codes).size !== codes.length) return;
+  const answer = q.replace(/^(?:el|la) /, "");
+  const index = ["primer", "segund", "tercer"].findIndex(s => answer === s + "o" || answer === s + "a");
+  const selected = index >= 0 ? codes[index] : codes.find(c => c && words(c) === answer);
+  if (selected) return contentsInquiry("que incluye " + selected);
+}
 
 // Match identity fields only. An accessory's compatibility text and the
 // contents of another package must never compete with the main product.
@@ -129,18 +162,19 @@ export function contentsProduct<T extends CatalogIdentity>(ask: Inquiry, turns: 
   const matches: T[] = [];
   const byModel: T[] = [];
   for (const r of rows) {
-    const title = getPublicProductName(r.name);
-    const head = norm(strip(words(title).split(/\b(?:para|compatible con|incluye|con)\b/)[0]));
+    const head = subjectTitle(r.name);
     const brand = singleField(r.technicalSpecs, "marca") || r.brand || "";
     const model = norm(singleField(r.technicalSpecs, "modelo"));
     const key = norm(r.code);
-    const identity = [head, norm(brand), model, key].join(" ");
+    const type = norm(strip(singleField(r.technicalSpecs, "tipo de producto")));
+    const exactType = tokens.length > 1 && type === query && phrase(head, tokens[0]);
+    const identity = [head, norm(brand), model, key, exactType ? type : ""].join(" ");
     if (!tokens.every(t => phrase(identity, t))) continue;
     // A speaker can appear in the name of multiple bundles. Only match a
     // bundle by its own identity, not by the serial of one of its components.
     const explicitModel = model && phrase(query, model);
     if (/\b(?:combo|pack)\b/.test(head) && !/\b(?:combo|pack)\b/.test(query) && !explicitModel && !phrase(query, key)) continue;
-    if (r.code !== linked && !phrase(query, key) && !explicitModel && head !== query &&
+    if (r.code !== linked && !phrase(query, key) && !explicitModel && !exactType && head !== query &&
         !(tokens.some(t => /\d/.test(t)) && phrase(head, query))) continue;
     if (model === query) byModel.push(r);
     matches.push(r);

@@ -19,7 +19,10 @@ import { catalogImageAliases, imageCodeKey } from "./catalog-image-codes";
 import { words, type AstraChannel, type Evidence, type Policy } from "./astra-policy";
 import { validCustomer } from "./astra-conversation";
 import { alternativesText, findAlternatives, type Alternatives } from "./astra-alternatives";
-import { contentsEvidence, contentsInquiry, contentsProduct, contentsText, type Contents } from "./astra-contents";
+import {
+  chooseContents, chooseContentsFormal, contentsChoiceReply, contentsChoices, contentsEvidence,
+  contentsInquiry, contentsProduct, contentsText, type Contents,
+} from "./astra-contents";
 import { catalogPhotoCode } from "./telegram-product-image";
 import { getPublicProductName } from "./product-name";
 import { formatCurrency } from "./utils";
@@ -59,7 +62,7 @@ export type SalesPlan = {
   screenSizes?: number[];
   requestedInches?: number[];
   brief?: ShortOffer;
-  contents?: Contents | "clarify";
+  contents?: Contents | "clarify" | "choose";
   note?: "cooling" | "edition" | "charge" | "cameraExample";
 };
 const sources = { identities, currentOptions, observePhoto };
@@ -338,6 +341,13 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     )
   )
     return;
+  if (p.contents === "choose") {
+    if (!policy.interpretNames || cards.length < 2 || cards.length > Math.min(3, policy.products) ||
+        cards.some((c, i) => c.code !== p.groups[0].codes[i] || isAdultAssistantProduct(c) || !safeTitle(c))) return;
+    const offer = briefText({ query: "" }, cards);
+    if (!offer) return;
+    return offer.slice(0, offer.lastIndexOf("\n") + 1) + (policy.tone === "formal" ? chooseContentsFormal : chooseContents);
+  }
   if (p.contents) {
     if (cards.length !== 1 || p.groups[0].codes[0] !== cards[0].code || isAdultAssistantProduct(cards[0]) || !safeTitle(cards[0])) return;
     return contentsText(p.contents, cards[0], policy);
@@ -613,7 +623,8 @@ export async function resolveSales(
   const q = normalizeRequest(raw);
   const prior = fromContext(turns, batch, policy.history);
   const contents = policy.interpretNames && !formal && batch.length && batch.every(t => !t.media && plainCustomer(t))
-    ? contentsInquiry(raw) : undefined;
+    ? contentsInquiry(raw) ?? (batch.length === 1 && !turns[0].productContextCode
+      ? contentsChoiceReply(q, turns, policy.history) : undefined) : undefined;
   const reply = policy.interpretNames && !formal && !turns[0].productContextCode && batch.length === 1 && !batch[0].media
     ? offerReply(q, turns, policy.history) : undefined;
   const alternatives = channel !== "WHATSAPP" && !formal && !reply && !contents
@@ -793,7 +804,12 @@ export async function resolveSales(
     const match = contentsProduct(contents, turns, batch.length, policy.history, inventory);
     if (!match) {
       if (contents.possession && !contents.subject) return;
-      plan = { type: "products", groups: [], contents: "clarify" };
+      if (contents.subject && !contents.quantity && !contents.part) {
+        rows = contentsChoices(contents.subject, inventory.filter(r => sellable(r) && !isAdultAssistantProduct(r)), policy.products);
+      }
+      plan = rows.length
+        ? { type: "products", groups: [{ kind: "code", codes: rows.map(r => r.code) }], contents: "choose" }
+        : { type: "products", groups: [], contents: "clarify" };
     } else {
       if (!safeTitle(match) || isAdultAssistantProduct(match)) return;
       if (sellable(match)) {
@@ -1015,7 +1031,9 @@ export async function resolveSales(
       shopping: { query: plan.brief.query, shown: codes, max: plan.brief.max },
     } : {}),
     resolution: plan,
-    ...(plan.contents ? { photoIntent: "avoid" as const, shopping: codes.length ? { query: codes[0], shown: codes, specific: true } : undefined } : {}),
+    ...(plan.contents ? { photoIntent: "avoid" as const, shopping: codes.length ? {
+      query: plan.contents === "choose" ? contents!.subject : codes[0], shown: codes, specific: codes.length === 1,
+    } : undefined } : {}),
     ...(plan.visual ? { medium: "image" as const } : {}),
     ...(plan.photos ? { photoIntent: "request" as const } : {}),
     products: cards.map((c) => ({
