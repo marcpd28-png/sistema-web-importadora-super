@@ -16,6 +16,7 @@ import { albumFiles, compatiblePhotoStorage, observePhoto, photoCandidates, phot
 import { photoOption } from "./astra-photo-options";
 import { customerPreference, preferenceOptions } from "./astra-customer-preferences";
 import { pairReply, pairText, type PairOffer } from "./astra-pair-offer";
+import { followUpLead, followUpRequest, followUpSelection, type Lead } from "./astra-sales-follow-up";
 import { catalogTitle, currentOptions, identities, stillUnavailable } from "./astra-catalog-retrieval";
 import { isAdultAssistantProduct } from "./shop-assistant";
 import { catalogImageAliases, imageCodeKey } from "./catalog-image-codes";
@@ -38,7 +39,7 @@ import { catalogConstraint, emoModels, inches, measuredOptions, namedRobot } fro
 import { catalogCode, matchesCode } from "./astra-gallery-filter";
 import { alternativeQuestion, briefInquiry, briefOptions, briefText, choiceQuestion, offeredItem, offerReply, type ShortOffer } from "./astra-brief-offer";
 import { isBlockedPublicProductCode } from "./public-product-blocklist";
-import { orderContext, receiptReply, refreshOrder, type OrderReference } from "./astra-web-order";
+import { orderContext, orderAnswer, refreshOrder, type OrderReference } from "./astra-web-order";
 import {
   delayedDelivery,
   delayReply,
@@ -67,6 +68,8 @@ export type SalesPlan = {
   requestedInches?: number[];
   brief?: ShortOffer;
   pair?: PairOffer;
+  followUp?: Lead;
+  poolSize?: boolean;
   clarifyProduct?: "inches" | "panel";
   clarifyPhoto?: "label" | "several" | "conflict" | "fan" | "robot" | "camera" | "woofer";
   comparedWith?: { id: string; code: string; name: string; price: number };
@@ -422,6 +425,20 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     if (p.brief.photoOption && (!p.visual || p.groups.length !== 1 || p.groups[0].codes.length !== 1 ||
         p.groups[0].codes[0] !== p.brief.query)) return;
     const line = briefText(p.brief, cards, policy);
+    if (p.followUp || p.poolSize) {
+      if (!line || !cards.length || cards.length > policy.products || p.groups.length !== 1 ||
+          p.groups[0].codes.length !== cards.length || cards.some((c, i) => !safeTitle(c) ||
+            c.artwork?.conflict || isAdultAssistantProduct(c) || c.code !== p.groups[0].codes[i])) return;
+      if (p.poolSize) {
+        const size = /^piscina inflable (\d+) (\d+) (\d+)cm\b/.exec(words(getPublicProductName(cards[0].name)));
+        if (!size || cards.length !== 1) return;
+        return "Tengo confirmada la piscina de " + size.slice(1).join(" × ") + " cm (" + cards[0].code +
+          ") a " + cards[0].unitPrice + ". ¿Qué largo mínimo necesitas?";
+      }
+      const lead = p.followUp && followUpLead(p.followUp, cards);
+      if (!lead) return;
+      return lead + "\n" + line;
+    }
     if (!p.comparedWith) return line;
     if (!line || !policy.interpretNames || cards.length !== 1 || cards[0].code !== p.brief.query ||
         p.comparedWith.id === cards[0].id || !(cards[0].unitPriceValue < p.comparedWith.price)) return;
@@ -652,7 +669,8 @@ export async function resolveSales(
       writer: "Carrito web", reason: "Detalle del pedido recibido", history: policy.history,
       resolution: { type: "webOrder", groups: [], order: order.ref }, products: [],
     };
-    return { status: 200 as const, text: receiptReply(order.order, order.ref.topic), evidence };
+    const text = await orderAnswer(order.order, order.ref.topic, io);
+    return text ? { status: 200 as const, text, evidence } : undefined;
   }
   const batch = inquiryTurns(turns, policy.history);
   const sourceText = batch.map(plainCustomer).join(" ").trim();
@@ -717,7 +735,9 @@ export async function resolveSales(
     : undefined;
   const pair = !formal && !reply && !contents && policy.interpretNames && policy.products >= 2 &&
     batch.every(t => !t.media && !t.productContextCode) ? pairReply(q, raw, turns, batch.length, policy.history) : undefined;
-  const alternatives = channel !== "WHATSAPP" && !formal && !reply && !contents && !pair
+  const followUp = !formal && !reply && !contents && !pair && policy.interpretNames && batch.length &&
+    batch.every(t => !t.media && !t.productContextCode) ? followUpRequest(q, turns, batch.length, policy.history) : undefined;
+  const alternatives = channel !== "WHATSAPP" && !formal && !reply && !contents && !pair && !followUp
     ? await findAlternatives(turns, batch, policy, io.identities)
     : undefined;
   let plan: SalesPlan | undefined,
@@ -1019,8 +1039,10 @@ export async function resolveSales(
       ? words(last.content) : "";
     const preference = policy.interpretNames && !contextCode && !formal && !reply && !sizes && !alternatives
       ? customerPreference(q, lastAnswer, lastAnswer ? prior : "") : undefined;
-    const inventory = !alternatives && (preference || attributes || brief || reply || constraint || /\d/.test(q)) ? await io.identities() : [];
-    const available = brief || attributes || preference ? inventory.filter(r => sellable(r) && !isAdultAssistantProduct(r)) : [];
+    const inventory = !alternatives && (followUp || preference || attributes || brief || reply || constraint || /\d/.test(q)) ? await io.identities() : [];
+    const available = brief || attributes || preference || followUp ? inventory.filter(r => sellable(r) && !isAdultAssistantProduct(r)) : [];
+    const resume = followUp && (followUp.kind !== "photos" || policy.matchPhoto)
+      ? followUpSelection(followUp, available.sort(priceOrder), inventory, policy.products) : undefined;
     const selected = preference && (!preference.catalog || policy.catalog !== "advisor")
       ? preferenceOptions(preference, available.sort(priceOrder), policy.products) : [];
     const offer = brief ? (!brief.catalog || policy.catalog !== "advisor") && briefOptions(brief, available, policy.products) :
@@ -1053,6 +1075,11 @@ export async function resolveSales(
       } else if (!reply.fact && (!item.isVisible || item.stockUnits <= 0)) {
         plan = { type: "products", groups: [unavailableGroup(item)] };
       }
+    } else if (resume?.items.length) {
+      rows = resume.items;
+      plan = { type: "products", followUp: resume.lead, poolSize: resume.pool, photos: resume.photos,
+        brief: { query: rows.length === 1 ? rows[0].code : undefined, alternative: resume.alternative, explainedAlternative: !!resume.lead },
+        groups: [{ kind: "code", codes: rows.map(r => r.code) }] };
     } else if (preference && selected.length) {
       rows = selected;
       plan = { type: "products", brief: { query: rows.length === 1 ? rows[0].code : preference.kind === "kidsTablet" ? "tablet kids" : "ventilador con humidificador",
@@ -1150,7 +1177,7 @@ export async function resolveSales(
           normalizeRequest(raw.replace(/(\d)\s*["″”]/g, "$1 pulgadas "))))
       plan = { type: "ask", groups: [], clarifyProduct: "inches" };
     else if (policy.interpretNames && !contextCode && !formal && !sizes && !/\b(?:solar|led|matrix)\b/.test(prior) &&
-        /^(?:(?:ya )?(?:te |les? )?llego |tienen |busco |precio del )?(?:el )?panel portatil (?:de )?[1-9]\d{0,3}\s*(?:w|wats|whats|watts?|vatios?)$/.test(q))
+        /^(?:(?:ya )?(?:te |les? )?llego |tienen |busco |precio del )?(?:el )?panel portatil (?:de )?[1-9]\d{0,3}\s*(?:w|wats|whats|watts?|vatios?)(?: este)?$/.test(q))
       plan = { type: "ask", groups: [], clarifyProduct: "panel" };
     else if (isGreeting(q)) {
       plan = { type: "greeting", groups: [] };

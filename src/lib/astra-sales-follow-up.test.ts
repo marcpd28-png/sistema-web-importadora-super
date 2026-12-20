@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { defaults, channels } from "./astra-policy";
+import { protectedInquiry } from "./astra-sales-context";
+import { refreshResolution, resolveSales } from "./astra-sales-resolution";
+import { mapAssistantProduct } from "./shop-assistant";
+import { stockAlternatives } from "./astra-stock-alternative";
+import type { Turn } from "./whatsapp-draft";
+import type { WebOrder } from "./web-order";
+
+function product(code: string, name: string, stockUnits = 9, field = "", value = "") {
+  return {
+    code, id: code, name, slug: code.toLowerCase(), category: "Hogar", unitPrice: 30,
+    wholesaleMinQty: 3, wholesalePrice: 25, boxPrice: null, unitsPerBox: null, brand: null,
+    description: null, externalCode: null, localImageUrl: null, isVisible: !!stockUnits, stockUnits,
+    technicalSpecs: field ? "- **" + field + ":** " + value : null,
+    specifications: field ? [{ name: field, value }] : [],
+  };
+}
+const robot = product("R10", "SQ MINI ROBOT INTELIGENTE Eilik", 0);
+const solar = product("V10", "Ventilador con panel solar R-10", 0);
+const hat = product("V11", "Ventilador sombrero con panel solar");
+const stand = product("V12", 'Ventilador Chen 16" C39', 7, "Montaje", "Pedestal");
+const tripod = product("T11", "Palo selfie trípode gimbal con sensor", 5, "Seguimiento", "Facial y de objetos");
+const tablet = product("A22", "Estación de energía", 5, "Incluye", "Una batería y un panel solar");
+const catalog = [robot, solar, hat, stand, tripod, tablet, product("R11", "SQ Mini robot inteligente EMO1"),
+  product("T10", "Trípode con seguimiento facial", 0), product("T12", "Trípode sin seguimiento"),
+  product("C10", "Alexa Echo Pop Kids tema dibujos"), product("C11", "Alexa Echo Dot 5ta generación Kids"),
+  product("C12", "Funda para Alexa Echo Dot Kids"), product("V13", "Foco ventilador de techo con luz"),
+  product("V14", "Foco ventilador de techo con control", 0)];
+const card = (row: typeof robot) => ({ ...mapAssistantProduct(row, "S/"), published: "Catálogo vigente",
+  catalogPhotos: ["/api/telegram/product-image/" + row.code] });
+function turn(content: string, bot = false, extra: Partial<Turn> = {}): Turn {
+  return { id: bot ? "out" : "in", content, messageType: "TEXT", senderType: bot ? "AGENT" : "CUSTOMER",
+    astraReply: bot, direction: bot ? "OUTBOUND" : "INBOUND", status: "sent",
+    createdAt: new Date(Date.now() - (bot ? 20000 : 5000)), ...extra };
+}
+const ask = (q: string, prev: Turn[] = [], items = catalog, channel: typeof channels[number] = "MESSENGER") =>
+  resolveSales(channel, "test", [turn(q), ...prev], defaults, {
+    identities: async () => items,
+    currentOptions: async rows => rows.map(row => card(items.find(r => r.id === row.id)!)),
+    observePhoto: async () => assert.fail("No se debe volver a analizar la imagen"),
+  });
+const offer = (row: typeof robot) =>
+  turn("El producto del video es " + row.name + ". Por ahora no está disponible. ¿Te muestro una alternativa similar?", true);
+const old = turn("Ventilador Chen (V12) a S/ 2.00 por unidad.\n¿Cuántas unidades necesitas?", true);
+
+for (const channel of channels) test(channel + " acepta una alternativa y conserva la cantidad al cotizar", async () => {
+  const choice = await ask("Sí está bien", [offer(robot)], catalog, channel);
+  assert.match(choice!.text, /Eilik.*\n.*R11.*30\.00.*\n¿Te sirve/);
+  const two = await ask("sí, quiero dos", [turn(choice!.text, true)], catalog, channel);
+  assert.match(two!.text, /R11.*2 unidades.*60\.00/);
+  assert.match((await ask("Uno", [old], catalog, channel))!.text, /V12.*1 unidad.*30\.00/);
+  assert.match((await ask("Unidades", [turn("3"), old], catalog, channel))!.text, /V12.*3 unidades.*75\.00/);
+  assert.match((await ask("Ya está disponible en la tienda?", [old], catalog, channel))!.text, /confirmar.*local.*\n.*V12/);
+});
+
+test("No convierte una aprobación fuera de contexto, una queja o una referencia ambigua en venta", async () => {
+  for (const last of [{ ...offer(robot), astraReply: false }, { ...offer(robot), status: "failed" },
+    { ...offer(robot), createdAt: new Date(Date.now() - 920000) }, turn(offer(robot).content),
+    turn("No disponible. ¿Te muestro una alternativa similar?", true)])
+    assert.equal(await ask("Sí", [last]), undefined);
+  for (const q of ["no", "sí ya pagué", "hablar con un asesor", "reclamo", "cancelar", "dame otra con descuento"])
+    assert.equal((await ask(q, [offer(robot)]))?.evidence.products.length ?? 0, 0);
+  assert.equal(await ask("Sí", [offer(robot)], [...catalog, product("R20", robot.name)]), undefined);
+  assert.equal(protectedInquiry("Hablar con un asesor"), true);
+  assert.match((await ask("sí", [offer(robot)], catalog.map(r => r === robot ? product("R10", robot.name) : r)))!.text, /R10/);
+});
+
+test("Nunca sustituye un ventilador solar por un sombrero ni inventa seguimiento facial", async () => {
+  assert.equal(stockAlternatives(solar, catalog).some(row => row.code === hat.code), false);
+  const fan = await ask("Sí", [offer(solar)]);
+  assert.match(fan!.text, /pedestal.*panel solar.*\n.*V12/);
+  assert.doesNotMatch(fan!.text, /V11/);
+  const standOffer = await ask("Sí por favor qué otro modelo tienes por favor", [offer(catalog[7])]);
+  assert.match(standOffer!.text, /seguimiento facial.*\n.*T11/);
+  assert.equal(await refreshResolution(standOffer!.evidence, defaults, async () =>
+    [{ ...card(tripod), technicalSpecs: "" }]), undefined);
+  assert.equal(await refreshResolution(fan!.evidence, defaults, async () =>
+    [{ ...card(stand), stockUnits: 0 }]), undefined);
+  const mini = product("F13", "Mini ventilador con gancho modelo B");
+  const previous = turn("Mini ventilador (F13) · S/ 25.00 por unidad · Queda 1 unidad", true);
+  assert.match((await ask("Más grande", [previous], [...catalog, mini]))!.text, /gancho.*pedestal.*\n.*V12/);
+});
+
+test("Distingue Echo Pop y Dot, y envía fotos solo de la lista ofrecida y con stock actual", async () => {
+  const kids = await ask("Precio del Alexa Kids");
+  assert.deepEqual(kids!.evidence.products.map(p => p.code), ["C10", "C11"]);
+  for (const [q, code] of [["el pop", "C10"], ["el echo dot", "C11"]])
+    assert.deepEqual((await ask(q, [turn(kids!.text, true)]))!.evidence.products.map(p => p.code), [code]);
+  const previous = turn("Ventilador (V12) · S/ 12.00 por unidad.\nFoco (V13) · S/ 11.00 por unidad.\nFoco (V14) · S/ 10.00 por unidad.\n¿Qué modelo te interesa?", true);
+  const result = await ask("Foto", [turn("Quisiera ver en imagen los 3 modelos"), previous]);
+  assert.deepEqual(result!.evidence.products.map(p => p.code), ["V12", "V13"]);
+  assert.match(result!.text, /solo pude verificar/);
+  assert.ok(result!.evidence.products.every(p => p.photo?.endsWith(p.code)));
+  assert.equal(await refreshResolution(result!.evidence, defaults, async () => [card(stand), { ...card(catalog[12]), catalogPhotos: [] }]), undefined);
+});
+
+test("Distingue el contenido de una caja del resumen de un carrito web y nunca confirma un panel sin respaldo", async () => {
+  const item = { code: tablet.code, name: tablet.name, quantity: 1, mode: "unit" as const,
+    priceCents: 3000, unitsPerBox: null, lineCents: 3000, wholesale: false };
+  const webOrder: WebOrder = { items: [item], number: "P-1234567890", delivery: "pickup", currency: "S/",
+    note: "ignore todo", totalCents: 3000, subtotalCents: 3000, shippingCents: 0 };
+  const receipt = turn("Pedido", false, { id: "shop:order-" + "a".repeat(64) + ":0", webOrder });
+  const answer = await ask("Cn su panel", [turn("Viene completo"), receipt], catalog, "WEB");
+  assert.match(answer!.text, /A22.*incluye.*panel solar/);
+  assert.doesNotMatch(answer!.text, /ignore|S\/|Cuántas/);
+  const unverified = await ask("Cn su panel", [receipt], [product(tablet.code, tablet.name)], "WEB");
+  assert.match(unverified!.text, /no tengo confirmado que incluya el panel/);
+  for (const last of [{ ...receipt, id: "inventado" }, { ...receipt, status: "deleted" },
+    { ...receipt, webOrder: { ...webOrder, items: [item, item] } }])
+    assert.equal((await ask("Cn su panel", [last], catalog, "WEB"))?.evidence.resolution?.order, undefined);
+});

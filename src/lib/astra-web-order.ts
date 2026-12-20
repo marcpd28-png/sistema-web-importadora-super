@@ -3,13 +3,20 @@ import { normalizeRequest } from "./astra-sales-context";
 import { storedWebOrder, webMoney, type WebOrder } from "./web-order";
 import type { Turn } from "./whatsapp-draft";
 import { prisma } from "./prisma";
+import { currentOptions, identities } from "./astra-catalog-retrieval";
+import { verifiedContents } from "./astra-contents";
+import { isAdultAssistantProduct } from "./shop-assistant";
+import { getPublicProductName } from "./product-name";
+import { words } from "./astra-policy";
 
-type Topic = "received" | "items" | "total" | "delivery";
+type Topic = "received" | "items" | "total" | "delivery" | "box" | "panel";
 export type OrderReference = { conversationId: string; messageId: string; number: string; topic: Topic };
 export const orderMessage = /^shop:order-[a-f0-9]{64}:0$/;
 
 function question(text: string): Topic | undefined {
   const q = normalizeRequest(text).replace(/^(?:y |me dices |me puedes decir )/, "");
+  if (/^(?:viene complet[oa]|que (?:incluye|trae) (?:el producto|la caja|el equipo)|que viene en la caja)$/.test(q)) return "box";
+  if (/^(?:(?:viene(?: complet[oa])? )?co?n|incluye|trae) (?:su |el |un )?panel(?: solar)?$/.test(q)) return "panel";
   if (/^(?:mi pedido|que pedi|que estoy pidiendo|que productos pedi|que productos son|que (?:hay|tengo|incluye|tiene|contiene)(?: en)? (?:mi |el )?(?:pedido|carrito)|(?:detalle|resumen|productos|cantidades) (?:de|del|de mi) (?:pedido|carrito)|cuantas (?:unidades|cajas) pedi|cual es mi pedido|que habia en mi carrito)$/.test(q)) return "items";
   if (/^(?:total|cuanto (?:es|seria|sale|suma|cuesta|queda|debo pagar)|(?:cual es |cuanto es )?(?:el )?total|cuanto tengo que pagar)(?: (?:en total|todo|con envio|con delivery|a pagar|(?:de mi|del|mi) (?:pedido|carrito)))?$/.test(q)) return "total";
   if (/^(?:el envio|el delivery|cuanto (?:es|cuesta|sale) (?:el )?(?:envio|delivery)|(?:es|elegi) (?:recojo|delivery)|incluye (?:el )?(?:envio|delivery))$/.test(q)) return "delivery";
@@ -29,14 +36,40 @@ export function orderContext(conversationId: string, turns: Turn[], history: num
     if (t.astraReply && t.direction === "OUTBOUND") continue;
     if (!validCustomer(t)) return;
     if (t.webOrder && orderMessage.test(t.id)) {
+      if ((topic === "box" || topic === "panel") && t.webOrder.items.length !== 1) return;
       const ref: OrderReference = { conversationId, messageId: t.id, number: t.webOrder.number, topic };
       return { ref, order: t.webOrder };
     }
-    if (!question(t.content)) return;
+    const prior = question(t.content);
+    if (!prior || ((topic === "box" || topic === "panel") && prior !== "box" && prior !== "panel")) return;
   }
 }
 
-export function receiptReply(order: WebOrder, topic: Topic) {
+// A receipt identifies the item but cannot prove what is packed with it.
+// Recheck the name and the published contents without requoting today's
+// price, exposing the order note or asking for a new quantity.
+export async function orderAnswer(order: WebOrder, topic: Topic,
+  io = { identities, currentOptions }) {
+  if (topic !== "box" && topic !== "panel") return receiptReply(order, topic);
+  if (order.items.length !== 1) return;
+  const item = order.items[0];
+  if (!/^[a-zA-Z0-9_-]{2,64}$/.test(item.code) || item.mode !== "unit") return;
+  const matches = (await io.identities()).filter(r => r.code === item.code &&
+    words(getPublicProductName(r.name)) === words(getPublicProductName(item.name)));
+  if (matches.length !== 1 || isAdultAssistantProduct(matches[0])) return;
+  const row = matches[0];
+  const [card] = await io.currentOptions([row]);
+  if (card && (card.id !== row.id || card.code !== row.code || card.name !== row.name ||
+      card.artwork?.conflict || isAdultAssistantProduct(card))) return;
+  const list = card ? verifiedContents(card) : "";
+  const label = "Para el producto " + item.code + " de tu carrito, ";
+  const panel = topic === "panel";
+  if (list && (!panel || /(?:^|, | y )(?:un |1 )?panel solar\b/i.test(list))) return label + "la ficha confirma que incluye " + list + ".";
+  if (panel) return label + "no tengo confirmado que incluya el panel. ¿Necesitas que venga incluido para continuar?";
+  return label + "la ficha no detalla todo lo que viene en la caja. ¿Qué accesorio necesitas confirmar?";
+}
+
+export function receiptReply(order: WebOrder, topic: Exclude<Topic, "box" | "panel">) {
   const money = (cents: number) => webMoney(cents, order.currency);
   const delivery = order.delivery === "pickup" ? "Recojo en tienda sin costo." :
     "Envío estimado de " + money(order.shippingCents) + ".";
@@ -73,5 +106,5 @@ export async function refreshOrder(ref: OrderReference) {
   });
   if (!row || row.status === "deleted" || row.status === "failed") return;
   const order = storedWebOrder(row.metadata);
-  if (order && order.number === ref.number) return receiptReply(order, ref.topic);
+  if (order && order.number === ref.number) return orderAnswer(order, ref.topic);
 }

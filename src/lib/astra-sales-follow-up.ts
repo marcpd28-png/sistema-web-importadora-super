@@ -1,0 +1,177 @@
+import { hasType, singleField } from "./astra-attribute-search";
+import type { identities } from "./astra-catalog-retrieval";
+import { words } from "./astra-policy";
+import { normalizeRequest, plainCustomer, windowMs } from "./astra-sales-context";
+import { stockAlternatives } from "./astra-stock-alternative";
+import { getPublicProductName } from "./product-name";
+import type { Turn } from "./whatsapp-draft";
+
+type Row = Awaited<ReturnType<typeof identities>>[number];
+type Item = Pick<Row, "name" | "code"> & { technicalSpecs?: string | null };
+const name = (item: { name: string }) => words(getPublicProductName(item.name));
+const leads = {
+  available: "Hay stock en el catálogo. Para recojo, falta confirmar la disponibilidad en el local.",
+  original: "La ficha corresponde al original. No tengo confirmada una réplica.",
+  tripod: "Como alternativa, este trípode tiene seguimiento facial.",
+  solar: "Te propongo uno de pedestal. En esta opción no tengo confirmado el panel solar.",
+  game: "Si te sirve una alternativa al visor de realidad virtual, tengo esta consola con mandos.",
+  eilik: "Si buscabas el Eilik, te propongo otro robot de compañía.",
+  checkEilik: "Parece que buscas el robot Eilik. Tengo esta opción.",
+  similar: "Como alternativa, tengo este modelo.",
+  pet: "Estos son robots de compañía.",
+  largerFan: "Si puedes prescindir del gancho, tengo este ventilador de pedestal.",
+  clip: "Este modelo tiene gancho. Falta confirmar si sirve para sujetarlo a la ropa.",
+  clipPower: "Este tiene gancho. Falta confirmar la sujeción a la ropa y la potencia de 40 o 50 W.",
+  stand: "Tengo esta opción de pedestal de 16 pulgadas. No tengo confirmados los 40 o 50 W.",
+  cooler: "Se venden por unidad. El enfriador incluye humidificador. No tengo una temperatura de enfriamiento confirmada.",
+  photos: "Te muestro los modelos que pude verificar de tu lista.",
+  fewerPhotos: "De tu lista, solo pude verificar estas opciones con stock y foto.",
+};
+export type Lead = keyof typeof leads;
+type Kind = Lead | "kids" | "smart" | "camera" | "larger" | "substitute";
+type Request = { kind: Kind; keys?: string[]; source?: string };
+const tv = /\b(?:smart tv|tv smart)\b/;
+const robot = /^(?:sq )?(?:mini )?robot inteligente (?:emo ?[12]|looi|loona|ebo se)$/;
+const pedestal = (r: Item) => /^ventilador\b/.test(name(r)) && hasType(r.name, "pedestal", r.technicalSpecs);
+const game = (r: Item) => /^(?:pla |sq )?consola\b/.test(name(r)) &&
+  /\b(?:dos|2) mandos\b/.test(words(singleField(r.technicalSpecs, "incluye")));
+const tripod = (r: Item) => /\btripode\b/.test(name(r)) && /^facial\b/.test(singleField(r.technicalSpecs, "seguimiento"));
+const clip = (r: Item) => /^(?:mini )?ventilador con gancho\b/.test(name(r));
+const fan16 = (r: Item) => pedestal(r) && /\b16\s*(?:"|″|pulgadas?\b)/.test(r.name.toLowerCase());
+const cooler = (r: Item) => /^ventilador enfriador de aire\b/.test(name(r)) &&
+  /\bhumidificador\b/.test(singleField(r.technicalSpecs, "incluye")) &&
+  !/\b(?:no|sin|opcional)\b/.test(singleField(r.technicalSpecs, "incluye"));
+const original = (r: Item) => /^parlante jbl charge 6 original\b/.test(name(r));
+
+// Recheck changing attributes on the live cards, including those inferred
+// from specifications. No customer text is used as a sales claim.
+export function followUpLead(key: Lead, cards: Item[]) {
+  if (!cards.length) return;
+  const first = cards[0];
+  if ((key === "tripod" && !tripod(first)) || (key === "game" && !game(first)) ||
+      (key === "original" && !original(first)) || (key === "stand" && !fan16(first)) ||
+      ((key === "solar" || key === "largerFan") && !pedestal(first)) ||
+      ((key === "clip" || key === "clipPower") && !clip(first)) ||
+      ((key === "eilik" || key === "pet") && !cards.every(c => robot.test(name(c)))) ||
+      (key === "cooler" && !cooler(first))) return;
+  return leads[key];
+}
+
+export function followUpRequest(q: string, turns: Turn[], count: number, history: number): Request | undefined {
+  const subject = q.replace(/^(?:consulta |precio (?:del? |de la )?|quiero |kiero |busco |tienen? )/, "")
+    .replace(/^(?:un|una|el|la) /, "");
+  if (/^(?:alexa|echo) kids$/.test(subject)) return { kind: "kids" };
+  if (/^(?:smart tv|tv smart|televisor smart)$/.test(subject)) return { kind: "smart" };
+  if (/^por la camara (?:digital )?para nin[ao]s?$/.test(q)) return { kind: "camera" };
+  if (/^ventilador por unidad y (?:tambien )?(?:con )?aire frio(?: que bota)?(?: por unidad)?$/.test(subject))
+    return { kind: "cooler" };
+  if (/^(?:que modelos tienen? )?(?:(?:asi|haci) como mascotas|robots? (?:tipo )?mascotas?)$/.test(q)) return { kind: "pet" };
+  if (/^robot (?:elim )?elik$/.test(q)) return { kind: "eilik" };
+  const withClip = /^(?:(?:tipo )?asi |(?:busco |quiero |un )?(?:mini )?ventilador )?con (?:clip|gancho) (?:para (?:engancharlo en |sujetarlo a )?(?:mi |la )?ropa)(?: (?:y ventilador )?de 40 ?w o 50 ?w)?$/.test(q);
+  if (withClip) return { kind: q.endsWith("w") ? "clipPower" : "clip" };
+  const context = turns.slice(count, history + 1);
+  const recent = (t: Turn) => t.status !== "deleted" && t.status !== "failed" &&
+    turns[0].createdAt.getTime() - t.createdAt.getTime() <= windowMs;
+  let index = 0;
+  while (context[index]?.astraReply && context[index].outgoingPhoto && recent(context[index]) &&
+         !context[index].content.includes("S/")) index++;
+  const last = context[index];
+  if (!last?.astraReply || last.direction !== "OUTBOUND" || !recent(last)) return;
+  const text = last.content.trim();
+  const prior = context[index + 1];
+  if (/^(?:o )?(?:si hay )?de (?:escrito|escritorio|mesa)(?: tambien puede ser)?$/.test(q) &&
+      prior?.direction === "INBOUND" && prior.senderType === "CUSTOMER" && !prior.media && recent(prior) &&
+      /^(?:(?:estoy buscando|quiero|busco) )?(?:un )?ventilador de (?:pie|pedestal) de 16(?: pulgadas)?(?: o 18(?: pulgadas)?)? de 40 ?w o 50 ?w$/.test(normalizeRequest(plainCustomer(prior))) &&
+      text.endsWith("¿Me cuentas un poquito más sobre lo que necesitas?")) return { kind: "stand" };
+  // A "sí" alone can resume only an explicit question from Astra, with
+  // the full product title bound back to a unique catalog record.
+  const offer = /^El producto del video es ([^\n]{3,105})\. Por ahora (?:no está disponible\. ¿Te muestro una alternativa similar\?|está agotado\.\n¿Qué característica te interesa más\? Con ese dato puedo buscar otra opción\.)$/.exec(text);
+  if (offer && (/^(?:si(?: esta bien| por favor)?|dale|claro|de acuerdo|otra opcion|(?:si por favor )?que otro modelo tienes?)$/.test(q) ||
+      /^otra opcion es para mi hijo para que juegue$/.test(q))) {
+    if (q.includes("juegue") && !/\bvirtual reality\b/.test(words(offer[1]))) return;
+    return { kind: "substitute", source: words(offer[1]) };
+  }
+  const keys = [...text.matchAll(/\(([a-z0-9_-]{2,64})\) (?:·|a) S\/ [\d,.]+(?: por unidad)?(?=\.| · |$)/gim)].map(m => m[1]);
+  if (!keys.length || keys.length !== (text.match(/(?:·|a) S\//g) ?? []).length || new Set(keys).size !== keys.length) return;
+  const photos = /^(?:(?:quiero|quisiera|puedo) ver (?:en )?(?:imagen(?:es)?|fotos?)|(?:mandame |enviame )?(?:fotos?|imagen(?:es)?) de) (?:los |las )?(2|3|dos|tres) modelos(?: fotos?)?$/.exec(q);
+  if (photos && keys.length === (/^(?:dos|2)$/.test(photos[1]) ? 2 : 3)) return { kind: "photos", keys };
+  if (keys.length !== 1) return;
+  if (/^(?:ya |aun )?(?:esta disponible|hay stock|lo tienen)(?: en (?:la )?tienda)?$/.test(q)) return { kind: "available", keys };
+  if (/^informacion (?:de |sobre )?la replica$/.test(q)) return { kind: "original", keys };
+  if (/^(?:(?:una?|otro|otra) )?mas grande$/.test(q)) return { kind: "larger", keys };
+}
+
+type Picked = { items: Row[]; lead?: Lead; alternative?: boolean; photos?: boolean; pool?: boolean };
+export function followUpSelection(request: Request, available: Row[], catalog: Row[], limit: number): Picked | undefined {
+  const cap = (items: Row[]) => items.slice(0, Math.min(limit, 2));
+  const one = (row: Row | undefined, lead?: Lead, alternative = false) =>
+    row && { items: [row], lead, alternative };
+  const fromKey = (key: string) => {
+    const matches = available.filter(r => r.code === key);
+    if (matches.length === 1) return matches[0];
+  };
+  const previous = request.keys?.length === 1 ? fromKey(request.keys[0]) : undefined;
+  const kind = request.kind;
+  if (kind === "available" && previous) return one(previous, "available");
+  if (kind === "original" && previous && original(previous)) return one(previous, "original", true);
+  if (kind === "photos" && request.keys && request.keys.length <= limit) {
+    const items = request.keys.map(fromKey).filter((x): x is Row => !!x);
+    if (items.length) return { items, photos: true, lead: items.length === request.keys.length ? "photos" : "fewerPhotos" };
+  }
+  if (kind === "larger" && previous) {
+    if (clip(previous)) return one(available.find(fan16), "largerFan", true);
+    const pool = /^piscina inflable (\d+) (\d+) (\d+)cm\b/;
+    const size = pool.exec(name(previous));
+    if (size) {
+      const bigger = available.find(item => {
+        const candidate = pool.exec(name(item));
+        return candidate && [1, 2, 3].every(i => Number(candidate[i]) >= Number(size[i])) &&
+          Number(candidate[1]) > Number(size[1]);
+      });
+      return bigger ? one(bigger, "similar", true) : { items: [previous], pool: true };
+    }
+  }
+  if (kind === "kids") {
+    const devices = available.filter(r => /^(?:asistente )?alexa echo (?:dot|pop)\b.*\bkids\b/.test(name(r)));
+    const items = ["pop", "dot"].flatMap(t => devices.filter(d => name(d).includes("echo " + t)).slice(0, 1));
+    if (items.length) return { items: cap(items) };
+  }
+  if (kind === "smart") {
+    const items = cap(available.filter(r => tv.test(name(r)) && !/\b(?:control|mando|soporte|stick|box|cable|adaptador|repuesto)\b/.test(name(r))));
+    if (items.length) return { items };
+  }
+  if (kind === "camera") return one(available.find(r => /^camara para ninos multimedia$/.test(name(r))));
+  if (kind === "clip" || kind === "clipPower") return one(available.find(clip), kind, true);
+  if (kind === "stand") return one(available.find(fan16), "stand", true);
+  if (kind === "cooler") {
+    const air = available.find(cooler);
+    if (air) return { items: cap([air, ...available.filter(fan16)]), lead: "cooler" };
+  }
+  const companions = () => available.filter(r => robot.test(name(r)) && !/\bebo se\b/.test(name(r)))
+    .sort((a, b) => Number(!/\bemo ?[12]\b/.test(name(a))) - Number(!/\bemo ?[12]\b/.test(name(b))));
+  if (kind === "pet" || kind === "eilik") {
+    const items = companions();
+    if (kind === "eilik") {
+      const eilik = available.find(r => /^(?:sq )?mini robot inteligente eilik$/.test(name(r)));
+      return eilik ? one(eilik, "checkEilik", true) : one(items[0], kind, true);
+    }
+    if (items.length) return { items: cap(items), lead: kind };
+  }
+  if (kind !== "substitute") return;
+  const originals = catalog.filter(r => name(r) === request.source);
+  if (originals.length !== 1) return;
+  const originalRow = originals[0];
+  const restored = available.find(r => r.id === originalRow.id);
+  if (restored) return one(restored, "available");
+  const title = name(originalRow);
+  if (/^ventilador\b.*\bpanel solar\b/.test(title)) {
+    const solar = available.find(r => /^ventilador (?:\w+ )?con panel solar\b/.test(name(r)) &&
+      !/\b(?:sombrero|gorro|auto|cuello|ropa|mini|foco)\b/.test(name(r)));
+    return solar ? one(solar, "similar", true) : one(available.find(fan16), "solar", true);
+  }
+  if (/\btripode con seguimiento facial\b/.test(title)) return one(available.find(tripod), "tripod", true);
+  if (/\bvirtual reality helmet\b/.test(title)) return one(available.find(game), "game", true);
+  if (/^(?:sq )?mini robot inteligente eilik$/.test(title))
+    return one(companions()[0], "eilik", true);
+  return one(stockAlternatives(originalRow, available)[0], "similar", true);
+}

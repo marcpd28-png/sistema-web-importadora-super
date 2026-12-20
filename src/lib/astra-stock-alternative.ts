@@ -38,7 +38,7 @@ function extension(name: string) {
 const measurements = (name: string) => name.match(/\b\d+(?:[.,]\d+)?\s*(?:"|″|pulgadas?\b|inch\b)/i)?.[0]
   .replace(/[^\d.,]/g, "").replace(",", ".");
 const part = /\b(?:funda|estuche|cable|bateria|repuesto|protector|soporte|adaptador|cargador|accesorio|control remoto|correa|carcasa|base)s?\b/;
-const purposes = /\b(?:infantil|ninos?|kids|bebes?|mascotas?|auto|carro|moto|techo|pared|pedestal|industrial|exterior|seguridad|vigilancia|espia|gamer|gaming|foco|solar|inalambrico|cableado|interactiv[ao])\b/g;
+const purposes = /\b(?:infantil|ninos?|kids|bebes?|mascotas?|auto|carro|moto|techo|pared|pedestal|industrial|exterior|seguridad|vigilancia|espia|gamer|gaming|foco|solar|inalambrico|cableado|interactiv[ao]|sombrero|gorro|cuello|ropa)\b/g;
 const purpose = (s: string) => [...new Set(s.replace(/\b(?:infantil|ninos?|kids)\b/g, "infantil")
   .replace(/\bcarro\b/g, "auto").match(purposes))].sort().join(" ");
 const tokens = (s: string) => new Set(s.split(" ").filter(t => t.length >= 4 && !/\d/.test(t) &&

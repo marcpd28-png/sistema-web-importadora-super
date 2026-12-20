@@ -31,6 +31,7 @@ export type ShortOffer = {
   carton?: boolean;
   destination?: string;
   photoOption?: PhotoOption;
+  explainedAlternative?: boolean;
   confirmPhoto?: boolean;
   printed?: string;
   delivery?: boolean;
@@ -255,6 +256,13 @@ function chooseOffer(q: string, raw: string, text: string, codes: string[]): Rep
   const quantity = order ? offerQuantity(order[1]) : undefined;
   if (order && !quantity) return;
   const choice = (order?.[2] ?? q).replace(/^(?:quiero|prefiero|dame|me interesa) /, "");
+  const family = /^(?:el |la )?(?:alexa )?(?:echo )?(pop|dot|emo|looi|loona|ebo se|enfriador)$/.exec(choice);
+  if (family) {
+    const names = text.split("\n").filter(line => line.includes(") a S/")).map(line => words(line.split(") a S/")[0]));
+    const matches = names.map(name => new RegExp("\\b" + family[1] + (family[1] === "emo" ? " ?[12]?" : "") + "\\b").test(name));
+    if (names.length !== codes.length || matches.filter(Boolean).length !== 1) return;
+    return { code: codes[matches.indexOf(true)], quantity };
+  }
   const index = codes.length === 3 && /^(?:el |la )?(?:tercer[oa]|tercer modelo|tercera opcion|opcion (?:3|tres))$/.test(choice)
     ? 2 : ordinalOption(choice);
   if (index !== undefined) return quantity ? { code: codes[index], quantity } : { code: codes[index] };
@@ -347,7 +355,10 @@ export function offerReply(q: string, turns: Turn[], history: number): Reply | u
       const reply = quantityReply(codes[0], q, turns[0].content);
       return reply && { ...reply, fulfillment: reply.fulfillment ?? "shipping" };
     }
-    if (codes.length !== 1 || !(text.endsWith(quantityQuestion) || text.endsWith(alternativeQuestion))) return;
+    // Older Astra photo quotes ended with this question. Keep the same
+    // single, trusted, recent item requirement as today's offers.
+    if (codes.length !== 1 || !(text.endsWith(quantityQuestion) || text.endsWith(alternativeQuestion) ||
+        text.endsWith("\n¿Cuántas unidades necesitas?"))) return;
     if (fact && text.endsWith(quantityQuestion)) return { code: codes[0], fact };
     if (text.endsWith(quantityQuestion) && /^(?:y )?(?:(?:el )?precio|cuanto (?:sale|cuesta|esta)) (?:por |la |el |de la |del )(?:caja|cajon)(?: cerrad[oa])?$/.test(q))
       return { code: codes[0], carton: true };
@@ -472,7 +483,8 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
       lines.push(text);
       continue;
     }
-    lines.push(offer.alternative && !offer.preference ? "Como alternativa tengo un " + text[0].toLowerCase() + text.slice(1) : text);
+    lines.push(offer.alternative && !offer.preference && !offer.explainedAlternative ?
+      "Como alternativa tengo un " + text[0].toLowerCase() + text.slice(1) : text);
   }
   if (offer.confirmPhoto) {
     if (cards.length !== 1 || offer.quantity) return;

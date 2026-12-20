@@ -225,7 +225,7 @@ function confirmed(card: Card, field: string) {
   return value;
 }
 
-function verifiedContents(card: Card) {
+export function verifiedContents(card: Card) {
   if (!published(card) || !card.specifications?.length || !card.technicalSpecs) return "";
   if (/\b(?:no incluye|no contiene|no viene con|se venden? por separado)\b/.test(words(card.published ?? ""))) return "";
   const values: string[] = [];
