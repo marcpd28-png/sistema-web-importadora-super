@@ -87,7 +87,11 @@ function previousCode(turns: Turn[], count: number, history: number) {
   }
 }
 
+const generations: Record<string, string> = { primera: "1", segunda: "2", tercera: "3", cuarta: "4", quinta: "5" };
 const norm = (s: string) => words(s).replace(colors, color => normalizeModel(color))
+  .replace(/\bretractable\b/g, "retractil")
+  .replace(/\b(?:(primera|segunda|tercera|cuarta|quinta)|(\d{1,2})(?:era|da|ra|ta|a)?) (?:gen|generacion)\b/g,
+    (_, name: string, n: string) => (generations[name] ?? n) + " generacion")
   .replace(/\b([a-z]{1,3}) (\d{2,6}[a-z]?)\b/g, "$1$2");
 const phrase = (s: string, term: string) => (" " + s + " ").includes(" " + term + " ");
 const strip = (s: string) => words(s.replace(/\b(?:de|el|la|del|marca|modelo|codigo)\b/g, " "));

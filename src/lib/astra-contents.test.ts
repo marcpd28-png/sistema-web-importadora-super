@@ -64,6 +64,26 @@ for (const channel of channels) test(channel + " separa el producto de lo que vi
   assert.match((await answer("Quiero 3 OP-501 ¿qué trae?", [], channel))?.text ?? "", /Total S\/ 225\.00/);
 });
 
+test("admite retráctil y abreviaturas sin intercambiar generaciones ni accesorios", async () => {
+  const fan = product("N2504", "Ventilador retractable FS-213", "FS-213", "Ventilador y cable de carga");
+  const cable = product("A050", "Cable para ventilador retráctil FS-213", "USB-1", "Cable");
+  const boxes = [product("B02", "TV Box S 2da gen", "TV Box S (2.ª generación)", "Control"),
+    product("B03", "TV Box S 3era gen", "TV Box S (3.ª generación)", "Control y cable HDMI")];
+  for (const channel of channels) {
+    const ask = (name: string) => answer("¿Qué incluye el " + name + "?", [], channel, {}, [fan, cable, ...boxes]);
+    for (const name of ["ventilador retráctil FS-213", "ventilador retractable FS213"]) {
+      assert.deepEqual((await ask(name))?.evidence.products.map(p => p.code), ["N2504"]);
+    }
+    for (const gen of ["3era gen", "3ra gen", "tercera generación", "3.ª generación"]) {
+      assert.deepEqual((await ask("TecPlus TV Box S " + gen))?.evidence.products.map(p => p.code), ["B03"]);
+    }
+    assert.deepEqual((await ask("TV Box S segunda generación"))?.evidence.products.map(p => p.code), ["B02"]);
+    for (const name of ["TV Box S", "TV Box S 4ta gen", "ventilador de techo FS-213"]) {
+      assert.deepEqual((await ask(name))?.evidence.products, []);
+    }
+  }
+});
+
 test("una función del equipo no basta para confirmar un accesorio", async () => {
   const fan = product("V223", "Ventilador de techo", "LF30", "Control remoto", "Control");
   const answerFan = await answer("¿El LF30 trae control remoto?", [], "WEB", {}, [fan]);
