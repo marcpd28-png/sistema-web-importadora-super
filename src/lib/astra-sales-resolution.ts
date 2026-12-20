@@ -13,6 +13,7 @@ import {
   windowMs,
 } from "./astra-sales-context";
 import { albumFiles, compatiblePhotoStorage, observePhoto, photoCandidates, photoCaption, photoFamily, samePhotoFamily, type Observation, type ReelProduct } from "./astra-visual-inquiry";
+import { photoOption } from "./astra-photo-options";
 import { catalogTitle, currentOptions, identities, stillUnavailable } from "./astra-catalog-retrieval";
 import { isAdultAssistantProduct } from "./shop-assistant";
 import { catalogImageAliases, imageCodeKey } from "./catalog-image-codes";
@@ -64,7 +65,7 @@ export type SalesPlan = {
   requestedInches?: number[];
   brief?: ShortOffer;
   clarifyProduct?: "inches" | "panel";
-  clarifyPhoto?: "label" | "several" | "conflict" | "fan" | "robot" | "camera";
+  clarifyPhoto?: "label" | "several" | "conflict" | "fan" | "robot" | "camera" | "woofer";
   comparedWith?: { id: string; code: string; name: string; price: number };
   contents?: Contents | "clarify" | "choose";
   note?: "cooling" | "edition" | "charge" | "cameraExample";
@@ -372,6 +373,8 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
       return "¿Cuál de los productos de la imagen te interesa? Puedes señalarlo o enviarme un recorte para darte el precio.";
     if (p.clarifyPhoto === "conflict")
       return "No puedo confirmar el modelo con esos datos. ¿Me envías una foto de la etiqueta de la caja para verificar el precio?";
+    if (p.clarifyPhoto === "woofer")
+      return "El anuncio del P101 indica 12 pulgadas y la ficha indica 10. ¿Qué medida buscas para cotizarte el parlante correcto?";
     if (p.clarifyPhoto === "fan")
       return "Veo un ventilador. ¿Lo buscas de mesa, de pedestal, de pared o de techo? Así puedo mostrarte opciones con precio.";
     if (p.clarifyPhoto === "robot")
@@ -408,6 +411,8 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     return p.alternatives ? alternativesText(p.alternatives, cards, policy) : undefined;
   if (p.brief) {
     if (!policy.interpretNames) return;
+    if (p.brief.photoOption && (!p.visual || p.groups.length !== 1 || p.groups[0].codes.length !== 1 ||
+        p.groups[0].codes[0] !== p.brief.query)) return;
     const line = briefText(p.brief, cards, policy);
     if (!p.comparedWith) return line;
     if (!line || !policy.interpretNames || cards.length !== 1 || cards[0].code !== p.brief.query ||
@@ -831,6 +836,29 @@ export async function resolveSales(
         continue;
       }
       const noun = photoFamily(obs.noun);
+      // The published P101 artwork says 4x12 while the ERP title says 10x4.
+      // Never silently sell either size from that card.
+      if (single && obs.sku.trim().toUpperCase() === "P101" && /^parlante\b/.test(noun) &&
+          catalog.some(r => r.code === "P101" && /\bparlante\b.*\b10 x4\b/.test(words(r.name)))) {
+        plan.clarifyPhoto = "woofer";
+        plan.groups.push({ kind: "unknown", codes: [] });
+        continue;
+      }
+      if (single && !follows && !box && !formal && !plan.bulk && !plan.comas && policy.interpretNames &&
+          !caption?.quantity && !caption?.confirm && !caption?.model &&
+          (!q || caption || /^(?:precio|cuanto cuesta|cuanto esta|cuanto vale|stock|disponible)$/.test(q))) {
+        const previous = turns.slice(batch.length, batch.length + policy.history)
+          .filter(t => t.direction === "OUTBOUND" && t.status !== "deleted" && t.status !== "failed" &&
+            turns[0].createdAt.getTime() - t.createdAt.getTime() <= windowMs)
+          .map(t => words(t.content)).join(" ");
+        const choice = photoOption(obs, rows.filter(r => !isAdultAssistantProduct(r)).sort(priceOrder),
+          previous, !!caption?.correction);
+        if (choice) {
+          plan.groups.push({ kind: "code", codes: [choice.code] });
+          plan.brief = { query: choice.code, photoOption: choice.key, confirmPhoto: true };
+          continue;
+        }
+      }
       const clarification = obs.sku || obs.model ? "conflict" : noun === "ventilador" ? "fan" :
         noun === "robot" ? "robot" : /^camara\b/.test(noun) ? "camera" : "label";
       if (single && (caption?.correction || (obs.reel === null && !obs.model && !obs.sku &&
@@ -1188,6 +1216,7 @@ export async function resolveSales(
     writer: "Datos verificados de la tienda",
     history: policy.history,
     reason: plan.contents ? "Contenido del producto"
+      : plan.brief?.photoOption ? "Opción disponible para confirmar con el cliente"
       : plan.groups.some(g => g.unavailable && g.codes.length) ? "Producto agotado · Alternativa con stock verificado"
       : plan.groups.some(g => g.kind === "reel" && (g.codes.length || g.unavailable))
       ? "Producto del video verificado con el catálogo"

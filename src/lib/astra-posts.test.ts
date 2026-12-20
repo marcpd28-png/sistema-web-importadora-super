@@ -4,7 +4,7 @@ import os from "node:os";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
-import { findPublicationScene, screenViews } from "./astra-posts";
+import { findPublicationScene, screenViews, sameRobotView, reviewedRobotScene } from "./astra-posts";
 import { analyzeProductPhoto } from "./astra-visual-inquiry";
 import { matchSimulatorProductImage } from "./super-bot-simulator-image-match";
 import { questionFocus, verifiedDetails, imageFollowUp } from "./astra-question";
@@ -63,6 +63,37 @@ test("phone screenshot retrieves a private Facebook scene, without any implied p
   assert.equal(r.status, "unmatched");
   assert.equal(r.product, undefined);
 }));
+
+test("El reproductor pequeño conserva la escena con márgenes, controles y una barra lateral", () =>
+  isolate("ASTRA_POSTS_DIR", async root => {
+    const bytes = await setup(root);
+    const screen = await sharp({ create: { width: 680, height: 1520, channels: 3, background: "black" } })
+      .composite([{ input: bytes, left: 160, top: 357 },
+        { input: { create: { width: 60, height: 220, channels: 3, background: "white" } }, top: 420, left: 575 },
+        { input: { create: { width: 310, height: 25, channels: 3, background: "white" } }, top: 80, left: 100 }])
+      .jpeg().toBuffer();
+    assert.equal((await findPublicationScene(screen))?.title, "video de la tienda");
+    assert.equal(await reviewedRobotScene(screen), undefined);
+    const [original] = await screenViews(bytes);
+    const dim = Buffer.from(original.map(v => Math.round(v * .92)));
+    assert.ok(sameRobotView(dim, original));
+    assert.equal(sameRobotView(original, Buffer.from(original).reverse()), false);
+    assert.equal(sameRobotView(Buffer.alloc(576), Buffer.alloc(576)), false);
+    assert.equal(sameRobotView(dim, dim.subarray(1)), false);
+  }));
+
+test("Un índice regenerado con otra toma en el mismo número no identifica al robot", () =>
+  isolate("ASTRA_POSTS_DIR", async root => {
+    const bytes = await frame();
+    const [original] = await screenViews(bytes);
+    const dir = path.join(root, "fb-1728117038875206");
+    await fs.mkdir(dir);
+    await fs.writeFile(path.join(dir, "007.jpg"), bytes);
+    await fs.writeFile(path.join(root, "index.json"), JSON.stringify([{
+      key: "fb-1728117038875206", origin: "Facebook", text: "EMO", cover: false, frames: [[7, original.toString("base64")]],
+    }]));
+    assert.equal(await reviewedRobotScene(bytes), undefined);
+  }));
 
 const observation = {
   category: "other", noun: "extensor", model: "", sku: "", scene: "single", capture: "video",

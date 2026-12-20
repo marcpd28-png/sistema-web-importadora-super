@@ -46,6 +46,74 @@ function visual(channel: AstraChannel, turns: Turn[], obs: Observation = printed
   });
 }
 
+const choices = [
+  product("N2447", "SQ Mini robot inteligente EMO1", "EMO1", ""),
+  product("N1435", "Cámara para niños multimedia", "", ""),
+  product("N2530", 'Ventilador 18" AB-72412', "AB-72412", ""),
+  product("O78-BLANCO", "Parlante Alexa Echo Show 5 3ra generación", "Echo Show 5", ""),
+  product("N2503", "Ventilador enfriador de aire AB-12", "AB-12", ""),
+  product("N2527", "Ventilador torre MG-0816-V", "MG-0816-V", ""),
+  product("P442", "SQ Parlante K12 con 1 micrófono karaoke", "K12", ""),
+  product("P101", 'M. Super parlante inalámbrico con dos micrófonos 10"X4', "", ""),
+];
+const blank: Observation = { category: "other", sku: "", model: "", noun: "" };
+function picture(obs: Partial<Observation>, q = "Este", previous: Turn[] = [], catalog = choices) {
+  return resolveSales("MESSENGER", "prueba", [photo(q), ...previous], defaults, {
+    identities: async () => catalog,
+    currentOptions: async items => items.map(item => card(catalog.find(r => r.id === item.id)!)),
+    observePhoto: async () => ({ ...blank, ...obs }),
+  });
+}
+
+test("Las vistas de producto dan opciones con precio, confirmación y continuidad de compra", async () => {
+  const cases: [Partial<Observation>, string, string, RegExp][] = [
+    [{ noun: "robot de escritorio", category: "desktop_robot", publishedFamily: "emo" }, "Este modelo", "N2447", /versión/],
+    [{ noun: "robot", publishedFamily: "aibi" }, "No ese noe es haci", "N2447", /Aibi.*otro robot/],
+    [{ noun: "cámara digital infantil", appearance: "kids_camera" }, "En este modelo tiene?", "N1435", /diseño/],
+    [{ noun: "pantalla inteligente", model: "Echo Show 8" }, "Este producto", "O78-BLANCO", /otro tamaño/],
+    [{ noun: "ventilador", appearance: "convertible_fan" }, "Precio", "N2530", /3 en 1/],
+    [{ noun: "aire acondicionado", appearance: "mist_tower", reel: null }, "Estoy interesada en este producto", "N2527", /neblina/],
+    [{ noun: "micrófono", appearance: "karaoke_mic", reel: null }, "Ese", "P442", /por separado/],
+  ];
+  for (const [obs, q, code, hint] of cases) {
+    const out = await picture(obs, q);
+    assert.deepEqual(out?.evidence.products.map(p => p.code), [code], q);
+    assert.match(out!.text, hint);
+    assert.match(out!.text, /S\/ 90\.00\.\n¿Te sirve este modelo\?$/);
+    const next = (q: string) => answer(q, [turn(out!.text, true)], "MESSENGER", {}, choices);
+    assert.match((await next("Sí, quiero 2 unidades"))!.text, /2 unidades.*180\.00/);
+    assert.match((await next("Sí"))!.text, /Cuántas unidades/);
+    assert.equal(await next("2"), undefined);
+    assert.equal(await next("No"), undefined);
+    const row = choices.find(p => p.code === code)!;
+    const refresh = (r: typeof row) => refreshResolution(out!.evidence, defaults, async () => [card(r)]);
+    assert.equal(await refresh({ ...row, stockUnits: 0 }), undefined);
+    assert.equal(await refresh({ ...row, name: "Producto distinto" }), undefined);
+    assert.match((await refresh({ ...row, unitPrice: 91 }))!.text, /91\.00/);
+  }
+});
+
+test("No cotiza medidas en conflicto, alternativas rechazadas ni una categoría sin rasgos suficientes", async () => {
+  const speaker = await picture({ noun: "parlante", sku: "P101", model: "FOUR BASS 101" });
+  assert.match(speaker!.text, /P101.*12 pulgadas.*10/);
+  assert.doesNotMatch(speaker!.text, /S\//);
+  const aibi: Partial<Observation> = { noun: "robot", publishedFamily: "aibi" };
+  const prior = turn("Robot EMO1 (N2447)", true, { createdAt: new Date(Date.now() - 12000) });
+  assert.equal((await picture(aibi, "No ese no es", [prior]))?.evidence.products.length, 0);
+  const fan: Partial<Observation> = { noun: "ventilador", appearance: "mist_tower" };
+  const tower = choices.find(p => p.code === "N2527")!;
+  assert.match((await picture({ ...fan, reel: tower }))!.text, /neblina.*\n.*N2527/);
+  assert.equal((await picture({ ...fan, reel: { ...tower, id: "distinto" } }))?.evidence.products.length, 0);
+  assert.match((await picture(fan, "Este", [], choices.filter(r => r.code !== "N2527")))!.text, /alternativa.*\n.*N2503/);
+  for (const obs of [{ ...fan, model: "CX-141" }, { ...fan, sku: "X40" }, { ...fan, noun: "micrófono" },
+    { ...fan, scene: "several" as const }, { ...fan, capacities: ["128gb"] }, { noun: "ventilador" }])
+    assert.equal((await picture(obs))?.evidence.products.length, 0);
+  for (const q of ["No ese no es", "Qué incluye", "Precio ventilador de techo", "2 unidades", "Ya pagué"])
+    assert.ok(!(await picture(fan, q))?.evidence.products.length);
+  const actual = product("R15", "Mini robot inteligente Aibi 1", "Aibi 1", "");
+  assert.deepEqual((await picture(aibi, "Este", [], [...choices, actual]))?.evidence.products.map(x => x.code), ["R15"]);
+});
+
 test("La etiqueta completa, el modelo y la familia deben coincidir, aunque haya un código parecido", () => {
   const ids = (obs: Partial<Observation>, extra: typeof inventory = []) =>
     photoCandidates({ ...printed, ...obs }, [...inventory, ...extra]).map(i => i.code);

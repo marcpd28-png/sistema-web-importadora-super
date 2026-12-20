@@ -11,6 +11,7 @@ import { windowMs } from "./astra-sales-context";
 import type { Turn } from "./whatsapp-draft";
 import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 import { catalogPortalUrl } from "./web-assistant-shortcuts";
+import { photoOptionLead, type PhotoOption } from "./astra-photo-options";
 
 // Parse only the whole inquiry. Never discard an unrecognized brand, model,
 // service question, quantity, budget or condition to get a broader match.
@@ -24,6 +25,7 @@ type Inquiry = { query: string; types?: string[]; cheap: boolean; clarify?: bool
 type Fact = "speed" | "power" | "runtime";
 type Fulfillment = "shipping" | "pickup";
 export type ShortOffer = {
+  photoOption?: PhotoOption;
   confirmPhoto?: boolean;
   printed?: string;
   delivery?: boolean;
@@ -41,6 +43,7 @@ export type ShortOffer = {
 const quantityQuestion = "¿Cuántas unidades te gustaría llevar?";
 const shipQuantity = "¿Cuántas unidades deseas para envío?";
 const confirmPhotoQuestion = "¿Es este el modelo que buscas?";
+const photoOptionQuestion = "¿Te sirve este modelo?";
 const deliveryQuestion = "¿Prefieres envío o recojo en tienda?";
 export const alternativeQuestion = "¿Te sirve esta opción?";
 export const choiceQuestion = "¿Cuál te interesa para tu pedido?";
@@ -306,7 +309,7 @@ export function offerReply(q: string, turns: Turn[], history: number): Reply | u
     if (!codes.length || codes.length !== (text.match(/ a S\//g) ?? []).length) return;
     if ((codes.length === 2 || codes.length === 3) && text.endsWith(choiceQuestion))
       return chooseOffer(q, turns[0].content, text, codes);
-    if (codes.length === 1 && text.endsWith(confirmPhotoQuestion)) {
+    if (codes.length === 1 && (text.endsWith(confirmPhotoQuestion) || text.endsWith(photoOptionQuestion))) {
       if (accepted.test(q)) return { code: codes[0] };
       return q.startsWith("si ") ? quantityReply(codes[0], q, turns[0].content) : undefined;
     }
@@ -324,6 +327,15 @@ export function offerReply(q: string, turns: Turn[], history: number): Reply | u
 }
 
 export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
+  if (offer.photoOption) {
+    const card = cards[0];
+    if (cards.length !== 1 || card.code !== offer.query || card.stockUnits < 1 || card.unitPriceValue <= 1 ||
+        offer.quantity || offer.wholesale || offer.fulfillment || card.artwork?.conflict) return;
+    const lead = photoOptionLead(offer.photoOption, card);
+    if (!lead) return;
+    const text = lead + "\n" + label(card) + " a " + card.unitPrice + ".\n" + photoOptionQuestion;
+    return text.length <= 300 ? text : undefined;
+  }
   if (offer.chosenPower && (cards.length !== 1 || powerOf(cards[0]) !== offer.chosenPower)) return;
   if (offer.fact) {
     if (cards.length !== 1 || cards[0].code !== offer.query || cards[0].unitPriceValue <= 1 || cards[0].stockUnits < 1) return;

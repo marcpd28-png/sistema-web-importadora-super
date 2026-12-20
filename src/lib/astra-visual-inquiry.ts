@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { liveSuperBotModel } from "./super-bot-model";
+import { reviewedRobotScene } from "./astra-posts";
 import {
   matchSimulatorProductImage,
+  parseSimulatorImageDataUrl,
   responsesJson,
   visionJsonSchema,
   visionSchema,
@@ -35,11 +37,15 @@ const schema = {
     sku: { type: "string" },
     model: { type: "string" },
     noun: { type: "string" },
+    appearance: {
+      type: "string",
+      enum: ["kids_camera", "convertible_fan", "mist_tower", "karaoke_mic", "none"],
+    },
     capture: visionJsonSchema.properties.capture,
     scene: visionJsonSchema.properties.scene,
     searchTerms: visionJsonSchema.properties.searchTerms,
   },
-  required: ["category", "sku", "model", "noun", "capture", "scene", "searchTerms"],
+  required: ["category", "sku", "model", "noun", "appearance", "capture", "scene", "searchTerms"],
 } as const;
 const observation = z
   .object({
@@ -47,6 +53,7 @@ const observation = z
     sku: z.string().max(64),
     model: z.string().max(64),
     noun: z.string().max(60),
+    appearance: z.enum(schema.properties.appearance.enum).optional(),
   })
   .strict();
 const visualObservation = observation.extend(
@@ -54,6 +61,7 @@ const visualObservation = observation.extend(
 );
 export type ReelProduct = Pick<Row, "id" | "code" | "name">;
 export type Observation = z.infer<typeof observation> & {
+  publishedFamily?: "aibi" | "emo";
   reel?: ReelProduct | null;
   comparison?: ReelProduct;
   capacities?: string[];
@@ -73,6 +81,7 @@ export async function analyzeProductPhoto(
     apiKey,
     model,
     instructions +
+      " En appearance usa kids_camera solo para cámara digital infantil de juguete con lente, pantalla y diseño infantil. convertible_fan exige vistas del mismo ventilador de pedestal, mesa y pared en un montaje. mist_tower exige dos ventiladores circulares superpuestos en un cuerpo vertical con salida de neblina. karaoke_mic exige micrófono de mano con parlante integrado para cantar, no un altavoz aparte. Usa none en cualquier otro caso o ante dudas. En una toma recortada identifica el objeto en primer plano. Ignora los nombres en las cajas del fondo." +
       " Para el kit de internet Starlink, usa starlink_standard solo si la imagen indica el kit estándar V4 o generación 4, y starlink_mini solo si se lee kit Starlink Mini. No los confundas con repuestos, soportes ni routers sueltos." +
       " Usa capture=video si se ven controles de Reels, TikTok o un reproductor de video. Si se distingue el autor de TikTok usa su opción específica. Usa none para fotos comunes, chats o páginas. El formato vertical por sí solo no basta." +
       " Usa scene=single si hay un producto protagonista, incluso si no se lee el modelo. Por ejemplo, un extensor de pantalla con dos paneles instalado en una laptop es un solo accesorio. Ignora al presentador y al equipo usado para la demostración. Usa several si no se distingue cuál consulta y unrelated para documentos, comprobantes o imágenes ajenas a productos." +
@@ -88,8 +97,19 @@ export async function analyzeProductPhoto(
     ...(scene === "several" && capture !== "none" ? { reel: null } : {}),
   };
   const obs: Observation = fields;
+  if (obs.appearance === "none") delete obs.appearance;
   const capacities = storageLabels([obs.model, ...searchTerms].join(" "));
   if (capacities.length) obs.capacities = capacities;
+  // A crop can omit all player controls. Require an independently observed
+  // robot and a reviewed region, without overriding a printed identifier.
+  if (!obs.model.trim() && !obs.sku.trim() && !capacities.length &&
+      (obs.category === "desktop_robot" || obs.category === "other") &&
+      /^robot\b/.test(words(obs.noun))) {
+    const bytes = parseSimulatorImageDataUrl(image_url)?.bytes;
+    const family = bytes && await reviewedRobotScene(bytes);
+    if (family && (family === "emo" || obs.category !== "desktop_robot"))
+      return { ...obs, publishedFamily: family };
+  }
   // An ordinary photo without a readable identifier can still be compared
   // with the shop's actual product photographs. Keep this separate from a
   // verified printed code and never use a visual guess to declare a shortage.
