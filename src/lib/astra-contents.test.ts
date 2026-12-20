@@ -234,6 +234,12 @@ for (const channel of channels) test(channel + " conserva dos ofertas, calcula c
   assert.match(shipping!.text, /Subtotal S\/ 180.00.*\n.*distrito/);
   const proposal = await answer("Me gustan los dos", quotePair, channel);
   assert.match(proposal!.text, /Cuántas unidades.*cada modelo/);
+  const pending = await answer("1", [turn("Me gustan los 2"), ...quotePair], channel);
+  assert.match(pending!.text, /Confirmas una unidad de cada modelo/);
+  assert.doesNotMatch(pending!.text, /Total/);
+  for (const confirmation of ["Sí", "De cada uno", "una de cada"])
+    assert.match((await answer(confirmation, [turn(pending!.text, true)], channel))!.text, /Total S\/ 180.00/);
+  assert.equal((await answer("No", [turn(pending!.text, true)], channel))?.evidence.resolution?.pair, undefined);
   for (const [qty, total] of [["1", "180"], ["dos de cada uno", "360"], ["quiero 3 de cada", "450"]]) {
     const priced = await answer(qty, [turn(proposal!.text, true)], channel);
     assert.ok(priced?.text.includes("Total S/ " + total + ".00"), qty);
@@ -294,6 +300,9 @@ test("Tablets infantiles, ventilador con humidificador y aire de pared conservan
   const cooler = await ask("Son ventiladores con humificador son genéricos no tiene marca",
     [turn("¿Me compartes la marca?", true), freshPhoto(), turn("Busco ventilador con humificador precio x mayor")]);
   assert.match(cooler!.text, /humidificador integrado.*\n.*F101.*\nDesde 3 unidades/);
+  for (const fan of ["Busco ventilador con humificador precio x mayor", "Ventilador con humidificador por mayor",
+      "Ventiladores con humidificadores por mayor"])
+    assert.match((await ask(fan))!.text, /F101.*\nDesde 3 unidades/);
   assert.equal(await refreshResolution(cooler!.evidence, defaults, async () =>
     [{ ...card(extra[5]), technicalSpecs: "", specifications: [] }]), undefined);
   assert.match((await ask("Hola deseo un aire acondicionado dos en uno", [turn("Estoy en busca de un aire acondicionado portátil")]))!.text,

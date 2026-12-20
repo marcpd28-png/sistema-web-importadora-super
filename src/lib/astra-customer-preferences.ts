@@ -13,7 +13,7 @@ export function customerPreference(q: string, lastAnswer: string, prior: string)
        /\btablet(?:s)?\b/.test(lastAnswer) && /\bagotad[oa]\b/.test(lastAnswer)))
     return { kind: "kidsTablet" as const, catalog: q.startsWith("catalogo de ") };
   // Keep the wholesale intent across a request for the brand of an unbranded fan.
-  const fan = /^(?:son )?ventiladores? con humi(?:di)?ficador(?:es)?(?: son genericos?(?: no tiene[n]? marca)?)?(?: precio)?(?: por mayor)?$/;
+  const fan = /^(?:son )?ventilador(?:es)? con humi(?:di)?ficador(?:es)?(?: (?:son |es )?genericos?(?: no tienen? marca)?)?(?: precio)?(?: por mayor)?$/;
   if (fan.test(text)) return {
     kind: "humidifier" as const,
     wholesale: /\bpor mayor$/.test(q) || (text.startsWith("son ") &&

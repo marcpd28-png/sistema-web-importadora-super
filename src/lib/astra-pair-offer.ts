@@ -2,14 +2,15 @@ import type { Turn } from "./whatsapp-draft";
 import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 import type { Policy } from "./astra-policy";
 import { offerQuantity } from "./astra-requests";
-import { plainCustomer, windowMs } from "./astra-sales-context";
+import { normalizeRequest, plainCustomer, windowMs } from "./astra-sales-context";
 import { priceForQuantity } from "./astra-question";
 import { formatCurrency } from "./utils";
 import { choiceQuestion } from "./astra-brief-offer";
 import { getPublicProductName } from "./product-name";
 
-export type PairOffer = { codes: string[]; each?: number; fulfillment?: "shipping" | "pickup" };
+export type PairOffer = { codes: string[]; each?: number; confirmOne?: boolean; fulfillment?: "shipping" | "pickup" };
 const howMany = "¿Cuántas unidades quieres de cada modelo?";
+const confirmOne = "¿Confirmas una unidad de cada modelo?";
 const delivery = "¿Prefieres envío o recojo para los dos productos?";
 const both = /^(?:(?:me gustan|me interesan|quiero|deseo|dame|quisiera) )?(?:los|las) (?:dos|2)(?: modelos| productos)?$/;
 const each = /^(?:(?:me gustan|me interesan|quiero|deseo|dame|quisiera) )?(?:(?:los|las) (?:dos|2) )?([a-z]+|[1-9]\d{0,2})(?: unidades| unidad)? de cada(?: (?:uno|una|modelo|producto))?$/;
@@ -32,10 +33,15 @@ export function pairReply(q: string, raw: string, turns: Turn[], count: number, 
     return { codes: items.map(m => m[1]), each: Number(items[0][2]),
       fulfillment: mode[1].startsWith("recojo") ? "pickup" : "shipping" };
   }
+  // A separate "1" can mean the first option or one of each. Do not
+  // total either order until the buyer resolves the ambiguity.
+  const partial = count === 2 && both.test(normalizeRequest(plainCustomer(turns[1]))) &&
+    /^(?:1|uno|una|1 unidad|una unidad)$/.test(normalizeRequest(plainCustomer(turns[0])));
   const request = each.exec(q);
-  const quantity = last.endsWith(howMany) ? offerQuantity(request?.[1] ?? q) :
+  const confirmed = last.endsWith(confirmOne) && /^(?:si|si por favor|correcto|asi es|de cada (?:uno|una|modelo|producto))$/.test(q);
+  const quantity = confirmed ? 1 : last.endsWith(howMany) ? offerQuantity(request?.[1] ?? q) :
     request ? offerQuantity(request[1]) : undefined;
-  if (!quantity && !both.test(q)) return;
+  if (!quantity && !partial && !both.test(q)) return;
   const codes: string[] = [];
   for (const [index, t] of previous.entries()) {
     if (!recent(t)) return;
@@ -46,7 +52,7 @@ export function pairReply(q: string, raw: string, turns: Turn[], count: number, 
     if (t.outgoingPhoto && !text.includes("S/")) continue;
     const lines = [...text.matchAll(/\(([A-Z0-9_-]{2,64})\) a S\/ [\d.,]+(?: por unidad)?\.$/gm)];
     if (!lines.length || lines.length !== (text.match(/ a S\//g) ?? []).length) return;
-    if (lines.length === 2 && !codes.length && (text.endsWith(choiceQuestion) || text.endsWith(howMany)))
+    if (lines.length === 2 && !codes.length && (text.endsWith(choiceQuestion) || text.endsWith(howMany) || text.endsWith(confirmOne)))
       codes.push(lines[0][1], lines[1][1]);
     else if (lines.length === 1 && /(?:¿Cuántas unidades te gustaría llevar|¿Te sirve este modelo|¿Es este el modelo que buscas|¿En el video vuelve solo a su estación o se carga sobre una patineta)\?$/.test(text))
       codes.unshift(lines[0][1]);
@@ -58,7 +64,7 @@ export function pairReply(q: string, raw: string, turns: Turn[], count: number, 
         if (older && recent(older) && older.media?.kind === "image" && !plainCustomer(older) &&
             answer && trusted(answer) && answer.content.includes(") a S/")) return;
       }
-      return codes[0] === codes[1] ? undefined : { codes, each: quantity };
+      return codes[0] === codes[1] ? undefined : { codes, each: quantity, confirmOne: partial };
     }
   }
 }
@@ -70,7 +76,7 @@ export function pairText(pair: PairOffer, cards: Card[], policy: Policy) {
   const label = (c: Card) => getPublicProductName(c.name).slice(0, 65).trim() + " (" + c.code + ")";
   const n = pair.each;
   if (n === undefined && !pair.fulfillment)
-    return cards.map(c => label(c) + " a " + c.unitPrice + ".").join("\n") + "\n" + howMany;
+    return cards.map(c => label(c) + " a " + c.unitPrice + ".").join("\n") + "\n" + (pair.confirmOne ? confirmOne : howMany);
   if (!n || !Number.isInteger(n) || n < 1 || n > 999) return;
   const limit = Math.min(...cards.map(c => c.stockUnits));
   if (limit < n) return cards.map(c => label(c) + " a " + c.unitPrice + ".").join("\n") +
