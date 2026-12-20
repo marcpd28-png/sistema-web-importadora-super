@@ -33,7 +33,7 @@ import { primaryPhoto } from "./astra-product-delivery";
 import { stockAlternatives, unavailableByName } from "./astra-stock-alternative";
 import { catalogConstraint, inches, measuredOptions, namedRobot } from "./astra-catalog-constraints";
 import { catalogCode } from "./astra-gallery-filter";
-import { briefInquiry, briefOptions, briefText, offerReply, type ShortOffer } from "./astra-brief-offer";
+import { briefInquiry, briefOptions, briefText, offeredItem, offerReply, type ShortOffer } from "./astra-brief-offer";
 import { isBlockedPublicProductCode } from "./public-product-blocklist";
 import { orderContext, receiptReply, refreshOrder, type OrderReference } from "./astra-web-order";
 import {
@@ -839,9 +839,7 @@ export async function resolveSales(
     const exact = serial && inventory.find(r => r.code.toLowerCase() === serial);
     const unavailable = !constraint && !exact && inventory.length ? unavailableByName(q, inventory) : undefined;
     if (reply) {
-      const matching = inventory.filter(r => r.code.toUpperCase() === reply.code.toUpperCase());
-      if (matching.length !== 1) return;
-      const item = matching[0];
+      const item = offeredItem(reply.code, inventory);
       if (!item || !safeTitle(item) || isAdultAssistantProduct(item)) return;
       if (sellable(item)) {
         rows = [item];

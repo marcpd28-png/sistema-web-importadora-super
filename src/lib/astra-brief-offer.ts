@@ -132,6 +132,23 @@ const fanLabel = (type: string) => {
   return "de " + type;
 };
 
+// Parentheses delimit the printed code. A few imported SKUs contain
+// parentheses themselves. Keep the original key in the catalog and evidence.
+export function offerCode(code: string) {
+  return /[()]/.test(code) ? code.replace(/[()]+/g, " ").replace(/\s+/g, " ").trim() : code;
+}
+
+export function offeredItem<T extends { code: string }>(code: string, rows: T[]) {
+  const key = offerCode(code).toUpperCase();
+  if (!key) return;
+  const matches = rows.filter(r => offerCode(r.code).toUpperCase() === key);
+  if (matches.length === 1) return matches[0];
+}
+
+function printedCard(card: Card) {
+  return /[()]/.test(card.code) ? { ...card, code: offerCode(card.code) } : card;
+}
+
 function label(card: Card) {
   const name = words(getPublicProductName(card.name));
   if (/\bfoco\b/.test(name) && /\bventilador\b/.test(name) && /\btecho\b/.test(name))
@@ -140,7 +157,7 @@ function label(card: Card) {
     .replace(/\b(?:CON|DE|PARA|DEL)\b/g, m => m.toLowerCase());
   const suffix = " (" + card.code + ")";
   if (full.length > 70) return full.slice(0, 48).trim() + "…" + suffix;
-  if (full.endsWith(suffix) || /[()]/.test(card.code)) return full;
+  if (full.endsWith(suffix)) return full;
   const title = full.toLowerCase().endsWith(" " + card.code.toLowerCase()) ? full.slice(0, -card.code.length).trim() : full;
   return title + suffix;
 }
@@ -240,7 +257,7 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
     if (cards.length !== 1 || cards[0].code !== offer.query || cards[0].unitPriceValue <= 1 || cards[0].stockUnits < 1) return;
     const line = shortFact(cards[0], offer.fact);
     if (!line) return;
-    return line + ".\n" + label(cards[0]) + " a " + cards[0].unitPrice + ".\n" + quantityQuestion;
+    return line + ".\n" + label(printedCard(cards[0])) + " a " + cards[0].unitPrice + ".\n" + quantityQuestion;
   }
   if (offer.clarify) return "¿Qué producto buscas para instalar ahí?";
   const max = offer.max;
@@ -250,7 +267,10 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
     return "No tengo confirmada esa combinación. ¿Te serviría otra potencia o prefieres mantenerla y ver otra marca?";
   }
   if (offer.max && !cards.length) return "No tengo esa opción confirmada dentro de tu presupuesto. ¿Qué otro modelo te serviría?";
-  const describe = (c: Card) => offer.attributes ? attributeLabel(c, offer.attributes, offer.difference, label(c)) : label(c);
+  const describe = (card: Card) => {
+    const c = printedCard(card);
+    return offer.attributes ? attributeLabel(c, offer.attributes, offer.difference, label(c)) : label(c);
+  };
   if (offer.quantity || offer.wholesale || offer.fulfillment) {
     if (cards.length !== 1 || (!offer.attributes && offer.query !== cards[0].code) || cards[0].stockUnits < 1 ||
         cards[0].unitPriceValue <= 1 || policy?.interpretNames === false) return;

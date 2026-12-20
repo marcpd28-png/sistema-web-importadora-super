@@ -249,6 +249,26 @@ test("resuelve cortadora de césped sin ofrecer discos ni cambiar el modelo", as
   }
 });
 
+test("conserva códigos importados con paréntesis desde la ficha hasta la entrega y rechaza colisiones", async () => {
+  for (const [code, printed] of [["(PC28)", "PC28"], ["O40)", "O40"], ["(CB-S1C)CB190", "CB-S1C CB190"]]) {
+    const item = product(code, "Soporte de escritorio", "X70", "Soporte y base");
+    const ask = (q: string, last?: string, catalog = [item]) =>
+      answer(q, last ? [turn(last, true)] : [], "WEB", {}, catalog);
+    const offer = await ask("¿Qué incluye el X70?");
+    assert.ok(offer && offer.text.includes("(" + printed + ") a S/"), code);
+    const detail = await ask("¿Qué trae?", offer.text);
+    assert.equal(detail?.evidence.products[0]?.code, code);
+    const quote = await ask("me llevo dos", detail?.text);
+    assert.match(quote?.text ?? "", /Total S\/ 180\.00/);
+    const pickup = await ask("recojo", quote?.text);
+    assert.equal(pickup?.evidence.products[0]?.code, code);
+    assert.match(pickup?.text ?? "", /recogerlo en tienda/);
+    const duplicate = product(printed, "Otro soporte", "T79", "Otro contenido");
+    assert.equal(await ask("dos", offer.text, [item, duplicate]), undefined);
+    assert.equal((await ask("¿qué trae?", offer.text, [item, duplicate]))?.evidence.products.length, 0);
+  }
+});
+
 test("si dos variantes comparten modelo respeta el color antes de cotizar", async () => {
   const variants = [
     product("PC350-BLACK", "Kit teclado y mouse WT801", "CYB WT801", "Teclado y mouse"),
