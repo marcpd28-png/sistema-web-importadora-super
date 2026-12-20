@@ -138,11 +138,15 @@ export function offerCode(code: string) {
   return /[()]/.test(code) ? code.replace(/[()]+/g, " ").replace(/\s+/g, " ").trim() : code;
 }
 
-export function offeredItem<T extends { code: string }>(code: string, rows: T[]) {
+export function offeredItem<T extends { code: string; isVisible: boolean; stockUnits: number }>(code: string, rows: T[]) {
   const key = offerCode(code).toUpperCase();
   if (!key) return;
   const matches = rows.filter(r => offerCode(r.code).toUpperCase() === key);
   if (matches.length === 1) return matches[0];
+  // A legacy import may have kept "(BT23)" as a different, archived SKU.
+  // Never substitute another live variant, even if only its case differs.
+  const literal = matches.find(r => r.code === code && r.isVisible && r.stockUnits > 0);
+  if (literal && matches.every(r => r === literal || (!r.isVisible && r.stockUnits <= 0))) return literal;
 }
 
 function printedCard(card: Card) {

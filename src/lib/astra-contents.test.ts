@@ -269,6 +269,24 @@ test("conserva códigos importados con paréntesis desde la ficha hasta la entre
   }
 });
 
+test("un código literal vigente conserva su oferta si el registro con paréntesis está retirado y sin existencias", async () => {
+  const active = product("BT23", "Audífono Super Jazz", "X33", "Una banda para el cuello");
+  const archive = { ...product("(BT23)", "Auricular traductor", "K22", "Un estuche"), isVisible: false, stockUnits: 0 };
+  for (const channel of channels) {
+    const ask = (q: string, last?: string, other = archive) =>
+      answer(q, last ? [turn(last, true)] : [], channel, {}, [other, active]);
+    const initial = (await ask("¿Qué incluye BT23?"))!.text;
+    assert.match(initial, /una banda para el cuello/);
+    const single = await ask("me llevo una", initial);
+    assert.deepEqual(single?.evidence.products.map(p => p.code), ["BT23"]);
+    assert.match((await ask("recojo", single!.text))!.text, /recogerlo en tienda/);
+    assert.match((await ask("¿Qué trae?", initial))!.text, /banda para el cuello/);
+    assert.equal(await ask("dos", initial, { ...archive, isVisible: true }), undefined);
+    assert.equal(await ask("dos", initial, { ...archive, stockUnits: 4 }), undefined);
+    assert.equal(await ask("dos", initial, { ...archive, stockUnits: 4, isVisible: true }), undefined);
+  }
+});
+
 test("tras dos opciones, responde qué trae la elegida sin mezclar sus accesorios", async () => {
   const offer = "Equipo (N1299) a S/ 90.00.\nParlante (P1084) a S/ 90.00.\n¿Cuál te interesa para tu pedido?";
   for (const channel of channels) {
