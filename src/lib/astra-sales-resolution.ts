@@ -14,6 +14,8 @@ import {
 } from "./astra-sales-context";
 import { albumFiles, compatiblePhotoStorage, observePhoto, photoCandidates, photoCaption, photoFamily, samePhotoFamily, type Observation, type ReelProduct } from "./astra-visual-inquiry";
 import { photoOption } from "./astra-photo-options";
+import { customerPreference, preferenceOptions } from "./astra-customer-preferences";
+import { pairReply, pairText, type PairOffer } from "./astra-pair-offer";
 import { catalogTitle, currentOptions, identities, stillUnavailable } from "./astra-catalog-retrieval";
 import { isAdultAssistantProduct } from "./shop-assistant";
 import { catalogImageAliases, imageCodeKey } from "./catalog-image-codes";
@@ -64,6 +66,7 @@ export type SalesPlan = {
   screenSizes?: number[];
   requestedInches?: number[];
   brief?: ShortOffer;
+  pair?: PairOffer;
   clarifyProduct?: "inches" | "panel";
   clarifyPhoto?: "label" | "several" | "conflict" | "fan" | "robot" | "camera" | "woofer";
   comparedWith?: { id: string; code: string; name: string; price: number };
@@ -409,6 +412,11 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   }
   if (p.type === "alternatives")
     return p.alternatives ? alternativesText(p.alternatives, cards, policy) : undefined;
+  if (p.pair) {
+    if (p.groups.length !== 1 || p.groups[0].codes.length !== 2 || cards.some((c, i) =>
+        p.groups[0].codes[i] !== c.code || !safeTitle(c) || isAdultAssistantProduct(c))) return;
+    return pairText(p.pair, cards, policy);
+  }
   if (p.brief) {
     if (!policy.interpretNames) return;
     if (p.brief.photoOption && (!p.visual || p.groups.length !== 1 || p.groups[0].codes.length !== 1 ||
@@ -701,10 +709,15 @@ export async function resolveSales(
   // dispatch digest, and don't shift a product or an attachment out of view.
   const splitQuantity = batch.length === 2 && batch.every(t => !t.media && !t.productContextCode) &&
     /^[1-9]\d{0,2}$/.test(batch[0].content.trim()) && /^(?:unidades|unidad|unds?|uds?|piezas?)$/.test(normalizeRequest(batch[1].content));
-  const reply = policy.interpretNames && !formal && !turns[0].productContextCode && (batch.length === 1 || splitQuantity) && !batch[0].media
-    ? offerReply(q, splitQuantity ? [{ ...turns[0], content: raw }, ...turns.slice(2)] : turns, policy.history - Number(splitQuantity))
+  const reminder = batch.length === 2 && batch.every(t => !t.media && !t.productContextCode) &&
+    /^[1-9]\d{0,2}$/.test(batch[0].content.trim()) && /^[?¿]{1,5}$/.test(batch[1].content.trim());
+  const joined = splitQuantity || reminder;
+  const reply = policy.interpretNames && !formal && !turns[0].productContextCode && (batch.length === 1 || joined) && !batch[0].media
+    ? offerReply(q, joined ? [{ ...turns[0], content: raw }, ...turns.slice(2)] : turns, policy.history - Number(joined))
     : undefined;
-  const alternatives = channel !== "WHATSAPP" && !formal && !reply && !contents
+  const pair = !formal && !reply && !contents && policy.interpretNames && policy.products >= 2 &&
+    batch.every(t => !t.media && !t.productContextCode) ? pairReply(q, raw, turns, batch.length, policy.history) : undefined;
+  const alternatives = channel !== "WHATSAPP" && !formal && !reply && !contents && !pair
     ? await findAlternatives(turns, batch, policy, io.identities)
     : undefined;
   let plan: SalesPlan | undefined,
@@ -962,6 +975,14 @@ export async function resolveSales(
       )
     )
       return;
+  } else if (pair) {
+    const inventory = await io.identities();
+    for (const code of pair.codes) {
+      const item = offeredItem(code, inventory);
+      if (!item || item.code !== code || !sellable(item) || isAdultAssistantProduct(item)) return;
+      rows.push(item);
+    }
+    plan = { type: "products", pair, groups: [{ kind: "code", codes: pair.codes }] };
   } else if (contents) {
     const inventory = await io.identities();
     const match = contentsProduct(contents, turns, batch.length, policy.history, inventory);
@@ -992,8 +1013,16 @@ export async function resolveSales(
       ? briefInquiry(q, prior) : undefined;
     const attributes = policy.interpretNames && !brief && !reply && !alternatives && !sizes && !catalog && !formal && !contextCode && constraint?.kind !== "robot"
       ? attributeRequest(raw) : undefined;
-    const inventory = !alternatives && (attributes || brief || reply || constraint || /\d/.test(q)) ? await io.identities() : [];
-    const available = brief || attributes ? inventory.filter(r => sellable(r) && !isAdultAssistantProduct(r)) : [];
+    const last = turns[batch.length];
+    const lastAnswer = last?.astraReply && last.direction === "OUTBOUND" && last.status !== "failed" &&
+      last.status !== "deleted" && turns[0].createdAt.getTime() - last.createdAt.getTime() <= windowMs
+      ? words(last.content) : "";
+    const preference = policy.interpretNames && !contextCode && !formal && !reply && !sizes && !alternatives
+      ? customerPreference(q, lastAnswer, lastAnswer ? prior : "") : undefined;
+    const inventory = !alternatives && (preference || attributes || brief || reply || constraint || /\d/.test(q)) ? await io.identities() : [];
+    const available = brief || attributes || preference ? inventory.filter(r => sellable(r) && !isAdultAssistantProduct(r)) : [];
+    const selected = preference && (!preference.catalog || policy.catalog !== "advisor")
+      ? preferenceOptions(preference, available.sort(priceOrder), policy.products) : [];
     const offer = brief ? (!brief.catalog || policy.catalog !== "advisor") && briefOptions(brief, available, policy.products) :
       attributes && attributeOptions(attributes, available, policy.products, inventory);
     const reference = policy.interpretNames && !contextCode && !formal && !alternatives && !constraint && !reply && !sizes && !offer &&
@@ -1018,11 +1047,17 @@ export async function resolveSales(
       if (sellable(item)) {
         rows = [item];
         plan = { type: "products", comparedWith, brief: { query: item.code, quantity: reply.quantity, fact: reply.fact,
-          chosenPower: reply.chosenPower, fulfillment: reply.fulfillment, wholesale: reply.wholesale },
+          chosenPower: reply.chosenPower, fulfillment: reply.fulfillment, wholesale: reply.wholesale,
+          carton: reply.carton, destination: reply.destination },
           groups: [{ kind: "code", codes: [item.code] }] };
       } else if (!reply.fact && (!item.isVisible || item.stockUnits <= 0)) {
         plan = { type: "products", groups: [unavailableGroup(item)] };
       }
+    } else if (preference && selected.length) {
+      rows = selected;
+      plan = { type: "products", brief: { query: rows.length === 1 ? rows[0].code : preference.kind === "kidsTablet" ? "tablet kids" : "ventilador con humidificador",
+        preference: preference.kind, wholesale: preference.wholesale, catalog: preference.catalog, alternative: preference.alternative },
+        groups: [{ kind: "code", codes: rows.map(r => r.code) }] };
     } else if (reference) {
       const { item, printed } = reference;
       if (!safeTitle(item) || isAdultAssistantProduct(item)) return;

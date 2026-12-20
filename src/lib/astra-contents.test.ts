@@ -15,7 +15,7 @@ function product(code: string, name: string, model: string, includes: string, fi
     ...(includes ? [{ name: field, value: includes }] : [])];
   return {
     id: code, code, name, slug: code, category: "Hogar", unitPrice: 90, wholesalePrice: 75,
-    wholesaleMinQty: 3, unitsPerBox: null, boxPrice: null, brand: null, description: null,
+    wholesaleMinQty: 3, unitsPerBox: null as number | null, boxPrice: null as number | null, brand: null, description: null,
     technicalSpecs: specifications.map(s => "- **" + s.name + ":** " + s.value).join("\n"),
     externalCode: null, stockUnits: 6, isVisible: true, localImageUrl: null, specifications,
   };
@@ -220,6 +220,85 @@ function answer(text: string, previous: Turn[] = [], channel: AstraChannel = "WE
     observePhoto: async () => assert.fail("Solo texto"),
   });
 }
+
+const offerLine = (code: string) => turn("Producto (" + code + ") a S/ 99.00 por unidad.\n¿Cuántas unidades te gustaría llevar?", true);
+const freshPhoto = () => photo("El cliente compartió una imagen");
+const quotePair = [offerLine("P1084"), freshPhoto(),
+  turn("Otro producto (N1299) a S/ 90.00 por unidad.\n¿En el video vuelve solo a su estación o se carga sobre una patineta?", true)];
+
+for (const channel of channels) test(channel + " conserva dos ofertas, calcula cada precio por separado y continúa con el envío", async () => {
+  const res = await answer("De cada uno", [turn("1"), turn("Me gustan los 2"), ...quotePair], channel);
+  assert.match(res!.text, /Total S\/ 180.00/);
+  assert.deepEqual(res?.evidence.products.map(p => p.code), ["N1299", "P1084"]);
+  const shipping = await answer("envío", [turn(res!.text, true)], channel);
+  assert.match(shipping!.text, /Subtotal S\/ 180.00.*\n.*distrito/);
+  const proposal = await answer("Me gustan los dos", quotePair, channel);
+  assert.match(proposal!.text, /Cuántas unidades.*cada modelo/);
+  for (const [qty, total] of [["1", "180"], ["dos de cada uno", "360"], ["quiero 3 de cada", "450"]]) {
+    const priced = await answer(qty, [turn(proposal!.text, true)], channel);
+    assert.ok(priced?.text.includes("Total S/ " + total + ".00"), qty);
+  }
+  assert.match((await answer("7 de cada uno", quotePair, channel))!.text, /hasta 6 unidades/);
+  assert.equal(await refreshResolution(res!.evidence, defaults, async () => [card(projector), card({ ...speaker, stockUnits: 0 })]), undefined);
+  assert.equal(await refreshResolution(res!.evidence, defaults, async () => [card(speaker), card(projector)]), undefined);
+  assert.match((await refreshResolution(res!.evidence, defaults, async () => [card(projector), card({ ...speaker, unitPrice: 91 })]))!.text,
+    /Total S\/ 181.00/);
+});
+
+test("No mezcla ofertas tras una intervención, un cambio de tema o una tercera referencia", async () => {
+  for (const past of [[offerLine("P1084")], [offerLine("P1084"), freshPhoto(), offerLine("P1084")],
+      [offerLine("P1084"), turn("otro producto"), offerLine("N1299")],
+      [offerLine("P1084"), { ...offerLine("N1299"), astraReply: false }],
+      [offerLine("P1084"), { ...offerLine("N1299"), status: "failed" }],
+      [offerLine("P1084"), { ...offerLine("N1299"), createdAt: new Date(Date.now() - 1000000) }],
+      [...quotePair, freshPhoto(), offerLine("N1200")]]) {
+    assert.equal((await answer("1 de cada uno", past))?.evidence.resolution?.pair, undefined);
+  }
+  for (const q of ["los dos de 8 GB", "1 de cada uno, ya pagué", "2 o 3 de cada uno", "-1 de cada", "1.5 de cada"])
+    assert.equal((await answer(q, quotePair))?.evidence.resolution?.pair, undefined);
+});
+
+test("Destino, recordatorio y precio por cajón conservan el SKU y consultan las existencias", async () => {
+  const prev = offerLine("P1084");
+  const ask = (q: string, stockUnits = 6) => answer(q, [prev], "MESSENGER", {}, [
+    { ...speaker, unitsPerBox: 10, boxPrice: 650, stockUnits },
+  ]);
+  const cusco = await ask("Me gustaría pedir dos para el Cusco");
+  assert.match(cusco!.text, /2 unidades.*Subtotal S\/ 180.00.*\nEnvío a Cusco por cotizar.*distrito/);
+  assert.match((await ask("3 unidades con envío a Huánuco"))!.text, /225.00.*\nEnvío a Huánuco/);
+  assert.match((await answer("???", [turn("1"), prev]))!.text, /1 unidad.*90.00/);
+  const limited = await ask("Precio por cajón?");
+  assert.match(limited!.text, /caja de 10.*Quedan 6.*Desde 3 unidades/);
+  assert.doesNotMatch(limited!.text, /650/);
+  assert.match((await ask("Cuánto cuesta la caja", 20))!.text, /caja completa de 10 unidades, S\/ 650.00/);
+  for (const q of ["2 para el Cusco y 1 a Lima", "2 para el Cusco gratis", "Pagué 2 para Lima", "2 para Lima 987654321"])
+    assert.equal((await ask(q))?.evidence.resolution?.brief?.destination, undefined);
+});
+
+test("Tablets infantiles, ventilador con humidificador y aire de pared conservan los requisitos del cliente", async () => {
+  const extra = [
+    product("T120-BLUE", "Tablet Kids 3GB + 32GB Blue", "", ""),
+    product("T120-PINK", "Tablet Kids 3GB + 32GB Pink", "", ""),
+    product("T123", "Tablet Kids 4GB RAM 64GB ROM", "", ""),
+    product("T124", "Funda para tablet infantil", "", ""),
+    product("T125", "Tablet para adultos", "", ""),
+    product("F101", "Ventilador de torre", "", "Ventilador con humidificador integrado"),
+    product("F102", "Ventilador", "", "Ventilador sin humidificador"),
+    product("F103", "Aire acondicionado 2en1 CX-141", "", "Equipo de pared 2 en 1 y control remoto"),
+  ];
+  const ask = (q: string, previous: Turn[] = []) => answer(q, previous, "MESSENGER", {}, extra);
+  const options = await ask("Tablets para niñas");
+  assert.deepEqual(options?.evidence.products.map(p => p.code), ["T120-BLUE", "T123"]);
+  assert.match((await ask("La de 64 GB", [turn(options!.text, true)]))!.text, /T123/);
+  assert.match((await ask("Qué modelos tienes", [turn("Una que sea para niño"), turn("La tablet está agotada", true)]))!.text, /T120-BLUE/);
+  const cooler = await ask("Son ventiladores con humificador son genéricos no tiene marca",
+    [turn("¿Me compartes la marca?", true), freshPhoto(), turn("Busco ventilador con humificador precio x mayor")]);
+  assert.match(cooler!.text, /humidificador integrado.*\n.*F101.*\nDesde 3 unidades/);
+  assert.equal(await refreshResolution(cooler!.evidence, defaults, async () =>
+    [{ ...card(extra[5]), technicalSpecs: "", specifications: [] }]), undefined);
+  assert.match((await ask("Hola deseo un aire acondicionado dos en uno", [turn("Estoy en busca de un aire acondicionado portátil")]))!.text,
+    /portátil.*pared.*\n.*F103.*\n¿Te sirve/);
+});
 
 for (const channel of channels) test(channel + " separa el producto de lo que viene en la caja", async () => {
   for (const text of ["¿Tiene micrófono el TecPlus OP-501?", "¿El parlante OP501 incluye micrófono?",

@@ -12,6 +12,8 @@ import type { Turn } from "./whatsapp-draft";
 import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 import { catalogPortalUrl } from "./web-assistant-shortcuts";
 import { photoOptionLead, type PhotoOption } from "./astra-photo-options";
+import { matchesPreference, type Preference } from "./astra-customer-preferences";
+import { packageTerms } from "./astra-package";
 
 // Parse only the whole inquiry. Never discard an unrecognized brand, model,
 // service question, quantity, budget or condition to get a broader match.
@@ -25,6 +27,9 @@ type Inquiry = { query: string; types?: string[]; cheap: boolean; clarify?: bool
 type Fact = "speed" | "power" | "runtime";
 type Fulfillment = "shipping" | "pickup";
 export type ShortOffer = {
+  preference?: Preference;
+  carton?: boolean;
+  destination?: string;
   photoOption?: PhotoOption;
   confirmPhoto?: boolean;
   printed?: string;
@@ -81,7 +86,7 @@ function interest(q: string, previous?: string): Inquiry | undefined {
     if (request && !request.clarify) return { ...request, catalog: true };
     return;
   }
-  const subject = q.replace(/^(?:y |mejor |ahora |consulta )/, "").replace(intro, "")
+  const subject = q.replace(/^(?:y |mejor |ahora |consulta |estoy buscando |estoy en busca de )/, "").replace(intro, "")
     .replace(/^(?:info(?:rmacion)? (?:sobre|de|del) )/, "").replace(/^(?:su|sus|tu|tus|los|las|el|la) /, "").replace(ending, "");
   const economy = cheap.test(subject);
   const text = subject.replace(cheap, "").trim();
@@ -233,7 +238,7 @@ function shortFact(card: Card, fact: Fact) {
     return "La batería dura " + value.toLowerCase();
 }
 
-type Reply = { code: string; compareWith?: string } & Pick<ShortOffer, "quantity" | "fact" | "chosenPower" | "fulfillment" | "wholesale">;
+type Reply = { code: string; compareWith?: string } & Pick<ShortOffer, "quantity" | "fact" | "chosenPower" | "fulfillment" | "wholesale" | "carton" | "destination">;
 
 export function ordinalOption(q: string) {
   if (/^(?:el |la )?(?:primer[oa]|primer modelo|primera opcion|opcion (?:1|uno|una))$/.test(q)) return 0;
@@ -253,6 +258,14 @@ function chooseOffer(q: string, raw: string, text: string, codes: string[]): Rep
   const index = codes.length === 3 && /^(?:el |la )?(?:tercer[oa]|tercer modelo|tercera opcion|opcion (?:3|tres))$/.test(choice)
     ? 2 : ordinalOption(choice);
   if (index !== undefined) return quantity ? { code: codes[index], quantity } : { code: codes[index] };
+  const memory = /^(?:(?:el|la) )?(?:de )?([1-9]\d{0,3})\s*gb$/.exec(choice);
+  if (memory) {
+    const lines = text.split("\n").filter(line => line.includes(") a S/"));
+    const matches = lines.map(line => [...words(line.split(") a S/")[0]).matchAll(/\b(\d+)\s*gb\b/g)]
+      .some(m => m[1] === memory[1]));
+    if (lines.length !== codes.length || matches.filter(Boolean).length !== 1) return;
+    return { code: codes[matches.indexOf(true)], quantity };
+  }
   const watts = /^(?:el |la )?(?:de )?([1-9]\d{0,3})\s*(w|watts?|vatios?)?$/.exec(choice);
   if (!watts) return;
   const power = Number(watts[1]);
@@ -269,8 +282,25 @@ function chooseOffer(q: string, raw: string, text: string, codes: string[]): Rep
 const quoted = /^(?:Incluye [^\n]+\.\n)?[^\n]+ \(([^()\n]{1,64})\) · ([1-9]\d{0,2}) unidad(?:es)? a S\/ [\d,.]+ c\/u\. Total S\/ [\d,.]+\.$/;
 const remaining = /^[^\n]+ \(([^()\n]{1,64})\)\. Solo quedan? ([1-9]\d{0,2}) unidad(?:es)?\. ¿Te sirve esa cantidad\?$/;
 const accepted = /^(?:si|dale|me sirve|si me sirve|lo quiero|de acuerdo)$/;
+// Retain only a recognized region. Never repeat a street address or presume
+// coverage, freight cost, delivery time or a payment.
+const destinations = ["Amazonas", "Áncash", "Apurímac", "Arequipa", "Ayacucho", "Cajamarca", "Callao",
+  "Cusco", "Huancavelica", "Huánuco", "Ica", "Junín", "La Libertad", "Lambayeque", "Lima", "Loreto",
+  "Madre de Dios", "Moquegua", "Pasco", "Piura", "Puno", "San Martín", "Tacna", "Tumbes", "Ucayali",
+  "Chiclayo", "Trujillo", "Huancayo", "Chimbote", "Iquitos", "Tarapoto", "Juliaca"];
 function quantityReply(code: string, q: string, raw: string, prior?: number): Reply | undefined {
   if (!q || /[-−+%$\/]|\d[.,]\d/.test(raw)) return;
+  if (prior) {
+    const destination = destinations.find(city => words(city) === q.replace(/^cuzco$/, "cusco"));
+    if (destination) return { code, quantity: prior, destination, fulfillment: "shipping" };
+  }
+  const region = /(?:^| )(?:(?:con )?(?:envio|delivery) )?(?:a|al|para el|para) ([a-z]+(?: [a-z]+){0,2})$/.exec(q);
+  if (region) {
+    const destination = destinations.find(city => words(city) === region[1].replace(/^cuzco$/, "cusco"));
+    const request = q.slice(0, region.index).replace(/^(?:me gustaria |quisiera |quiero |deseo )?(?:pedir|comprar|llevar) /, "");
+    const quantity = request ? offerQuantity(request) : prior;
+    if (destination && quantity) return { code, quantity, destination, fulfillment: "shipping" };
+  }
   const mode = /(?:^| )(?:(?:para|con|por|prefiero|quiero|y) )?(?:el )?(envio|delivery|recojo(?: en (?:la )?tienda)?|recoger en (?:la )?tienda|lo recojo(?: en (?:la )?tienda)?)$/.exec(q);
   const fulfillment = mode && (/^(?:envio|delivery)$/.test(mode[1]) ? "shipping" : "pickup");
   const request = mode ? q.slice(0, mode.index) : q;
@@ -319,6 +349,8 @@ export function offerReply(q: string, turns: Turn[], history: number): Reply | u
     }
     if (codes.length !== 1 || !(text.endsWith(quantityQuestion) || text.endsWith(alternativeQuestion))) return;
     if (fact && text.endsWith(quantityQuestion)) return { code: codes[0], fact };
+    if (text.endsWith(quantityQuestion) && /^(?:y )?(?:(?:el )?precio|cuanto (?:sale|cuesta|esta)) (?:por |la |el |de la |del )(?:caja|cajon)(?: cerrad[oa])?$/.test(q))
+      return { code: codes[0], carton: true };
     if (accepted.test(q)) return { code: codes[0] };
     if (/^(?:y )?(?:(?:cuanto (?:es|esta|sale|cuesta)|precio|a como) )?(?:al por mayor|por mayor|al mayor|mayorista)$/.test(q))
       return { code: codes[0], wholesale: true };
@@ -327,6 +359,17 @@ export function offerReply(q: string, turns: Turn[], history: number): Reply | u
 }
 
 export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
+  if (offer.preference && (!cards.length || cards.some(c => !matchesPreference(offer.preference!, c)))) return;
+  if (offer.carton) {
+    const c = cards[0];
+    if (cards.length !== 1 || c.code !== offer.query || !(c.stockUnits > 0 && c.unitPriceValue > 1)) return;
+    const terms = packageTerms(c);
+    const box = terms.trim() || (c.unitsPerBox && c.unitsPerBox > c.stockUnits
+      ? "No alcanza para una caja de " + c.unitsPerBox + ". Quedan " + c.stockUnits + " unidades."
+      : "No tengo un precio confirmado por caja.");
+    return label(printedCard(c)) + " a " + c.unitPrice + ".\n" + box +
+      (!terms ? priceForQuantity(c, 1).terms : "") + "\n" + quantityQuestion;
+  }
   if (offer.photoOption) {
     const card = cards[0];
     if (cards.length !== 1 || card.code !== offer.query || card.stockUnits < 1 || card.unitPriceValue <= 1 ||
@@ -362,7 +405,8 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
     const name = describe(card);
     if (!name) return;
     if (offer.wholesale && !q && !offer.fulfillment)
-      return name + " a " + card.unitPrice + ".\n" + priceForQuantity(card, 1).terms.trim() + "\n" + quantityQuestion;
+      return (offer.preference === "humidifier" ? "Con humidificador integrado.\n" : "") +
+        name + " a " + card.unitPrice + ".\n" + priceForQuantity(card, 1).terms.trim() + "\n" + quantityQuestion;
     if (!q || !Number.isInteger(q) || q < 1 || q > 999 || offer.wholesale) return;
     const stock = card.stockUnits === 1 ? "Solo queda 1 unidad." : "Solo quedan " + card.stockUnits + " unidades.";
     if (q > card.stockUnits) return name + ". " + stock + " ¿Te sirve esa cantidad?";
@@ -376,6 +420,12 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
       ? (formal ? "\nElija la cantidad y pulse «Añadir al carrito» en " : "\nElige la cantidad y pulsa «Añadir al carrito» en ") +
         "https://tiendavirtualsuper.com/producto/" + card.slug : "";
     if (offer.fulfillment === "shipping") {
+      if (offer.destination) {
+        if (!destinations.includes(offer.destination)) return;
+        const ask = formal ? "¿En qué distrito desea recibirlo?" : "¿En qué distrito lo recibirías?";
+        return line + " Subtotal " + price.total + ".\nEnvío a " + offer.destination + " por cotizar. " +
+          (policy?.shipping || ask) + cart;
+      }
       const ask = formal ? "¿En qué distrito o ciudad desea recibirlo?" : "¿En qué distrito o ciudad lo recibirías?";
       return line + " Subtotal " + price.total + ".\n" + (policy?.shipping || "Envío por cotizar. " + ask) + cart;
     }
@@ -386,6 +436,9 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
     return line + " Total " + price.total + ".\n" + deliveryQuestion;
   }
   const lines: string[] = [];
+  if (offer.preference === "wallCooler")
+    lines.push(offer.alternative ? "No tengo confirmado el portátil. Este 2 en 1 se instala en la pared." : "Este 2 en 1 se instala en la pared.");
+  if (offer.preference === "humidifier") lines.push("Con humidificador integrado.");
   if (offer.printed) {
     if (cards.length !== 1 || /^\s*\(([^()]+)\)/.exec(cards[0].name)?.[1].toUpperCase() !== offer.printed) return;
     lines.push("El código " + offer.printed + " corresponde a este producto.");
@@ -419,7 +472,7 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
       lines.push(text);
       continue;
     }
-    lines.push(offer.alternative ? "Como alternativa tengo un " + text[0].toLowerCase() + text.slice(1) : text);
+    lines.push(offer.alternative && !offer.preference ? "Como alternativa tengo un " + text[0].toLowerCase() + text.slice(1) : text);
   }
   if (offer.confirmPhoto) {
     if (cards.length !== 1 || offer.quantity) return;
