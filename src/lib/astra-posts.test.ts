@@ -77,6 +77,14 @@ const extender = {
 const asJpeg = (bytes: Buffer) => "data:image/jpeg;base64," + bytes.toString("base64");
 const reply = (data: object) => Response.json({ status: "completed", output_text: JSON.stringify(data) });
 
+test("Conserva la memoria impresa aunque el lector la separe del nombre del modelo", async () => {
+  const result = await analyzeProductPhoto(asJpeg(await frame()), "test", {
+    fetchImpl: async () => reply({ ...observation, capture: "none", noun: "consola gamer",
+      model: "X2 Ultra", searchTerms: ["X2 Ultra", "consola", "128 GB", "128gb"] }),
+  });
+  assert.deepEqual(result?.capacities, ["128gb"]);
+});
+
 test("Una captura sin SKU usa tomas del mismo Reel y exige comparar con una ficha del catálogo", () =>
   isolate("ASTRA_POSTS_DIR", async root => {
     const bytes = await setup(root);

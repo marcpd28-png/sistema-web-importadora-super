@@ -56,6 +56,7 @@ export type ReelProduct = Pick<Row, "id" | "code" | "name">;
 export type Observation = z.infer<typeof observation> & {
   reel?: ReelProduct | null;
   comparison?: ReelProduct;
+  capacities?: string[];
   scene?: "several" | "unrelated";
 };
 const instructions =
@@ -81,11 +82,14 @@ export async function analyzeProductPhoto(
     "product_observation",
   );
   if (!payload) return null;
-  const { capture, scene, searchTerms, ...obs } = visualObservation.parse(JSON.parse(payload));
+  const { capture, scene, searchTerms, ...fields } = visualObservation.parse(JSON.parse(payload));
   if (scene !== "single") return {
     category: "unknown", sku: "", model: "", noun: "", scene,
     ...(scene === "several" && capture !== "none" ? { reel: null } : {}),
   };
+  const obs: Observation = fields;
+  const capacities = storageLabels([obs.model, ...searchTerms].join(" "));
+  if (capacities.length) obs.capacities = capacities;
   // An ordinary photo without a readable identifier can still be compared
   // with the shop's actual product photographs. Keep this separate from a
   // verified printed code and never use a visual guess to declare a shortage.
@@ -141,12 +145,31 @@ export async function observePhoto(channel: AstraChannel, conversationId: string
   return value;
 }
 
-export function samePhotoFamily(noun: string, title: string) {
+// Normalize only interchangeable family labels. Never drop the model,
+// storage, edition or supplier suffix when comparing current and old cards.
+export function photoFamily(noun: string) {
   const family = words(noun);
+  if (/^(?:consola(?: gamer| de (?:video ?)?juegos?)?|videoconsola)$/.test(family)) return "consola";
+  if (/^(?:mini )?robot (?:de escritorio|de compania|inteligente)$/.test(family)) return "robot";
+  return family;
+}
+
+const storageLabels = (text: string) => [...new Set(Array.from(
+  text.matchAll(/\b([1-9]\d{0,3})\s*(gb|tb)\b/gi), m => m[1] + m[2].toLowerCase(),
+))];
+
+export function compatiblePhotoStorage(obs: Observation, title: string) {
+  if (!obs.capacities?.length) return true;
+  const available = storageLabels(title);
+  return obs.capacities.every(value => available.includes(value));
+}
+
+export function samePhotoFamily(noun: string, title: string) {
+  const family = photoFamily(noun);
   const name = " " + words(getPublicProductName(title)) + " ";
   if (!/^[a-z]{3,25}(?: [a-z]{2,25}){0,3}$/.test(family) ||
       /^(?:producto|aparato|dispositivo|equipo|accesorio|articulo|objeto)$/.test(family)) return false;
-  if (/^ (?:funda|repuesto|soporte|protector|cable|adaptador|correa|base) (?:para |de )?/.test(name) &&
+  if (/^ (?:sq |pt )?(?:funda|repuesto|soporte|protector|cable|adaptador|correa|base|mando|control|joystick|estuche|memoria|cargador) (?:para |de )?/.test(name) &&
       !name.startsWith(" " + family + " ")) return false;
   return name.includes(" " + family + " ") ||
     (family === "walkie talkie" && /\btalkie video\b/.test(name)) ||
@@ -175,7 +198,7 @@ export function photoCandidates(obs: Observation, rows: Row[]) {
   const name = (r: Row) => " " + words(r.name) + " ";
   const model = words(obs.model),
     sku = obs.sku.trim().toUpperCase(),
-    noun = words(obs.noun);
+    noun = photoFamily(obs.noun);
   if (obs.category === "unknown" || obs.scene) return [];
   if (sku) {
     const literal = rows.filter(r => r.code.toUpperCase() === sku);
@@ -216,6 +239,7 @@ export function photoCandidates(obs: Observation, rows: Row[]) {
   const result = rows.filter(
     (r) =>
       samePhotoFamily(family, r.name) &&
+      compatiblePhotoStorage(obs, r.name) &&
       (!namedRobot || /^(?:sq )?(?:mini )?robot inteligente /.test(words(getPublicProductName(r.name)))) &&
       (!model || (" " + words(getPublicProductName(r.name)) + " ").includes(" " + model + " ")),
   );

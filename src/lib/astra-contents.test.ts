@@ -61,6 +61,30 @@ test("La etiqueta completa, el modelo y la familia deben coincidir, aunque haya 
   assert.deepEqual(ids({ sku: "X11", model: "C-39" }, [product("X11", "Soporte para ventilador C-39", "C-39", "")]), []);
 });
 
+test("Un anuncio antiguo de consola no oculta la ficha vigente ni cambia la capacidad de memoria", async () => {
+  const archived = { ...product("x2 ultra", "(N756) Consola gamer X2 Ultra", "X2 Ultra", ""), isVisible: false, stockUnits: 0 };
+  const current = product("N756", "(N756-S) Consola de videojuego X2 Ultra mando recargable", "X2 Ultra", "");
+  const memory = { ...product("N2018", "Consola de videojuego X2 Ultra 128 GB", "X2 Ultra", ""), isVisible: false, stockUnits: 0 };
+  const part = product("C100", "Control para consola X2 Ultra", "X2 Ultra", "");
+  const all = [archived, memory, part, current];
+  const observed: Observation = { category: "other", noun: "consola gamer", model: "X2 Ultra", sku: "" };
+  const ask = (overrides: Partial<Observation>) => resolveSales("MESSENGER", "test", [photo("Está de acá")], defaults, {
+    identities: async () => all,
+    currentOptions: async items => items.map(x => card(all.find(p => p.id === x.id)!)),
+    observePhoto: async () => ({ ...observed, ...overrides }),
+  });
+  for (const noun of ["consola gamer", "consola de videojuegos", "consola", "videoconsola"]) {
+    const offer = await ask({ noun });
+    assert.deepEqual(offer?.evidence.products.map(p => p.code), ["N756"]);
+    assert.match(offer!.text, /N756.*\n¿Es este el modelo/);
+    assert.doesNotMatch(offer!.text, /agotado|128 GB|C100/);
+  }
+  assert.match((await ask({ sku: "N756" }))!.text, /N756.*\n¿Cuántas/);
+  assert.match((await ask({ capacities: ["128gb"] }))!.text, /128 GB.*agotado/);
+  assert.doesNotMatch((await ask({ capacities: ["64gb"] }))!.text, /N756|S\/|agotado/);
+  assert.doesNotMatch((await ask({ sku: "N756", capacities: ["128gb"] }))!.text, /N756|S\/|agotado/);
+});
+
 for (const channel of channels) {
   test(channel + " retoma una foto indicada con pocas palabras y cotiza la cantidad del mismo modelo", async () => {
     for (const q of ["Estoy interesado en este ventilador", "En tienda hay este modelo", "Este", "Ese??",

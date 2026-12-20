@@ -12,7 +12,7 @@ import {
   protectedInquiry,
   windowMs,
 } from "./astra-sales-context";
-import { albumFiles, observePhoto, photoCandidates, photoCaption, samePhotoFamily, type Observation, type ReelProduct } from "./astra-visual-inquiry";
+import { albumFiles, compatiblePhotoStorage, observePhoto, photoCandidates, photoCaption, photoFamily, samePhotoFamily, type Observation, type ReelProduct } from "./astra-visual-inquiry";
 import { catalogTitle, currentOptions, identities, stillUnavailable } from "./astra-catalog-retrieval";
 import { isAdultAssistantProduct } from "./shop-assistant";
 import { catalogImageAliases, imageCodeKey } from "./catalog-image-codes";
@@ -115,7 +115,7 @@ function reelGroup(obs: Observation, catalog: Row[]): Group {
   if (!obs.reel) return unknown;
   const { id, code, name } = catalogTitle(obs.reel);
   const row = catalog.find(r => r.id === id && r.code === code && r.name === name);
-  if (!row || !safeTitle(row) || isAdultAssistantProduct(row)) return unknown;
+  if (!row || !safeTitle(row) || isAdultAssistantProduct(row) || !compatiblePhotoStorage(obs, row.name)) return unknown;
   if (obs.sku && !catalogImageAliases(row).includes(imageCodeKey(obs.sku))) return unknown;
   const model = words(obs.model);
   if (/\d/.test(model) && !(" " + words(name) + " ").includes(" " + model + " ")) return unknown;
@@ -790,7 +790,7 @@ export async function resolveSales(
     const references = raw.match(/\b[a-z]{1,6}\d{2,6}(?:[-_][a-z0-9]{1,16})*\b/gi);
     if (references?.some(ref => !observations.some(o => o &&
       (imageCodeKey(o.sku) === imageCodeKey(ref) || (" " + words(o.model) + " ").includes(" " + words(ref) + " "))))) return;
-    if (caption?.family && !observations.some(o => o && words(o.noun) === caption.family)) return;
+    if (caption?.family && !observations.some(o => o && photoFamily(o.noun) === caption.family)) return;
     if (caption?.model && (!single || words(single.model) !== caption.model)) return;
     if (
       !caption?.confirm && !box && /\b(?:parlante|camara|auricular|televisor|tablet|ventilador|microfono|reloj|cargador|plancha|zapatilla|celular)s?\b/.test(
@@ -830,9 +830,9 @@ export async function resolveSales(
         plan.groups.push({ kind: "unknown", codes: [] });
         continue;
       }
-      const noun = words(obs.noun);
+      const noun = photoFamily(obs.noun);
       const clarification = obs.sku || obs.model ? "conflict" : noun === "ventilador" ? "fan" :
-        noun === "robot" ? "robot" : noun === "camara" ? "camera" : "label";
+        noun === "robot" ? "robot" : /^camara\b/.test(noun) ? "camera" : "label";
       if (single && (caption?.correction || (obs.reel === null && !obs.model && !obs.sku &&
           (clarification === "fan" || clarification === "robot" || clarification === "camera")))) {
         plan.clarifyPhoto = clarification;
@@ -844,7 +844,8 @@ export async function resolveSales(
       if (single && obs.comparison && !obs.sku && !obs.model && obs.category === "other" && !formal && !bulk(q)) {
         const ref = obs.comparison;
         const candidate = rows.find(r => r.id === ref.id && r.code === ref.code && r.name === ref.name);
-        if (candidate && !isAdultAssistantProduct(candidate) && samePhotoFamily(obs.noun, candidate.name)) {
+        if (candidate && !isAdultAssistantProduct(candidate) && samePhotoFamily(obs.noun, candidate.name) &&
+            compatiblePhotoStorage(obs, candidate.name)) {
           plan.groups.push({ kind: "code", codes: [candidate.code] });
           plan.brief = { query: candidate.code, confirmPhoto: true };
           continue;
