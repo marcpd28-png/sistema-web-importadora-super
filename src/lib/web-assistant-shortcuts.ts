@@ -3,7 +3,7 @@ import { slugify } from "./utils";
 
 export const catalogPortalUrl = "https://tiendavirtualsuper.com/catalogo";
 export const catalogInstructions = "Aquí tienes nuestro catálogo 👇\n" + catalogPortalUrl +
-  "\nSelecciona los productos que te gusten, pulsa «Revisar selección» y luego «Generar mi pedido». Revisa el total y pulsa «Enviar pedido». Un asesor te atenderá en ese mismo chat del catálogo.";
+  "\nElige los productos y pulsa «Revisar selección», «Generar mi pedido» y «Enviar pedido». Si necesitas un asesor, pídelo en el mismo chat. ¿Qué producto buscas?";
 export const webPrompts = ["Ver catálogo", "Métodos de envío", "Hablar con un asesor"] as const;
 
 // Only match a complete menu request. A catalog search with a product or a

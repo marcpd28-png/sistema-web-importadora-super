@@ -1,0 +1,81 @@
+import { isCatalogKeyword } from "./catalog-intent";
+import { catalogFamilyKey, matchesCatalogProductFamily } from "./catalog-product-family";
+
+// Shared by the inbox and the public catalog. Never put a free-form message,
+// model number, address or customer name in a link.
+const spellings = [
+  [/\b(?:(?:bentilador|ventildor|ventiador|ventiladr|ventiladro|ventiladdor|ventiladpr)(?:es|ez)?|ventiladorez)\b/g, "ventilador"],
+  [/\b(?:parlantez|parlntes?|paralantes?|parlantse)\b/g, "parlante"],
+  [/\b(?:audfinos?|audifnos?|audifonz|audifons?|audifonoz|audifonosz|audiphonos?)\b/g, "audifono"],
+  [/\b(?:telebisor|televsor|televior|televisro)(?:es)?\b/g, "televisor"],
+  [/\b(?:proyetor|proyctor|prollector)(?:es)?\b/g, "proyector"],
+] as const;
+
+export function productSpelling(text: string) {
+  for (const [pattern, replacement] of spellings) text = text.replace(pattern, replacement);
+  return text;
+}
+
+export function catalogSpelling(text: string) {
+  return text.replace(/\b[ck]a[a-z]{4,9}\b/g, word =>
+    /^(?:catalogos?|catalog|kat[a-z]+go|[ck]a[tr][a-z]*[lg][a-z]*[go]s?)$/.test(word) &&
+    isCatalogKeyword(word) ? "catalogo" : word);
+}
+
+const filters = [
+  "ventilador", "parlante", "audifono", "televisor", "proyector", "robot", "tablet", "juguete",
+  "camara", "reloj", "smartwatch", "teclado", "mouse", "drone", "consola", "celular", "laptop",
+  "microfono", "cargador", "licuadora", "impresora", "freidora", "aspiradora", "hervidor", "cafetera",
+  "batidora", "masajeador", "taladro", "scooter", "monitor", "linterna", "lampara", "foco", "piscina",
+  "powerbank", "alexa", "ecoflow", "silla gamer", "tablet para ninos", "foco ventilador",
+  "ventilador de techo", "ventilador de pared", "ventilador de mesa", "ventilador de pedestal",
+];
+const aliases = new Map<string, string>();
+for (const term of filters) {
+  aliases.set(term, term);
+  if (!term.includes(" ") && term !== "ecoflow") aliases.set(term + (/[rj]$/.test(term) ? "es" : "s"), term);
+}
+
+export function catalogFilter(input: string) {
+  const clean = productSpelling(input.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim())
+    .replace(/^ventiladores? (?:de )?/, "ventilador de ").replace(/^ventilador (techo|pared|mesa|pedestal)$/, "ventilador de $1")
+    .replace(/^focos? (?:con )?ventilador(?:es)?$/, "foco ventilador")
+    .replace(/^sillas? gamers?$/, "silla gamer").replace(/^tablets? (?:para ninos?|kids)$/, "tablet para ninos")
+    .replace(/^(?:tvs?|television)$/, "televisor").replace(/^dron$/, "drone").replace(/^auricular(?:es)?$/, "audifono");
+  return aliases.get(clean);
+}
+
+// Only a complete request is eligible. Keep unknown brands, model numbers,
+// exclusions, budgets and other conditions in the normal product search.
+export function catalogRequest(q: string) {
+  if (!q.includes("catalogo") || q.length > 160) return;
+  const s = q.replace(/^(?:o |favor |por favor )/, "").replace(/^me podra /, "me puede ")
+    .replace(/^quisiera saber a el /, "").replace(/^((?:su |tu )?catalogo) por favor busco /, "$1 de ")
+    .replace(/^(?:quisiera |quiero )?informacion y /, "");
+  const match = /^(?:(?:(?:me |nos )?(?:(?:puedes?|pueden|podrias?|podrian) )?(?:dar(?:me)?|enviar(?:me)?|enviame|envia[sn]?|mandar(?:me)?|mandame|manda[sn]?|pasar(?:me)?|pasame|pasa[sn]?|brindar(?:me)?|compartir(?:me)?|compartes?|comparteme)|quiero|necesito|deseo|puedo|quisiera|solicito|tienen?|tienes|tendran?|hay) )?(?:ver )?(?:(?:el|tu|su|un) )?catalogo(?: (.+))?$/.exec(s);
+  if (!match) return;
+  const tail = match[1];
+  if (!tail || /^(?:de productos|completo|general|virtual|digital|actualizado|con precios|y sus precios|tendra(?: mejor)?)$/.test(tail))
+    return { general: true } as const;
+  const filter = catalogFilter(tail.replace(/^(?:de |d e |del |d )?(?:(?:sus|los|las|la|el) )?/, ""));
+  if (filter) return { filter } as const;
+}
+
+export function matchesFilter(product: { name: string; category?: string | null; fanTypes?: string[] }, filter: string) {
+  const name = product.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (filter === "ecoflow") return /\becoflow\b/.test(name);
+  if (filter === "silla gamer") return /\bsilla[s]?\b.*\bgam(?:er|ing)\b/.test(name);
+  if (filter === "piscina") return /\bpiscinas?\b/.test(name) && !/\b(?:para|filtro|bomba|funda|cobertor)\b.*\bpiscina/.test(name);
+  if (filter.includes("ventilador")) {
+    if (!/\bventilador(?:es)?\b/.test(name) || /\b(?:laptop|notebook|repuesto|soporte|helice|calefactor|tipo ventilador)\b/.test(name) ||
+        !matchesCatalogProductFamily(product, "ventilador")) return false;
+    if (filter === "foco ventilador") return /\bfocos?\b/.test(name);
+    if (filter === "ventilador") return true;
+    const mount = filter.slice("ventilador de ".length);
+    return product.fanTypes ? product.fanTypes.includes(mount) : (" " + name + " ").includes(" " + mount + " ");
+  }
+  if (!matchesCatalogProductFamily(product, filter)) return false;
+  if (filter === "tablet para ninos") return /\b(?:kids|infantil|ninos?|ninas?)\b/.test(name);
+  if (["linterna", "lampara", "foco", "smartwatch"].includes(filter)) return name.includes(filter);
+  return !!catalogFamilyKey(filter);
+}

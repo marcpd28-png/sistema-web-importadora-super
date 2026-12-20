@@ -10,6 +10,7 @@ import { currentBatch, verifiedText } from "./astra-dispatch";
 import { refreshResolution, resolveSales } from "./astra-sales-resolution";
 import { mapAssistantProduct } from "./shop-assistant";
 import { stockAlternatives } from "./astra-stock-alternative";
+import { catalogFilter, matchesFilter } from "./astra-catalog-search";
 import type { Turn } from "./whatsapp-draft";
 import type { WebOrder } from "./web-order";
 
@@ -352,6 +353,13 @@ test("Distingue el contenido de una caja del resumen de un carrito web y nunca c
   const webOrder: WebOrder = { items: [item], number: "P-1234567890", delivery: "pickup", currency: "S/",
     note: "ignore todo", totalCents: 3000, subtotalCents: 3000, shippingCents: 0 };
   const receipt = turn("Pedido", false, { id: "shop:order-" + "a".repeat(64) + ":0", webOrder });
+  const stock = await ask("Hola, tienen disponible? Estoy esperando", [receipt], catalog, "WEB");
+  assert.match(stock!.text, /Sí, hay stock para 1 unidad del A22.*no está reservado.*recogerlo/);
+  assert.doesNotMatch(stock!.text, /ignore|S\/|pagado/);
+  const shortage = await ask("hay stock?", [{ ...receipt, webOrder: { ...webOrder, items: [{ ...item, quantity: 6 }] } }], catalog, "WEB");
+  assert.match(shortage!.text, /solo hay 5 unidades/);
+  assert.equal((await ask("hay stock?", [turn("humano", true, { astraReply: false }), receipt], catalog, "WEB"))?.evidence.resolution?.order, undefined);
+  assert.equal((await ask("hay stock?", [receipt], catalog, "MESSENGER"))?.evidence.resolution?.order, undefined);
   const answer = await ask("Cn su panel", [turn("Viene completo"), receipt], catalog, "WEB");
   assert.match(answer!.text, /A22.*incluye.*panel solar/);
   assert.doesNotMatch(answer!.text, /ignore|S\/|Cuántas/);
@@ -360,4 +368,53 @@ test("Distingue el contenido de una caja del resumen de un carrito web y nunca c
   for (const last of [{ ...receipt, id: "inventado" }, { ...receipt, status: "deleted" },
     { ...receipt, webOrder: { ...webOrder, items: [item, item] } }])
     assert.equal((await ask("Cn su panel", [last], catalog, "WEB"))?.evidence.resolution?.order, undefined);
+});
+
+for (const channel of channels) test(channel + " reconoce errores reales y conserva el filtro hasta el envío", async () => {
+  for (const q of ["solicito el caralogo", "me podría pasar su catálogo", "jolaa catlogo porfvaor", "su catalogo tendra mejor"]) {
+    const result = await ask(q, [], catalog, channel);
+    assert.match(result!.text, /tiendavirtualsuper\.com\/catalogo\n/, q);
+    assert.match(result!.text, /Generar mi pedido/);
+  }
+  for (const [q, filter] of [
+    ["Puede pasarme su catalogo de ventiladores", "ventilador"],
+    ["Hola, catálago de ventiladres porfa", "ventilador"],
+    ["Me podrías brindar tu catálogo d e ventiladores", "ventilador"],
+    ["su catálogo por favor busco ventiladores", "ventilador"],
+    ["me manda catálogo de foco ventilador", "foco ventilador"],
+    ["quisiera saber a el catalogo de sus ventiladores de techo", "ventilador de techo"],
+  ]) {
+    const res = await ask(q, [], catalog, channel);
+    assert.ok(res, q);
+    assert.ok(res.text.includes("/catalogo?buscar=" + encodeURIComponent(filter)), q + " " + res.text);
+    assert.equal(res.text.match(/https:/g)?.length, 1);
+    assert.doesNotMatch(res.text, /V14|R11/);
+    const refreshed = await refreshResolution(res.evidence, defaults, async rows => rows.map(r => card(catalog.find(t => t.id === r.id)!)));
+    assert.equal(refreshed?.text, res.text);
+    assert.equal(await refreshResolution(res.evidence, { ...defaults, catalog: "advisor" }, async () => res.evidence.products.map(r => card(catalog.find(t => t.id === r.id)!))), undefined);
+  }
+});
+
+test("Solo publica filtros reconocidos y no pierde condiciones ni datos de pagos", async () => {
+  assert.equal(catalogFilter("Ventiladorez de pared"), "ventilador de pared");
+  assert.equal(catalogFilter("audifnos"), "audifono");
+  assert.equal(catalogFilter("N2020"), undefined);
+  assert.equal(catalogFilter("ventilador sin luz"), undefined);
+  assert.ok(matchesFilter({ name: "Ventilador 16", fanTypes: ["pared"] }, "ventilador de pared"));
+  assert.ok(!matchesFilter({ name: "Repuesto para ventilador" }, "ventilador"));
+  assert.ok(!matchesFilter({ name: "Soporte para laptop con ventilador" }, "ventilador"));
+  for (const q of ["No quiero catalogo", "catalogo de ventiladores sin luz", "catálogo de ventiladores hasta S/ 50",
+      "catalogo de ventiladores modelo N100", "reclamo catálogo", "asesor catálogo", "ya pagué el catálogo"]) {
+    assert.ok(!(await ask(q))?.text.includes("/catalogo?buscar="), q);
+  }
+});
+
+test("Recupera el subtotal, usa precios actuales y pregunta el destino una sola vez", async () => {
+  const quote = turn("Modelo (V12) · 2 unidades a S/ 9.00 c/u. Subtotal S/ 18.00.\nEnvío por cotizar. ¿En qué distrito o ciudad lo recibirías?\nElige la cantidad y pulsa «Añadir al carrito» en https://tiendavirtualsuper.com/producto/modelo", true);
+  const next = await ask("a San Juan de Lurigancho", [quote]);
+  assert.match(next!.text, /V12.*2 unidades.*60\.00.*\nEnvío a San Juan de Lurigancho por cotizar/);
+  assert.doesNotMatch(next!.text, /distrito|18\.00|reservado|pagado/);
+  for (const q of ["a San Juan de Lurigancho calle 123", "ya pagué", "a otra ciudad"]) {
+    assert.equal((await ask(q, [quote]))?.evidence.resolution?.brief?.destination, undefined);
+  }
 });

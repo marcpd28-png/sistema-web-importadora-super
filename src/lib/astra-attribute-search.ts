@@ -120,6 +120,14 @@ export function mounts(specs?: string | null) {
   return values.every(s => /^(?:pared|pedestal|techo|mesa|piso)$/.test(s)) ? values : [];
 }
 
+export function catalogFanTypes(name: string, specs?: string | null) {
+  if (/\bventilador(?:es)?\b/i.test(name)) {
+    if (/\bpotencia(?: declarada)?\s*:/i.test(specs ?? "") && /\b\d+\s*w\b/i.test(name) &&
+        !powerOf({ name, brand: null, technicalSpecs: specs })) return [];
+    return ["techo", "pared", "mesa", "pedestal"].filter(type => hasType(name, type, specs));
+  }
+}
+
 export function hasType(name: string, type: string, specs?: string | null) {
   const title = words(getPublicProductName(name));
   if (/\b(?:sin|no|soporte|repuesto|accesorio|tipo ventilador|calefactor)\b/.test(title)) return false;

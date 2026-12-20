@@ -6,6 +6,7 @@ import { ArrowLeft, Check, ChevronRight, MessageCircle, Minus, Package, Plus, Se
 import { currentCartProducts } from "./current-cart-products";
 import { ProductPhoto } from "./product-photo";
 import { catalogKey, catalogLine, groupWebProducts, type WebProduct } from "@/lib/web-catalog";
+import { catalogFilter, matchesFilter } from "@/lib/astra-catalog-search";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import styles from "./assistant-catalog.module.css";
 
@@ -29,6 +30,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
   const [loadError, setLoadError] = useState(false);
   const [category, setCategory] = useState("");
   const [query, setQuery] = useState("");
+  const initialized = useRef(false);
   const [limit, setLimit] = useState(pageSize);
   const [amounts, setAmounts] = useState<Record<string, number>>({});
   const [review, setReview] = useState(false);
@@ -41,10 +43,18 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
   const terms = query.trim().split(/\s+/).map(catalogKey).filter(Boolean);
   const matches = (value: string) => terms.every(term => catalogKey(value).includes(term));
   const categoryList = groups.filter(g => matches(g.name));
-  const hits = (category ? groups.find(g => g.name === category)?.items || [] : products)
-    .filter(p => matches(p.name + " " + p.code + " " + p.category));
+  const filter = catalogFilter(query);
+  const hits = useMemo(() => {
+    const pool = category ? groups.find(g => g.name === category)?.items || [] : products;
+    if (filter) return pool.filter(p => matchesFilter(p, filter));
+    const tokens = query.trim().split(/\s+/).map(catalogKey).filter(Boolean);
+    return pool.filter(p => {
+      const key = catalogKey(p.name + " " + p.code + " " + p.category);
+      return tokens.every(term => key.includes(term));
+    });
+  }, [category, groups, products, filter, query]);
   const visible = review ? selected : hits;
-  const showCategories = !category && !review;
+  const showCategories = !category && !review && !filter;
   const showProducts = review || category || terms.length > 0;
   const lines = selected.map(p => catalogLine(p, cart, amounts[p.id]));
   const count = lines.reduce((sum, l) => sum + l.quantity, 0);
@@ -58,6 +68,11 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
 
   useEffect(() => {
     if (!open) return;
+    if (!initialized.current && window.location.pathname.replace(/\/$/, "") === "/catalogo") {
+      initialized.current = true;
+      const search = catalogFilter(new URLSearchParams(window.location.search).get("buscar") ?? "");
+      if (search) setQuery(search);
+    }
     const controller = new AbortController();
     void fetch("/api/shop-assistant/catalog", { signal: controller.signal, cache: request ? "reload" : "default" })
       .then(async response => {
@@ -145,7 +160,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
         <header className={styles.header}>
           <button type="button" onClick={back} disabled={saving} aria-label="Volver"><ArrowLeft /></button>
           <div><h2>{title}</h2><small>{review ? "Confirma las cantidades" :
-            category ? hits.length + " productos" : groups.length + " categorías · " + products.length + " productos"}</small></div>
+            category || terms.length ? hits.length + " productos" : groups.length + " categorías · " + products.length + " productos"}</small></div>
           <button type="button" onClick={exit} aria-label="Cerrar catálogo" disabled={saving}><X /></button>
         </header>
         {newReply && <button className={styles.alert} type="button" onClick={exit}>

@@ -2,6 +2,7 @@ import { batchDigest, unanswered, validCustomer } from "./astra-conversation";
 import { words, type Evidence } from "./astra-policy";
 import type { Turn } from "./whatsapp-draft";
 import { catalogInstructions } from "./web-assistant-shortcuts";
+import { catalogRequest, catalogSpelling, productSpelling } from "./astra-catalog-search";
 
 export const windowMs = 15 * 60_000;
 export const modelQuestion = "¿Me compartes la marca o una foto más cercana? Así puedo ayudarte a ubicar el modelo.";
@@ -46,10 +47,10 @@ export function plainCustomer(t: Turn) {
     : t.content;
 }
 export function normalizeRequest(text: string) {
-  return words(text)
+  return catalogSpelling(productSpelling(words(text)))
+    .replace(/^(?:jola+|hols|ola+) /, "hola ")
     .replace(/^bs (dias|tardes|noches)\b/, (_, part) => part === "dias" ? "buenos dias" : "buenas " + part)
-    .replace(/\b(?:catalago|catalgo|catlogo|catalaogo|catalgoo|catalogoo|cataloogo)\b/g, "catalogo")
-    .replace(/\bporfa(?:vor|bor)?\b/g, "por favor")
+    .replace(/\b(?:porfa(?:vor|bor)?|porfvaor|xfa|x favor)\b/g, "por favor")
     .replace(/\bbuena stardes\b/g, "buenas tardes")
     .replace(/\b(?:juehos|juegs)\b/g, "juegos")
     .replace(/\bx mayor\b/g, "por mayor")
@@ -67,12 +68,7 @@ export function catalogKind(text: string) {
     /^(?:que|cuales) (?:son los )?productos (?:ofrecen|tienen|hay|venden) (?:en |de )?(?:el |su |tu )?catalogo$/.test(s)
   )
     return "categories";
-  if (
-    /^(?:(?:me |nos )?(?:puedes? |pueden |podrias? |podrian )?(?:darme|enviar(?:me)?|enviame|envia[sn]?|mandar(?:me)?|mandame|mandas?|mandan|pasar(?:me)?|pasame|pasas?|pasan|quiero|necesito|deseo|puedo|quisiera|tienen|tienes|hay|compartir(?:me)?|compartes|comparte|comparteme) )?(?:ver )?(?:el |tu |su |un )?catalogos?(?: de productos| completo| general| virtual)?$/.test(
-      s,
-    )
-  )
-    return "catalog";
+  if (catalogRequest(s)?.general) return "catalog";
 }
 export function catalogAnswer(kind: "catalog" | "categories") {
   return (

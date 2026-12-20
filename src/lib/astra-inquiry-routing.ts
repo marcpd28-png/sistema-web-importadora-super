@@ -129,7 +129,7 @@ export function clarification(raw: string, ev: Evidence, p: Policy) {
   if (photoIntent(raw) === "request")
     return "¿De qué producto te gustaría ver la foto? Con el nombre o código puedo buscar la imagen correcta del catálogo.";
   if (ev.catalogRequested && p.catalog !== "advisor" && !ev.products.length && !ev.bundle)
-    return catalogInstructions + "\n¿Qué producto te gustaría consultar?";
+    return catalogInstructions;
   if (ev.products.length > 1)
     return "Encontré varias opciones. ¿Qué modelo o código te interesa? También puedes enviarme una foto para distinguirlo.";
   if (

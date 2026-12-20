@@ -7,6 +7,8 @@ import { normalizeRequest, protectedInquiry } from "./astra-sales-context";
 import { words, type Evidence, type Policy } from "./astra-policy";
 import { photoIntent, photoSubject } from "./astra-photo-request";
 import { catalogPhotoCode } from "./telegram-product-image";
+import { catalogPortalUrl } from "./web-assistant-shortcuts";
+import { catalogRequest } from "./astra-catalog-search";
 import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 
 export type ProductPhoto = { code: string; url: string };
@@ -60,6 +62,13 @@ export async function verifiedGallery(raw: string, ev: Evidence, p: Policy) {
   )
     return;
   const lines = cards.map((card) => publicLabel(card) + " a " + card.unitPrice + " por unidad.");
+  // Rebuilding prices for delivery must also preserve an explicit catalog
+  // request. Only publish a known filter, never the raw search or its notes.
+  if (ev.catalogRequested && p.catalog !== "advisor" && /\bcatalogo\b/.test(q)) {
+    const filter = catalogRequest(q)?.filter;
+    lines.unshift(filter ? "Catálogo con precios\n" + catalogPortalUrl + "?buscar=" + encodeURIComponent(filter) :
+      "Catálogo general\n" + catalogPortalUrl);
+  }
   lines.push(cards.length > 1 ? "¿Qué modelo te interesa?" : "¿Es el modelo que buscas?");
   const body = lines.join("\n");
   if (body.length <= 950) return body;

@@ -1,4 +1,5 @@
 import { attributeOptions, attributeRequest } from "./astra-attribute-search";
+import { catalogRequest } from "./astra-catalog-search";
 import {
   catalogAnswer,
   catalogKind,
@@ -772,9 +773,10 @@ export async function resolveSales(
     : undefined;
   const pair = !formal && !reply && !contents && policy.interpretNames && policy.products >= 2 &&
     batch.every(t => !t.media && !t.productContextCode) ? pairReply(q, raw, turns, batch.length, policy.history) : undefined;
-  const followUp = !formal && !reply && !contents && !pair && policy.interpretNames && batch.length &&
+  const directCatalog = plain && catalogRequest(q);
+  const followUp = !directCatalog && !formal && !reply && !contents && !pair && policy.interpretNames && batch.length &&
     batch.every(t => !t.media && !t.productContextCode) ? followUpRequest(q, turns, batch.length, policy.history) : undefined;
-  const alternatives = channel !== "WHATSAPP" && !formal && !reply && !contents && !pair && !followUp
+  const alternatives = !directCatalog && channel !== "WHATSAPP" && !formal && !reply && !contents && !pair && !followUp
     ? await findAlternatives(turns, batch, policy, io.identities)
     : undefined;
   let plan: SalesPlan | undefined,
@@ -1080,7 +1082,7 @@ export async function resolveSales(
     const lastAnswer = last?.astraReply && last.direction === "OUTBOUND" && last.status !== "failed" &&
       last.status !== "deleted" && turns[0].createdAt.getTime() - last.createdAt.getTime() <= windowMs
       ? words(last.content) : "";
-    const preference = policy.interpretNames && !contextCode && !formal && !reply && !sizes && !alternatives
+    const preference = !directCatalog && policy.interpretNames && !contextCode && !formal && !reply && !sizes && !alternatives
       ? customerPreference(q, lastAnswer, lastAnswer ? prior : "") : undefined;
     const inventory = !alternatives && (followUp || preference || attributes || brief || reply || constraint || /\d/.test(q)) ? await io.identities() : [];
     // Filter before ranking so a cheaper disputed item cannot hide the

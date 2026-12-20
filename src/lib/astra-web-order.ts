@@ -9,12 +9,14 @@ import { isAdultAssistantProduct } from "./shop-assistant";
 import { getPublicProductName } from "./product-name";
 import { words } from "./astra-policy";
 
-type Topic = "received" | "items" | "total" | "delivery" | "box" | "panel";
+type Topic = "received" | "items" | "total" | "delivery" | "box" | "panel" | "availability";
+const needsItem = (topic: Topic) => topic === "box" || topic === "panel" || topic === "availability";
 export type OrderReference = { conversationId: string; messageId: string; number: string; topic: Topic };
 export const orderMessage = /^shop:order-[a-f0-9]{64}:0$/;
 
 function question(text: string): Topic | undefined {
   const q = normalizeRequest(text).replace(/^(?:y |me dices |me puedes decir )/, "");
+  if (/^(?:(?:aun |todavia )?(?:(?:lo |la )?tienes?|tienen|esta|sigue|hay) disponibles?|(?:aun |todavia )?(?:hay|tienes?|tienen) stock|disponibilidad|disponible)(?: estoy esperando)?$/.test(q)) return "availability";
   if (/^(?:viene complet[oa]|que (?:incluye|trae) (?:el producto|la caja|el equipo)|que viene en la caja)$/.test(q)) return "box";
   if (/^(?:(?:viene(?: complet[oa])? )?co?n|incluye|trae) (?:su |el |un )?panel(?: solar)?$/.test(q)) return "panel";
   if (/^(?:mi pedido|que pedi|que estoy pidiendo|que productos pedi|que productos son|que (?:hay|tengo|incluye|tiene|contiene)(?: en)? (?:mi |el )?(?:pedido|carrito)|(?:detalle|resumen|productos|cantidades) (?:de|del|de mi) (?:pedido|carrito)|cuantas (?:unidades|cajas) pedi|cual es mi pedido|que habia en mi carrito)$/.test(q)) return "items";
@@ -36,12 +38,12 @@ export function orderContext(conversationId: string, turns: Turn[], history: num
     if (t.astraReply && t.direction === "OUTBOUND") continue;
     if (!validCustomer(t)) return;
     if (t.webOrder && orderMessage.test(t.id)) {
-      if ((topic === "box" || topic === "panel") && t.webOrder.items.length !== 1) return;
+      if (needsItem(topic) && t.webOrder.items.length !== 1) return;
       const ref: OrderReference = { conversationId, messageId: t.id, number: t.webOrder.number, topic };
       return { ref, order: t.webOrder };
     }
     const prior = question(t.content);
-    if (!prior || ((topic === "box" || topic === "panel") && prior !== "box" && prior !== "panel")) return;
+    if (!prior || (needsItem(topic) && !needsItem(prior))) return;
   }
 }
 
@@ -50,7 +52,7 @@ export function orderContext(conversationId: string, turns: Turn[], history: num
 // price, exposing the order note or asking for a new quantity.
 export async function orderAnswer(order: WebOrder, topic: Topic,
   io = { identities, currentOptions }) {
-  if (topic !== "box" && topic !== "panel") return receiptReply(order, topic);
+  if (topic !== "box" && topic !== "panel" && topic !== "availability") return receiptReply(order, topic);
   if (order.items.length !== 1) return;
   const item = order.items[0];
   if (!/^[a-zA-Z0-9_-]{2,64}$/.test(item.code) || item.mode !== "unit") return;
@@ -61,6 +63,16 @@ export async function orderAnswer(order: WebOrder, topic: Topic,
   const [card] = await io.currentOptions([row]);
   if (card && (card.id !== row.id || card.code !== row.code || card.name !== row.name ||
       card.artwork?.conflict || isAdultAssistantProduct(card))) return;
+  if (topic === "availability") {
+    if (!card || !row.isVisible || !(card.unitPriceValue > 1 && card.stockUnits > 0))
+      return "No puedo confirmar stock del " + item.code + " de tu carrito. ¿Te muestro una alternativa disponible?";
+    const units = (n: number) => n + (n === 1 ? " unidad" : " unidades");
+    if (card.stockUnits < item.quantity) return "Del " + item.code + " solo hay " + units(card.stockUnits) +
+      " en este momento. ¿Te sirve esa cantidad?";
+    const next = order.delivery === "pickup" ? "¿Qué día te gustaría recogerlo?" : "¿En qué distrito o ciudad lo recibirías?";
+    return "Sí, hay stock para " + units(item.quantity) + " del " + item.code +
+      " de tu carrito. Aún no está reservado. " + next;
+  }
   const list = card ? verifiedContents(card) : "";
   const label = "Para el producto " + item.code + " de tu carrito, ";
   const panel = topic === "panel";
@@ -69,7 +81,7 @@ export async function orderAnswer(order: WebOrder, topic: Topic,
   return label + "la ficha no detalla todo lo que viene en la caja. ¿Qué accesorio necesitas confirmar?";
 }
 
-export function receiptReply(order: WebOrder, topic: Exclude<Topic, "box" | "panel">) {
+export function receiptReply(order: WebOrder, topic: Exclude<Topic, "box" | "panel" | "availability">) {
   const money = (cents: number) => webMoney(cents, order.currency);
   const delivery = order.delivery === "pickup" ? "Recojo en tienda sin costo." :
     "Envío estimado de " + money(order.shippingCents) + ".";

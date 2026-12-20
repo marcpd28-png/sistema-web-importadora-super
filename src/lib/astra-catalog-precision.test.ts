@@ -91,6 +91,15 @@ function searchSale(channel: AstraChannel, catalog: SearchItem[], text: string, 
 }
 
 const target = "ventilador de techo Opalux 30w";
+test("Corrige el tipo de producto sin alterar marca, montaje, potencia ni SKU", async () => {
+  for (const query of ["ventiladr de techo Opalux 30w", "bentilador de techo opalux 30w"]) {
+    const result = await searchSale("MESSENGER", [large, ...wrong, small], query);
+    assert.deepEqual(result?.evidence.products.map(item => item.code), ["FV11"]);
+  }
+  const selection = await searchSale("WEB", [small, large, ...wrong], "Katalogo de ventiladres de techo");
+  assert.match(selection!.text, /catalogo\?buscar=ventilador%20de%20techo/);
+  assert.deepEqual(selection!.evidence.products.map(item => item.code), ["FV11", "FV12"]);
+});
 const commerce = [
   row("S10", "Mini parlante Bluetooth"),
   row("S11", "Parlante con luces"),

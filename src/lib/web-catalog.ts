@@ -1,4 +1,5 @@
 export type WebProduct = {
+  fanTypes?: string[];
   id: string; code: string; name: string; category: string; image: string | null;
   stock: number; price: number; wholesale: number | null; min: number;
 };

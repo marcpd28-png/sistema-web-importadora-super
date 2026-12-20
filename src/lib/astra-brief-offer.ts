@@ -1,4 +1,5 @@
-import { attributeLabel, hasType, mounts, powerOf, singleField, type Attributes, type Difference } from "./astra-attribute-search";
+import { attributeLabel, catalogFanTypes, hasType, mounts, powerOf, singleField, type Attributes, type Difference } from "./astra-attribute-search";
+import { catalogFilter, catalogRequest, matchesFilter } from "./astra-catalog-search";
 import { catalogFamilyKey } from "./catalog-product-family";
 import type { CatalogIdentity } from "./catalog-query";
 import { galleryQuery, gallerySelection } from "./astra-gallery-filter";
@@ -27,6 +28,7 @@ type Inquiry = { query: string; types?: string[]; cheap: boolean; clarify?: bool
 type Fact = "speed" | "power" | "runtime";
 type Fulfillment = "shipping" | "pickup";
 export type ShortOffer = {
+  filter?: string;
   preference?: Preference;
   carton?: boolean;
   destination?: string;
@@ -64,6 +66,8 @@ function fanType(value: string) {
 }
 
 export function briefInquiry(q: string, previous?: string): Inquiry | undefined {
+  const scope = catalogRequest(q)?.filter;
+  if (scope) return { query: scope, cheap: false, catalog: true };
   const delivery = / (?:lo |la )?quiero con (?:delivery|envio)$/.exec(q);
   if (delivery) {
     const request = interest(q.slice(0, delivery.index), previous);
@@ -126,10 +130,23 @@ function interest(q: string, previous?: string): Inquiry | undefined {
   if (query && catalogFamilyKey(query) === family) return { query, cheap: economy };
 }
 
+function inFilter(row: { name: string; category?: string | null; technicalSpecs?: string | null }, filter: string) {
+  const name = getPublicProductName(row.name);
+  return !/\b(?:duplicado|regalo|obsequio|repuesto)\b/.test(words(name)) &&
+    matchesFilter({ name, category: row.category, fanTypes: catalogFanTypes(name, row.technicalSpecs) }, filter);
+}
+
 export function briefOptions<T extends CatalogIdentity>(request: Inquiry, available: T[], limit: number) {
   const offer: ShortOffer = { query: request.query, max: request.max, ...(request.catalog ? { catalog: true } : {}),
     ...(request.delivery ? { delivery: true } : {}) };
   if (request.clarify) return { offer: { clarify: true }, items: [] as T[] };
+  const filter = request.catalog && !request.max && catalogFilter(request.query);
+  if (filter) {
+    const items = available.filter(r => inFilter(r, filter) && !r.code.endsWith("."))
+      .sort((a, b) => Number(a.unitPrice) - Number(b.unitPrice) || a.code.localeCompare(b.code))
+      .slice(0, Math.min(limit, 2));
+    return { offer: { ...offer, filter }, items };
+  }
   const query = request.types ? "ventilador" : request.query;
   const selection = gallerySelection(query, available);
   if (selection.query !== query || !selection.rows.length) return;
@@ -288,11 +305,19 @@ function chooseOffer(q: string, raw: string, text: string, codes: string[]): Rep
 // A generated quote contains a code and a quantity. Never reuse its old
 // price or available stock, even when the customer only changes delivery.
 const quoted = /^(?:Incluye [^\n]+\.\n)?[^\n]+ \(([^()\n]{1,64})\) · ([1-9]\d{0,2}) unidad(?:es)? a S\/ [\d,.]+ c\/u\. Total S\/ [\d,.]+\.$/;
+const shippingQuote = /^[^\n]+ \(([^()\n]{1,64})\) · ([1-9]\d{0,2}) unidad(?:es)? a S\/ [\d,.]+ c\/u\. Subtotal S\/ [\d,.]+\.\nEnvío(?: a [\p{L} ]+)? por cotizar\. ¿En qué distrito(?: o ciudad)? (?:lo recibirías|desea recibirlo)\?(?:\n(?:Elige la cantidad y pulsa|Elija la cantidad y pulse) «Añadir al carrito» en https:\/\/tiendavirtualsuper\.com\/producto\/[a-z0-9-]{1,120})?$/u;
 const remaining = /^[^\n]+ \(([^()\n]{1,64})\)\. Solo quedan? ([1-9]\d{0,2}) unidad(?:es)?\. ¿Te sirve esa cantidad\?$/;
 const accepted = /^(?:si|dale|me sirve|si me sirve|lo quiero|de acuerdo)$/;
 // Retain only a recognized region. Never repeat a street address or presume
 // coverage, freight cost, delivery time or a payment.
-const destinations = ["Amazonas", "Áncash", "Apurímac", "Arequipa", "Ayacucho", "Cajamarca", "Callao",
+const districts = ["Ancón", "Ate", "Barranco", "Breña", "Carabayllo", "Chaclacayo", "Chorrillos", "Cieneguilla",
+  "Comas", "El Agustino", "Independencia", "Jesús María", "La Molina", "La Victoria", "Lince", "Los Olivos",
+  "Lurigancho", "Lurín", "Magdalena del Mar", "Miraflores", "Pachacámac", "Pucusana", "Pueblo Libre",
+  "Puente Piedra", "Punta Hermosa", "Punta Negra", "Rímac", "San Bartolo", "San Borja", "San Isidro",
+  "San Juan de Lurigancho", "San Juan de Miraflores", "San Luis", "San Martín de Porres", "San Miguel",
+  "Santa Anita", "Santa María del Mar", "Santa Rosa", "Santiago de Surco", "Surquillo", "Villa El Salvador",
+  "Villa María del Triunfo", "Cercado de Lima"];
+const destinations = [...districts, "Amazonas", "Áncash", "Apurímac", "Arequipa", "Ayacucho", "Cajamarca", "Callao",
   "Cusco", "Huancavelica", "Huánuco", "Ica", "Junín", "La Libertad", "Lambayeque", "Lima", "Loreto",
   "Madre de Dios", "Moquegua", "Pasco", "Piura", "Puno", "San Martín", "Tacna", "Tumbes", "Ucayali",
   "Chiclayo", "Trujillo", "Huancayo", "Chimbote", "Iquitos", "Tarapoto", "Juliaca"];
@@ -305,7 +330,7 @@ function quantityReply(code: string, q: string, raw: string, prior?: number): Re
     const destination = deliveryDestination(q);
     if (destination) return { code, quantity: prior, destination, fulfillment: "shipping" };
   }
-  const region = /(?:^| )(?:(?:con )?(?:envio|delivery) )?(?:a|al|para el|para) ([a-z]+(?: [a-z]+){0,2})$/.exec(q);
+  const region = /(?:^| )(?:(?:con )?(?:envio|delivery) )?(?:a|al|para el|para) ([a-z]+(?: [a-z]+){0,3})$/.exec(q);
   if (region) {
     const destination = deliveryDestination(region[1]);
     const request = q.slice(0, region.index).replace(/^(?:me gustaria |quisiera |quiero |deseo )?(?:pedir|comprar|llevar) /, "");
@@ -338,6 +363,11 @@ export function offerReply(q: string, turns: Turn[], history: number): Reply | u
       turns[0].createdAt.getTime() - t.createdAt.getTime() > windowMs) return;
     const text = t.content.trim();
     if (t.outgoingPhoto && !text.includes("S/")) continue;
+    const shipping = shippingQuote.exec(text);
+    if (shipping) {
+      const reply = quantityReply(shipping[1], q, turns[0].content, Number(shipping[2]));
+      return reply?.destination ? reply : undefined;
+    }
     if (text.endsWith("\n" + deliveryQuestion)) {
       const quote = quoted.exec(text.slice(0, -deliveryQuestion.length - 1));
       if (!quote) return;
@@ -446,6 +476,9 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
     if (offer.fulfillment === "shipping") {
       if (offer.destination) {
         if (!destinations.includes(offer.destination)) return;
+        if (districts.includes(offer.destination)) return line + " Subtotal " + price.total +
+          ".\nEnvío a " + offer.destination + " por cotizar. " +
+          (policy?.shipping || (cart ? "Para continuar con el pedido, sigue este enlace." : "¿Deseas continuar con el pedido?")) + cart;
         const ask = formal ? "¿En qué distrito desea recibirlo?" : "¿En qué distrito lo recibirías?";
         return line + " Subtotal " + price.total + ".\nEnvío a " + offer.destination + " por cotizar. " +
           (policy?.shipping || ask) + cart;
@@ -469,7 +502,14 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
   }
   if (offer.catalog) {
     if (policy?.catalog === "advisor") return;
-    lines.push("Catálogo completo " + catalogPortalUrl);
+    const filter = offer.filter;
+    if (filter && (catalogFilter(filter) !== filter || filter !== offer.query ||
+        cards.some(card => !inFilter(card, filter) || card.stockUnits < 1 || card.unitPriceValue <= 1))) return;
+    if (filter && !cards.length)
+      return "No encontré modelos disponibles con ese filtro. Puedes ver el catálogo general aquí\n" +
+        catalogPortalUrl + "\n¿Te muestro una alternativa?";
+    lines.push(filter ? "Catálogo con precios\n" + catalogPortalUrl + "?buscar=" + encodeURIComponent(filter)
+      : "Catálogo completo " + catalogPortalUrl);
   }
   if (offer.query === "robot") lines.push("Si buscas un robot de compañía, te ofrezco lo siguiente.");
   if (offer.sizeUnverified) lines.push("No tengo confirmado cuál es el más pequeño.");
@@ -508,5 +548,5 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
   } else lines.push(!cards.length ? "¿Te serviría otro tipo de ventilador?" :
     offer.alternative ? alternativeQuestion : cards.length === 1 ? quantityQuestion : choiceQuestion);
   const body = lines.join("\n");
-  return body.length <= 300 ? body : undefined;
+  return body.length <= (offer.filter ? 360 : 300) ? body : undefined;
 }
