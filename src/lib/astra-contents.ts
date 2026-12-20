@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { attributeOptions, attributeRequest, singleField } from "./astra-attribute-search";
-import { briefText, offeredItem } from "./astra-brief-offer";
+import { briefText, offeredItem, offerReply, ordinalOption } from "./astra-brief-offer";
 import { colors, normalizeModel } from "./astra-gallery-filter";
 import { words, type Policy } from "./astra-policy";
 import { normalizeRequest, windowMs } from "./astra-sales-context";
@@ -143,6 +143,10 @@ export function contentsChoiceReply(q: string, turns: Turn[], history: number) {
 // Match identity fields only. An accessory's compatibility text and the
 // contents of another package must never compete with the main product.
 export function contentsProduct<T extends CatalogIdentity>(ask: Inquiry, turns: Turn[], count: number, history: number, rows: T[]) {
+  if (count === 1 && turns[0] && !turns[0].productContextCode && ordinalOption(ask.subject) !== undefined) {
+    const choice = offerReply(ask.subject, turns, history);
+    if (choice) return offeredItem(choice.code, rows);
+  }
   const previous = previousCode(turns, count, history);
   const selected = previous ? offeredItem(previous, rows) : undefined;
   if (!ask.subject) return selected;

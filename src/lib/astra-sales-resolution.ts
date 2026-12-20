@@ -62,6 +62,7 @@ export type SalesPlan = {
   screenSizes?: number[];
   requestedInches?: number[];
   brief?: ShortOffer;
+  comparedWith?: { id: string; code: string; name: string; price: number };
   contents?: Contents | "clarify" | "choose";
   note?: "cooling" | "edition" | "charge" | "cameraExample";
 };
@@ -354,7 +355,13 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   }
   if (p.type === "alternatives")
     return p.alternatives ? alternativesText(p.alternatives, cards, policy) : undefined;
-  if (p.brief) return briefText(p.brief, cards, policy);
+  if (p.brief) {
+    const line = briefText(p.brief, cards, policy);
+    if (!p.comparedWith) return line;
+    if (!line || !policy.interpretNames || cards.length !== 1 || cards[0].code !== p.brief.query ||
+        p.comparedWith.id === cards[0].id || !(cards[0].unitPriceValue < p.comparedWith.price)) return;
+    return "De las dos opciones, esta cuesta menos por unidad.\n" + line;
+  }
   const out: string[] = [];
   if (p.requestedInches) {
     const missing = p.requestedInches.filter(n => !cards.some(c => inches(c.name) === n));
@@ -495,6 +502,12 @@ export async function refreshResolution(ev: Evidence, p: Policy, load = currentO
   const unavailable = ev.resolution?.groups.flatMap(g => g.unavailable ? [g.unavailable] : []) ?? [];
   if (unavailable.length && !(await stillUnavailable(unavailable))) return;
   const cards = ev.products.length ? await load(ev.products) : [];
+  const comparison = ev.resolution?.comparedWith;
+  if (comparison) {
+    const [other] = await load([comparison]);
+    if (!other || other.id !== comparison.id || other.code !== comparison.code ||
+        other.name !== comparison.name || other.stockUnits < 1 || other.unitPriceValue !== comparison.price) return;
+  }
   const text = resolutionText(ev, cards, p);
   if (!text) return;
   const photo = ev.resolution?.photos;
@@ -839,11 +852,20 @@ export async function resolveSales(
     const exact = serial && inventory.find(r => r.code.toLowerCase() === serial);
     const unavailable = !constraint && !exact && inventory.length ? unavailableByName(q, inventory) : undefined;
     if (reply) {
-      const item = offeredItem(reply.code, inventory);
+      let item = offeredItem(reply.code, inventory);
       if (!item || !safeTitle(item) || isAdultAssistantProduct(item)) return;
+      let comparedWith: SalesPlan["comparedWith"];
+      if (reply.compareWith) {
+        const other = offeredItem(reply.compareWith, inventory);
+        if (!other || !sellable(item) || !sellable(other) || isAdultAssistantProduct(other) ||
+            Number(item.unitPrice) === Number(other.unitPrice)) return;
+        const higher = Number(item.unitPrice) < Number(other.unitPrice) ? other : item;
+        if (higher === item) item = other;
+        comparedWith = { id: higher.id, code: higher.code, name: higher.name, price: Number(higher.unitPrice) };
+      }
       if (sellable(item)) {
         rows = [item];
-        plan = { type: "products", brief: { query: item.code, quantity: reply.quantity, fact: reply.fact,
+        plan = { type: "products", comparedWith, brief: { query: item.code, quantity: reply.quantity, fact: reply.fact,
           chosenPower: reply.chosenPower, fulfillment: reply.fulfillment, wholesale: reply.wholesale },
           groups: [{ kind: "code", codes: [item.code] }] };
       } else if (!reply.fact && (!item.isVisible || item.stockUnits <= 0)) {

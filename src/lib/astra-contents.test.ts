@@ -269,6 +269,19 @@ test("conserva códigos importados con paréntesis desde la ficha hasta la entre
   }
 });
 
+test("tras dos opciones, responde qué trae la elegida sin mezclar sus accesorios", async () => {
+  const offer = "Equipo (N1299) a S/ 90.00.\nParlante (P1084) a S/ 90.00.\n¿Cuál te interesa para tu pedido?";
+  for (const channel of channels) {
+    const reply = await answer("¿Qué incluye el segundo?", [turn(offer, true)], channel);
+    assert.deepEqual(reply?.evidence.products.map(p => p.code), ["P1084"]);
+    assert.match(reply!.text, /Incluye un micrófono/);
+    assert.doesNotMatch(reply!.text, /mandos/);
+    const first = await answer("¿Qué trae la primera opción?", [turn(offer, true)], channel);
+    assert.match(first!.text, /dos mandos/);
+    assert.equal(await answer("¿Qué incluye el segundo?", [turn(offer)], channel), undefined);
+  }
+});
+
 test("si dos variantes comparten modelo respeta el color antes de cotizar", async () => {
   const variants = [
     product("PC350-BLACK", "Kit teclado y mouse WT801", "CYB WT801", "Teclado y mouse"),

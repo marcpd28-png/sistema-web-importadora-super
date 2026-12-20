@@ -7,7 +7,7 @@ import { requests } from "./astra-requests";
 import { guidanceSources } from "./astra-guidance";
 import { prepareDraft } from "./astra-decision";
 import { reviewFacts } from "./super-bot";
-import { resolveSales } from "./astra-sales-resolution";
+import { refreshResolution, resolveSales } from "./astra-sales-resolution";
 import { briefInquiry, briefOptions, briefText, offerReply } from "./astra-brief-offer";
 import { questionFocus, detailById } from "./astra-question";
 import { mapAssistantProduct } from "./shop-assistant";
@@ -149,6 +149,40 @@ for (const channel of channels) {
       ["2 a 3 unidades", start], ["no quiero 2", first], ["recojo", first + "\nOtro producto"]]) {
       assert.equal((await ask(q,last))?.evidence.resolution?.brief?.quantity, undefined, q);
     }
+  });
+
+  test(channel + " distingue la opción, los vatios y la cantidad en una oferta doble", async () => {
+    const pair = [large, small];
+    const both = (await searchSale(channel, pair, "ventiladores Opalux de techo"))!.text;
+    const choose = (message: string, list: SearchItem[] = pair, text = both) => searchSale(channel, list, message, text);
+    for (const phrase of ["la segunda opción", "el de 48", "el de 48w", "la opción 2", "quiero el segundo"]) {
+      const reply = await choose(phrase);
+      assert.deepEqual(reply?.evidence.products.map(p => p.code), [large.code], phrase);
+    }
+    for (const phrase of ["me llevo dos del primero", "2 del de 30w", "quiero dos de la primera opción"]) {
+      const reply = await choose(phrase);
+      assert.deepEqual(reply?.evidence.products.map(p => p.code), [small.code], phrase);
+      assert.match(reply!.text, /Total S\/ 118\.00/);
+    }
+    for (const q of ["2", "el de 56", "me llevo 2 o 3 del primero", "2 del tercero", "el de 59"]) {
+      assert.equal((await choose(q))?.evidence.resolution?.brief?.quantity, undefined, q);
+      assert.equal((await choose(q))?.evidence.resolution?.brief?.chosenPower, undefined, q);
+    }
+    const change = both.replace("59.00", "48.00");
+    assert.equal((await choose("el de 48", pair, change))?.evidence.resolution?.brief?.chosenPower, undefined);
+    const cheapest = await choose("¿cuál es más barato?", [...pair, {...wrong[0], unitPrice: 10}]);
+    assert.deepEqual(cheapest?.evidence.products.map(p => p.code), [small.code]);
+    assert.match(cheapest!.text, /cuesta menos por unidad/);
+    const quote = await choose("dos", pair, cheapest!.text);
+    assert.match(quote!.text, /Total S\/ 118\.00/);
+    const refresh = (otherPrice: number) => refreshResolution(cheapest!.evidence, defaults, async refs =>
+      refs.map(r => mapAssistantProduct(r.code === large.code ? {...large,unitPrice:otherPrice} : small, "S/")));
+    assert.equal((await refresh(120))?.text, cheapest!.text);
+    assert.equal(await refresh(40), undefined);
+    assert.equal(await choose("el más económico", [small,{...large,unitPrice:59}]), undefined);
+    assert.equal(await choose("el más económico", [small,{...large,stockUnits:0}]), undefined);
+    const swapped = await choose("el más económico", [small,{...large,unitPrice:42}]);
+    assert.deepEqual(swapped?.evidence.products.map(p => p.code), [large.code]);
   });
 
   test(channel + " ofrece otra potencia con confirmación, conserva montaje, marca y presupuesto", async () => {

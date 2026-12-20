@@ -186,7 +186,35 @@ function shortFact(card: Card, fact: Fact) {
     return "La batería dura " + value.toLowerCase();
 }
 
-type Reply = { code: string } & Pick<ShortOffer, "quantity" | "fact" | "chosenPower" | "fulfillment" | "wholesale">;
+type Reply = { code: string; compareWith?: string } & Pick<ShortOffer, "quantity" | "fact" | "chosenPower" | "fulfillment" | "wholesale">;
+
+export function ordinalOption(q: string) {
+  if (/^(?:el |la )?(?:primer[oa]|primer modelo|primera opcion|opcion (?:1|uno|una))$/.test(q)) return 0;
+  if (/^(?:el |la )?(?:segund[oa](?: modelo| opcion)?|opcion (?:2|dos))$/.test(q)) return 1;
+}
+
+function chooseOffer(q: string, raw: string, text: string, codes: string[]): Reply | undefined {
+  if (codes[0] === codes[1] || /\d[.,]\d|[-−+%$\/]/.test(raw)) return;
+  if (/^(?:(?:cual es|cual sale|quiero|prefiero|me interesa) )?(?:el |la )?mas (?:barat[oa]|economic[oa])(?: de (?:los|las) dos)?$/.test(q))
+    return { code: codes[0], compareWith: codes[1] };
+  // A number before "del" counts units. A number after "de" can be a
+  // wattage, but only when it identifies one of the two printed options.
+  const order = /^(.+?) (?:del|de la) (.+)$/.exec(q);
+  const quantity = order ? offerQuantity(order[1]) : undefined;
+  if (order && !quantity) return;
+  const choice = (order?.[2] ?? q).replace(/^(?:quiero|prefiero|dame|me interesa) /, "");
+  const index = ordinalOption(choice);
+  if (index !== undefined) return quantity ? { code: codes[index], quantity } : { code: codes[index] };
+  const watts = /^(?:el |la )?(?:de )?([1-9]\d{0,3})\s*(w|watts?|vatios?)?$/.exec(choice);
+  if (!watts) return;
+  const power = Number(watts[1]);
+  const lines = text.split("\n").filter(line => line.includes(") a S/"));
+  const powers = lines.map(name => powerOf({ name, brand: null }));
+  if (lines.length !== 2 || powers.filter(w => w === power).length !== 1) return;
+  if (!watts[2] && (!choice.includes("de ") || powers.includes(undefined) ||
+    lines.some(line => Number(line.split(") a S/").pop()?.replace(/,/g, "").replace(/\.$/, "")) === power))) return;
+  return { code: codes[powers.indexOf(power)], chosenPower: power, ...(quantity ? { quantity } : {}) };
+}
 
 // A generated quote contains a code and a quantity. Never reuse its old
 // price or available stock, even when the customer only changes delivery.
@@ -231,17 +259,8 @@ export function offerReply(q: string, turns: Turn[], history: number): Reply | u
       : quantityReply(limited[1], q, turns[0].content);
     const codes = [...text.matchAll(/\(([^()\n]{1,64})\) a S\/\s*[\d.,]+\.\s*$/gm)].map(m => m[1]);
     if (!codes.length || codes.length !== (text.match(/ a S\//g) ?? []).length) return;
-    if (codes.length === 2 && text.endsWith(choiceQuestion)) {
-      const choice = /^(?:(?:quiero|prefiero|dame|me interesa) )?(?:el |la )?(?:de )?([1-9]\d{0,3})\s*(?:w|watts?|vatios?)$/.exec(q);
-      if (choice) {
-        const power = Number(choice[1]);
-        const matching = codes.filter(code => text.split("\n").some(line =>
-          line.includes("(" + code + ") a S/") && powerOf({ name: line, brand: null }) === power));
-        if (matching.length === 1) return { code: matching[0], chosenPower: power };
-      }
-      if (/^(?:el |la )?primer[oa]$/.test(q)) return { code: codes[0] };
-      if (/^(?:el |la )?segund[oa]$/.test(q)) return { code: codes[1] };
-    }
+    if (codes.length === 2 && text.endsWith(choiceQuestion))
+      return chooseOffer(q, turns[0].content, text, codes);
     if (codes.length !== 1 || !(text.endsWith(quantityQuestion) || text.endsWith(alternativeQuestion))) return;
     if (fact && text.endsWith(quantityQuestion)) return { code: codes[0], fact };
     if (accepted.test(q)) return { code: codes[0] };
