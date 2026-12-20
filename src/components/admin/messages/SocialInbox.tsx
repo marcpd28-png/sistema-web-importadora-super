@@ -58,6 +58,7 @@ export function SocialInbox({
   configured,
   draftScope = "ephemeral",
   initialPage,
+  initialChat,
 }: {
   advisors?: { id: string; name: string }[];
   apiBase?: string;
@@ -68,6 +69,7 @@ export function SocialInbox({
   configured: boolean;
   draftScope?: string;
   initialPage?: ConversationPage;
+  initialChat?: Conversation;
 }) {
   const [inboxReads] = useState(createInboxSingleFlight);
   const [drafts] = useState(() => {
@@ -396,6 +398,9 @@ export function SocialInbox({
     document.addEventListener("visibilitychange", poller.wake);
     return () => { poller.stop(); window.removeEventListener("focus", poller.wake); document.removeEventListener("visibilitychange", poller.wake); };
   }, [activeConversationId, loadMessages, realtimeReady]);
+  useEffect(() => {
+    if (initialChat) void select(initialChat);
+  }, [initialChat?.id]);
   async function select(conversation: Conversation) {
     const { intent, fresh } = historyIntent.consume(conversation.id);
     if (conversation.id === selectedId.current && !error) return;

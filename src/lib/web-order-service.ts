@@ -15,7 +15,7 @@ import {
 
 export class WebOrderConflict extends Error {}
 
-async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebOrderInput, "delivery" | "note" | "items" | "totalCents">, number: string): Promise<WebOrder> {
+export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebOrderInput, "delivery" | "note" | "items" | "totalCents">, number: string): Promise<WebOrder> {
   const codes = [...new Set(input.items.map(item => item.code))];
   const rows = await tx.product.findMany({
     where: { AND: [buildSellableProductWhere(), { code: { in: codes } }] },

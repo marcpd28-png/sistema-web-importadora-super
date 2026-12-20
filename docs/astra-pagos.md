@@ -1,5 +1,15 @@
 # Ventas de Astra
 
+## Pedidos desde Messenger y WhatsApp
+
+La bandeja **Ventas y Marketing → Canal de ventas** permite filtrar por canal y periodo. Cada fila enlaza al chat y al pedido. En **Abonos por verificar** se pueden abrir las imágenes y los PDF recibidos a través del acceso privado de la bandeja. La disponibilidad del archivo depende del mensaje de origen. Si se elimina o vence, se debe solicitar otra copia. Los archivos recibidos sin un pedido único se muestran por separado. El equipo debe comprobar que el adjunto es realmente un comprobante y cotejar el movimiento en la aplicación receptora.
+
+El cliente puede pedir por nombre, código o selección de opciones. Por ejemplo, «Quiero dos ventiladores de pared», «el primero», «recojo» y «confirmo mi pedido». Puede agregar otro artículo antes de confirmar con «Agrega» y el producto. Se calcula el importe con el precio de caja, unidad o mayorista que corresponde a la cantidad. Cada resumen admite hasta cinco líneas. El envío sigue siendo estimado.
+
+El proceso de Astra verifica la conversación, el último mensaje y la disponibilidad antes de enviar la ficha. Las ventas directas usan los controles independientes MESSENGER_VENTAS y WHATSAPP_VENTAS de scripts/astra-verified-channels.mjs. Se activan solo para mensajes nuevos. WhatsApp conserva el modo de borrador para respuestas generales. Una asignación o toma manual detiene las respuestas de venta. El personal puede seguir recibiendo avisos aunque ya esté atendiendo el chat. Los envíos con resultado incierto se revisan en el chat antes de cualquier reenvío.
+
+La cifra de ventas cobradas cambia al confirmar el importe y la operación. Si la solicitud se cancela, queda fuera de ese conteo. Se intenta notificar el resultado por el canal de origen mientras la conversación siga disponible para Astra.
+
 ## Ficha privada de pago
 
 Al pulsar **Enviar pedido y ver QR** en el catálogo, el chat web recibe la imagen original de la tienda una sola vez por pedido validado. Si ya había un pedido pendiente en ese chat, «Confirmo mi pedido» permite recuperarla en las primeras 24 horas. Con varios pedidos se necesita el número exacto. Se respetan la pausa de Astra, las asignaciones a personal y los permisos del canal para imágenes.

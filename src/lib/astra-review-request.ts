@@ -79,6 +79,8 @@ export async function draftResponse({ retry, regenerate, ...target }: z.infer<ty
     if (!policy.config.enabled || !await draftServices.enabled()) return respond({ error: "Las sugerencias están en pausa." }, 503);
     const cached = await prisma.astraDraft.findUnique({ where: { channel_conversationId_messageId: target } });
     const phase = cached?.state.replace(/^manual-/, "");
+    if (phase === "checkout" || await prisma.astraProof.findFirst({where:target,select:{id:true}}))
+      return respond({stale:true},409);
     const manual = cached?.state.startsWith("manual-");
     const inProgress = phase === "pending" || phase === "running";
     if (inProgress && (!regenerate || manual)) return pending();

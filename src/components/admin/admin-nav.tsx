@@ -75,6 +75,7 @@ const sections: AdminNavSection[] = [
     links: [
       { href: "/admin/analitica", label: "Visitas y mapas de calor", icon: ChartNoAxesCombined },
       { href: "/admin/orders", label: "Órdenes / Pagos", icon: ShoppingBag, badgeKey: "pendingOrdersCount" },
+      { href: "/admin/mensajes/astra/ventas", label: "Canal de ventas", icon: ChartNoAxesCombined, unreadKey: "paymentReviews", requiresMessagingAccess: true },
       { href: "/admin/orders?status=REVIEW", label: "Abonos por verificar", icon: ClipboardCheck, unreadKey: "paymentReviews", requiresMessagingAccess: true },
       { href: "/admin/quotes", label: "Cotizaciones", icon: FileText, badgeKey: "pendingQuotesCount" },
       { href: "/admin/cupones", label: "Cupones de Descuento", icon: Tag },

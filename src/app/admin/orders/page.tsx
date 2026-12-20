@@ -1,3 +1,4 @@
+import { salesChat } from "@/lib/astra-sales-links";
 import { Metadata } from "next";
 import Link from "next/link";
 import { getAdminOrders } from "@/lib/orders-service";
@@ -152,6 +153,7 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
                   </td>
                   <td data-label="Pedido">
                     <strong>{order.orderNumber ?? "N/A"}</strong>
+                    {order.astraSale && <p><Link href={salesChat(order.astraSale).href}>Abrir {salesChat(order.astraSale).label} ↗</Link></p>}
                     <p className="muted">{order.itemCount} unidades</p>
                   </td>
                   <td data-label="Total">

@@ -3,6 +3,7 @@ import type { MessageType, Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { ycloudMediaKind } from "./ycloud-media";
 import { classifyTurn } from "./bot-studio/segments";
+import { collectProof } from "./astra-collection";
 
 export type RecordValue = Record<string, unknown>;
 export function record(value: unknown): RecordValue {
@@ -171,7 +172,7 @@ export async function saveYCloudEvent(event: YCloudEvent, historical = false) {
       where: { conversationId: conversation.id, externalMessageId: event.quote },
       select: { id: true, content: true, senderType: true },
     }) : null;
-    await tx.chatMessage.create({
+    const saved = await tx.chatMessage.create({
       data: {
         ...(!event.inbound && event.providerId ? { id: "ycloud:" + event.providerId } : {}),
         conversationId: conversation.id, externalMessageId: event.externalMessageId, direction,
@@ -185,6 +186,18 @@ export async function saveYCloudEvent(event: YCloudEvent, historical = false) {
         },
       },
     });
+    const since = event.inbound && !historical &&
+      (await tx.astraDeliveryChannel.findUnique({where:{channel:"WHATSAPP_VENTAS"}}))?.enabledFrom;
+    const allowed = !!since && event.timestamp >= since;
+    const startSales = allowed && !current?.assignedUserId && (!current || current.botEnabled || (current.lastMessageAt < since &&
+      !await tx.chatMessage.findFirst({where:{conversationId:conversation.id,senderType:"AGENT",
+        createdAt:{gte:new Date(+event.timestamp-86400000)}},select:{id:true}})));
+    if (allowed) {
+      const kind = event.messageType==="IMAGE" && event.content!=="Sticker" ? "IMAGE" :
+        event.messageType==="DOCUMENT" && /\.pdf$/i.test(event.fileName) ? "PDF" : undefined;
+      await collectProof(tx,{channel:"WHATSAPP",conversationId:conversation.id,messageId:saved.id,
+        receivedAt:event.timestamp,text:event.content,files:kind && event.mediaUrl ? [{kind,attachmentId:""}] : []});
+    }
     if (event.inbound && !historical && event.customerText) {
       await classifyTurn(tx, { channel: "whatsapp", conversationId: conversation.id }, event.customerText, event.timestamp);
     }
@@ -192,7 +205,7 @@ export async function saveYCloudEvent(event: YCloudEvent, historical = false) {
       await tx.conversation.update({
         where: { id: conversation.id },
         data: {
-          ...(newer ? { lastMessageAt: event.timestamp, status, botEnabled: false } : {}),
+          ...(newer ? { lastMessageAt: event.timestamp, status, botEnabled: startSales } : {}),
           ...(unread ? { unreadCount: { increment: 1 } } : {}),
         },
       });

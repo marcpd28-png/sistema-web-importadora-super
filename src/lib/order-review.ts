@@ -25,7 +25,10 @@ export async function reviewOrder(db: PrismaClient, input: {
     throw new OrderReviewError(input.action === "PAYMENT_CONFIRMED" ? "Indica la referencia del abono que verificaste en la cuenta receptora." : "Escribe una nota para registrar esta acción.");
   }
   const origin = review ? await db.astraSale.findUnique({ where: { orderId: input.orderId }, include: { referral: true } }) : null;
-  const messenger = origin?.referral ? await messengerAssistance(origin.referral) : undefined;
+  const direct = origin?.channel === "MESSENGER" ? await db.astraCheckout.findUnique({where:{id:origin.receiptId}}) : null;
+  const messenger = origin?.referral ? await messengerAssistance(origin.referral) : direct ?
+    direct.outgoingId ? await messengerAssistance({conversationId:direct.conversationId,outboundId:direct.outgoingId,
+      from:direct.createdAt}) : "unknown" : undefined;
   const changed = await db.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${input.orderId} FOR UPDATE`;
     const order = await loadOrder(tx, input.orderId);

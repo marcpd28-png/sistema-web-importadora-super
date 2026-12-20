@@ -1,4 +1,5 @@
 import { dispatchLoop } from "../src/lib/astra-dispatch";
+import { directSales, notifySales } from "../src/lib/astra-direct-sales";
 import { prisma } from "../src/lib/prisma";
 import { claimDraft, draftLifetime, queueDrafts, runDraft, type DraftTarget } from "../src/lib/astra-review";
 import { socialRequest, type SocialPage } from "../src/lib/social-inbox";
@@ -70,6 +71,19 @@ async function work() {
   for (let i = 0; i < 8 && !signal.aborted; i++) {
     const job = await claimDraft();
     if (!job) return;
+    try {
+      if (await directSales(job)) {
+        await prisma.astraDraft.updateMany({where:{channel:job.channel,conversationId:job.conversationId,
+          messageId:job.messageId,state:"running",attempts:job.attempts},data:{state:"checkout"}});
+        continue;
+      }
+    } catch {
+      // Never fall through to product recognition for a checkout or payment image.
+      await prisma.astraDraft.updateMany({where:{channel:job.channel,conversationId:job.conversationId,
+        messageId:job.messageId,state:"running",attempts:job.attempts},data:job.attempts<2 ?
+          {state:"pending",dueAt:new Date(Date.now()+4500)}:{state:"review"}});
+      continue;
+    }
     await runDraft(job);
   }
 }
@@ -92,6 +106,7 @@ async function main() {
     loop("messenger", () => discover("messenger"), 6000),
     loop("segments-messenger", () => syncSocialSegments("messenger"), 15000),
     loop("segments-tiktok", () => syncSocialSegments("tiktok"), 15000),
+    loop("sales", () => notifySales(), 5000),
     loop("verified", dispatchLoop, 2000),
     loop("expiry", () => prisma.astraDraft.deleteMany({
       where: { receivedAt: { lte: new Date(Date.now() - draftLifetime) } },

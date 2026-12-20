@@ -368,7 +368,7 @@ export async function getConversations(
 
   // Keep the open chat available after a reply removes it from the filtered
   // list. Apply the same access, search, channel and owner constraints.
-  const open = unanswered && page === 1 && input.openConversationId &&
+  const open = (unanswered || channel === "WHATSAPP") && page === 1 && input.openConversationId &&
     !visible.some(row => row.id === input.openConversationId)
     ? await prisma.conversation.findFirst({
         where: { ...where, replyPendingSince: undefined, id: input.openConversationId },

@@ -44,16 +44,25 @@ export async function registerChatOrder(tx: Prisma.TransactionClient, conversati
     (!content.includes("de tu pedido P-") && !content.includes("solicitud P-") &&
      order.items.some(item => content.includes("(" + item.code + ")") && content.includes("S/"))));
   const referralId = await claimReferral(tx, referral);
+  return createChatOrder(tx,order,{channel:"WEB",conversationId,receiptId,createdAt,referralId,webOffer,
+    hadAgent:!!agent || !!chat.assignedUserId,name:chat.contact.name || "Cliente web",phone:chat.contact.phone || ""});
+}
+
+export function createChatOrder(tx:Prisma.TransactionClient,order:WebOrder,input:{
+  channel:"WEB"|"WHATSAPP"|"MESSENGER"; conversationId:string; receiptId:string; createdAt:Date; referralId?:string;
+  webOffer:boolean; hadAgent:boolean; name:string; phone:string;
+}) {
+  const {channel,conversationId,receiptId,createdAt,referralId,webOffer,hadAgent}=input;
   return tx.order.create({ select: { id: true }, data: {
     orderNumber: order.number, status: "PENDING", currencySymbol: "PEN",
-    customerName: chat.contact.name || "Cliente web", customerPhone: chat.contact.phone || "",
+    customerName: Array.from(input.name).slice(0,180).join(""), customerPhone: input.phone,
     deliveryType: order.delivery.toUpperCase(), total: (order.totalCents / 100).toFixed(2),
     createdAt, items: { create: order.items.map(line => ({
       code: line.code, name: Array.from(line.name).slice(0, 180).join(""), quantity: line.quantity,
       unitPrice: (line.priceCents / 100).toFixed(2), total: (line.lineCents / 100).toFixed(2),
       tierLabel: line.mode === "box" ? "CAJA x " + line.unitsPerBox : line.wholesale ? "MAYORISTA" : "UNIDAD",
     })) },
-    astraSale: { create: { conversationId, receiptId, createdAt, referralId, webOffer,
-      hadAgent: !!agent || !!chat.assignedUserId, shippingCents: order.shippingCents } },
+    astraSale: { create: { channel, conversationId, receiptId, createdAt, referralId, webOffer,
+      hadAgent, shippingCents: order.shippingCents } },
   } });
 }

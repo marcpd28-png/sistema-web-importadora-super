@@ -10,8 +10,9 @@ import { storedWebOrder, webMoney, type WebOrder } from "./web-order";
 export const sheetVersion = "9b24baa4aa4c08ec60f0de2300b2016010047a6dc870e0e9aa3371f973cb3b9a";
 export const sheetPrefix = "astra-payment-";
 export async function paymentJPEG() {
-  const folder = process.env.NODE_ENV === "production" ? "/home/IMPORTADORA-shared/astra-payments"
-    : process.env.ASTRA_TEST_SHEET_DIR;
+  // The standalone messaging worker does not run inside Next.js.
+  const folder = process.env.NODE_ENV !== "production" && process.env.ASTRA_TEST_SHEET_DIR
+    ? process.env.ASTRA_TEST_SHEET_DIR : "/home/IMPORTADORA-shared/astra-payments";
   if (!folder) return;
   try {
     const file = await readFile(path.join(folder, sheetVersion + ".jpeg"));

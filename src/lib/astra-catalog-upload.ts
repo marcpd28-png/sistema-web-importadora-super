@@ -45,6 +45,9 @@ export async function catalogFile(code: string, url: string) {
 }
 export async function prepareCatalogUpload(code: string, url: string): Promise<CatalogUpload> {
   const file = await catalogFile(code, url);
+  return uploadVerifiedFile(file);
+}
+export async function uploadVerifiedFile(file: File): Promise<CatalogUpload> {
   const saved = await uploadSocialFile(file);
   const raw = await socialRequest<(CatalogUpload & { id: string }) | { data: CatalogUpload & { id: string } }>(
     "/media-library/files/" + saved.mediaFileId,

@@ -1,0 +1,233 @@
+import type { AstraDraft, Prisma } from "@prisma/client";
+import { prisma } from "./prisma";
+import { collectProof, receiptKey } from "./astra-collection";
+import { orderConfirmation, planCart, type Answer, type Cart, type DirectChannel } from "./astra-chat-cart";
+import { salesKey, readSalesThread, sendSalesAnswer, uploadSheet } from "./astra-sales-provider";
+import { verifyOrder, WebOrderConflict } from "./web-order-service";
+import { sheetCaption, sheetVersion } from "./astra-payment-sheet";
+import { createChatOrder } from "./astra-sale-order";
+import { words } from "./astra-policy";
+import { currentPolicy } from "./astra-policy-store";
+import { draftServices } from "./whatsapp-draft";
+import { phone } from "./ycloud-events";
+
+export const salesIO = {
+  read: readSalesThread,
+  post: sendSalesAnswer,
+  upload: uploadSheet,
+  enabled: draftServices.enabled,
+};
+type Job = Pick<AstraDraft, "channel" | "conversationId" | "messageId" | "receivedAt" | "state">;
+const day = 86400000;
+async function enabledFrom(channel: DirectChannel) {
+  const keys = channel === "MESSENGER" ? [salesKey(channel), channel] : [salesKey(channel)];
+  const rows = await prisma.astraDeliveryChannel.findMany({ where: { channel: { in: keys } } });
+  return rows.length === keys.length && rows.every((row) => row.enabledFrom)
+    ? Math.max(...rows.map((row) => +row.enabledFrom!))
+    : 0;
+}
+export async function directSales(job: Job, io = salesIO): Promise<boolean> {
+  const { channel, conversationId, messageId, receivedAt } = job;
+  if (job.state !== "running") return false;
+  if (channel === "WEB") {
+    return (
+      messageId.startsWith("shop:photo-") &&
+      !!(await prisma.astraProof.findFirst({ where: { channel, conversationId, messageId } }))
+    );
+  }
+  if (channel !== "WHATSAPP" && channel !== "MESSENGER") return false;
+  const chat = { channel, conversationId } as const;
+  const since = await enabledFrom(channel);
+  if (!since || +receivedAt < since || Date.now() - +receivedAt > day) return false;
+  const id = receiptKey(channel, conversationId, messageId);
+  if (await prisma.astraCheckout.findUnique({ where: { id } })) return true;
+  const thread = await io.read(chat);
+  const latest = thread?.incoming[0];
+  if (!thread || !latest || latest.messageId !== messageId || +latest.receivedAt < since) return false;
+  let answer: Answer | undefined;
+  for (const msg of thread.incoming.slice().reverse()) {
+    if (+msg.receivedAt < since || +msg.receivedAt < +latest.receivedAt - 120000) continue;
+    const proof = await prisma.$transaction((tx) => collectProof(tx, msg));
+    if (proof) answer = { kind: "notice", text: proof.text, cart: {} };
+  }
+  if (!thread.enabled || Date.now() - +latest.receivedAt >= 120000 || !(await io.enabled())) return !!answer;
+  const policy = await currentPolicy(channel);
+  const raw = latest.text;
+  if (
+    !policy.config.enabled ||
+    policy.config.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " "))
+  )
+    return !!answer;
+  if (!answer && (!raw || latest.files.length || raw === "Sticker")) return false;
+  const previous = await prisma.astraCheckout.findFirst({
+    where: { ...chat, createdAt: { gte: new Date(Date.now() - day) } },
+    orderBy: { createdAt: "desc" },
+  });
+  const isLast = !!previous && previous.status === "accepted" && previous.outgoingId === thread.previousId;
+  const prior: Cart = isLast && previous.kind !== "pay" ? (previous.payload as Cart) : {};
+  if (isLast && previous.kind === "ask") prior.asking = true;
+  const offered =
+    thread.previousBot && !isLast && /S\//.test(thread.previousText)
+      ? [...new Set([...thread.previousText.matchAll(/\(([A-Z0-9_-]{2,36})\)/g)].map((m) => m[1]))]
+      : [];
+  const confirming = orderConfirmation(raw);
+  if (!answer && confirming) {
+    const pending = await prisma.astraSale.findFirst({
+      where: { ...chat, order: { status: "PENDING" }, confirmedAt: null },
+      select: { paymentReportedAt: true, order: { select: { orderNumber: true } } },
+    });
+    if (pending)
+      answer = {
+        kind: "notice",
+        cart: {},
+        text:
+          "Ya hay un pedido pendiente en este chat, " +
+          pending.order.orderNumber +
+          (pending.paymentReportedAt
+            ? ". Estamos revisando el abono. No vuelvas a pagar."
+            : ". Si ya pagaste, envía el comprobante aquí. No repitas el pago."),
+      };
+    else if (!isLast || previous.kind !== "summary" || thread.incoming.length !== 1)
+      answer = {
+        kind: "ask",
+        cart: {},
+        text: "Revisemos los productos antes de confirmar. ¿Qué modelo y qué cantidad deseas?",
+      };
+  }
+  if (!answer) {
+    try {
+      answer = await planCart(prisma, channel, raw, "P-" + id.slice(0, 10).toUpperCase(), prior, offered);
+    } catch (error) {
+      if (!(error instanceof WebOrderConflict)) throw error;
+      answer = {
+        kind: "stop",
+        cart: {},
+        text: error.message + " No pagues todavía. Indícame el producto y la cantidad para recalcular.",
+      };
+    }
+  }
+  if (!answer) return false;
+  const order = answer.kind === "pay" ? answer.cart.webOrder : undefined;
+  if (order && !policy.config.images) return true;
+  if (order)
+    answer.text =
+      sheetCaption(order) +
+      "\nEnvía aquí la foto o el PDF del comprobante con el número de pedido. El equipo verificará el abono.";
+  if (!answer.text || answer.text.length > 1000) return true;
+  let uploaded: Awaited<ReturnType<typeof io.upload>> | undefined;
+  if (order) uploaded = await io.upload(channel);
+  const again = await io.read(chat);
+  if (
+    !again?.enabled ||
+    again.inboxId !== thread.inboxId ||
+    again.address !== thread.address ||
+    again.incoming[0]?.messageId !== messageId ||
+    again.incoming[0].text !== raw ||
+    again.previousId !== thread.previousId ||
+    Date.now() - +latest.receivedAt >= 120000 ||
+    (await currentPolicy(channel)).revision !== policy.revision ||
+    (await enabledFrom(channel)) !== since ||
+    !(await io.enabled())
+  )
+    return true;
+  const { kind, cart, text } = answer;
+  const reserved = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${channel + ":" + conversationId}, 31))`;
+    if (await tx.astraCheckout.findUnique({ where: { id } })) return false;
+    const draft = await tx.astraDraft.findUnique({
+      where: { channel_conversationId_messageId: { ...chat, messageId } },
+    });
+    if (draft && draft.state !== "running") return false;
+    if (order) {
+      const check = await tx.astraCheckout.findFirst({ where: chat, orderBy: { createdAt: "desc" } });
+      if (
+        check?.id !== previous?.id ||
+        check?.kind !== "summary" ||
+        !uploaded ||
+        (await tx.astraSale.findFirst({ where: { ...chat, order: { status: "PENDING" } } }))
+      )
+        return false;
+      await verifyOrder(tx, order, order.number);
+    }
+    const payload = {
+      ...cart,
+      ...(order ? { sheetVersion, summaryId: previous!.id } : {}),
+    } as unknown as Prisma.InputJsonObject;
+    await tx.astraCheckout.create({ data: { id, ...chat, messageId, kind, payload, status: "sending" } });
+    if (order)
+      await createChatOrder(tx, order, {
+        ...chat,
+        receiptId: id,
+        createdAt: new Date(),
+        webOffer: true,
+        hadAgent: again.hadAgent,
+        name: again.name,
+        phone: phone(again.address),
+      });
+    return true;
+  });
+  if (!reserved) return true;
+  let outgoingId: string | undefined;
+  try {
+    outgoingId = await io.post(again, text, id, uploaded);
+  } finally {
+    await prisma.astraCheckout.update({
+      where: { id },
+      data: { outgoingId, status: outgoingId ? "accepted" : "unknown" },
+    });
+  }
+  return true;
+}
+
+export async function notifySales(io = salesIO) {
+  const rows = await prisma.astraCheckout.findMany({
+    where: { status: "queued", kind: { in: ["paid", "cancel"] } },
+    orderBy: { createdAt: "asc" },
+    take: 5,
+  });
+  for (const row of rows) {
+    const { channel, conversationId, id } = row;
+    if (channel !== "MESSENGER" && channel !== "WHATSAPP") continue;
+    const payload = row.payload as { orderId: string; content: string };
+    const claimed = await prisma.astraCheckout.updateMany({
+      where: { id, status: "queued" },
+      data: { status: "checking" },
+    });
+    if (!claimed.count) continue;
+    let status = "manual",
+      outgoingId: string | undefined;
+    try {
+      const since = await enabledFrom(channel);
+      if (
+        !since ||
+        since > +row.createdAt ||
+        Date.now() - +row.createdAt > 600000 ||
+        !(await io.enabled()) ||
+        !(await currentPolicy(channel)).config.enabled
+      )
+        continue;
+      const thread = await io.read({ channel, conversationId });
+      if (!thread?.canNotify || !thread.lastCustomer || Date.now() - +thread.lastCustomer >= day) continue;
+      const valid = await prisma.order.findFirst({
+        where: {
+          id: payload.orderId,
+          isTest: false,
+          status: row.kind === "paid" ? { in: ["PAID", "SHIPPED", "DELIVERED"] } : "CANCELED",
+          astraSale: {
+            channel,
+            conversationId,
+            ...(row.kind === "paid" ? { confirmedAt: { not: null }, settlementKey: { not: null } } : {}),
+          },
+        },
+      });
+      if (!valid) continue;
+      status = "unknown";
+      outgoingId = await io.post(thread, payload.content, id);
+      if (outgoingId) status = "accepted";
+    } catch {
+      /* Leave uncertain notifications visible to staff. */
+    } finally {
+      await prisma.astraCheckout.update({ where: { id }, data: { status, outgoingId } });
+    }
+  }
+}

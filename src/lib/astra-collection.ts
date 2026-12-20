@@ -1,0 +1,101 @@
+import { createHash } from "node:crypto";
+import type { Prisma } from "@prisma/client";
+import { paymentNotice } from "./astra-wallet";
+
+export type ProofPart = { attachmentId: string; kind: "IMAGE" | "PDF" };
+export type Incoming = {
+  channel: "WEB" | "MESSENGER" | "WHATSAPP";
+  conversationId: string;
+  messageId: string;
+  text: string;
+  receivedAt: Date;
+  files: ProofPart[];
+};
+export const receiptKey = (...key: string[]) => createHash("sha256").update(JSON.stringify(key)).digest("hex");
+
+export async function collectProof(tx: Prisma.TransactionClient, input: Incoming) {
+  const { channel, conversationId, messageId, text, receivedAt, files } = input;
+  const chat = { channel, conversationId };
+  const notice = paymentNotice(text);
+  const references = [...new Set(text.toUpperCase().match(/\bP-[A-F0-9]{10}\b/g) || [])];
+  const number = references.length === 1 ? references[0] : undefined;
+  const labeled = /\b(?:voucher|comprobante|yape|plin|abono|pague|dep[oó]sito|transferencia)\b/i.test(
+    text.normalize("NFD").replace(/[\u0300-\u036f]/g, ""),
+  );
+  if (!notice && !files.length) return;
+  if (
+    !notice &&
+    !labeled &&
+    text &&
+    !/^(?:Imagen|Foto de producto|Documento|[^/]+\.pdf|P-[A-F0-9]{10}|aqu[ií] est[aá]|listo|enviado|ah[ií] va)[.!]?$/i.test(
+      text.trim(),
+    )
+  )
+    return;
+  const recent = { gte: new Date(+receivedAt - 86400000), lte: receivedAt };
+  const sales = await tx.astraSale.findMany({
+    where: {
+      ...chat,
+      ...(number ? { order: { orderNumber: number }, createdAt: { lte: receivedAt } } : { createdAt: recent }),
+    },
+    select: {
+      orderId: true,
+      order: { select: { orderNumber: true, status: true, isTest: true, currencySymbol: true } },
+      paymentReportedAt: true,
+    },
+    take: 2,
+  });
+  const one = sales.length === 1 && references.length < 2 ? sales[0] : null;
+  const pending =
+    one && one.order.status === "PENDING" && one.order.currencySymbol === "PEN" && !one.order.isTest ? one : null;
+  if (!pending && (!files.length || !labeled) && sales.length < 2)
+    return one && (notice || labeled)
+      ? { text: "Ese pedido ya no está pendiente de pago. No repitas el abono." }
+      : undefined;
+  if (files.length)
+    await tx.astraProof.createMany({
+      skipDuplicates: true,
+      data: files.map((file) => ({
+        ...chat,
+        messageId,
+        ...file,
+        receivedAt,
+        id: receiptKey(channel, conversationId, messageId, file.attachmentId),
+        orderId: pending?.orderId ?? null,
+      })),
+    });
+  if (!pending)
+    return { text: "Para ubicar tu abono, escribe «Ya pagué» y el número de pedido P-. No vuelvas a pagar." };
+  if (number && notice && !files.length) {
+    // Bind only the still-unmatched file immediately preceding the answer in this chat.
+    const unlinked = await tx.astraProof.findMany({
+      where: { ...chat, orderId: null, receivedAt: { gte: new Date(+receivedAt - 600000), lt: receivedAt } },
+      take: 2,
+    });
+    if (unlinked.length === 1)
+      await tx.astraProof.updateMany({
+        where: { id: unlinked[0].id, orderId: null },
+        data: { orderId: pending.orderId },
+      });
+  }
+  await tx.astraSale.updateMany({
+    where: {
+      ...chat,
+      orderId: pending.orderId,
+      confirmedAt: null,
+      settlementKey: null,
+      paymentReportedAt: null,
+      order: { status: "PENDING" },
+    },
+    data: { paymentReportedAt: receivedAt, reportedMethod: notice?.method ?? null },
+  });
+  return {
+    text:
+      "Recibí tu " +
+      (files.length ? "archivo" : "aviso") +
+      " del pedido " +
+      pending.order.orderNumber +
+      ". El equipo verificará el abono en la cuenta. No vuelvas a pagar.",
+    orderId: pending.orderId,
+  };
+}

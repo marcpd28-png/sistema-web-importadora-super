@@ -1,0 +1,242 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { prisma } from "./prisma";
+import { decodeYCloudEvent, saveYCloudEvent } from "./ycloud-events";
+import { directSales, notifySales, salesIO } from "./astra-direct-sales";
+import { salesReport } from "./astra-sales-report";
+import { reviewOrder } from "./order-review";
+import { readSalesThread, sendSalesAnswer, uploadSheet, type Thread } from "./astra-sales-provider";
+import { collectProof } from "./astra-collection";
+import { salesChat, proofLink } from "./astra-sales-links";
+import { planCart } from "./astra-chat-cart";
+
+const url = new URL(process.env.DATABASE_URL || "https://invalid");
+const local =
+  process.env.WEB_CHAT_TEST === "1" &&
+  url.hostname === "127.0.0.1" &&
+  url.searchParams.get("schema") === "astra_direct_test";
+test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", { skip: !local }, async (t) => {
+  const db = prisma;
+  const actorId = randomUUID(),
+    from = "+51900000001",
+    sender = "+51900000002";
+  process.env.YCLOUD_WHATSAPP_FROM = from;
+  process.env.YCLOUD_API_KEY = "test-only";
+  async function clean() {
+    await db.astraProof.deleteMany();
+    await db.order.deleteMany();
+    await db.astraCheckout.deleteMany();
+    await db.chatContact.deleteMany();
+    await db.astraDeliveryChannel.deleteMany();
+    await db.product.deleteMany();
+    await db.storeSettings.deleteMany();
+    await db.user.deleteMany();
+  }
+  t.after(async () => {
+    await clean();
+    await db.$disconnect();
+  });
+  await clean();
+  await db.user.create({
+    data: { id: actorId, role: "ADMIN", email: "demo@example.invalid", name: "QA", passwordHash: "disabled" },
+  });
+  await db.astraDeliveryChannel.createMany({
+    data: ["MESSENGER", "MESSENGER_VENTAS", "WHATSAPP_VENTAS"].map((channel) => ({
+      channel,
+      enabledFrom: new Date(Date.now() - 60000),
+    })),
+  });
+  await db.storeSettings.create({ data: { id: 1, botMasterSwitch: true } });
+  for (const [i, name] of [
+    "Ventilador de techo Opalux 30W",
+    "Ventilador de pared Opalux 50W",
+    "Lámpara de escritorio",
+  ].entries()) {
+    await db.product.create({
+      data: {
+        code: "VM12" + i,
+        name,
+        slug: "producto" + i,
+        stockUnits: 100 - i,
+        unitPrice: 50,
+        wholesalePrice: 40,
+        wholesaleMinQty: 3,
+        unitsPerBox: 6,
+        boxPrice: 210,
+        isVisible: true,
+        imageUrl: "/uploads/products/qa.webp",
+      },
+    });
+  }
+  const messenger = "1234567";
+  let mid = 0,
+    ms: Thread = {
+      channel: "MESSENGER",
+      conversationId: messenger,
+      address: "",
+      enabled: true,
+      name: "Demo",
+      inboxId: "12",
+      previousBot: false,
+      hadAgent: false,
+      incoming: [],
+      previousText: "",
+      previousId: "",
+      lastId: "",
+      canNotify: true,
+    };
+  const sent: string[] = [];
+  const io: typeof salesIO = {
+    enabled: async () => true,
+    read: async () => ms,
+    upload: async () => ({
+      messenger: { url: "test", path: "test", size: 1, mimeType: "image/jpeg", name: "demo" },
+    }),
+    post: async (_, text, key, file) => {
+      sent.push(text);
+      if (file) assert.match(text, /QR|Yape/);
+      return "out" + mid;
+    },
+  };
+  const step = async (text: string, photo = false) => {
+    const msg = {
+      channel: "MESSENGER" as const,
+      conversationId: messenger,
+      messageId: "in" + ++mid,
+      receivedAt: new Date(),
+      text,
+      files: photo ? [{ attachmentId: "adj" + mid, kind: "IMAGE" as const }] : [],
+    };
+    ms = { ...ms, lastId: msg.messageId, lastCustomer: msg.receivedAt, incoming: [msg] };
+    const n = sent.length;
+    const job = { ...msg, state: "running" };
+    await directSales(job, io);
+    if (sent.length > n) {
+      assert.equal(await directSales(job, io), true);
+      assert.equal(sent.length, n + 1);
+      ms = { ...ms, previousBot: true, previousId: "out" + mid, previousText: sent.at(-1)! };
+      return sent.at(-1)!;
+    }
+    return "";
+  };
+  assert.match(await step("Confirmo"), /producto|modelo/i);
+  assert.equal(await db.order.count(), 0);
+  assert.match(await step("Quiero 2 ventiladores Opalux"), /Cuál prefieres/);
+  assert.match(await step("1"), /100\.00/);
+  assert.match(await step("Agrega una lampara de escritorio"), /150\.00/);
+  assert.match(await step("recojo en tienda"), /Confirmo mi pedido/);
+  assert.equal(await step("sí"), "");
+  assert.equal(await db.order.count(), 0);
+  await db.product.update({ where: { code: "VM120" }, data: { stockUnits: 0 } });
+  assert.match(await step("Confirmo mi pedido"), /stock|disponible/i);
+  assert.equal(await db.order.count(), 0);
+  await db.product.update({ where: { code: "VM120" }, data: { stockUnits: 100 } });
+  assert.match(await step("Quiero 3 ventiladores de techo Opalux 30w para recojo"), /120\.00/);
+  assert.match(await step("Confirmo mi pedido"), /Yape/);
+  assert.match(await step("Confirmo"), /pendiente/);
+  assert.equal(await db.order.count(), 1);
+  const order = await db.order.findFirstOrThrow();
+  assert.match(await step("", true), /verificar/);
+  const report = await salesReport(db, "todas", 1, "review", new Date(), "MESSENGER");
+  assert.equal(report.closed, 0);
+  assert.equal(report.reviews, 1);
+  const sale = report.rows[0].astraSale!;
+  assert.equal(sale.proofs.length, 1);
+  assert.equal(salesChat(sale).href, "/admin/mensajes/messenger?chat=" + messenger);
+  assert.match(proofLink(sale.proofs[0]), /messenger\/attachments\/1234567\/in/);
+  const other = { ...ms.incoming[0], conversationId: "9911", text: "comprobante " + order.orderNumber };
+  await db.$transaction((tx) => collectProof(tx, other));
+  assert.equal(await db.astraProof.count({ where: { orderId: null } }), 1);
+  await reviewOrder(db, { orderId: order.id, actorId, action: "CANCELED", note: "Prueba" });
+  await notifySales(io);
+  assert.match(sent.at(-1)!, /cancelado/);
+  ms.enabled = false;
+  assert.equal(await step("quiero 1 VM120"), "");
+
+  const calls: Record<string, any>[] = [];
+  const http: typeof fetch = async (url, init) => {
+    if (String(url).endsWith("/upload")) {
+      assert.ok(init?.body instanceof FormData);
+      assert.equal((init.body.get("file") as File).size, 329857);
+      return Response.json({ id: "999" });
+    }
+    assert.ok(String(url).endsWith("/sendDirectly"));
+    calls.push(JSON.parse(String(init?.body)));
+    return Response.json({ id: "m" + calls.length, wamid: "wamid." + calls.length, status: "sent" });
+  };
+  const wa: typeof salesIO = {
+    ...io,
+    read: readSalesThread,
+    post: (a, b, c, d) => sendSalesAnswer(a, b, c, d, http),
+    upload: async () => (process.env.ASTRA_TEST_SHEET_DIR ? uploadSheet("WHATSAPP", http) : { wa: "999" }),
+  };
+  async function incoming(text: string, pdf = false) {
+    const event = decodeYCloudEvent(
+      {
+        type: "whatsapp.inbound_message.received",
+        whatsappInboundMessage: {
+          wamid: "wamid.in" + ++mid,
+          from: sender,
+          to: from,
+          type: pdf ? "document" : "text",
+          text: { body: text },
+          document: {
+            link: "https://api.ycloud.com/v2/whatsapp/media/123",
+            caption: text,
+            filename: "comprobante.pdf",
+          },
+        },
+      },
+      from,
+    )!;
+    await saveYCloudEvent(event);
+    await saveYCloudEvent(event);
+    const msg = await db.chatMessage.findFirstOrThrow({ where: { externalMessageId: event.wamid } });
+    const job = {
+      channel: "WHATSAPP",
+      conversationId: msg.conversationId,
+      messageId: msg.id,
+      state: "running",
+      receivedAt: msg.createdAt,
+    };
+    assert.equal(await directSales(job, wa), true);
+    await directSales(job, wa);
+    return job;
+  }
+  await incoming("quiero 2 cajas de VM120");
+  assert.match(calls.at(-1)?.text?.body || "", /420\.00/);
+  await incoming("Recojo");
+  assert.match(calls.at(-1)?.text?.body || "", /Confirmo mi pedido/);
+  await incoming("confirmo");
+  assert.equal(calls.at(-1)?.image?.id, "999");
+  assert.equal(calls.filter((x) => x.image).length, 1);
+  assert.equal(calls.at(-1)?.to, sender);
+  const job = await incoming("Ya pagué", true);
+  assert.match(calls.at(-1)?.text.body, /verificar/);
+  const pending = await salesReport(db, "todas", 1, "review", new Date(), "WHATSAPP");
+  const row = pending.rows[0];
+  assert.equal(row.astraSale?.proofs.length, 1);
+  assert.match(proofLink(row.astraSale!.proofs[0]), /\/messages\/.+\/media/);
+  assert.equal(salesChat(row.astraSale!).href, "/admin/mensajes/whatsapp?chat=" + job.conversationId);
+  assert.equal(row.status, "PENDING");
+  const payment = { method: "YAPE", amountCents: 42000, reference: "TEST0001" };
+  const check = { actorId, orderId: row.id, action: "PAYMENT_CONFIRMED" as const, payment };
+  await assert.rejects(reviewOrder(db, { ...check, payment: { ...payment, amountCents: 100 } }));
+  await reviewOrder(db, check);
+  await assert.rejects(reviewOrder(db, check));
+  await notifySales(wa);
+  await notifySales(wa);
+  assert.match(calls.at(-1)?.text.body, /Pago confirmado/);
+  assert.equal(calls.filter((c) => c.text?.body.includes("Pago confirmado")).length, 1);
+  const done = await salesReport(db, "todas", 1);
+  assert.equal(done.closed, 1);
+  assert.equal(done.amount, 420);
+  assert.equal(done.reviews, 0);
+  assert.equal(done.stats.find((s) => s.key === "ASTRA_REVIEWED")?.count, 1);
+  assert.equal((await salesReport(db, "todas", 1, "paid", new Date(), "MESSENGER")).total, 0);
+  assert.equal(
+    (await planCart(db, "MESSENGER", "quiero dos VM120 con envío", "P-12345678AA"))?.cart.webOrder?.totalCents,
+    11000,
+  );
+});

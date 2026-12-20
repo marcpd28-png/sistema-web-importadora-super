@@ -27,12 +27,12 @@ function operationKey(reference: string) {
 }
 
 type Assistance = "agent" | "clear" | "unknown";
-export async function messengerAssistance(ref: AstraReferral): Promise<Assistance> {
+export async function messengerAssistance(ref: Pick<AstraReferral,"conversationId"|"outboundId"> & {from?:Date}): Promise<Assistance> {
   try {
     const page = await socialConversationHistory("messenger", ref.conversationId, null, true);
     const replies = page.data.filter(t => t.messageType === "outgoing" && !t.systemEvent && !t.sendError);
-    if (replies.some(t => t.authorName !== "Astra")) return "agent";
-    if (page.nextCursor || !replies.some(t => t.id === ref.outboundId && !t.deletedAt)) return "unknown";
+    if (replies.some(t => t.authorName !== "Astra" && (!ref.from || Date.parse(t.createdAt)>=+ref.from))) return "agent";
+    if ((!ref.from && page.nextCursor) || !replies.some(t => t.id === ref.outboundId && !t.deletedAt)) return "unknown";
     return "clear";
   } catch {
     return "unknown";
@@ -63,17 +63,23 @@ export async function confirmSale(tx: Tx, order: LinkedOrder, details: z.infer<t
       confirmedAt.getTime() < order.createdAt.getTime() || confirmedAt.getTime() > Date.now() + 60000)
     throw new SettlementError("Este pedido no admite la confirmación.");
   if (details.amountCents !== cents) throw new SettlementError("El abono no coincide con el total del pedido.");
-  const state = await lockWebChat(tx, sale.conversationId);
-  const receipt = await tx.chatMessage.findFirst({ where: { id: sale.receiptId, conversationId: sale.conversationId,
+  const direct = sale.channel !== "WEB";
+  const original = direct ? await tx.astraCheckout.findFirst({where:{id:sale.receiptId,
+    channel:sale.channel,conversationId:sale.conversationId,kind:"pay"}}) : null;
+  const state = !direct ? await lockWebChat(tx, sale.conversationId) :
+    sale.channel === "WHATSAPP" ? await tx.conversation.findFirst({where:{id:sale.conversationId,channel:"WHATSAPP"}})
+      : sale.channel === "MESSENGER" ? {assignedUserId:null} : null;
+  const receipt = direct ? null : await tx.chatMessage.findFirst({ where: { id: sale.receiptId, conversationId: sale.conversationId,
     direction: "INBOUND", senderType: "CUSTOMER", conversation: { channel: "WEB" } } });
-  const saved = storedWebOrder(receipt?.metadata);
+  const saved = storedWebOrder(direct ? original?.payload : receipt?.metadata);
   if (!state || !saved || saved.number !== order.orderNumber || saved.totalCents !== cents ||
       receipt?.status === "deleted" || receipt?.status === "failed")
     throw new SettlementError("No se encontró el pedido original en el chat.");
-  const agent = await tx.chatMessage.findFirst({ where: { conversationId: sale.conversationId, senderType: "AGENT",
+  const agent = sale.channel === "MESSENGER" ? null : await tx.chatMessage.findFirst({ where: {
+    ...(direct ? {createdAt:{gte:sale.createdAt}} : {}), conversationId: sale.conversationId, senderType: "AGENT",
     direction: "OUTBOUND", OR: [{ status: null }, { status: { not: "failed" } }] }, select: { id: true } });
   const assisted = sale.hadAgent || !!state.assignedUserId || !!agent;
-  const attribution = saleAttribution(sale.webOffer, assisted, sale.referral ? messenger ?? "unknown" : undefined,
+  const attribution = saleAttribution(sale.webOffer, assisted, sale.referral || sale.channel==="MESSENGER" ? messenger ?? "unknown" : undefined,
     source === "STAFF");
   const settlementKey = operationKey(details.reference);
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${settlementKey}, 1))`;
@@ -87,8 +93,13 @@ export async function confirmSale(tx: Tx, order: LinkedOrder, details: z.infer<t
     order.orderNumber + ". " + (order.deliveryType === "PICKUP" ? "Falta coordinar el recojo." : "Falta coordinar la entrega."), "paid");
 }
 
-export async function updateReceipt(tx: Tx, sale: { orderId: string; conversationId: string }, content: string, action: "paid" | "cancel") {
+export async function updateReceipt(tx: Tx, sale: { orderId: string; conversationId: string; channel:string }, content: string, action: "paid" | "cancel") {
   const id = "shop-status-" + action + "-" + sale.orderId;
+  if (sale.channel !== "WEB") {
+    await tx.astraCheckout.create({data:{id,channel:sale.channel,conversationId:sale.conversationId,
+      messageId:id,kind:action,payload:{content,orderId:sale.orderId},status:"queued"}});
+    return;
+  }
   const createdAt = new Date();
   await tx.chatMessage.create({ data: { id, externalMessageId: id, conversationId: sale.conversationId, createdAt,
     senderType: "BOT", direction: "OUTBOUND", status: "sent", messageType: "TEXT", content } });

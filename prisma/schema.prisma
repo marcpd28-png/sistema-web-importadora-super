@@ -992,6 +992,8 @@ model Order {
 // A conversation can have several receipts, but a payment belongs to exactly one.
 // Retain the accounting record even if the chat is removed later.
 model AstraSale {
+  channel String @default("WEB")
+  proofs AstraProof[]
   orderId String @id
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
   conversationId String
@@ -1013,6 +1015,38 @@ model AstraSale {
   @@index([conversationId, createdAt])
   @@index([confirmedAt, attribution])
   @@index([paymentReportedAt])
+  @@index([channel, conversationId, createdAt])
+}
+
+// One immutable request per incoming social message. The delivery reservation
+// survives restarts. A pending or uncertain post is never automatically resent.
+model AstraCheckout {
+  id String @id
+  channel String
+  conversationId String
+  messageId String
+  kind String
+  payload Json
+  status String
+  outgoingId String?
+  createdAt DateTime @default(now())
+  @@unique([channel, conversationId, messageId])
+  @@index([channel, conversationId, createdAt])
+}
+
+// Keep references to the authenticated inbox, never public copies of vouchers.
+model AstraProof {
+  id String @id
+  channel String
+  conversationId String
+  messageId String
+  attachmentId String
+  kind String
+  orderId String?
+  sale AstraSale? @relation(fields:[orderId],references:[orderId],onDelete: SetNull)
+  receivedAt DateTime
+  @@index([orderId, receivedAt])
+  @@index([channel, conversationId, receivedAt])
 }
 
 model AstraReferral {

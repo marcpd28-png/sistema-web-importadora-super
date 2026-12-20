@@ -143,7 +143,7 @@ async function fetchConversationsPage(
   options: { includeTotal?: boolean; signal?: AbortSignal; openId?: string } = {},
 ) {
   const params = buildConversationParams(filters, page, options.includeTotal);
-  if (filters.unanswered && page === 1) appendParam(params, "openConversationId", options.openId);
+  if (page === 1) appendParam(params, "openConversationId", options.openId);
   const response = await fetch(`${conversationApiBase}?${params.toString()}`, {
     cache: "no-store",
     signal: options.signal,
@@ -212,7 +212,7 @@ function asMessageType(value: string): MessageType {
 
 export function MessagesWorkspace({
   initialChannel = "",
-  initialSearch = "",
+  initialSearch = "", initialId,
   canManageBot = true,
   conversationApiBase = "/api/admin/conversations",
   readOnly = false,
@@ -222,6 +222,7 @@ export function MessagesWorkspace({
 }: {
   initialChannel?: ConversationFilters["channel"];
   initialSearch?: string;
+  initialId?: string;
   canManageBot?: boolean;
   conversationApiBase?: string;
   readOnly?: boolean;
@@ -246,7 +247,7 @@ export function MessagesWorkspace({
   const [conversationTotal, setConversationTotal] = useState(0);
   const [conversationHasMore, setConversationHasMore] = useState(false);
   const [activeMessages, setActiveMessages] = useState<ChatMessage[]>([]);
-  const [activeId, setActiveId] = useState<string | undefined>();
+  const [activeId, setActiveId] = useState<string | undefined>(initialId);
   const [replyTo, setReplyTo] = useState<MessageReply | null>(null);
   const [messageTotal, setMessageTotal] = useState(0);
   const [messageHasMore, setMessageHasMore] = useState(false);
@@ -265,7 +266,7 @@ export function MessagesWorkspace({
   const listController = useRef<AbortController | null>(null);
   const historyController = useRef<AbortController | null>(null);
   const loadedPages = useRef(1);
-  const openId = useRef<string | undefined>(undefined);
+  const openId = useRef<string | undefined>(initialId);
   const refreshListNow = useRef<() => void>(() => {});
   useEffect(() => { openId.current = activeId; }, [activeId]);
   const activeConversation = conversations.find((conversation) => conversation.id === activeId)

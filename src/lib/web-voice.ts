@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { collectProof } from "./astra-collection";
 import { prisma } from "./prisma";
 import { lockWebChat, notifyWebChat } from "./web-chat";
 import { syncWebTurn, webIdentity } from "./web-inbox";
@@ -54,6 +55,8 @@ export async function saveWebAttachment(sessionId:string,requestId:string,bytes:
         id, sessionId, intent: photo?"web-photo":"web-voice", userMessage: photo?"Foto de producto":"Nota de voz", createdAt: new Date(),
       } });
       await syncWebTurn(tx, log);
+      if (photo) await collectProof(tx,{channel:"WEB",conversationId,messageId:"shop:"+id+":0",
+        receivedAt:log.createdAt,text:"",files:[{attachmentId:"",kind:"IMAGE"}]});
       await tx.conversation.update({
         where: { id: conversationId },
         data: { botEnabled: auto, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" },

@@ -8,20 +8,23 @@ export const attributionLabels = {
   UNVERIFIED: "Sin atribución verificable",
 } as const;
 
-export async function salesReport(db: PrismaClient, period: string, page: number, group?: string, now = new Date()) {
+export async function salesReport(db: PrismaClient, period: string, page: number, group?: string, now = new Date(), channel?:string) {
   const days = period === "hoy" ? 1 : period === "7" ? 7 : period === "30" ? 30 : 0;
   const lima = new Date(+now - 5 * 3600000);
   const start = new Date(Date.UTC(lima.getUTCFullYear(), lima.getUTCMonth(), lima.getUTCDate() - days + 1, 5));
   const range = { ...(days ? { gte: start } : {}), lte: now };
-  const valid = { isTest: false, currencySymbol: "PEN", astraSale: { isNot: null } };
+  const source = channel ? {channel} : {};
+  const valid = { isTest: false, currencySymbol: "PEN", astraSale: { is: source } };
   const paid: Prisma.OrderWhereInput = { ...valid, status: { in: ["PAID", "SHIPPED", "DELIVERED"] },
-    astraSale: { is: { confirmedAt: range, settlementKey: { not: null } } } };
+    astraSale: { is: { ...source, confirmedAt: range, settlementKey: { not: null } } } };
   const confirmed = (attribution: string): Prisma.OrderWhereInput => ({ AND: [paid, {
     astraSale: { is: { attribution, ...(attribution === "ASTRA_ONLY" ? { paymentSource: "BANK", hadAgent: false } : {}) } },
   }] });
   const pending: Prisma.OrderWhereInput = { ...valid, createdAt: range, status: "PENDING" };
   const keys = Object.keys(attributionLabels) as Array<keyof typeof attributionLabels>;
-  const filter = group === "pending" ? pending : group && Object.hasOwn(attributionLabels, group) ? confirmed(group) :
+  const review:Prisma.OrderWhereInput={...valid,status:"PENDING",astraSale:{is:{...source,
+    paymentReportedAt:range,confirmedAt:null,settlementKey:null}}};
+  const filter = group === "review" ? review : group === "paid" ? paid : group === "pending" ? pending : group && Object.hasOwn(attributionLabels, group) ? confirmed(group) :
     { ...valid, OR: [{ createdAt: range }, paid] };
   return db.$transaction(async tx => {
     const stats = await Promise.all(keys.map(async key => {
@@ -33,10 +36,19 @@ export async function salesReport(db: PrismaClient, period: string, page: number
     const current = Math.max(1, Math.min(pages, Number.isSafeInteger(page) ? page : 1));
     const rows = await tx.order.findMany({ where: filter, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 40, skip: (current - 1) * 40, select: { id: true, orderNumber: true, total: true, status: true,
-        paymentMethod: true, createdAt: true, astraSale: { select: { attribution: true, conversationId: true,
+        customerName:true,paymentMethod: true, createdAt: true, astraSale: { select: { attribution: true, conversationId: true,
+          channel:true,receiptId:true,paymentReportedAt:true,proofs:{orderBy:{receivedAt:"desc"}},
           confirmedAt: true, referralId: true, webOffer: true, hadAgent: true } } } });
     const waiting = await tx.order.count({ where: pending });
     const received = await tx.order.count({ where: { ...valid, createdAt: range } });
-    return { stats, total, rows, pages, current, waiting, received };
+    const reviews=await tx.order.count({where:review});
+    const closed=await tx.order.aggregate({where:paid,_sum:{total:true},_count:true});
+    const unattached=await tx.astraProof.findMany({where:{...source,orderId:null,receivedAt:range},
+      orderBy:{receivedAt:"desc"},take:25});
+    const checkouts=await tx.astraCheckout.findMany({where:{id:{in:rows.flatMap(row=>
+      [row.astraSale!.receiptId,"shop-status-paid-"+row.id,"shop-status-cancel-"+row.id])}},
+      select:{id:true,status:true}});
+    return { stats, total, rows, pages, current, waiting, received,reviews,unattached,checkouts,
+      closed:closed._count,amount:Number(closed._sum.total||0) };
   }, { isolationLevel: "RepeatableRead" });
 }

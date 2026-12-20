@@ -19,7 +19,7 @@ export async function getAdminOrders(input: { page: number; status: OrderStatus 
       take: pageSize,
       include: {
         items: true,
-        astraSale: { select: { paymentReportedAt: true, reportedMethod: true } },
+        astraSale: { select: { conversationId:true,channel:true, paymentReportedAt: true, reportedMethod: true } },
       },
     });
 
