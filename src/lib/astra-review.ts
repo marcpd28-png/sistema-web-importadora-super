@@ -52,7 +52,8 @@ export function messengerTurns(messages: SocialMessage[]): Turn[] {
       media: messengerMedia(m), outgoingPhoto: m.messageType === "outgoing" && !!m.attachments?.length,
       ...(m.messageType === "incoming" && !m.text?.trim()
         ? { unverifiedAttachment: true, attachmentRefs: m.attachments?.map(f => f.id) ?? [] } : {}),
-      content: m.text?.trim() || describeAttachment("un adjunto"),
+      content: m.text?.replace(/(https:\/\/tiendavirtualsuper\.com\/catalogo(?:\?buscar=[a-zA-Z0-9_%.-]+)?)#astra=[a-f0-9]{48}/g, "$1")
+        .trim() || describeAttachment("un adjunto"),
     }));
 }
 

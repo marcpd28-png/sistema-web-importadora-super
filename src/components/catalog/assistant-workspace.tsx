@@ -183,10 +183,12 @@ function Bubble({ message, sessionId, onPreview, latest }: {
   message: ChatMessage; sessionId?: string | null; onPreview?: (photo: PhotoDetails) => void; latest?: boolean;
 }) {
   const outgoing = message.role === "user";
+  const sender = message.id.startsWith("shop-status-") ? "Estado del pedido" :
+    message.id.startsWith("astra-") ? "Astra" : message.agent ? "Asesor" : "Super Bot";
   return (
-    <article className={outgoing ? styles.outgoing : styles.incoming} aria-label={outgoing ? "Tú" : message.agent ? "Asesor" : "Super Bot"}
+    <article className={outgoing ? styles.outgoing : styles.incoming} aria-label={outgoing ? "Tú" : sender}
       data-latest-photo={latest && message.agent && message.catalogPhoto ? true : undefined}>
-      {message.agent && <strong className={styles.agent}>Asesor</strong>}
+      {message.agent && <strong className={styles.agent}>{sender}</strong>}
       {message.webOrder ? <WebOrderReceipt order={message.webOrder} /> : null}
       {message.voiceId && sessionId && <SentVoice sessionId={sessionId} voiceId={message.voiceId} />}
       {message.webOrder || message.voiceId ? <div className={styles.received}>
@@ -302,6 +304,7 @@ function latestPosition(body: HTMLElement) {
 export function AssistantWorkspace({ businessName, currencySymbol, initialCatalog }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const referral = useRef<string | undefined>(undefined);
   const alerts = useChatAlerts(sessionId);
   const [addMessages, setAddMessages] = useState(false);
   const { timeline, label, incoming } = useWebChat(sessionId, messages);
@@ -336,6 +339,11 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
       if (history.signal.aborted) return;
       const fromUrl = new URLSearchParams(window.location.search).get("s");
       const id = webSession(newId, fromUrl || notificationSession());
+      const source = /^#astra=([a-f0-9]{48})$/.exec(window.location.hash);
+      if (initialCatalog && source && !fromUrl) {
+        referral.current = source[1];
+        window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      }
 
       let restored: ChatMessage[] = [];
       try {
@@ -479,7 +487,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
     const timeout = window.setTimeout(() => controller.abort(), 30000);
     try {
       const draft = {
-        sessionId, delivery, note: note.trim(), totalCents,
+        sessionId, delivery, note: note.trim(), totalCents, referral: referral.current,
         items: items.map(item => ({
           code: item.code, mode: item.mode, quantity: item.quantity, priceCents: Math.round(linePrice(item) * 100),
           unitsPerBox: item.mode === "box" ? item.unitsPerBox : null,
@@ -509,6 +517,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
       setMessages(history => history.some(m => m.id === saved.id) ? history : [...history, saved]);
       if (result.chatCode) setChatCode(result.chatCode);
       pendingOrder.current = null;
+      referral.current = undefined;
       // Do not remove other products added while the request was in flight.
       const submitted = new Map(items.map(item => [item.key, item.quantity]));
       useCartStore.setState(state => ({ items: state.items.flatMap(item => {
@@ -586,6 +595,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
     setDelivery("pickup");
     setOrderError("");
     pendingOrder.current = null;
+    referral.current = undefined;
   }
 
   const promptButtons = (
@@ -644,7 +654,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
         <label className={styles.note}>Nota para el pedido
           <textarea value={note} onChange={event => setNote(event.target.value)} placeholder="Ej.: entregar por la tarde" maxLength={300} rows={2} />
         </label>
-        <small>Al enviar el pedido, un asesor te atenderá en este chat para confirmar el stock y la entrega. No se realizará ningún cobro.</small>
+        <small>Te avisaremos por este chat cuando se verifique el pago. Enviar el pedido no reserva stock ni realiza un cobro.</small>
         <div className={styles.checkout}>
           {orderError && <p role="alert" className={styles.orderError}>{orderError}</p>}
           <div className={styles.total}>Total estimado <strong>{grandTotal}</strong></div>

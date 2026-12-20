@@ -981,11 +981,45 @@ model Order {
 
   items OrderItem[]
   reviews OrderReview[]
+  astraSale AstraSale?
 
   @@index([userId, createdAt(sort: Desc)])
   @@index([status, createdAt(sort: Desc)])
   @@index([orderNumber])
   @@index([culqiChargeId])
+}
+
+// A conversation can have several receipts, but a payment belongs to exactly one.
+// Retain the accounting record even if the chat is removed later.
+model AstraSale {
+  orderId String @id
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  conversationId String
+  receiptId String @unique
+  referralId String? @unique
+  referral AstraReferral? @relation(fields: [referralId], references: [id])
+  shippingCents Int
+  webOffer Boolean
+  hadAgent Boolean
+  attribution String?
+  paymentSource String?
+  settlementKey String? @unique
+  confirmedAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([confirmedAt, attribution])
+}
+
+model AstraReferral {
+  id String @id
+  conversationId String
+  messageId String
+  outboundId String
+  createdAt DateTime @default(now())
+  sale AstraSale?
+
+  @@index([createdAt])
 }
 
 model OrderItem {

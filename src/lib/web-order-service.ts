@@ -5,6 +5,7 @@ import { buildSellableProductWhere } from "./store-shared";
 import { getPublicProductName } from "./product-name";
 import { lockWebChat, notifyWebChat } from "./web-chat";
 import { syncWebTurn, webIdentity } from "./web-inbox";
+import { registerChatOrder } from "./astra-sale-order";
 import {
   orderUnitPrice, storedWebOrder, webDeliveryCents, webOrderText,
   type WebOrder, type WebOrderInput,
@@ -53,8 +54,12 @@ async function verifyOrder(tx: Prisma.TransactionClient, input: WebOrderInput, n
   const subtotalCents = items.reduce((sum, line) => sum + line.lineCents, 0);
   const shippingCents = input.delivery === "delivery" ? webDeliveryCents : 0;
   const totalCents = subtotalCents + shippingCents;
+  if (!Number.isSafeInteger(totalCents) || totalCents <= 0 || totalCents > 999999999999)
+    throw new WebOrderConflict("Revisa el importe del pedido.");
   if (totalCents !== input.totalCents) throw new WebOrderConflict("Revisa el total actualizado del pedido.");
   const store = await tx.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } });
+  if (store?.currencySymbol && !["S/", "S/.", "PEN"].includes(store.currencySymbol.trim()))
+    throw new WebOrderConflict("Verifica la moneda del pedido con la tienda.");
   return {
     number, currency: store?.currencySymbol || "S/", items, delivery: input.delivery, note: input.note,
     subtotalCents, shippingCents, totalCents,
@@ -70,7 +75,7 @@ export async function submitWebOrder(input: WebOrderInput) {
   const { conversationId, code } = webIdentity(sessionId, "");
   const digest = createHash("sha256").update(conversationId + ":" + requestId).digest("hex");
   const id = "order-" + digest;
-  const fingerprint = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+  const fingerprint = createHash("sha256").update(JSON.stringify({ ...input, referral: undefined })).digest("hex");
   const result = await prisma.$transaction(async tx => {
     // Same lock order as customer turns, including a first-ever message.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${conversationId}, 0))`;
@@ -92,6 +97,7 @@ export async function submitWebOrder(input: WebOrderInput) {
       replyPayload: { webOrder, fingerprint }, createdAt: new Date(),
     } });
     await syncWebTurn(tx, row, { customerText: input.note });
+    await registerChatOrder(tx, conversationId, "shop:" + id + ":0", webOrder, row.createdAt, input.referral);
     // Preserve manual pauses and advisor assignments while allowing Astra to
     // acknowledge the receipt through the normal web delivery controls.
     const auto = !state?.assignedUserId && (!state || state.botEnabled) &&

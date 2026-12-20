@@ -1,0 +1,22 @@
+.board { max-width: 1160px; width: 100%; margin: auto; padding: clamp(12px,3vw,32px); color: #18344a; }
+.board h1 { font-size: clamp(26px,4vw,36px); margin: 22px 0 8px; letter-spacing: -.03em; }
+.board h2 { margin: 0; font-size: 20px; }
+.board p, .board small { color: #4c6575; line-height: 1.5; font-size: 14px; }
+.board small { display: block; font-size: 12px; margin-top: 4px; }
+.board a { color: #00675e; font-weight: 600; }
+.board nav, .top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 14px 0; }
+.top { justify-content: space-between; }
+.board nav a, .board section, .cards a { border: 1px solid #d4e2e4; background: white; border-radius: 14px; padding: 18px; }
+.board nav a { padding: 8px 12px; font-size: 14px; }
+.board aside { padding: 14px 16px; color: #744508; background: #fff4dc; border-radius: 12px; font-size: 14px; }
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin: 18px 0; }
+.cards a { font-size: 14px; display: flex; flex-direction: column; gap: 8px; }
+.cards strong { font-size: 36px; font-weight: 650; line-height: 1; margin-top: auto; }
+.cards span { font-weight: 500; }
+.cards a:first-child, .board a[aria-current="page"] { color: white; background: #075e57; }
+.board a:hover { text-decoration: underline; }
+.board section { margin-top: 22px; }
+.scroll { overflow-x: auto; }
+.board table { border-collapse: collapse; width: 100%; font-size: 14px; text-align: left; }
+.board td, .board th { border-bottom: 1px solid #e1e8ea; padding: 12px; white-space: nowrap; }
+@media (max-width: 700px) { .cards { grid-template-columns: repeat(2,minmax(0,1fr)); } .cards a { padding: 12px; } }

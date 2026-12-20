@@ -1,0 +1,42 @@
+import type { Prisma, PrismaClient } from "@prisma/client";
+
+export const attributionLabels = {
+  ASTRA_ONLY: "Astra sola",
+  ASTRA_REVIEWED: "Astra con abono revisado",
+  ASSISTED: "Con atención del equipo",
+  DIRECT: "Compra directa",
+  UNVERIFIED: "Sin atribución verificable",
+} as const;
+
+export async function salesReport(db: PrismaClient, period: string, page: number, group?: string, now = new Date()) {
+  const days = period === "hoy" ? 1 : period === "7" ? 7 : period === "30" ? 30 : 0;
+  const lima = new Date(+now - 5 * 3600000);
+  const start = new Date(Date.UTC(lima.getUTCFullYear(), lima.getUTCMonth(), lima.getUTCDate() - days + 1, 5));
+  const range = { ...(days ? { gte: start } : {}), lte: now };
+  const valid = { isTest: false, currencySymbol: "PEN", astraSale: { isNot: null } };
+  const paid: Prisma.OrderWhereInput = { ...valid, status: { in: ["PAID", "SHIPPED", "DELIVERED"] },
+    astraSale: { is: { confirmedAt: range, settlementKey: { not: null } } } };
+  const confirmed = (attribution: string): Prisma.OrderWhereInput => ({ AND: [paid, {
+    astraSale: { is: { attribution, ...(attribution === "ASTRA_ONLY" ? { paymentSource: "BANK", hadAgent: false } : {}) } },
+  }] });
+  const pending: Prisma.OrderWhereInput = { ...valid, createdAt: range, status: "PENDING" };
+  const keys = Object.keys(attributionLabels) as Array<keyof typeof attributionLabels>;
+  const filter = group === "pending" ? pending : group && Object.hasOwn(attributionLabels, group) ? confirmed(group) :
+    { ...valid, OR: [{ createdAt: range }, paid] };
+  return db.$transaction(async tx => {
+    const stats = await Promise.all(keys.map(async key => {
+      const row = await tx.order.aggregate({ where: confirmed(key), _sum: { total: true }, _count: true });
+      return { key, label: attributionLabels[key], count: row._count, amount: Number(row._sum.total ?? 0) };
+    }));
+    const total = await tx.order.count({ where: filter });
+    const pages = Math.max(1, Math.ceil(total / 40));
+    const current = Math.max(1, Math.min(pages, Number.isSafeInteger(page) ? page : 1));
+    const rows = await tx.order.findMany({ where: filter, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 40, skip: (current - 1) * 40, select: { id: true, orderNumber: true, total: true, status: true,
+        paymentMethod: true, createdAt: true, astraSale: { select: { attribution: true, conversationId: true,
+          confirmedAt: true, referralId: true, webOffer: true, hadAgent: true } } } });
+    const waiting = await tx.order.count({ where: pending });
+    const received = await tx.order.count({ where: { ...valid, createdAt: range } });
+    return { stats, total, rows, pages, current, waiting, received };
+  }, { isolationLevel: "RepeatableRead" });
+}

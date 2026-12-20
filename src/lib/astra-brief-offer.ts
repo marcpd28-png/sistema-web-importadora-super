@@ -376,7 +376,8 @@ export function offerReply(q: string, turns: Turn[], history: number): Reply | u
       turns[0].createdAt.getTime() - t.createdAt.getTime() > windowMs) return;
     const text = t.content.trim();
     if (t.outgoingPhoto && !text.includes("S/")) continue;
-    const shipping = shippingQuote.exec(text);
+    const shipping = shippingQuote.exec(text.replace(
+      /\n(?:Selecciona la cantidad y envía|Seleccione la cantidad y envíe) (?:tu|su) pedido en https:\/\/tiendavirtualsuper\.com\/catalogo\?buscar=%23[A-Z][A-Z0-9_-]{1,39}$/, ""));
     if (shipping) {
       const reply = quantityReply(shipping[1], q, turns[0].content, Number(shipping[2]));
       return reply?.destination ? reply : undefined;
@@ -482,9 +483,13 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
     const formal = policy?.tone === "formal";
     // The shop still lets the buyer confirm the quantity and submit the cart.
     // Build the link only from the freshly loaded product, never from chat text.
-    const cart = policy?.catalog !== "advisor" && card.imageUrl && !card.artwork?.conflict &&
-      card.slug && /^[a-z0-9][a-z0-9-]{0,119}$/.test(card.slug)
-      ? (formal ? "\nElija la cantidad y pulse «Añadir al carrito» en " : "\nElige la cantidad y pulsa «Añadir al carrito» en ") +
+    const canLink = policy?.catalog !== "advisor" && card.imageUrl && !card.artwork?.conflict &&
+      card.slug && /^[a-z0-9][a-z0-9-]{0,119}$/.test(card.slug);
+    const selection = canLink && searchLink("#" + card.code);
+    const cart = selection
+      ? (formal ? "\nSeleccione la cantidad y envíe su pedido en " : "\nSelecciona la cantidad y envía tu pedido en ") +
+        catalogPortalUrl + selection
+      : canLink ? (formal ? "\nElija la cantidad y pulse «Añadir al carrito» en " : "\nElige la cantidad y pulsa «Añadir al carrito» en ") +
         "https://tiendavirtualsuper.com/producto/" + card.slug : "";
     if (offer.fulfillment === "shipping") {
       if (offer.destination) {

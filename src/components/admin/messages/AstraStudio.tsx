@@ -176,7 +176,7 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
       <header className={s.heading}>
         <div className={s.logo}><Sparkles size={22} /></div>
         <div><h1>Reglas de Astra</h1><p>Ajusta las sugerencias de cada canal y pruébalas antes de guardar.</p></div>
-        <span className={s.pill}><ShieldCheck size={16} /> Envío manual</span>
+        <a className={s.pill} href="/admin/mensajes/astra/ventas"><ShieldCheck size={16} /> Ventas de Astra</a>
       </header>
       <div className={s.toolbar}>
         <div className={s.channels} role="group" aria-label="Canal de venta">{channels.map(c => {

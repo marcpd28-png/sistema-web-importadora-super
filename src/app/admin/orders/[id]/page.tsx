@@ -36,6 +36,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   const order = await prisma.order.findUnique({
     where: { id },
     include: {
+      astraSale: { include: { referral: true } },
       reviews: { orderBy: { createdAt: "desc" }, take: 100 },
       items: {
         include: { product: { select: { id: true, name: true } } },
@@ -52,7 +53,8 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   const total = Number(order.total);
   const discount = Number(order.discountAmount);
   const commission = Number(order.commissionAmount);
-  const subtotal = total + discount;
+  const shipping = (order.astraSale?.shippingCents ?? 0) / 100;
+  const subtotal = total + discount - shipping;
 
   return (
     <section className="panel">
@@ -112,6 +114,13 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
             </Link>
           </article>
 
+          {order.astraSale && <article className="panel">
+            <strong>Pedido del chat WEB-{order.astraSale.conversationId.slice(4, 14).toUpperCase()}</strong>
+            <p>{order.astraSale.referral ? "Enlace de Astra en Messenger" : "Catálogo web"} · {order.astraSale.confirmedAt
+              ? order.astraSale.paymentSource === "BANK" ? "Abono automático verificado" : "Abono revisado por el equipo"
+              : order.status === "CANCELED" ? "Cancelado" : "Sin pago confirmado"}</p>
+            <Link href="/admin/mensajes/astra/ventas">Ver ventas por conversación</Link>
+          </article>}
           {/* Order items */}
           <article style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 12, padding: 20 }}>
             <p className="eyebrow" style={{ marginBottom: 12 }}>📦 Productos del Pedido</p>
@@ -145,6 +154,9 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
                 <span>Subtotal</span>
                 <span>S/ {subtotal.toFixed(2)}</span>
               </div>
+              {shipping > 0 && <div style={{display:"flex", justifyContent:"space-between"}}>
+                <span>Envío estimado</span><span>S/ {shipping.toFixed(2)}</span>
+              </div>}
               {discount > 0 && (
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, marginBottom: 6, color: "#10b981" }}>
                   <span>Descuento cupón {order.promoCodeStr && `(${order.promoCodeStr})`}</span>
@@ -185,6 +197,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
             </div>
 
             <OrderActions
+              linked={!!order.astraSale}
               orderId={order.id}
               status={order.status}
               initialNotes={order.adminNotes}

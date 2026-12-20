@@ -41,7 +41,8 @@ export async function webChatState(sessionId: string) {
 export async function readWebAgents(sessionId: string) {
   const conversationId = webIdentity(sessionId, "").conversationId;
   const rows = await prisma.chatMessage.findMany({
-    where: { conversationId, OR: [{senderType:"AGENT"},{senderType:"BOT",id:{startsWith:"astra-"}}], direction: "OUTBOUND", status: "sent" },
+    where: { conversationId, OR: [{senderType:"AGENT"},{senderType:"BOT",id:{startsWith:"astra-"}},
+      { senderType: "BOT", id: { startsWith: "shop-status-" } }], direction: "OUTBOUND", status: "sent" },
     select: { id: true, content: true, createdAt: true, messageType: true, mediaUrl: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 80,
   });

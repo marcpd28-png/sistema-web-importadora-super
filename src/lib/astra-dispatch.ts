@@ -35,6 +35,7 @@ import { lockWebChat } from "./web-chat";
 import { socialConversation, socialRequest, type SocialMessage } from "./social-inbox";
 import { saveSocialAuthor } from "./social-message-authors";
 import { catalogInstructions } from "./web-assistant-shortcuts";
+import { catalogReferral } from "./astra-sale-order";
 
 type Key = Pick<AstraDraft, "channel" | "conversationId" | "messageId">;
 const keyOf = ({ channel, conversationId, messageId }: Key) => ({ channel, conversationId, messageId });
@@ -454,16 +455,22 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
       uploads.length < photos.length
         ? "\nNo pude adjuntar todas las imágenes. Puedes ver los modelos en https://tiendavirtualsuper.com/catalogo"
         : "";
+    const outgoing = text.length + notice.length <= 1000 ? text + notice : text;
+    const referral = catalogReferral(outgoing);
     const reply = await io.post(
       conversationId,
       inbox.inboxId,
-      text.length + notice.length <= 1000 ? text + notice : text,
+      referral?.body ?? outgoing,
       id,
       uploads[0],
     );
     if (!reply?.id || reply.sendError) return;
     status = "accepted";
     await io.author("messenger", conversationId, reply.id, "Astra");
+    if (referral) {
+      await prisma.astraReferral.create({ data: { id: referral.id, conversationId, messageId, outboundId: reply.id } })
+        .catch(() => console.warn("[astra] No se pudo vincular la referencia del catálogo."));
+    }
     let lastSent = reply.id;
     for (let i = 1; i < uploads.length; i++) {
       status = "partial";

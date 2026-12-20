@@ -192,7 +192,9 @@ for (const channel of channels) {
     assert.match(start?.text ?? "", /cuántas unidades deseas para envío/i);
     const quote = await searchSale(channel, commerce, "dos", start!.text);
     assert.match(quote!.text, /Subtotal S\/ 180\.00.*\n.*distrito o ciudad/);
-    assert.match(quote!.text, /Añadir al carrito.*https:\/\/tiendavirtualsuper\.com\/producto\/masajeador-m22$/);
+    assert.match(quote!.text, /envía tu pedido en https:\/\/tiendavirtualsuper\.com\/catalogo\?buscar=%23M22$/);
+    const district = await searchSale(channel, commerce, "a San Juan de Lurigancho", quote!.text);
+    assert.match(district?.text ?? "", /2 unidades.*\nEnvío a San Juan de Lurigancho por cotizar/);
     const invalid = await searchSale(channel, commerce.map(r => ({ ...r, slug: "../redirect" })), "dos", start!.text);
     assert.doesNotMatch(invalid!.text, /https|redirect/);
     const pickup = await searchSale(channel, commerce, "dos con recojo", start!.text);

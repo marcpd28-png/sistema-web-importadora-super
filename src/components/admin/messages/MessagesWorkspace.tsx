@@ -212,6 +212,7 @@ function asMessageType(value: string): MessageType {
 
 export function MessagesWorkspace({
   initialChannel = "",
+  initialSearch = "",
   canManageBot = true,
   conversationApiBase = "/api/admin/conversations",
   readOnly = false,
@@ -220,6 +221,7 @@ export function MessagesWorkspace({
   advisorTargets,
 }: {
   initialChannel?: ConversationFilters["channel"];
+  initialSearch?: string;
   canManageBot?: boolean;
   conversationApiBase?: string;
   readOnly?: boolean;
@@ -228,7 +230,7 @@ export function MessagesWorkspace({
   advisorTargets: AdvisorTarget[];
 }) {
   const clockNow = useReplyClock(CONVERSATION_POLL_MS);
-  const [filters, setFilters] = useState<ConversationFilters>({ ...DEFAULT_FILTERS, channel: initialChannel });
+  const [filters, setFilters] = useState<ConversationFilters>({ ...DEFAULT_FILTERS, channel: initialChannel, search: initialSearch });
   const debouncedFilters = useDebouncedValue(filters, 350);
   const messageFilters = useMemo(
     () => ({

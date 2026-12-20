@@ -9,9 +9,14 @@ type Props = {
   status: string;
   initialNotes: string | null;
   isTest?: boolean;
+  linked?: boolean;
 };
 
-export function OrderActions({ orderId, status, initialNotes, isTest = false }: Props) {
+export function OrderActions({ orderId, status, initialNotes, isTest = false, linked }: Props) {
+  const [method, setMethod] = useState("");
+  const [reference, setReference] = useState("");
+  const [amount, setAmount] = useState("");
+  const amountCents = /^\d{1,10}(?:[.,]\d{1,2})?$/.test(amount) ? Math.round(Number(amount.replace(",", ".")) * 100) : 0;
   const [isPending, startTransition] = useTransition();
   const [notes, setNotes] = useState("");
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; msg: string } | null>(null);
@@ -39,7 +44,7 @@ export function OrderActions({ orderId, status, initialNotes, isTest = false }: 
         <textarea
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="Ej: Voucher verificado, código de transferencia #123456..."
+          placeholder={linked ? "Nota interna sobre el pedido" : "Referencia del movimiento verificado en la cuenta receptora"}
           rows={3}
           maxLength={4000}
           disabled={isPending}
@@ -62,13 +67,23 @@ export function OrderActions({ orderId, status, initialNotes, isTest = false }: 
       {initialNotes && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{initialNotes}</p>}
       {isTest && <p role="status">Pedido de prueba: no cobrar ni despachar.</p>}
       {status === "PENDING" && !isTest && <p>Confirma el pago después de comprobar el abono en la cuenta receptora y escribir su referencia. El comprobante adjunto no acredita por sí solo el pago.</p>}
+      {linked && status === "PENDING" && !isTest && <fieldset style={{ display: "grid", gap: 10, padding: 12 }}>
+        <legend>Abono en la cuenta receptora</legend>
+        <select aria-label="Medio de pago" value={method} onChange={e => setMethod(e.target.value)}>
+          <option value="">Selecciona el medio</option><option value="YAPE">Yape</option>
+          <option value="PLIN">Plin</option><option value="TRANSFERENCIA">Transferencia</option>
+        </select>
+        <label>Importe recibido en soles <input inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} /></label>
+        <label>Número de operación <input autoComplete="off" maxLength={64} value={reference} onChange={e => setReference(e.target.value)} /></label>
+        <small>Verifica el ingreso en la cuenta de la tienda. Usa la operación completa de 6 a 64 caracteres. Al confirmar se actualizará el chat y se registrará la revisión humana.</small>
+      </fieldset>}
       {/* Action buttons */}
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         {status === "PENDING" && !isTest && (
           <button
             className="button button-primary"
-            disabled={isPending}
-            onClick={() => run(() => approveOrderAction(orderId, notes))}
+            disabled={isPending || (!!linked && (!method || !amountCents || !reference.trim()))}
+            onClick={() => run(() => approveOrderAction(orderId, notes, linked ? { method, reference, amountCents } : undefined))}
             style={{ background: "#10b981", borderColor: "#10b981", display: "flex", alignItems: "center", gap: 6 }}
           >
             {isPending ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle size={16} />}

@@ -5,20 +5,24 @@ import { requireAdmin } from "@/lib/auth";
 import { reviewOrder, OrderReviewError } from "@/lib/order-review";
 import { revalidatePath } from "next/cache";
 
-async function review(orderId: string, action: Parameters<typeof reviewOrder>[1]["action"], note?: string) {
+type Payment = Parameters<typeof reviewOrder>[1]["payment"];
+async function review(orderId: string, action: Parameters<typeof reviewOrder>[1]["action"], note?: string, payment?: Payment) {
   const actor = await requireAdmin();
   try {
-    await reviewOrder(prisma, { orderId, actorId: actor.userId, action, note });
+    await reviewOrder(prisma, { orderId, actorId: actor.userId, action, note, payment });
   } catch (error) {
     if (error instanceof OrderReviewError) return { error: error.message };
     throw error;
   }
   revalidatePath("/admin/orders");
+  revalidatePath("/admin/mensajes/astra/ventas");
   revalidatePath(`/admin/orders/${orderId}`);
   return { ok: true as const };
 }
 
-export async function approveOrderAction(orderId: string, note?: string) { return review(orderId, "PAYMENT_CONFIRMED", note); }
+export async function approveOrderAction(orderId: string, note?: string, payment?: Payment) {
+  return review(orderId, "PAYMENT_CONFIRMED", note, payment);
+}
 export async function cancelOrderAction(orderId: string, note?: string) { return review(orderId, "CANCELED", note); }
 export async function markShippedAction(orderId: string, note?: string) { return review(orderId, "SHIPPED", note); }
 export async function markDeliveredAction(orderId: string, note?: string) { return review(orderId, "DELIVERED", note); }

@@ -26,7 +26,7 @@ export function WebOrderReceipt({ order }: { order: WebOrder }) {
         <div className={styles.row}><strong>Total estimado</strong><strong>{money(order.totalCents)}</strong></div>
       </div>
       {order.note && <div className={styles.note}><b>Nota del cliente</b><div>{order.note}</div></div>}
-      <small>Enviado para confirmar con un asesor</small>
+      <small>Solicitud recibida. Conserva el número del pedido para verificar tu pago.</small>
     </section>
   );
 }
