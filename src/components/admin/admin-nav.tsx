@@ -20,6 +20,7 @@ import {
   ShieldAlert,
   TriangleAlert,
   ShoppingBag,
+  ClipboardCheck,
   Store,
   Tag,
   UsersRound,
@@ -74,6 +75,7 @@ const sections: AdminNavSection[] = [
     links: [
       { href: "/admin/analitica", label: "Visitas y mapas de calor", icon: ChartNoAxesCombined },
       { href: "/admin/orders", label: "Órdenes / Pagos", icon: ShoppingBag, badgeKey: "pendingOrdersCount" },
+      { href: "/admin/orders?status=REVIEW", label: "Abonos por verificar", icon: ClipboardCheck, unreadKey: "paymentReviews", requiresMessagingAccess: true },
       { href: "/admin/quotes", label: "Cotizaciones", icon: FileText, badgeKey: "pendingQuotesCount" },
       { href: "/admin/cupones", label: "Cupones de Descuento", icon: Tag },
       { href: "/admin/banners", label: "Banners y campañas", icon: ImagePlus },
@@ -244,7 +246,7 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
                     )}
                     href={link.href}
                     aria-current={isActive ? "page" : undefined}
-                    aria-label={link.unreadKey && badgeCount ? `${link.label}, ${badgeCount} ${link.unreadKey === "corrections" ? "por revisar" : "sin leer"}` : link.label}
+                    aria-label={link.unreadKey && badgeCount ? `${link.label}, ${badgeCount} ${link.unreadKey === "corrections" || link.unreadKey === "paymentReviews" ? "por revisar" : "sin leer"}` : link.label}
                     onFocus={event => { handlePrefetch(link.href); showTooltip(event.currentTarget, link.label); }}
                     onMouseEnter={event => { handlePrefetch(link.href); showTooltip(event.currentTarget, link.label); }}
                     onMouseLeave={() => setTooltip(null)}

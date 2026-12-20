@@ -1,11 +1,12 @@
 import { getMessageCenterSession } from "@/lib/auth";
 import { advisorConversationScope } from "@/lib/conversation-assignment";
 import { prisma } from "@/lib/prisma";
+import { reviewQueue } from "@/lib/astra-payment-review";
 
 export async function GET() {
   const session = await getMessageCenterSession();
   if (!session) return Response.json({ error: "No autorizado." }, { status: 403 });
-  const [rows, corrections] = await Promise.all([
+  const [rows, corrections, paymentReviews] = await Promise.all([
     prisma.conversation.groupBy({
       by: ["channel"],
       where: {
@@ -17,9 +18,11 @@ export async function GET() {
       _sum: { unreadCount: true },
     }),
     session.role === "ADMIN" ? prisma.superBotCorrection.count({ where: { status: "PENDING" } }) : 0,
+    session.role === "ADMIN" ? prisma.order.count({ where: reviewQueue }) : 0,
   ]);
   return Response.json({
     corrections,
+    paymentReviews,
     total: rows.reduce((sum, row) => sum + (row._sum.unreadCount ?? 0), 0),
     whatsapp: rows.find(row => row.channel === "WHATSAPP")?._sum.unreadCount ?? 0,
     web: rows.find(row => row.channel === "WEB")?._sum.unreadCount ?? 0,

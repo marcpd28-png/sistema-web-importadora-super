@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 
 export const unreadChanged = "messaging:unread-changed";
 
-const emptyCounts = { total: 0, whatsapp: 0, web: 0, corrections: 0 };
+const emptyCounts = { total: 0, whatsapp: 0, web: 0, corrections: 0, paymentReviews: 0 };
 const UnreadCounts = createContext(emptyCounts);
 
 export function useUnreadCounts() {

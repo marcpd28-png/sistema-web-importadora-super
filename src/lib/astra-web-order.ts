@@ -1,5 +1,6 @@
 import { validCustomer } from "./astra-conversation";
-import { asksWallet, walletReply } from "./astra-wallet";
+import { asksWallet, paymentNotice, walletReply } from "./astra-wallet";
+import { recentOrders } from "./astra-payment-review";
 import { normalizeRequest } from "./astra-sales-context";
 import { storedWebOrder, webMoney, type WebOrder } from "./web-order";
 import type { Turn } from "./whatsapp-draft";
@@ -12,12 +13,13 @@ import { words } from "./astra-policy";
 
 type Topic = "received" | "items" | "total" | "delivery" | "box" | "panel" | "availability" | "payment" | "methods";
 const needsItem = (topic: Topic) => topic === "box" || topic === "panel" || topic === "availability";
-export type OrderReference = { conversationId: string; messageId: string; number: string; topic: Topic };
+export type OrderReference = { conversationId: string; messageId: string; number: string; topic: Topic; explicit?: boolean };
 export const orderMessage = /^shop:order-[a-f0-9]{64}:0$/;
 
 function question(text: string): Topic | undefined {
   const q = normalizeRequest(text).replace(/^(?:y |me dices |me puedes decir )/, "");
   if (asksWallet(text, q)) return "methods";
+  if (paymentNotice(text)) return "payment";
   if (/^(?:(?:ya )?(?:te |les )?(?:yapee|yapie|plinee|plinie)|(?:ya )?(?:pague|(?:hice|realice) (?:el|mi) pago|deposite|transferi)(?: (?:por|con|via) (?:yape|plin|transferencia))?|(?:ya )?(?:recibieron|llego|figura|confirmaron) (?:el |mi )?(?:pago|abono|yape|plin|deposito)|(?:estado de |como va |que paso con )mi pago|(?:ya )?esta pagado (?:el |mi )?pedido)$/.test(q))
     return "payment";
   if (/^(?:(?:aun |todavia )?(?:(?:lo |la )?tienes?|tienen|esta|sigue|hay) disponibles?|(?:aun |todavia )?(?:hay|tienes?|tienen) stock|disponibilidad|disponible)(?: estoy esperando)?$/.test(q)) return "availability";
@@ -36,6 +38,7 @@ export function orderContext(conversationId: string, turns: Turn[], history: num
   if (!last || !validCustomer(last) || last.media) return;
   const topic = last.webOrder ? "received" : question(last.content);
   if (!topic) return;
+  const requested = topic === "payment" ? paymentNotice(last.content)?.number : undefined;
   let recheck = false;
   for (const t of turns.slice(0, history + 1)) {
     if (t.media || t.status === "deleted" || t.status === "failed" ||
@@ -48,8 +51,10 @@ export function orderContext(conversationId: string, turns: Turn[], history: num
     }
     if (!validCustomer(t)) return;
     if (t.webOrder && orderMessage.test(t.id)) {
+      if (requested && requested !== t.webOrder.number) continue;
       if (needsItem(topic) && t.webOrder.items.length !== 1) return;
-      const ref: OrderReference = { conversationId, messageId: t.id, number: t.webOrder.number, topic };
+      const ref: OrderReference = { conversationId, messageId: t.id, number: t.webOrder.number, topic,
+        ...(requested ? { explicit: true } : {}) };
       return { ref, order: t.webOrder, recheck };
     }
     const prior = question(t.content);
@@ -140,8 +145,13 @@ export async function refreshOrder(ref: OrderReference) {
   }
   if (sale.conversationId !== ref.conversationId || sale.order.isTest ||
       sale.order.orderNumber !== ref.number || Math.round(Number(sale.order.total) * 100) !== order.totalCents) return;
+  if (ref.topic === "payment" && !ref.explicit &&
+      await prisma.astraSale.count({ where: recentOrders(ref.conversationId) }) > 1)
+    return "Hay varios pedidos en este chat. Escribe «Ya pagué» seguido del número de pedido que empieza por P-. No vuelvas a pagar.";
   if (sale.order.status === "CANCELED") return "Tu pedido " + ref.number + " figura cancelado. Si hiciste un abono, el equipo debe revisarlo.";
   if (sale.order.status === "PENDING" && !sale.confirmedAt) {
+    if (sale.paymentReportedAt && (ref.topic === "payment" || ref.topic === "methods"))
+      return "Recibimos tu aviso del pedido " + ref.number + ". El equipo verificará el abono en la cuenta de la tienda. No vuelvas a pagar. Te avisaremos aquí.";
     if (ref.topic === "methods") return walletReply(ref.number);
     if (ref.topic !== "payment") return receiptReply(order, ref.topic);
     return "Tu pedido " + ref.number + " sigue pendiente de verificación. Si ya pagaste, no vuelvas a pagar. Te avisaremos aquí cuando se confirme el abono.";

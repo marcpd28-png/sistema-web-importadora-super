@@ -23,6 +23,10 @@ const DELIVERY_LABELS: Record<string, string> = {
 };
 
 const PAYMENT_LABELS: Record<string, string> = {
+  BCP: "Transferencia a BCP",
+  BANCO_NACION: "Transferencia al Banco de la Nación",
+  BBVA: "Transferencia a BBVA",
+  TRANSFERENCIA: "Transferencia",
   CULQI:     "💳 Tarjeta de crédito/débito (Culqi)",
   INTERBANK: "🏦 Transferencia Interbank",
   YAPE:      "📱 Yape",
@@ -106,16 +110,23 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
               </tbody>
             </table>
             <Link
-              href="/admin/mensajes"
+              href={order.astraSale ? "/admin/mensajes?chat=WEB-" + order.astraSale.conversationId.slice(4,14).toUpperCase() : "/admin/mensajes"}
               className="button button-ghost button-chip"
               style={{ marginTop: 14, fontSize: 13, width: "100%", justifyContent: "center" }}
             >
-              💬 Abrir centro de mensajes
+              {order.astraSale ? "Ver conversación del pedido" : "Abrir centro de mensajes"}
             </Link>
           </article>
 
           {order.astraSale && <article className="panel">
             <strong>Pedido del chat WEB-{order.astraSale.conversationId.slice(4, 14).toUpperCase()}</strong>
+            {order.status === "PENDING" && order.astraSale.paymentReportedAt && <div role="status" style={{
+              marginTop: 12, padding: 14, borderRadius: 10, background: "#fff4dc", color: "#744508" }}>
+              <strong>Abono por verificar{order.astraSale.reportedMethod ? " · " + order.astraSale.reportedMethod : ""}</strong>
+              <p>El cliente avisó el {order.astraSale.paymentReportedAt.toLocaleString("es-PE", { timeZone: "America/Lima" })}.
+                Comprueba en la app de la tienda que el movimiento corresponde a este pedido antes de marcarlo como pagado.</p>
+              <Link href="/admin/orders?status=REVIEW">Ver abonos por verificar</Link>
+            </div>}
             <p>{order.astraSale.referral ? "Enlace de Astra en Messenger" : "Catálogo web"} · {order.astraSale.confirmedAt
               ? order.astraSale.paymentSource === "BANK" ? "Abono automático verificado" : "Abono revisado por el equipo"
               : order.status === "CANCELED" ? "Cancelado" : "Sin pago confirmado"}</p>

@@ -1,5 +1,5 @@
 import type { OrderStatus, PrismaClient } from "@prisma/client";
-import { confirmSale, loadOrder, messengerAssistance, paymentDetails, SettlementError, updateReceipt } from "./astra-settlement";
+import { confirmSale, loadOrder, messengerAssistance, staffPayment, SettlementError, updateReceipt } from "./astra-settlement";
 import { notifyWebChat } from "./web-chat";
 
 type ReviewAction = "PAYMENT_CONFIRMED" | "SHIPPED" | "DELIVERED" | "CANCELED" | "NOTE";
@@ -16,7 +16,7 @@ export async function reviewOrder(db: PrismaClient, input: {
   orderId: string; actorId: string; action: ReviewAction; note?: string;
   payment?: { method: string; reference: string; amountCents: number };
 }) {
-  const parsed = paymentDetails.safeParse(input.payment);
+  const parsed = staffPayment.safeParse(input.payment);
   const review = input.action === "PAYMENT_CONFIRMED" && parsed.success ? parsed.data : null;
   const note = [input.note?.trim(), review && ("Abono verificado en " + review.method + " · Operación " + review.reference)]
     .filter(Boolean).join("\n");

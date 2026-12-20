@@ -70,8 +70,13 @@ export function OrderActions({ orderId, status, initialNotes, isTest = false, li
       {linked && status === "PENDING" && !isTest && <fieldset style={{ display: "grid", gap: 10, padding: 12 }}>
         <legend>Abono en la cuenta receptora</legend>
         <select aria-label="Medio de pago" value={method} onChange={e => setMethod(e.target.value)}>
-          <option value="">Selecciona el medio</option><option value="YAPE">Yape</option>
-          <option value="PLIN">Plin</option><option value="TRANSFERENCIA">Transferencia</option>
+          <option value="">Selecciona el medio verificado</option><option value="YAPE">Yape Empresa</option>
+          <option value="PLIN">Plin</option>
+          <option value="BCP">Transferencia a BCP</option>
+          <option value="INTERBANK">Transferencia a Interbank</option>
+          <option value="BANCO_NACION">Transferencia al Banco de la Nación</option>
+          <option value="BBVA">Transferencia a BBVA</option>
+          <option value="TRANSFERENCIA">Otra transferencia</option>
         </select>
         <label>Importe recibido en soles <input inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} /></label>
         <label>Número de operación <input autoComplete="off" maxLength={64} value={reference} onChange={e => setReference(e.target.value)} /></label>

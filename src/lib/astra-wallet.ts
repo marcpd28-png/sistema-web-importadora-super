@@ -1,12 +1,31 @@
-export const paymentMethods = "Aceptamos pagos directos por Yape y Plin. También puedes pagar por transferencia bancaria.";
+export const paymentMethods = "Aceptamos Yape Empresa, Plin y transferencias a BCP o Interbank.";
 export const reportedPayment = "Gracias por avisar. Falta verificar el abono en la cuenta de la tienda. Si ya pagaste, no vuelvas a pagar.";
 
 // Only a complete question about accepted methods. A transfer report,
 // dispute, number or payment link must never turn into a payment prompt.
 export function asksWallet(raw: string, q: string) {
   if (/[\d@<>$:/]|https?|www\./i.test(raw)) return false;
+  if (/^(?:aceptan|reciben|se puede pagar (?:por|con)|puedo pagar (?:por|con)) (?:transferencias? (?:a|por|de) )?(?:bcp|interbank)$/.test(q)) return true;
   return /^(?:acepta[ns]?|reciben?|tienen?|puedo pagar (?:por|con|via)|se puede pagar (?:por|con|via)|puedo usar|aceptan pago (?:por|con)) (?:yape|plin)(?: (?:o|y) (?:yape|plin))?$/.test(q) ||
     /^(?:(?:que |cuales son (?:los |sus )?)?(?:metodos|medios|formas) de pago(?: tienen| aceptan| reciben)?|como (?:puedo |se puede )?pagar)$/.test(q);
+}
+
+// A report never changes the amount, payment method or payment state.
+// We only keep a method label from this allowlist. Never retain free text here.
+export function paymentNotice(raw: string) {
+  if (raw.length > 160 || /[?¿@<>$:/]|https?|www\./i.test(raw)) return;
+  const receipt = /(?:^|\s)(P-[0-9A-F]{10})(?=[\s.,!]|$)/i.exec(raw)?.[1];
+  const q = (receipt ? raw.replace(receipt, " ") : raw).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[.,!¡\s]+/g, " ").trim().replace(/^(?:(?:hola|buenas|buenos dias|buenas tardes|buenas noches) )/, "")
+    .replace(/ (?:gracias|por favor)$/, "");
+  const action = /^(?:ya )?(?:te |les )?(yapee|yapie|plinee|plinie|pague|deposite|transferi|hice (?:el|mi) pago|realice (?:el|mi) pago|hice (?:la|mi) transferencia|pago realizado)(?: (?:por|con|via|al|a|en|desde) (?:el )?(yape(?: empresa)?|plin|transferencia|bcp|interbank))?(?: (?:del |el |mi )?pedido)?$/.exec(q);
+  if (!action) return;
+  const method = action[1].startsWith("yap") ? "Yape" : action[1].startsWith("plin") ? "Plin" : null;
+  const stated = action[2]?.startsWith("yape") ? "Yape" : action[2] === "plin" ? "Plin" :
+    action[2] === "bcp" ? "BCP" : action[2] === "interbank" ? "Interbank" :
+    action[2] === "transferencia" || action[1].includes("transfer") ? "Transferencia" : null;
+  if (method && stated && method !== stated) return;
+  return { method: method ?? stated, number: receipt?.toUpperCase() };
 }
 
 export function walletReply(receipt?: string) {

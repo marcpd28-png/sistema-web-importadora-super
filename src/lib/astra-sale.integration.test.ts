@@ -6,6 +6,9 @@ import { submitWebOrder } from "./web-order-service";
 import { webIdentity } from "./web-inbox";
 import { readWebAgents } from "./web-chat";
 import { reviewOrder } from "./order-review";
+import { createShopAssistantLog } from "./shop-assistant-log";
+import { getAdminOrders } from "./orders-service";
+import { paymentNotice } from "./astra-wallet";
 import { catalogReferral } from "./astra-sale-order";
 import { salesReport } from "./astra-sales-report";
 import { refreshOrder, orderContext } from "./astra-web-order";
@@ -86,7 +89,7 @@ test("Pedidos del chat, validación independiente, reintentos, abonos y exclusi�
   }
   const methods = orderContext(a.conversationId, [{ ...ask, content: "¿Aceptan Plin?" }, ...history], 6)!;
   assert.equal(methods.ref.topic, "methods");
-  assert.match((await refreshOrder(methods.ref))!, /Yape y Plin.*pendiente/);
+  assert.match((await refreshOrder(methods.ref))!, /Yape Empresa, Plin.*pendiente/);
   assert.match((await refreshOrder(context.ref))!, /pendiente.*no vuelvas a pagar/);
   assert.equal(await refreshOrder({ ...context.ref, conversationId: randomUUID() }), undefined);
   assert.equal(orderContext(a.conversationId, [{ ...ask, content: "Ya pagué por Yape pero quiero una devolución" }, ...history], 6), undefined);
@@ -167,5 +170,46 @@ test("Pedidos del chat, validación independiente, reintentos, abonos y exclusi�
   assert.equal((await credit(y, yapeKey)).status, 200);
   assert.equal((await prisma.order.findUniqueOrThrow({ where: { id: yape.order.id } })).paymentMethod, "YAPE");
   assert.equal((await salesReport(prisma, "todas", 1)).stats[0].count - base.stats[0].count, 2);
+  const inbox = () => getAdminOrders({ page: 1, status: "REVIEW" });
+  const before = (await inbox()).totalResults;
+  const customer = await make();
+  const say = (userMessage: string) => createShopAssistantLog({ sessionId: customer.sessionId, userMessage });
+  for (const t of ["¿Ya llegó mi pago?", "Aceptan Plin", "No he pagado", "Ya pagué, quiero devolución",
+    "¿Ya pagué?", "pagar por BCP", "Ya pagué por Interbank, pero tengo un reclamo"]) {
+    assert.equal(paymentNotice(t), undefined);
+    await say(t);
+  }
+  await say("Ya pagué " + plin.event.receipt);
+  assert.equal((await inbox()).totalResults, before);
+  await Promise.all([say("Ya pagué por BCP"), say("Ya pagué por BCP")]);
+  const pending = await inbox();
+  assert.equal(pending.totalResults, before + 1);
+  const queued = pending.orders.find(o => o.id === customer.order.id)!;
+  assert.equal(queued.astraSale?.reportedMethod, "BCP");
+  assert.equal(queued.status, "PENDING");
+  assert.equal(queued.paymentMethod, null);
+  await say("Ya pagué por Plin");
+  const same = (await inbox()).orders.find(o => o.id === customer.order.id)!;
+  assert.deepEqual(same.astraSale, queued.astraSale);
+  const reportRef = { ...context.ref, number: customer.event.receipt, conversationId: customer.conversationId,
+    messageId: customer.order.astraSale!.receiptId };
+  assert.match((await refreshOrder(reportRef))!, /equipo verificará.*No vuelvas a pagar/);
+  await reviewOrder(prisma, { actorId, orderId: customer.order.id, action: "PAYMENT_CONFIRMED",
+    payment: { method: "BCP", amountCents: 5000, reference: customer.event.reference } });
+  await say("Ya pagué por BCP");
+  assert.equal((await inbox()).totalResults, before);
+  assert.match((await refreshOrder(reportRef))!, /ya está confirmado/);
+  assert.equal((await readWebAgents(customer.sessionId)).filter(m => m.id.startsWith("shop-status-paid")).length, 1);
+  assert.equal((await salesReport(prisma, "todas", 1)).stats[1].count - base.stats[1].count, 2);
+  const other = await submitWebOrder({ sessionId: customer.sessionId, requestId: randomUUID(), delivery: "pickup",
+    note: "", items: [{ code, quantity: 1, mode: "unit", unitsPerBox: null, priceCents: 5000 }], totalCents: 5000 });
+  await say("Ya pagué por Interbank");
+  assert.equal((await inbox()).totalResults, before);
+  assert.match((await refreshOrder(reportRef))!, /varios pedidos/);
+  await say("Ya pagué por Interbank " + other.message.webOrder.number);
+  const second = (await inbox()).orders.find(o => o.orderNumber === other.message.webOrder.number)!;
+  assert.equal(second.astraSale?.reportedMethod, "Interbank");
+  await reviewOrder(prisma, { actorId, orderId: second.id, action: "CANCELED", note: "Cancelado en prueba" });
+  assert.equal((await inbox()).totalResults, before);
   assert.equal((await prisma.product.findUniqueOrThrow({ where: { code } })).stockUnits, 10);
 });

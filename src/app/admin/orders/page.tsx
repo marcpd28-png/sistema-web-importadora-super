@@ -4,12 +4,13 @@ import { getAdminOrders } from "@/lib/orders-service";
 import { Eye, FileText, CheckCircle2, Clock3, SearchCode, Package } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import { cn } from "@/lib/utils";
+import { ReviewRefresh } from "./review-refresh";
 
 export const metadata: Metadata = {
   title: "Pedidos | Importadora Super",
 };
 
-type OrderStatus = "PENDING" | "PAID" | "FAILED" | "CANCELED" | "SHIPPED";
+type OrderStatus = "PENDING" | "PAID" | "FAILED" | "CANCELED" | "SHIPPED" | "REVIEW";
 
 interface AdminOrdersPageProps {
   searchParams?: Promise<{ status?: string; page?: string }>;
@@ -17,12 +18,14 @@ interface AdminOrdersPageProps {
 
 const statusOptions: Array<{ label: string; value: OrderStatus | "all" }> = [
   { label: "Todos", value: "all" },
+  { label: "Abonos por verificar", value: "REVIEW" },
   { label: "Pagados", value: "PAID" },
   { label: "Pendientes", value: "PENDING" },
   { label: "Enviados", value: "SHIPPED" },
 ];
 
 function parseStatus(value: string | undefined): OrderStatus | "all" {
+  if (value === "REVIEW") return value;
   if (value === "PENDING" || value === "PAID" || value === "FAILED" || value === "CANCELED" || value === "SHIPPED") {
     return value;
   }
@@ -71,10 +74,13 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
 
   return (
     <section className="panel admin-quotes-panel">
+      {status === "REVIEW" && <ReviewRefresh count={data.totalResults} />}
       <div className="panel-header">
         <div>
-          <p className="eyebrow">Checkout</p>
-          <h1>Pedidos (E-commerce)</h1>
+          <p className="eyebrow">Órdenes y pagos</p>
+          <h1>{status === "REVIEW" ? "Abonos por verificar" : "Pedidos"}</h1>
+          {status === "REVIEW" && <p>El cliente indicó que pagó. Abre el pedido y comprueba el ingreso en la app
+            de la tienda. Cuando registres el abono, el chat se actualizará automáticamente.</p>}
         </div>
       </div>
 
@@ -152,13 +158,17 @@ export default async function AdminOrdersPage({ searchParams }: AdminOrdersPageP
                     <strong>{formatCurrency(Number(order.total), "S/")}</strong>
                   </td>
                   <td data-label="Estado">
-                    {getStatusBadge(order.status)}
+                    {order.status === "PENDING" && order.astraSale?.paymentReportedAt ? <>
+                      <strong style={{color:"#994000"}}>Abono por verificar</strong>
+                      <p className="muted">{order.astraSale.reportedMethod ?? "Aviso del cliente"} · {order.astraSale.paymentReportedAt.toLocaleString("es-PE", {
+                        timeZone: "America/Lima", dateStyle: "short", timeStyle: "short" })}</p>
+                    </> : getStatusBadge(order.status)}
                   </td>
                   <td data-label="Acciones">
                     <div className="table-actions">
                       <Link className="icon-button" href={`/admin/orders/${order.id}`}>
                         <Eye size={16} />
-                        <span>Ver</span>
+                        <span>{status === "REVIEW" ? "Revisar" : "Ver"}</span>
                       </Link>
                     </div>
                   </td>

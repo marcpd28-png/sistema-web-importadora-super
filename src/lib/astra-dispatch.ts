@@ -88,7 +88,7 @@ export function currentBatch(
     const order = orderContext(job.conversationId, turns!, history);
     const expected = ev.resolution.order;
     if (!order || expected.conversationId !== job.conversationId || expected.messageId !== order.ref.messageId ||
-        expected.number !== order.ref.number || expected.topic !== order.ref.topic) return;
+        expected.number !== order.ref.number || expected.topic !== order.ref.topic || expected.explicit !== order.ref.explicit) return;
     return "Detalle del carrito web";
   }
   const batch = ev.resolution ? inquiryTurns(turns!, history) : [...pending, last];

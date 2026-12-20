@@ -22,7 +22,8 @@ export default async function Sales({ searchParams }: {
   const receivers = creditConfig();
   const href = (which: string, page = 1) => "?periodo=" + period + "&grupo=" + which + "&pagina=" + page;
   return <main className={s.board}>
-    <nav><Link href="/admin/mensajes/astra">← Astra</Link><Link href="/admin/orders">Pedidos y pagos</Link></nav>
+    <nav><Link href="/admin/mensajes/astra">← Astra</Link><Link href="/admin/orders">Pedidos y pagos</Link>
+      <Link href="/admin/orders?status=REVIEW">Abonos por verificar</Link></nav>
     <h1>Ventas de Astra</h1>
     <p>Los cierres se cuentan por fecha de confirmación del abono, en hora de Lima. Se excluyen órdenes de prueba y canceladas.</p>
     <nav>{["hoy", "7", "30", "todas"].map(key => <Link key={key} aria-current={key === period ? "page" : undefined}

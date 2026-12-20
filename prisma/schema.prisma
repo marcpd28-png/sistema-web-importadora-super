@@ -1003,12 +1003,16 @@ model AstraSale {
   hadAgent Boolean
   attribution String?
   paymentSource String?
+  // A customer report queues a check. Only confirmedAt is evidence of review.
+  paymentReportedAt DateTime?
+  reportedMethod String? @db.VarChar(30)
   settlementKey String? @unique
   confirmedAt DateTime?
   createdAt DateTime @default(now())
 
   @@index([conversationId, createdAt])
   @@index([confirmedAt, attribution])
+  @@index([paymentReportedAt])
 }
 
 model AstraReferral {

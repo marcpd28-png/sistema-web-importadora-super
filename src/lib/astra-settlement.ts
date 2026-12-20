@@ -12,6 +12,9 @@ export const paymentDetails = z.object({
   amountCents: z.number().int().positive().safe(),
 }).strict();
 export type PaymentDetails = z.infer<typeof paymentDetails>;
+export const staffPayment = paymentDetails.extend({
+  method: z.enum(["YAPE", "PLIN", "BCP", "INTERBANK", "BBVA", "BANCO_NACION", "TRANSFERENCIA"]),
+});
 export class SettlementError extends Error {}
 export const settlementEvent = paymentDetails.extend({
   receipt: z.string().regex(/^P-[0-9A-F]{10}$/),
@@ -51,7 +54,7 @@ type LinkedOrder = NonNullable<Awaited<ReturnType<typeof loadOrder>>>;
 
 // The caller holds the order lock. Keep the unique bank reference, the paid
 // state, attribution and the customer-visible update in one transaction.
-export async function confirmSale(tx: Tx, order: LinkedOrder, details: PaymentDetails,
+export async function confirmSale(tx: Tx, order: LinkedOrder, details: z.infer<typeof staffPayment>,
   source: "BANK" | "STAFF", confirmedAt: Date, messenger?: Assistance) {
   const sale = order.astraSale;
   const cents = Math.round(Number(order.total) * 100);

@@ -2,6 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { lockWebChat, notifyWebChat } from "./web-chat";
+import { registerPaymentNotice } from "./astra-payment-review";
 import { webIdentity, syncWebTurn, type WebContact } from "./web-inbox";
 
 type CreateShopAssistantLogInput = {
@@ -27,6 +28,7 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
       intent: contact ? "web-contact" : auto ? "web-astra" : "web-human",
     } });
     await syncWebTurn(tx, row, { contact, customerText: contact ? undefined : row.userMessage });
+    if (id && !contact) await registerPaymentNotice(tx, id, row.userMessage, row.createdAt);
     if (input.productContextCode || input.contextCategorySlug) {
       await tx.chatMessage.update({ where: { id: "shop:" + row.id + ":0" }, data: {
         metadata: { productContextCode: input.productContextCode, contextCategorySlug: input.contextCategorySlug },

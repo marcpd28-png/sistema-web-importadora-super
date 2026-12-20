@@ -216,7 +216,7 @@ for (const channel of channels) {
 test("Informa sobre Yape y Plin sin confundir avisos de pago con intención de pagar", () => {
   for (const q of ["¿Aceptan Yape?", "¿Puedo pagar con Plin?", "Hola, qué métodos de pago tienen", "¿Reciben Yape o Plin?"]) {
     const response = serviceInquiry(q)!;
-    assert.match(response, /directos por Yape y Plin/);
+    assert.match(response, /Yape Empresa, Plin.*BCP o Interbank/);
     assert.doesNotMatch(response, /tarjeta|Culqi|pago confirmado|S\/|\d/i);
   }
   for (const q of ["ya pagué por Plin", "ya yapeé", "aceptan yape 123", "tienen plin? ya pagué", "¿cuál es su número de yape?", "¿aceptan plin? https://ejemplo.test"])
