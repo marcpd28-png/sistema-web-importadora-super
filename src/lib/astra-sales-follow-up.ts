@@ -86,9 +86,10 @@ export function followUpRequest(q: string, turns: Turn[], count: number, history
   // A "sí" alone can resume only an explicit question from Astra, with
   // the full product title bound back to a unique catalog record.
   const offer = /^El producto del video es ([^\n]{3,105})\. Por ahora (?:no está disponible\. ¿Te muestro una alternativa similar\?|está agotado\.\n¿Qué característica te interesa más\? Con ese dato puedo buscar otra opción\.)$/.exec(text);
+  const forPlay = /^(?:alguna )?otra opcion (?:es )?para (?:jugar|mi hij[oa] (?:para )?que juegue)$/.test(q);
   if (offer && (/^(?:si(?: esta bien| por favor)?|dale|claro|de acuerdo|otra opcion|(?:si por favor )?que otro modelo tienes?)$/.test(q) ||
-      /^otra opcion es para mi hijo para que juegue$/.test(q))) {
-    if (q.includes("juegue") && !/\bvirtual reality\b/.test(words(offer[1]))) return;
+      forPlay)) {
+    if (forPlay && !/\bvirtual reality helmet\b/.test(words(offer[1]))) return;
     return { kind: "substitute", source: words(offer[1]) };
   }
   const keys = [...text.matchAll(/\(([a-z0-9_-]{2,64})\) (?:·|a) S\/ [\d,.]+(?: por unidad)?(?=\.| · |$)/gim)].map(m => m[1]);

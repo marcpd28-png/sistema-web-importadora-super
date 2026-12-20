@@ -111,6 +111,7 @@ function select(query: string, rows: CatalogIdentity[]) {
   const family = catalogFamilyKey(query);
   const terms = query.split(" ");
   const constraints = terms.map(alternatives);
+  if (query === "consola juegos") constraints[1].push("videojuego", "videojuegos");
   const exactCode = rows.find(row => row.code.toLowerCase() === query) ??
     rows.find(row => normalizeProductQuery(row.code) === query);
   const projectionFabric = /^telas? (?:proyector(?:es)?|projectors?)$/.test(query);

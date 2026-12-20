@@ -18,6 +18,7 @@ import { customerPreference, preferenceOptions } from "./astra-customer-preferen
 import { pairReply, pairText, type PairOffer } from "./astra-pair-offer";
 import { followUpLead, followUpRequest, followUpSelection, type Lead } from "./astra-sales-follow-up";
 import { catalogTitle, currentOptions, identities, stillUnavailable } from "./astra-catalog-retrieval";
+import { reviewedArtwork } from "./astra-catalog-evidence";
 import { isAdultAssistantProduct } from "./shop-assistant";
 import { catalogImageAliases, imageCodeKey } from "./catalog-image-codes";
 import { words, type AstraChannel, type Evidence, type Policy } from "./astra-policy";
@@ -421,14 +422,14 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     return pairText(p.pair, cards, policy);
   }
   if (p.brief) {
-    if (!policy.interpretNames) return;
+    if (!policy.interpretNames || cards.some(c => c.artwork?.conflict)) return;
     if (p.brief.photoOption && (!p.visual || p.groups.length !== 1 || p.groups[0].codes.length !== 1 ||
         p.groups[0].codes[0] !== p.brief.query)) return;
     const line = briefText(p.brief, cards, policy);
     if (p.followUp || p.poolSize) {
       if (!line || !cards.length || cards.length > policy.products || p.groups.length !== 1 ||
           p.groups[0].codes.length !== cards.length || cards.some((c, i) => !safeTitle(c) ||
-            c.artwork?.conflict || isAdultAssistantProduct(c) || c.code !== p.groups[0].codes[i])) return;
+            isAdultAssistantProduct(c) || c.code !== p.groups[0].codes[i])) return;
       if (p.poolSize) {
         const size = /^piscina inflable (\d+) (\d+) (\d+)cm\b/.exec(words(getPublicProductName(cards[0].name)));
         if (!size || cards.length !== 1) return;
@@ -764,7 +765,13 @@ export async function resolveSales(
           t,
         ),
       );
-  const follows = files?.length === 0 && turns[batch.length]?.astraReply && (related || count > 0);
+  // A self-contained family query after a quote for a different item is
+  // a fresh search. Keep any new attachments and explicit album references.
+  const preceding = turns[batch.length];
+  const newSubject = followUp && subjects.length && preceding?.astraReply &&
+    /\([a-z0-9_-]+\) (?:·|a) S\//i.test(preceding.content) &&
+    !subjects.some(subject => words(preceding.content).split(" ").includes(subject));
+  const follows = files?.length === 0 && preceding?.astraReply && (count > 0 || (related && !newSubject));
   if (follows) {
     const previous: Turn[] = [];
     for (const t of turns.slice(batch.length, Math.min(13, policy.history * 2 + 1))) {
@@ -1040,7 +1047,10 @@ export async function resolveSales(
     const preference = policy.interpretNames && !contextCode && !formal && !reply && !sizes && !alternatives
       ? customerPreference(q, lastAnswer, lastAnswer ? prior : "") : undefined;
     const inventory = !alternatives && (followUp || preference || attributes || brief || reply || constraint || /\d/.test(q)) ? await io.identities() : [];
-    const available = brief || attributes || preference || followUp ? inventory.filter(r => sellable(r) && !isAdultAssistantProduct(r)) : [];
+    // Filter before ranking so a cheaper disputed item cannot hide the
+    // next valid match. Recheck the live card again in resolutionText.
+    const available = brief || attributes || preference || followUp
+      ? inventory.filter(r => sellable(r) && !isAdultAssistantProduct(r) && !reviewedArtwork(r)?.conflict) : [];
     const resume = followUp && (followUp.kind !== "photos" || policy.matchPhoto)
       ? followUpSelection(followUp, available.sort(priceOrder), inventory, policy.products) : undefined;
     const selected = preference && (!preference.catalog || policy.catalog !== "advisor")

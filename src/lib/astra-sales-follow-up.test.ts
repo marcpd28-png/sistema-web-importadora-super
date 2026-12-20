@@ -12,7 +12,7 @@ function product(code: string, name: string, stockUnits = 9, field = "", value =
   return {
     code, id: code, name, slug: code.toLowerCase(), category: "Hogar", unitPrice: 30,
     wholesaleMinQty: 3, wholesalePrice: 25, boxPrice: null, unitsPerBox: null, brand: null,
-    description: null, externalCode: null, localImageUrl: null, isVisible: !!stockUnits, stockUnits,
+    description: null, externalCode: null, localImageUrl: null as string | null, isVisible: !!stockUnits, stockUnits,
     technicalSpecs: field ? "- **" + field + ":** " + value : null,
     specifications: field ? [{ name: field, value }] : [],
   };
@@ -94,6 +94,34 @@ test("Distingue Echo Pop y Dot, y envía fotos solo de la lista ofrecida y con s
   assert.match(result!.text, /solo pude verificar/);
   assert.ok(result!.evidence.products.every(p => p.photo?.endsWith(p.code)));
   assert.equal(await refreshResolution(result!.evidence, defaults, async () => [card(stand), { ...card(catalog[12]), catalogPhotos: [] }]), undefined);
+});
+
+test("Un cambio explícito a Alexa Kids después de cotizar otro producto no reutiliza fotos de la consulta anterior", async () => {
+  const album = turn("", false, { messageType: "IMAGE", media: { kind: "image", id: "anterior" } });
+  const result = await ask("PRECIO DEL ALEXA KIDS", [
+    turn("Luz para auto (L55) · S/ 20.00 por unidad. Quedan 12 unidades.\nNo tengo disponibilidad confirmada del producto 2.", true),
+    turn("Y el otro"), album,
+  ]);
+  assert.deepEqual(result?.evidence.products.map(p => p.code), ["C10", "C11"]);
+  assert.equal(result?.evidence.medium, undefined);
+});
+
+test("Omite la consola con foto en conflicto antes de elegir una alternativa y verifica también la sustituta", async () => {
+  const visor = product("G15", "Virtual reality helmet G15", 0);
+  const conflict = { ...product("N88", "Consola de videojuegos M8", 2, "Incluye", "Consola y dos mandos"),
+    localImageUrl: "/uploads/products/erp-n88-ac5a04f80643.webp", unitPrice: 20 };
+  const next = product("C88", "Consola de videojuegos X2 Ultra", 3, "Incluye", "Consola y dos mandos");
+  const items = [visor, conflict, next, product("A15", "Cable para consola de videojuegos")];
+  for (const q of ["Otra opción es para mi hijo para que juegue", "Otra opción para jugar"]) {
+    const result = await ask(q, [offer(visor)], items);
+    assert.deepEqual(result?.evidence.products.map(p => p.code), ["C88"]);
+    assert.match(result!.text, /alternativa al visor.*consola con mandos/);
+    assert.equal(await refreshResolution(result!.evidence, defaults, async () =>
+      [{ ...card(next), artwork: { conflict: true, note: "En revisión" } }]), undefined);
+  }
+  const plain = await ask("Consolas de videojuegos", [], items);
+  assert.deepEqual(plain?.evidence.products.map(p => p.code), ["C88"]);
+  assert.equal((await ask("Otra opción para jugar", [offer(robot)], items))?.evidence.products.length ?? 0, 0);
 });
 
 test("Distingue el contenido de una caja del resumen de un carrito web y nunca confirma un panel sin respaldo", async () => {
