@@ -1,5 +1,13 @@
 # Ventas de Astra
 
+## Ficha privada de pago
+
+Al pulsar **Enviar pedido y ver QR** en el catálogo, el chat web recibe la imagen original de la tienda una sola vez por pedido validado. Si ya había un pedido pendiente en ese chat, «Confirmo mi pedido» permite recuperarla en las primeras 24 horas. Con varios pedidos se necesita el número exacto. Se respetan la pausa de Astra, las asignaciones a personal y los permisos del canal para imágenes.
+
+El cliente puede ampliar o guardar la imagen y pulsar **Ya pagué**. El aviso identifica el pedido y lo coloca en **Abonos por verificar**. Tras el aviso, el pago o la cancelación, la tienda deja de entregar la imagen para ese pedido. Esto no borra las copias que el cliente ya guardó. En recojo se muestra el total. Para envíos se pide esperar el costo final porque el flete del carrito es estimado.
+
+El archivo de producción se conserva fuera del sitio público en `/home/IMPORTADORA-shared/astra-payments/<SHA256>.jpeg` y el proceso de la tienda debe tener permiso de lectura. El servidor valida el tamaño y la huella de la imagen aprobada. Para renovarla, verificar el nuevo QR y sus datos con la tienda, instalar el archivo privado y actualizar las comprobaciones en `astra-payment-sheet.ts`. No se guardan datos de cuenta en el código. La prueba de integración requiere una base PostgreSQL local aislada con esquema `astra_sheet_test`, `WEB_CHAT_TEST=1` y `ASTRA_TEST_SHEET_DIR` apuntando a una carpeta privada con el JPEG.
+
 ## Uso en tienda
 
 Un carrito enviado en el chat del catálogo genera un pedido pendiente y conserva el código del chat y el número de solicitud. La tienda vuelve a calcular productos, cantidades y precios. El envío es estimado. Crear el pedido no reserva mercancía, cobra dinero ni modifica el stock. El seguimiento empieza con los nuevos envíos. Las cotizaciones y los pedidos antiguos sin vínculo quedan fuera.

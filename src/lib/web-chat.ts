@@ -1,6 +1,7 @@
 import type { Conversation, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "./prisma";
+import { sheetPrefix } from "./astra-payment-sheet";
 import { webIdentity } from "./web-inbox";
 import { ConversationAssignmentError } from "./conversation-assignment";
 import { MessageTransportError } from "./message-transport-error";
@@ -9,7 +10,8 @@ import { catalogPhotoCode, catalogPhotoUrls, getTelegramProductImageUrl } from "
 type Control = Pick<Conversation, "botEnabled" | "assignedUserId" | "status">;
 
 export function webMode(state: Control | null) {
-  return state?.assignedUserId ? "advisor" : "waiting";
+  if (state?.assignedUserId) return "advisor";
+  return state?.botEnabled && state.status === "ESPERANDO_CLIENTE" ? "bot" : "waiting";
 }
 
 const runtime = globalThis as typeof globalThis & { webChatListeners?: Map<string, Set<() => void>> };
@@ -46,10 +48,24 @@ export async function readWebAgents(sessionId: string) {
     select: { id: true, content: true, createdAt: true, messageType: true, mediaUrl: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 80,
   });
-  return rows.reverse().map(({ id, content, createdAt, messageType, mediaUrl }) => ({
-    id, text: content, createdAt, role: "assistant" as const, agent: true,
-    ...(messageType === "IMAGE" && mediaUrl && catalogPhotoCode(mediaUrl) ? { catalogPhoto: mediaUrl } : {}),
-  }));
+  const sheetIds = rows.filter(m => m.id.startsWith(sheetPrefix)).map(m => m.id.slice(sheetPrefix.length));
+  const sheets = sheetIds.length ? await prisma.astraSale.findMany({ where: { conversationId, orderId: { in: sheetIds } },
+    select: { orderId: true, paymentReportedAt: true, confirmedAt: true, order: { select: { orderNumber: true, status: true, isTest: true } } },
+  }) : [];
+  return rows.reverse().map(({ id, content, createdAt, messageType, mediaUrl }) => {
+    const sheet = id.startsWith(sheetPrefix);
+    const sale = sheet ? sheets.find(s => sheetPrefix + s.orderId === id) : undefined;
+    const number = sale && !sale.paymentReportedAt && !sale.confirmedAt && !sale.order.isTest &&
+      sale.order.status === "PENDING" ? sale.order.orderNumber : undefined;
+    return {
+      id, text: sheet && !number ? (sale?.paymentReportedAt && sale.order.status === "PENDING"
+        ? "Abono en revisión para el pedido " + sale.order.orderNumber + ". No vuelvas a pagar."
+        : "Ficha de pago cerrada para este pedido.") : content,
+      createdAt, role: "assistant" as const, agent: true,
+      ...(number ? { paymentSheet: number } : {}),
+      ...(messageType === "IMAGE" && mediaUrl && catalogPhotoCode(mediaUrl) ? { catalogPhoto: mediaUrl } : {}),
+    };
+  });
 }
 
 // Use the same row lock for the last check before saving a generated answer

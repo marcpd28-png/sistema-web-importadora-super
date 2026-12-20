@@ -1,0 +1,122 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { prisma } from "./prisma";
+import { readWebAgents, webChatState, webMode } from "./web-chat";
+import { reviewQueue } from "./astra-payment-review";
+import { webIdentity } from "./web-inbox";
+import { createShopAssistantLog } from "./shop-assistant-log";
+import { webOrderInput } from "./web-order";
+import { sheetVersion, paymentJPEG } from "./astra-payment-sheet";
+import { reviewOrder } from "./order-review";
+import { POST as send } from "../app/api/shop-assistant/order/route";
+import { POST as open } from "../app/api/shop-assistant/payment-sheet/route";
+
+const db = new URL(process.env.DATABASE_URL || "https://invalid");
+const isolated = process.env.WEB_CHAT_TEST === "1" && db.hostname === "127.0.0.1" &&
+  db.searchParams.get("schema") === "astra_sheet_test" && !!process.env.ASTRA_TEST_SHEET_DIR;
+
+test("Solo la confirmación del cliente entrega una ficha privada y el aviso de abono la retira", { skip: !isolated }, async t => {
+  assert.ok(await paymentJPEG());
+  const code = "QA" + randomUUID().slice(0, 8), actorId = randomUUID();
+  const sessions: string[] = [];
+  const env = process.env.SUPER_BOT_LIVE_AI_ENABLED;
+  process.env.SUPER_BOT_LIVE_AI_ENABLED = "true";
+  t.after(async () => {
+    process.env.SUPER_BOT_LIVE_AI_ENABLED = env;
+    await prisma.order.deleteMany({ where: { items: { some: { code } } } });
+    await prisma.chatContact.deleteMany({ where: { externalId: { in: sessions.map(id => webIdentity(id, "").externalId) } } });
+    await prisma.shopAssistantLog.deleteMany({ where: { sessionId: { in: sessions } } });
+    await prisma.product.deleteMany({ where: { code } });
+    await prisma.astraDeliveryChannel.deleteMany({ where: { channel: "WEB" } });
+    await prisma.storeSettings.deleteMany({ where: { id: 1 } });
+    await prisma.user.deleteMany({ where: { id: actorId } });
+    await prisma.$disconnect();
+  });
+  await prisma.user.create({ data: { id: actorId, role: "ADMIN", email: actorId+"@example.invalid", name: "QA", passwordHash: "disabled" } });
+  await prisma.astraDeliveryChannel.create({ data: { channel: "WEB", enabledFrom: new Date(Date.now()-30000) } });
+  await prisma.storeSettings.create({ data: { id: 1, botMasterSwitch: true } });
+  await prisma.product.create({ data: { code, name: "Prueba", slug: code, imageUrl: "/uploads/products/qa.webp",
+    stockUnits: 8, unitPrice: 55, isVisible: true } });
+  const headers = { origin: "https://shop.test", host: "shop.test", "content-type": "application/json" };
+  function draft(confirm = true, sessionId: string = randomUUID()) {
+    sessions.push(sessionId);
+    return webOrderInput.parse({ sessionId, requestId: randomUUID(), delivery: "pickup", totalCents: 5500,
+      ...(confirm ? { confirmOrder: true } : {}),
+      items: [{ code, quantity: 1, unitsPerBox: null, priceCents: 5500, mode: "unit" }] });
+  }
+  const submit = (input: object) => send(new Request("https://shop.test/api/shop-assistant/order", {
+    method: "POST", headers, body: JSON.stringify(input),
+  }));
+  const read = (sessionId: string, number: string, origin = headers.origin) => open(new Request("https://shop.test/api/shop-assistant/payment-sheet", {
+    method: "POST", headers: { ...headers, origin, "x-web-session": sessionId, "x-order-number": number },
+  }));
+  const active = async (id: string) => (await readWebAgents(id)).filter(m => m.paymentSheet);
+  const cart = draft();
+  assert.equal((await submit({ ...cart, totalCents: 1 })).status, 409);
+  assert.equal((await active(cart.sessionId)).length, 0);
+  const [one, retry] = await Promise.all([submit(cart), submit(cart)]);
+  const initial = await one.json();
+  assert.deepEqual(initial, await retry.json());
+  const number = initial.message.webOrder.number;
+  const messages = await active(cart.sessionId);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].paymentSheet, number);
+  assert.equal(webMode(await webChatState(cart.sessionId)), "bot");
+  assert.match(messages[0].text, /55\.00/);
+  assert.equal((await read(randomUUID(), number)).status, 404);
+  assert.equal((await read(cart.sessionId, number, "https://other.test")).status, 403);
+  const file = await read(cart.sessionId, number);
+  assert.equal(file.status, 200);
+  assert.equal(file.headers.get("content-type"), "image/jpeg");
+  assert.match(file.headers.get("cache-control")!, /no-store/);
+  assert.equal(createHash("sha256").update(new Uint8Array(await file.arrayBuffer())).digest("hex"), sheetVersion);
+  await prisma.product.update({ where: { code }, data: { stockUnits: 0 } });
+  assert.equal((await read(cart.sessionId, number)).status, 404);
+  await prisma.product.update({ where: { code }, data: { stockUnits: 8 } });
+  await createShopAssistantLog({ sessionId: cart.sessionId, userMessage: "Ya pagué " + number });
+  assert.equal((await read(cart.sessionId, number)).status, 404);
+  assert.equal((await active(cart.sessionId)).length, 0);
+  const pending = await prisma.order.findUniqueOrThrow({ where: { orderNumber: number }, include: { astraSale: true } });
+  assert.equal(pending.status, "PENDING");
+  assert.ok(pending.astraSale?.paymentReportedAt);
+  assert.equal(await prisma.order.count({ where: { ...reviewQueue, id: pending.id } }), 1);
+  await reviewOrder(prisma, { actorId, orderId: pending.id, action: "PAYMENT_CONFIRMED",
+    payment: { method: "YAPE", reference: "TEST1234", amountCents: 5500 } });
+  assert.equal((await read(cart.sessionId, number)).status, 404);
+  assert.equal(await prisma.order.count({ where: { ...reviewQueue, id: pending.id } }), 0);
+  const shipping = draft();
+  assert.equal((await submit({ ...shipping, delivery: "delivery", totalCents: 6500 })).status, 200);
+  const [delivery] = await active(shipping.sessionId);
+  assert.match(delivery.text, /Espera el total final/);
+  assert.doesNotMatch(delivery.text, /65\.00/);
+  const multiple = draft(false);
+  await submit(multiple);
+  const second = await (await submit(draft(false, multiple.sessionId))).json();
+  await createShopAssistantLog({ sessionId: multiple.sessionId, userMessage: "Confirmo mi pedido" });
+  assert.equal((await active(multiple.sessionId)).length, 0);
+  await createShopAssistantLog({ sessionId: multiple.sessionId, userMessage: "Confirmo mi pedido " + second.message.webOrder.number });
+  assert.deepEqual((await active(multiple.sessionId)).map(m => m.paymentSheet), [second.message.webOrder.number]);
+  const legacy = draft(false);
+  const old = (await (await submit(legacy)).json()).message.webOrder.number;
+  const say = (userMessage: string) => createShopAssistantLog({ sessionId: legacy.sessionId, userMessage });
+  await say("Sí");
+  await say("Me interesa");
+  await say("Confirmo mi pedido " + number);
+  await say("Confirmo mi pedido pero quiero cancelar");
+  assert.equal((await read(legacy.sessionId, old)).status, 404);
+  await say("Confirmo mi pedido");
+  await say("Confirmo mi pedido " + old);
+  assert.equal((await active(legacy.sessionId)).length, 1);
+  const id = (await prisma.order.findUniqueOrThrow({ where: { orderNumber: old } })).id;
+  await reviewOrder(prisma, { actorId, orderId: id, action: "CANCELED", note: "Prueba" });
+  assert.equal((await read(legacy.sessionId, old)).status, 404);
+  assert.equal((await active(legacy.sessionId)).length, 0);
+  const reported = draft();
+  await submit({ ...reported, note: "Ya pagué por Yape" });
+  assert.equal((await active(reported.sessionId)).length, 0);
+  const paused = draft();
+  await prisma.storeSettings.update({ where: { id: 1 }, data: { botMasterSwitch: false } });
+  await submit(paused);
+  assert.equal((await active(paused.sessionId)).length, 0);
+});

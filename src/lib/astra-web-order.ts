@@ -1,6 +1,7 @@
 import { validCustomer } from "./astra-conversation";
 import { asksWallet, paymentNotice, walletReply } from "./astra-wallet";
 import { recentOrders } from "./astra-payment-review";
+import { confirmation, sheetPrefix } from "./astra-payment-sheet";
 import { normalizeRequest } from "./astra-sales-context";
 import { storedWebOrder, webMoney, type WebOrder } from "./web-order";
 import type { Turn } from "./whatsapp-draft";
@@ -44,6 +45,7 @@ export function orderContext(conversationId: string, turns: Turn[], history: num
     if (t.media || t.status === "deleted" || t.status === "failed" ||
         +last.createdAt - +t.createdAt > 86_400_000) return;
     if (t.astraReply && t.direction === "OUTBOUND") continue;
+    if (t !== last && validCustomer(t) && confirmation(t.content)) continue;
     if (!needsItem(topic) && t.direction === "OUTBOUND" && t.senderType === "BOT" &&
         /^shop-status-(paid|cancel)-/.test(t.id)) {
       recheck = true;
@@ -97,12 +99,12 @@ export async function orderAnswer(order: WebOrder, topic: Topic,
   return label + "la ficha no detalla todo lo que viene en la caja. ¿Qué accesorio necesitas confirmar?";
 }
 
-export function receiptReply(order: WebOrder, topic: Exclude<Topic, "box" | "panel" | "availability" | "payment" | "methods">, paid = false) {
+export function receiptReply(order: WebOrder, topic: Exclude<Topic, "box" | "panel" | "availability" | "payment" | "methods">, paid = false, sheet = false) {
   const money = (cents: number) => webMoney(cents, order.currency);
   const delivery = order.delivery === "pickup" ? "Recojo en tienda sin costo." :
     "Envío estimado de " + money(order.shippingCents) + ".";
   const summary = "Subtotal de " + money(order.subtotalCents) + ". " + delivery +
-    (paid ? " Total pagado de " : " Total estimado de ") + money(order.totalCents) + ".";
+    (paid ? " Total pagado de " : sheet && order.delivery === "pickup" ? " Total de " : " Total estimado de ") + money(order.totalCents) + ".";
   const lines = [topic === "received" ? "¡Gracias por enviarme tu pedido! Recibí tu solicitud " + order.number + "." :
     "Con gusto. Este es el detalle de tu pedido " + order.number + "."];
   if (topic === "items" || topic === "received") {
@@ -122,6 +124,8 @@ export function receiptReply(order: WebOrder, topic: Exclude<Topic, "box" | "pan
     }
   }
   lines.push(summary, paid ? "Pago confirmado. No necesitas volver a pagar." :
+    sheet ? (order.delivery === "pickup" ? "Tienes el QR y las cuentas en la ficha de este pedido." :
+      "Espera el costo final del envío antes de pagar.") :
     "Falta confirmar el stock y el monto final. Tu pedido seguirá pendiente hasta verificar el abono en la cuenta de la tienda.");
   return lines.join("\n");
 }
@@ -152,8 +156,14 @@ export async function refreshOrder(ref: OrderReference) {
   if (sale.order.status === "PENDING" && !sale.confirmedAt) {
     if (sale.paymentReportedAt && (ref.topic === "payment" || ref.topic === "methods"))
       return "Recibimos tu aviso del pedido " + ref.number + ". El equipo verificará el abono en la cuenta de la tienda. No vuelvas a pagar. Te avisaremos aquí.";
-    if (ref.topic === "methods") return walletReply(ref.number);
-    if (ref.topic !== "payment") return receiptReply(order, ref.topic);
+    const attached = ref.topic !== "payment" && !!(await prisma.chatMessage.findFirst({ where: {
+      id: sheetPrefix + sale.orderId, conversationId: ref.conversationId, status: "sent", senderType: "BOT",
+    }, select: { id: true } }));
+    if (ref.topic === "methods") return attached ? "La ficha del pedido " + ref.number +
+      " contiene el QR para Yape o Plin y las cuentas de BCP e Interbank. " +
+      (order.delivery === "pickup" ? "Verifica el titular antes de pagar." : "Espera el costo final del envío antes de pagar.")
+      : walletReply(ref.number);
+    if (ref.topic !== "payment") return receiptReply(order, ref.topic, false, attached && !sale.paymentReportedAt);
     return "Tu pedido " + ref.number + " sigue pendiente de verificación. Si ya pagaste, no vuelvas a pagar. Te avisaremos aquí cuando se confirme el abono.";
   }
   if (sale.confirmedAt && sale.settlementKey && ["BANK", "STAFF"].includes(sale.paymentSource ?? "") &&

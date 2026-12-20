@@ -46,7 +46,8 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
         setSnapshot(previous => {
           if (previous?.sessionId === sessionId && previous.mode === data.mode && previous.incoming?.id === data.incoming?.id &&
               previous.messages.length === data.messages.length &&
-              previous.messages.every((m, i) => m.id === data.messages[i].id)) return previous;
+              previous.messages.every((m, i) => m.id === data.messages[i].id &&
+                m.paymentSheet === data.messages[i].paymentSheet && m.text === data.messages[i].text)) return previous;
           return { ...data, sessionId: headers["x-web-session"] };
         });
       } catch { /* the fallback timer will retry */ }
@@ -104,7 +105,11 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
     if (!current?.messages.length) return messages;
     const known = new Set(messages.map(m => m.id));
     const additions = current.messages.filter(m => !known.has(m.id));
-    return [...messages, ...additions].sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+    // A restored payment image must disappear as soon as a report, payment
+    // or cancellation arrives, including in a second open tab.
+    const originals = messages.map(m => !m.id.startsWith("astra-payment-") ? m :
+      current.messages.find(fresh => fresh.id === m.id) ?? m);
+    return [...originals, ...additions].sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
   }, [messages, current]);
   const label = current?.mode === "advisor" ? "Te atiende un asesor" :
     current?.mode === "waiting" ? "Esperando asesor" : "";

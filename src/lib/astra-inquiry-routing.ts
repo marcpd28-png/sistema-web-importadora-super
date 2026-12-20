@@ -1,7 +1,7 @@
 import { normalizeRequest, protectedInquiry } from "./astra-sales-context";
 import { asksWallet, walletReply } from "./astra-wallet";
 import { whatsappContact } from "./super-bot";
-import { catalogInstructions } from "./web-assistant-shortcuts";
+import { catalogInstructions, catalogPortalUrl } from "./web-assistant-shortcuts";
 import { photoIntent } from "./astra-photo-request";
 import { words, type Evidence, type Policy } from "./astra-policy";
 
@@ -29,6 +29,9 @@ function provinceInquiry(q: string) {
 export function shoppingInquiry(raw: string, policy?: Policy) {
   const q = normalizeRequest(raw);
   if (asksWallet(raw, q)) return walletReply();
+  if (policy?.catalog !== "advisor" && /^(?:si )?confirmo (?:mi |el )?pedido$/.test(q))
+    return "Si ya tienes un pedido, revisa su ficha en el chat del catálogo. Si hay varios, escribe allí «Confirmo mi pedido» y su número P-. " +
+      "Si aún no lo enviaste, elige tus productos y pulsa «Enviar pedido y ver QR» en " + catalogPortalUrl;
   if (!/[@<>$]|https?:|[+−-]\s*\d|\d[.,]\d/.test(raw)) {
     if (/^(?:(?:quiero|quisiera|deseo|necesito|para|como(?: puedo)?) )?(?:hacer|realizar) (?:un |mi )?pedido$/.test(q))
       return "¿Qué producto y cuántas unidades te interesan? Con una descripción o foto puedo verificar el precio para tu pedido.";

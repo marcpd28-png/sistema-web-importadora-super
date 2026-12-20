@@ -11,6 +11,7 @@ const orderItem = z.object({
 }).strict();
 
 export const webOrderInput = z.object({
+  confirmOrder: z.literal(true).optional(),
   referral: z.string().regex(/^[a-f0-9]{48}$/).optional(),
   sessionId: z.string().uuid(), requestId: z.string().uuid(),
   items: z.array(orderItem).min(1).max(500),

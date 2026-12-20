@@ -22,6 +22,11 @@ test("El catálogo tolera errores y explica la selección y el envío del pedido
   }
   assert.equal(await verifiedText(base, defaults, "Quiero catálogo y necesito que me confirmen mi pago"), undefined);
 });
+test("Sin un pedido verificable, la confirmación dirige al catálogo sin cobrar", async () => {
+  const text = await verifiedText(base, defaults, "Sí, confirmo mi pedido.");
+  assert.match(text ?? "", /Enviar pedido y ver QR.*tiendavirtualsuper\.com\/catalogo/);
+  assert.doesNotMatch(text ?? "", /S\/|pago confirmado|https:.*jpeg/i);
+});
 test("Cada imagen del álbum cambia la huella del lote", () => {
   const album = (ids: string[]) =>
     messengerTurns([

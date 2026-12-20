@@ -12,6 +12,7 @@ import { getPublicProductName } from "@/lib/product-name";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-assistant-types";
 import { orderUnitPrice as linePrice, webDeliveryCents, type WebOrder } from "@/lib/web-order";
 import { WebOrderReceipt } from "./web-order-receipt";
+import { PaymentSheet } from "./payment-sheet";
 import { currentCartProducts } from "./current-cart-products";
 import { AssistantCatalog } from "./assistant-catalog";
 import { WebVoiceControl, SentVoice, type SendVoice } from "./web-voice-control";
@@ -179,7 +180,8 @@ function ProductCarousel({ products, currencySymbol, onPreview, latest }: {
   );
 }
 
-function Bubble({ message, sessionId, onPreview, latest }: {
+function Bubble({ message, sessionId, onPreview, latest, send, busy }: {
+  send?: (text: string) => void; busy?: boolean;
   message: ChatMessage; sessionId?: string | null; onPreview?: (photo: PhotoDetails) => void; latest?: boolean;
 }) {
   const outgoing = message.role === "user";
@@ -187,13 +189,15 @@ function Bubble({ message, sessionId, onPreview, latest }: {
     message.id.startsWith("astra-") ? "Astra" : message.agent ? "Asesor" : "Super Bot";
   return (
     <article className={outgoing ? styles.outgoing : styles.incoming} aria-label={outgoing ? "Tú" : sender}
-      data-latest-photo={latest && message.agent && message.catalogPhoto ? true : undefined}>
+      data-latest-photo={latest && message.agent && (message.catalogPhoto || message.paymentSheet) ? true : undefined}>
       {message.agent && <strong className={styles.agent}>{sender}</strong>}
+      {message.agent && message.paymentSheet && sessionId && send && <PaymentSheet session={sessionId}
+        number={message.paymentSheet} caption={message.text} report={send} busy={!!busy} />}
       {message.webOrder ? <WebOrderReceipt order={message.webOrder} /> : null}
       {message.voiceId && sessionId && <SentVoice sessionId={sessionId} voiceId={message.voiceId} />}
       {message.webOrder || message.voiceId ? <div className={styles.received}>
         <CheckCheck size={16} aria-label="Recibido por la tienda" /> {message.voiceId ? "Nota de voz enviada" : "Pedido enviado"} · {messageTime.format(new Date(message.createdAt))}
-      </div> : <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined} onPreview={onPreview}>
+      </div> : message.paymentSheet ? null : <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined} onPreview={onPreview}>
         <span className={styles.stamp}>
           <time dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time>
           {outgoing && (message.status === "pending" ? <Clock3 size={13} aria-label="Enviando" />
@@ -487,7 +491,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
     const timeout = window.setTimeout(() => controller.abort(), 30000);
     try {
       const draft = {
-        sessionId, delivery, note: note.trim(), totalCents, referral: referral.current,
+        sessionId, delivery, note: note.trim(), totalCents, referral: referral.current, confirmOrder: true,
         items: items.map(item => ({
           code: item.code, mode: item.mode, quantity: item.quantity, priceCents: Math.round(linePrice(item) * 100),
           unitsPerBox: item.mode === "box" ? item.unitsPerBox : null,
@@ -649,17 +653,18 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
         <fieldset className={styles.delivery}>
           <legend>Entrega</legend>
           <label><input type="radio" name="delivery" checked={delivery === "pickup"} onChange={() => setDelivery("pickup")} /> Recojo en tienda <b>Gratis</b></label>
-          <label><input type="radio" name="delivery" checked={delivery === "delivery"} onChange={() => setDelivery("delivery")} /> Envío a domicilio <b>{money(webDeliveryCents / 100, currencySymbol)}</b></label>
+          <label><input type="radio" name="delivery" checked={delivery === "delivery"} onChange={() => setDelivery("delivery")} /> Envío estimado <b>{money(webDeliveryCents / 100, currencySymbol)}</b></label>
         </fieldset>
         <label className={styles.note}>Nota para el pedido
           <textarea value={note} onChange={event => setNote(event.target.value)} placeholder="Ej.: entregar por la tarde" maxLength={300} rows={2} />
         </label>
-        <small>Te avisaremos por este chat cuando se verifique el pago. Enviar el pedido no reserva stock ni realiza un cobro.</small>
+        <small>Al enviar confirmas tu pedido. No se realiza ningún cobro ni se reserva stock.
+          {delivery === "delivery" && " Espera el costo final del envío antes de pagar."}</small>
         <div className={styles.checkout}>
           {orderError && <p role="alert" className={styles.orderError}>{orderError}</p>}
-          <div className={styles.total}>Total estimado <strong>{grandTotal}</strong></div>
+          <div className={styles.total}>{delivery === "pickup" ? "Total" : "Total estimado"} <strong>{grandTotal}</strong></div>
           <button type="button" className={styles.share} disabled={busy} onClick={() => void sendOrder()}>
-            <SendHorizontal size={19} /> {sendingOrder ? "Enviando pedido…" : "Enviar pedido"}
+            <SendHorizontal size={19} /> {sendingOrder ? "Enviando pedido…" : "Enviar pedido y ver QR"}
           </button>
         </div>
       </fieldset>}
@@ -714,7 +719,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
             <Fragment key={message.id}>
               {new Date(message.createdAt).toDateString() !== new Date(timeline[i - 1]?.createdAt || startedAt).toDateString()
                 && <div className={styles.day}>{dayLabel(new Date(message.createdAt))}</div>}
-              <Bubble message={message} sessionId={sessionId} onPreview={setOverlay} latest={i === timeline.length - 1} />
+              <Bubble message={message} sessionId={sessionId} send={send} busy={busy} onPreview={setOverlay} latest={i === timeline.length - 1} />
               {message.meta?.intent === "web-contact" && i === timeline.length - 1 && !label && promptButtons}
               {message.role === "assistant" && message.quickActions?.some(action => action.href.startsWith("https://")) && (
                 <div className={styles.prompts}>

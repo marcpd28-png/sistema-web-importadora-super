@@ -39,7 +39,7 @@ export function recentTurns(previous: Turn[], limit: number, preferRecent = fals
   if (!limit) return [];
   // Messenger sends the offer as the first photo caption. Keep that offer,
   // while ignoring the separate image-only messages in both channels.
-  const turns = previous.filter(m => m.messageType === "TEXT" &&
+  const turns = previous.filter(m => m.messageType === "TEXT" && !m.id.startsWith("astra-payment-") &&
     (!photo(m) || (m.astraReply && /\bs\s*\/\s*\d/i.test(m.content))) &&
     (validCustomer(m) || (m.direction === "OUTBOUND" && ["AGENT", "BOT"].includes(m.senderType) &&
       !["deleted", "failed"].includes(m.status ?? "") && !!m.content.trim())));

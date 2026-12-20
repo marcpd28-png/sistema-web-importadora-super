@@ -44,7 +44,7 @@ export async function registerChatOrder(tx: Prisma.TransactionClient, conversati
     (!content.includes("de tu pedido P-") && !content.includes("solicitud P-") &&
      order.items.some(item => content.includes("(" + item.code + ")") && content.includes("S/"))));
   const referralId = await claimReferral(tx, referral);
-  await tx.order.create({ data: {
+  return tx.order.create({ select: { id: true }, data: {
     orderNumber: order.number, status: "PENDING", currencySymbol: "PEN",
     customerName: chat.contact.name || "Cliente web", customerPhone: chat.contact.phone || "",
     deliveryType: order.delivery.toUpperCase(), total: (order.totalCents / 100).toFixed(2),

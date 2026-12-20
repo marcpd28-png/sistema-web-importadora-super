@@ -3,6 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { lockWebChat, notifyWebChat } from "./web-chat";
 import { registerPaymentNotice } from "./astra-payment-review";
+import { confirmFromChat } from "./web-order-service";
 import { webIdentity, syncWebTurn, type WebContact } from "./web-inbox";
 
 type CreateShopAssistantLogInput = {
@@ -37,6 +38,7 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
     if (id) await tx.conversation.update({
       where: { id }, data: { status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR", botEnabled: auto },
     });
+    if (id && auto) await confirmFromChat(tx, id, row.userMessage, row.createdAt);
     return { answered: false, queued: !state?.assignedUserId, createdAt: row.createdAt };
   });
   if (id && result.queued) notifyWebChat(id);

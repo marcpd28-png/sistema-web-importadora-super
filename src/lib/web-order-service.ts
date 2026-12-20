@@ -6,6 +6,8 @@ import { getPublicProductName } from "./product-name";
 import { lockWebChat, notifyWebChat } from "./web-chat";
 import { syncWebTurn, webIdentity } from "./web-inbox";
 import { registerChatOrder } from "./astra-sale-order";
+import { confirmation, issuePaymentSheet, sheetOrder, sheetPrefix, sheetVersion } from "./astra-payment-sheet";
+import { recentOrders } from "./astra-payment-review";
 import {
   orderUnitPrice, storedWebOrder, webDeliveryCents, webOrderText,
   type WebOrder, type WebOrderInput,
@@ -13,7 +15,7 @@ import {
 
 export class WebOrderConflict extends Error {}
 
-async function verifyOrder(tx: Prisma.TransactionClient, input: WebOrderInput, number: string): Promise<WebOrder> {
+async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebOrderInput, "delivery" | "note" | "items" | "totalCents">, number: string): Promise<WebOrder> {
   const codes = [...new Set(input.items.map(item => item.code))];
   const rows = await tx.product.findMany({
     where: { AND: [buildSellableProductWhere(), { code: { in: codes } }] },
@@ -97,7 +99,7 @@ export async function submitWebOrder(input: WebOrderInput) {
       replyPayload: { webOrder, fingerprint }, createdAt: new Date(),
     } });
     await syncWebTurn(tx, row, { customerText: input.note });
-    await registerChatOrder(tx, conversationId, "shop:" + id + ":0", webOrder, row.createdAt, input.referral);
+    const order = await registerChatOrder(tx, conversationId, "shop:" + id + ":0", webOrder, row.createdAt, input.referral);
     // Preserve manual pauses and advisor assignments while allowing Astra to
     // acknowledge the receipt through the normal web delivery controls.
     const auto = !state?.assignedUserId && (!state || state.botEnabled) &&
@@ -106,8 +108,53 @@ export async function submitWebOrder(input: WebOrderInput) {
       where: { id: conversationId },
       data: { botEnabled: auto, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" },
     });
+    if (auto && input.confirmOrder && !paymentConcern(webOrder.note))
+      await issuePaymentSheet(tx, conversationId, sheetPrefix + order.id, webOrder, row.createdAt);
     return { chatCode: code, message: orderMessage(row, webOrder) };
   });
   notifyWebChat(conversationId);
   return result;
+}
+
+function paymentConcern(note: string) {
+  return /\b(?:pagu[eé]|pagad[oa]|deposit[eé]|yape[eé]|yapi[eé]|plin[eéi][eé]|transfer[ií]|abono|comprobante|voucher|cancelar|reembolso|pago realizado|hice (?:el|mi) pago)\b/i.test(
+    note.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+}
+
+export async function confirmFromChat(tx: Prisma.TransactionClient, conversationId: string, text: string, at: Date) {
+  const request = confirmation(text);
+  if (!request) return;
+  const recent = await tx.astraSale.findMany({ where: { ...recentOrders(conversationId, +at),
+    ...(request.number ? { order: { orderNumber: request.number } } : {}) },
+    select: { order: { select: { orderNumber: true } } }, take: 2 });
+  const number = recent.length === 1 && recent[0].order.orderNumber;
+  if (!number) return;
+  const match = await sheetOrder(tx, conversationId, number);
+  if (!match || paymentConcern(match.original.note)) return;
+  try {
+    await verifyOrder(tx, match.original, number);
+  } catch (error) {
+    if (error instanceof WebOrderConflict) return;
+    throw error;
+  }
+  await issuePaymentSheet(tx, conversationId, match.id, match.original, at);
+}
+
+export async function canReadPaymentSheet(sessionId: string, number: string) {
+  const { conversationId } = webIdentity(sessionId, "");
+  return prisma.$transaction(async tx => {
+    const match = await sheetOrder(tx, conversationId, number);
+    if (!match) return false;
+    const message = await tx.chatMessage.findFirst({ where: { id: match.id, conversationId,
+      senderType: "BOT", direction: "OUTBOUND", status: "sent", messageType: "IMAGE",
+      metadata: { path: ["paymentSheet"], equals: sheetVersion } }, select: { id: true } });
+    if (!message) return false;
+    try {
+      await verifyOrder(tx, match.original, number);
+      return true;
+    } catch (error) {
+      if (error instanceof WebOrderConflict) return false;
+      throw error;
+    }
+  });
 }

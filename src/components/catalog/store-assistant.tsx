@@ -1,5 +1,6 @@
 "use client";
 import { useWebChat } from "./use-web-chat";
+import { PaymentSheet } from "./payment-sheet";
 import { CatalogPhotoReply } from "./CatalogPhotoReply";
 import type { PhotoDetails } from "./product-photo";
 import { CustomerIncomingCall } from "@/components/web-call";
@@ -215,8 +216,10 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
       <div ref={body} className={styles.body} role="log" aria-live="polite" aria-label="Conversación con la tienda">
         {!messages.length && <div className={styles.empty}><span className={styles.emptyIcon}><MessageCircle size={30} strokeWidth={1.3} /></span><h3>¿En qué puedo ayudarte?</h3><p>Consulta productos, precios o detalles de tu compra.<br />Estoy aquí para ayudarte.</p></div>}
         {timeline.map(message => <article key={message.id} className={message.role === "user" ? styles.userMessage : styles.assistantMessage}>
-          <span className={styles.speaker}>{message.role === "user" ? "Tú" : message.agent ? "Asesor" : "Super Bot"}</span>
-          <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined} />
+          <span className={styles.speaker}>{message.role === "user" ? "Tú" : message.id.startsWith("astra-") ? "Astra" : message.agent ? "Asesor" : "Super Bot"}</span>
+          {message.agent && message.paymentSheet && webId ?
+            <PaymentSheet session={webId} number={message.paymentSheet} caption={message.text} report={send} busy={loading} /> :
+            <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined} />}
           {message.role === "assistant" && <>
             {message.products?.map(product => <ProductActions key={product.id} product={product} />)}
             {message.quickActions?.filter(action => safeHref(action.href)).map(action => <a className={styles.actionLink} key={action.href} href={action.href} target={action.href.startsWith("https://") ? "_blank" : undefined} rel="noreferrer">{action.label}<span aria-hidden="true">↗</span></a>)}

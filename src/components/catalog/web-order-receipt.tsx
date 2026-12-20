@@ -23,10 +23,10 @@ export function WebOrderReceipt({ order }: { order: WebOrder }) {
           {order.delivery === "delivery" ? <><span>Envío estimado</span><span>{money(order.shippingCents)}</span></> :
             <><span>Recojo en tienda</span><span>Gratis</span></>}
         </div>
-        <div className={styles.row}><strong>Total estimado</strong><strong>{money(order.totalCents)}</strong></div>
+        <div className={styles.row}><strong>{order.delivery === "pickup" ? "Total" : "Total estimado"}</strong><strong>{money(order.totalCents)}</strong></div>
       </div>
       {order.note && <div className={styles.note}><b>Nota del cliente</b><div>{order.note}</div></div>}
-      <small>Solicitud recibida. Espera el total confirmado antes de pagar. Si ya pagaste, escribe «Ya pagué {order.number}» en este chat para avisar al equipo.</small>
+      <small>Si ya pagaste, escribe «Ya pagué {order.number}» en este chat para avisar al equipo.</small>
     </section>
   );
 }
