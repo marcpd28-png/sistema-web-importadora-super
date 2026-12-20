@@ -4,7 +4,7 @@ import { catalogFamilyKey, matchesCatalogProductFamily } from "./catalog-product
 // Shared by the inbox and the public catalog. Never put a free-form message,
 // model number, address or customer name in a link.
 const spellings = [
-  [/\b(?:(?:bentilador|ventildor|ventiador|ventiladr|ventiladro|ventiladdor|ventiladpr)(?:es|ez)?|ventiladorez)\b/g, "ventilador"],
+  [/\b(?:(?:bentilador|ventlador|ventildor|ventiador|ventiladr|ventiladro|ventiladdor|ventiladpr)(?:es|ez)?|ventiladore?z)\b/g, "ventilador"],
   [/\b(?:parlantez|parlntes?|paralantes?|parlantse)\b/g, "parlante"],
   [/\b(?:audfinos?|audifnos?|audifonz|audifons?|audifonoz|audifonosz|audiphonos?)\b/g, "audifono"],
   [/\b(?:telebisor|televsor|televior|televisro)(?:es)?\b/g, "televisor"],
@@ -17,9 +17,10 @@ export function productSpelling(text: string) {
 }
 
 export function catalogSpelling(text: string) {
-  return text.replace(/\b[ck]a[a-z]{4,9}\b/g, word =>
-    /^(?:catalogos?|catalog|kat[a-z]+go|[ck]a[tr][a-z]*[lg][a-z]*[go]s?)$/.test(word) &&
-    isCatalogKeyword(word) ? "catalogo" : word);
+  return text.replace(/\b(?:ctalogos?|cata logos?|catalogus?|catlagoo|katlogo)\b/g, "catalogo")
+    .replace(/\b[ck]a[a-z]{4,9}\b/g, word =>
+      /^(?:catalogos?|catalog|kat[a-z]+go|[ck]a[tr][a-z]*[lg][a-z]*[go]s?)$/.test(word) &&
+      isCatalogKeyword(word) ? "catalogo" : word);
 }
 
 const filters = [
@@ -70,7 +71,7 @@ export function searchLink(filter: string, max?: number) {
 // of an unknown brand, exclusion, wattage or budget as a category.
 export function catalogRequest(q: string): { general?: boolean; filter?: string; max?: number; subject?: string } | undefined {
   if (!q.includes("catalogo") || q.length > 160) return;
-  const s = q.replace(/^(?:o |favor |por favor )/, "").replace(/^me podra /, "me puede ")
+  const s = q.replace(/^(?:o |favor |por favor )/, "").replace(/^m /, "me ").replace(/^me podra /, "me puede ")
     .replace(/^quisiera saber a el /, "").replace(/^((?:su |tu )?catalogo) por favor busco /, "$1 de ")
     .replace(/^(?:quisiera |quiero )?informacion y /, "");
   const match = /^(?:(?:(?:me |nos )?(?:(?:puedes?|pueden|podrias?|podrian) )?(?:dar(?:me)?|enviar(?:me)?|enviame|envia[sn]?|mandar(?:me)?|mandame|manda[sn]?|pasar(?:me)?|pasame|pasa[sn]?|brindar(?:me)?|compartir(?:me)?|compartes?|comparteme)|quiero|necesito|deseo|puedo|quisiera|solicito|tienen?|tienes|tendran?|hay) )?(?:ver )?(?:(?:el|tu|su|un) )?catalogo(?: (.+))?$/.exec(s);

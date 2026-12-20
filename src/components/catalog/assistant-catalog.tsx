@@ -154,6 +154,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
   }
 
   const title = review ? "Tu selección" : category || "Catálogo";
+  const totalLabel = (n: number) => n === 1 ? "1 producto" : n + " productos";
   return (
     <dialog ref={dialog} className={styles.catalog} aria-label="Catálogo de la tienda"
       onCancel={event => { event.preventDefault(); back(); }}
@@ -162,7 +163,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
         <header className={styles.header}>
           <button type="button" onClick={back} disabled={saving} aria-label="Volver"><ArrowLeft /></button>
           <div><h2>{title}</h2><small>{review ? "Confirma las cantidades" :
-            category || terms.length ? hits.length + " productos" : groups.length + " categorías · " + products.length + " productos"}</small></div>
+            category || terms.length ? totalLabel(hits.length) : groups.length + " categorías · " + totalLabel(products.length)}</small></div>
           <button type="button" onClick={exit} aria-label="Cerrar catálogo" disabled={saving}><X /></button>
         </header>
         {newReply && <button className={styles.alert} type="button" onClick={exit}>

@@ -396,6 +396,11 @@ for (const channel of channels) test(channel + " reconoce errores reales y conse
 });
 
 test("Solo publica filtros reconocidos y no pierde condiciones ni datos de pagos", async () => {
+  for (const typo of ["catalogu", "ctálogo", "cata logo", "catlagoo", "katlogo"]) {
+    const reply = await ask("m envias el " + typo + " de ventladores xfa");
+    assert.ok(reply?.text.includes("/catalogo?buscar=ventilador"), typo);
+  }
+  assert.equal(catalogFilter("ventiladorz"), "ventilador");
   assert.equal(catalogFilter("Ventiladorez de pared"), "ventilador de pared");
   assert.equal(catalogFilter("audifnos"), "audifono");
   assert.equal(catalogFilter("N2020"), undefined);
