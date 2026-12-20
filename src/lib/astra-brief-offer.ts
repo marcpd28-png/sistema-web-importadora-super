@@ -1,5 +1,5 @@
 import { attributeLabel, catalogFanTypes, hasType, mounts, powerOf, singleField, type Attributes, type Difference } from "./astra-attribute-search";
-import { catalogFilter, catalogRequest, matchesFilter } from "./astra-catalog-search";
+import { catalogFilter, catalogRequest, matchesFilter, searchLink } from "./astra-catalog-search";
 import { catalogFamilyKey } from "./catalog-product-family";
 import type { CatalogIdentity } from "./catalog-query";
 import { galleryQuery, gallerySelection } from "./astra-gallery-filter";
@@ -66,8 +66,8 @@ function fanType(value: string) {
 }
 
 export function briefInquiry(q: string, previous?: string): Inquiry | undefined {
-  const scope = catalogRequest(q)?.filter;
-  if (scope) return { query: scope, cheap: false, catalog: true };
+  const scope = catalogRequest(q);
+  if (scope?.filter) return { query: scope.filter, cheap: false, catalog: true, max: scope.max };
   const delivery = / (?:lo |la )?quiero con (?:delivery|envio)$/.exec(q);
   if (delivery) {
     const request = interest(q.slice(0, delivery.index), previous);
@@ -140,11 +140,24 @@ export function briefOptions<T extends CatalogIdentity>(request: Inquiry, availa
   const offer: ShortOffer = { query: request.query, max: request.max, ...(request.catalog ? { catalog: true } : {}),
     ...(request.delivery ? { delivery: true } : {}) };
   if (request.clarify) return { offer: { clarify: true }, items: [] as T[] };
-  const filter = request.catalog && !request.max && catalogFilter(request.query);
+  const filter = request.catalog && catalogFilter(request.query);
   if (filter) {
-    const items = available.filter(r => inFilter(r, filter) && !r.code.endsWith("."))
+    const items = available.filter(r => inFilter(r, filter) && !r.code.endsWith(".") &&
+        (!request.max || Number(r.unitPrice) <= request.max))
       .sort((a, b) => Number(a.unitPrice) - Number(b.unitPrice) || a.code.localeCompare(b.code))
       .slice(0, Math.min(limit, 2));
+    if (!items.length && limit > 0 && filter.startsWith("ventilador de ")) {
+      const type = filter.slice("ventilador de ".length);
+      const other = available.filter(r => !r.code.endsWith(".") && inFilter(r, "ventilador") &&
+          (!request.max || Number(r.unitPrice) <= request.max) &&
+          /\b(?:torre|pedestal|de mesa|de techo|de pared)\b/.test(words(r.name)) &&
+          !hasType(r.name, type, r.technicalSpecs))
+        .sort((a, b) => Number(a.unitPrice) - Number(b.unitPrice) || a.code.localeCompare(b.code))[0];
+      if (other) return {
+        offer: { ...offer, query: "ventilador", filter: "ventilador", missing: [type], alternative: true },
+        items: [other],
+      };
+    }
     return { offer: { ...offer, filter }, items };
   }
   const query = request.types ? "ventilador" : request.query;
@@ -508,7 +521,11 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
     if (filter && !cards.length)
       return "No encontré modelos disponibles con ese filtro. Puedes ver el catálogo general aquí\n" +
         catalogPortalUrl + "\n¿Te muestro una alternativa?";
-    lines.push(filter ? "Catálogo con precios\n" + catalogPortalUrl + "?buscar=" + encodeURIComponent(filter)
+    const selected = offer.attributes && cards.length ? cards.map(c => "#" + c.code).join(" ") : filter;
+    const search = selected && searchLink(selected, offer.max);
+    if (selected && !search) return;
+    const heading = offer.alternative ? "Otros ventiladores con precios" : "Catálogo digital con precios";
+    lines.push(search ? heading + "\n" + catalogPortalUrl + search
       : "Catálogo completo " + catalogPortalUrl);
   }
   if (offer.query === "robot") lines.push("Si buscas un robot de compañía, te ofrezco lo siguiente.");
@@ -548,5 +565,5 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
   } else lines.push(!cards.length ? "¿Te serviría otro tipo de ventilador?" :
     offer.alternative ? alternativeQuestion : cards.length === 1 ? quantityQuestion : choiceQuestion);
   const body = lines.join("\n");
-  return body.length <= (offer.filter ? 360 : 300) ? body : undefined;
+  return body.length <= (offer.catalog ? 400 : 300) ? body : undefined;
 }

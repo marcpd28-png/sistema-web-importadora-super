@@ -99,6 +99,12 @@ test("Corrige el tipo de producto sin alterar marca, montaje, potencia ni SKU", 
   const selection = await searchSale("WEB", [small, large, ...wrong], "Katalogo de ventiladres de techo");
   assert.match(selection!.text, /catalogo\?buscar=ventilador%20de%20techo/);
   assert.deepEqual(selection!.evidence.products.map(item => item.code), ["FV11", "FV12"]);
+  const exact = await searchSale("MESSENGER", [small, large, ...wrong], "Caralogo de bentilador de techo opalux 30w");
+  assert.deepEqual(exact?.evidence.products.map(item => item.code), ["FV11"]);
+  assert.match(exact!.text, /catalogo\?buscar=%23FV11\n/);
+  const digital = await searchSale("WEB", [small, large], "Me puedes enviar el catálogo en PDF de ventiladores");
+  assert.match(digital!.text, /Catálogo digital.*\n.*catalogo\?buscar=ventilador/);
+  assert.doesNotMatch(digital!.text, /archivo adjunto|\.pdf/i);
 });
 const commerce = [
   row("S10", "Mini parlante Bluetooth"),

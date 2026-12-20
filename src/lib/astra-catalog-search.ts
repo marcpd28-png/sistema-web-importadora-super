@@ -45,20 +45,44 @@ export function catalogFilter(input: string) {
   return aliases.get(clean);
 }
 
-// Only a complete request is eligible. Keep unknown brands, model numbers,
-// exclusions, budgets and other conditions in the normal product search.
-export function catalogRequest(q: string) {
+// The URL and the editable search box share a small vocabulary. A model
+// selection contains only codes reloaded from the public inventory.
+export function catalogQuery(input: string) {
+  const q = input.trim().toLowerCase();
+  const budget = / hasta (?:s\/? )?([1-9]\d{0,4})(?: soles)?$/.exec(q);
+  const name = budget ? q.slice(0, budget.index) : q;
+  const filter = catalogFilter(name);
+  const max = budget ? Number(budget[1]) : undefined;
+  if (filter) return { filter, max, label: filter + (max ? " hasta S/ " + max : "") };
+  if (/^#[a-z][a-z0-9_-]{1,39}(?: #[a-z][a-z0-9_-]{1,39})?$/.test(name)) {
+    const codes = name.toUpperCase().slice(1).split(" #");
+    if (codes.every(code => /\d/.test(code)))
+      return { codes, max, label: "#" + codes.join(" #") + (max ? " hasta S/ " + max : "") };
+  }
+}
+
+export function searchLink(filter: string, max?: number) {
+  const search = catalogQuery(filter + (max === undefined ? "" : " hasta " + max));
+  return search ? "?buscar=" + encodeURIComponent(search.label) : undefined;
+}
+
+// Preserve the full subject for attribute matching. Never take a substring
+// of an unknown brand, exclusion, wattage or budget as a category.
+export function catalogRequest(q: string): { general?: boolean; filter?: string; max?: number; subject?: string } | undefined {
   if (!q.includes("catalogo") || q.length > 160) return;
   const s = q.replace(/^(?:o |favor |por favor )/, "").replace(/^me podra /, "me puede ")
     .replace(/^quisiera saber a el /, "").replace(/^((?:su |tu )?catalogo) por favor busco /, "$1 de ")
     .replace(/^(?:quisiera |quiero )?informacion y /, "");
   const match = /^(?:(?:(?:me |nos )?(?:(?:puedes?|pueden|podrias?|podrian) )?(?:dar(?:me)?|enviar(?:me)?|enviame|envia[sn]?|mandar(?:me)?|mandame|manda[sn]?|pasar(?:me)?|pasame|pasa[sn]?|brindar(?:me)?|compartir(?:me)?|compartes?|comparteme)|quiero|necesito|deseo|puedo|quisiera|solicito|tienen?|tienes|tendran?|hay) )?(?:ver )?(?:(?:el|tu|su|un) )?catalogo(?: (.+))?$/.exec(s);
   if (!match) return;
-  const tail = match[1];
+  const tail = match[1]?.replace(/^(?:en )?pdf(?: |$)/, "").replace(/ (?:en )?pdf$/, "");
   if (!tail || /^(?:de productos|completo|general|virtual|digital|actualizado|con precios|y sus precios|tendra(?: mejor)?)$/.test(tail))
     return { general: true } as const;
-  const filter = catalogFilter(tail.replace(/^(?:de |d e |del |d )?(?:(?:sus|los|las|la|el) )?/, ""));
-  if (filter) return { filter } as const;
+  const subject = tail.replace(/^(?:de |d e |del |d )?(?:(?:sus|los|las|la|el) )?/, "");
+  const selection = catalogQuery(subject);
+  if (selection?.filter) return { filter: selection.filter, max: selection.max };
+  if (/^(?:focos? )?ventilador(?:es)?\b/.test(subject) && /\b\d{1,4} *(?:w|wats|watts?)\b/.test(subject))
+    return { subject };
 }
 
 export function matchesFilter(product: { name: string; category?: string | null; fanTypes?: string[] }, filter: string) {

@@ -10,7 +10,7 @@ import { currentBatch, verifiedText } from "./astra-dispatch";
 import { refreshResolution, resolveSales } from "./astra-sales-resolution";
 import { mapAssistantProduct } from "./shop-assistant";
 import { stockAlternatives } from "./astra-stock-alternative";
-import { catalogFilter, matchesFilter } from "./astra-catalog-search";
+import { catalogFilter, catalogQuery, matchesFilter, searchLink } from "./astra-catalog-search";
 import type { Turn } from "./whatsapp-draft";
 import type { WebOrder } from "./web-order";
 
@@ -403,10 +403,30 @@ test("Solo publica filtros reconocidos y no pierde condiciones ni datos de pagos
   assert.ok(matchesFilter({ name: "Ventilador 16", fanTypes: ["pared"] }, "ventilador de pared"));
   assert.ok(!matchesFilter({ name: "Repuesto para ventilador" }, "ventilador"));
   assert.ok(!matchesFilter({ name: "Soporte para laptop con ventilador" }, "ventilador"));
-  for (const q of ["No quiero catalogo", "catalogo de ventiladores sin luz", "catálogo de ventiladores hasta S/ 50",
+  for (const q of ["No quiero catalogo", "catalogo de ventiladores sin luz", "catálogo de ventiladores hasta S/ 50.50",
       "catalogo de ventiladores modelo N100", "reclamo catálogo", "asesor catálogo", "ya pagué el catálogo"]) {
     assert.ok(!(await ask(q))?.text.includes("/catalogo?buscar="), q);
   }
+});
+
+test("Los enlaces respetan el tope por unidad y solo aceptan categorías o códigos validados", async () => {
+  const under = product("UV20", "Ventilador de mesa", 1);
+  const expensive = { ...product("UV21", "Ventilador de mesa"), unitPrice: 55.5 };
+  const result = await ask("catalogo de ventiladores hasta 55 soles", [], [under, expensive]);
+  assert.deepEqual(result?.evidence.products.map(p => p.code), ["UV20"]);
+  const link = result!.text.match(/https:\S+/)?.[0];
+  const label = new URL(link!).searchParams.get("buscar");
+  assert.equal(label, "ventilador hasta S/ 55");
+  assert.equal(catalogQuery(label!)?.max, 55);
+  assert.equal(catalogQuery(label!)?.filter, "ventilador");
+  assert.deepEqual(catalogQuery("#UV20 #UV21")?.codes, ["UV20", "UV21"]);
+  assert.equal(searchLink("all&contact=1"), undefined);
+  assert.equal(searchLink("#UV20 https://example.org"), undefined);
+  assert.equal(catalogQuery("ventilador hasta 55.5"), undefined);
+  assert.equal(searchLink("ventilador", 1234567), undefined);
+  const other = await ask("catálogo de ventiladores de pared", [], [under, expensive]);
+  assert.match(other!.text, /Otros ventiladores.*\n.*buscar=ventilador\n.*de pared.*\nComo alternativa.*UV20/);
+  assert.doesNotMatch(other!.text, /buscar=ventilador%20de%20pared/);
 });
 
 test("Recupera el subtotal, usa precios actuales y pregunta el destino una sola vez", async () => {

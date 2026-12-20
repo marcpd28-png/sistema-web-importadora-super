@@ -773,7 +773,8 @@ export async function resolveSales(
     : undefined;
   const pair = !formal && !reply && !contents && policy.interpretNames && policy.products >= 2 &&
     batch.every(t => !t.media && !t.productContextCode) ? pairReply(q, raw, turns, batch.length, policy.history) : undefined;
-  const directCatalog = plain && catalogRequest(q);
+  const directCatalog = plain ? catalogRequest(q) : undefined;
+  if (directCatalog && (policy.catalog === "advisor" || /\d[.,]\d|[+@<>]|\d\s*[-/]\s*\d/.test(raw))) return;
   const followUp = !directCatalog && !formal && !reply && !contents && !pair && policy.interpretNames && batch.length &&
     batch.every(t => !t.media && !t.productContextCode) ? followUpRequest(q, turns, batch.length, policy.history) : undefined;
   const alternatives = !directCatalog && channel !== "WHATSAPP" && !formal && !reply && !contents && !pair && !followUp
@@ -1077,7 +1078,7 @@ export async function resolveSales(
     const brief = policy.interpretNames && !alternatives && !sizes && !catalog && !formal && !contextCode && !constraint
       ? briefInquiry(q, prior) : undefined;
     const attributes = policy.interpretNames && !brief && !reply && !alternatives && !sizes && !catalog && !formal && !contextCode && constraint?.kind !== "robot"
-      ? attributeRequest(raw) : undefined;
+      ? attributeRequest(directCatalog?.subject ?? raw) : undefined;
     const last = turns[batch.length];
     const lastAnswer = last?.astraReply && last.direction === "OUTBOUND" && last.status !== "failed" &&
       last.status !== "deleted" && turns[0].createdAt.getTime() - last.createdAt.getTime() <= windowMs
@@ -1175,7 +1176,10 @@ export async function resolveSales(
       }
     } else if (offer) {
       rows = offer.items;
-      plan = { type: "products", brief: offer.offer, groups: [{ kind: "code", codes: rows.map(r => r.code) }] };
+      const selected: ShortOffer = offer.offer;
+      const showCatalog = directCatalog?.subject && selected.attributes && !selected.quantity && !selected.alternative;
+      plan = { type: "products", brief: showCatalog ? { ...selected, catalog: true } : selected,
+        groups: [{ kind: "code", codes: rows.map(r => r.code) }] };
     } else if (unavailable) {
       plan = { type: "products", groups: [unavailableGroup(unavailable)], bulk: bulk(q) };
     } else if (alternatives) {

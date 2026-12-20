@@ -6,7 +6,7 @@ import { ArrowLeft, Check, ChevronRight, MessageCircle, Minus, Package, Plus, Se
 import { currentCartProducts } from "./current-cart-products";
 import { ProductPhoto } from "./product-photo";
 import { catalogKey, catalogLine, groupWebProducts, type WebProduct } from "@/lib/web-catalog";
-import { catalogFilter, matchesFilter } from "@/lib/astra-catalog-search";
+import { catalogQuery, matchesFilter } from "@/lib/astra-catalog-search";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import styles from "./assistant-catalog.module.css";
 
@@ -43,10 +43,12 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
   const terms = query.trim().split(/\s+/).map(catalogKey).filter(Boolean);
   const matches = (value: string) => terms.every(term => catalogKey(value).includes(term));
   const categoryList = groups.filter(g => matches(g.name));
-  const filter = catalogFilter(query);
+  const filter = useMemo(() => catalogQuery(query), [query]);
   const hits = useMemo(() => {
     const pool = category ? groups.find(g => g.name === category)?.items || [] : products;
-    if (filter) return pool.filter(p => matchesFilter(p, filter));
+    if (filter) return pool.filter(p => (!filter.max || p.price <= filter.max) &&
+      (filter.codes ? filter.codes.includes(p.code.toUpperCase()) : matchesFilter(p, filter.filter)));
+    if (!query.trim()) return pool;
     const tokens = query.trim().split(/\s+/).map(catalogKey).filter(Boolean);
     return pool.filter(p => {
       const key = catalogKey(p.name + " " + p.code + " " + p.category);
@@ -70,8 +72,8 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
     if (!open) return;
     if (!initialized.current && window.location.pathname.replace(/\/$/, "") === "/catalogo") {
       initialized.current = true;
-      const search = catalogFilter(new URLSearchParams(window.location.search).get("buscar") ?? "");
-      if (search) setQuery(search);
+      const search = catalogQuery(new URLSearchParams(window.location.search).get("buscar") ?? "");
+      if (search) setQuery(search.label);
     }
     const controller = new AbortController();
     void fetch("/api/shop-assistant/catalog", { signal: controller.signal, cache: request ? "reload" : "default" })
