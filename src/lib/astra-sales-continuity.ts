@@ -67,17 +67,29 @@ export function storeStatus(hours: string, now: Date) {
     "Ahora estamos fuera del horario habitual. ") + hours;
 }
 
+const productQuestions = {
+  unknownPhoto: "¿Qué tipo de artículo es o para qué lo necesitas? Así puedo darte un precio.",
+  oldLink: "¿Qué artículo quieres cotizar? Puedes decirme el tipo o la marca.",
+  brandWait: "¿Buscas un parlante Echo, un Fire TV u otro producto?",
+  location: "Si buscas envío a tu localidad, ¿qué producto te interesa?",
+  hours: "¿Qué producto necesitas?",
+};
+
+export function requestedProduct(text: string) {
+  return Object.values(productQuestions).some(question => text.trimEnd().endsWith(question));
+}
+
 export async function guidanceText(kind: Guidance, policy: Policy) {
   if (!policy.enabled || !policy.interpretNames) return;
   switch (kind) {
     case "promotion": return "No pude verificar el adjunto. ¿Qué producto y precio viste en la promoción? Así puedo compararlos con la oferta vigente.";
-    case "unknownPhoto": return "Aún no identifico el producto de la foto. ¿Qué tipo de artículo es o para qué lo necesitas? Así puedo darte un precio.";
-    case "oldLink": return "No pude verificar el producto del enlace. ¿Qué artículo quieres cotizar? Puedes decirme el tipo o la marca.";
-    case "brandWait": return "Disculpa la espera. Ya tengo la marca Amazon. ¿Buscas un parlante Echo, un Fire TV u otro producto?";
+    case "unknownPhoto": return "Aún no identifico el producto de la foto. " + productQuestions.unknownPhoto;
+    case "oldLink": return "No pude verificar el producto del enlace. " + productQuestions.oldLink;
+    case "brandWait": return "Disculpa la espera. Ya tengo la marca Amazon. " + productQuestions.brandWait;
     case "location": return (await serviceText("location", draftServices, policy)) +
-      "\nSi buscas envío a tu localidad, ¿qué producto te interesa?";
+      "\n" + productQuestions.location;
     case "hours": return storeStatus(await serviceText("hours", draftServices, policy), new Date()) +
-      "\n¿Qué producto necesitas?";
+      "\n" + productQuestions.hours;
     case "screenHours": return (await serviceText("hours", draftServices, policy)) +
       "\nNo tengo un precio vigente confirmado para ese extensor. ¿Qué modelo de laptop tienes y qué puertos de video usa? Así puedo buscar otra opción.";
   }

@@ -111,6 +111,18 @@ test("Un cambio explícito a Alexa Kids después de cotizar otro producto no reu
   assert.equal(result?.evidence.medium, undefined);
 });
 
+test("Al responder a una solicitud de producto, la familia indicada inicia una venta sin volver a la captura antigua", async () => {
+  const album = turn("", false, { messageType: "IMAGE", media: { kind: "image", id: "old" } });
+  const named = await ask("Nadie atiende", [turn("Marca Amazon"), turn(modelQuestion, true), album]);
+  for (const prompt of [named!.text, "Dirección de la tienda.\nSi buscas envío a tu localidad, ¿qué producto te interesa?"]) {
+    const quote = await ask("Precio del Alexa Kids", [turn(prompt, true), turn("Marca Amazon"), turn(modelQuestion, true), album]);
+    assert.deepEqual(quote?.evidence.products.map(p => p.code), ["C10", "C11"]);
+    const chosen = await ask("El Dot", [turn(quote!.text, true)]);
+    const units = await ask("1", [turn(chosen!.text, true)]);
+    assert.match(units!.text, /C11.*Total.*\n¿Prefieres/);
+  }
+});
+
 test("Omite la consola con foto en conflicto antes de elegir una alternativa y verifica también la sustituta", async () => {
   const visor = product("G15", "Virtual reality helmet G15", 0);
   const conflict = { ...product("N88", "Consola de videojuegos M8", 2, "Incluye", "Consola y dos mandos"),

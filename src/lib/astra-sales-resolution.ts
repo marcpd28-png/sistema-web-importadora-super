@@ -19,7 +19,7 @@ import { pairReply, pairText, type PairOffer } from "./astra-pair-offer";
 import { followUpLead, followUpRequest, followUpSelection, type Lead } from "./astra-sales-follow-up";
 import { catalogTitle, currentOptions, identities, stillUnavailable } from "./astra-catalog-retrieval";
 import { reviewedArtwork } from "./astra-catalog-evidence";
-import { guidanceFor, guidanceText, writtenTopic, type Guidance, type WrittenTopic } from "./astra-sales-continuity";
+import { guidanceFor, guidanceText, requestedProduct, writtenTopic, type Guidance, type WrittenTopic } from "./astra-sales-continuity";
 import { isAdultAssistantProduct } from "./shop-assistant";
 import { catalogImageAliases, imageCodeKey } from "./catalog-image-codes";
 import { words, type AstraChannel, type Evidence, type Policy } from "./astra-policy";
@@ -801,12 +801,12 @@ export async function resolveSales(
           t,
         ),
       );
-  // A self-contained family query after a quote for a different item is
-  // a fresh search. Keep any new attachments and explicit album references.
+  // An explicit answer to a product question or a switch to a different
+  // family starts a new search. Keep new files and explicit album references.
   const preceding = turns[batch.length];
   const newSubject = followUp && subjects.length && preceding?.astraReply &&
-    /\([a-z0-9_-]+\) (?:·|a) S\//i.test(preceding.content) &&
-    !subjects.some(subject => words(preceding.content).split(" ").includes(subject));
+    (requestedProduct(preceding.content) || (/\([a-z0-9_-]+\) (?:·|a) S\//i.test(preceding.content) &&
+      !subjects.some(subject => words(preceding.content).split(" ").includes(subject))));
   const follows = files?.length === 0 && preceding?.astraReply && (count > 0 || (related && !newSubject));
   if (follows) {
     const previous: Turn[] = [];
