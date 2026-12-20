@@ -12,11 +12,22 @@ El seguimiento identifica una respuesta comercial de Astra en el chat web durant
 
 **Astra sola** exige abono automático confirmado y atención de Astra sin participación detectada del equipo. **Astra con abono revisado** distingue la verificación manual. La asignación o intervención de una asesora se registra aparte. Una compra sin oferta ni referencia se considera directa. Un historial de Messenger incompleto impide atribuir un cierre autónomo.
 
+## Acceso directo desde el banco
+
+Si los ingresos solo se ven en el teléfono, deja la revisión manual. La imagen para cobrar, el QR estático, el mensaje del pagador y las alertas reenviadas del teléfono no demuestran al servidor que se liquidó una operación concreta. Tampoco se deben compartir las claves de la banca móvil.
+
+Consulta al banco receptor desde su canal de atención para empresas. Texto sugerido para solicitar la información, sin enviar datos de la cuenta por canales públicos.
+
+> Recibimos abonos directos por Yape y Plin. Queremos conciliar ventas desde nuestro sistema sin pasarela. ¿Ofrecen una API de solo lectura o avisos autenticados de abonos para nuestra cuenta? ¿Incluyen los ingresos de ambas billeteras, el identificador único de operación, la cuenta receptora, el importe, la moneda, la fecha y el estado definitivo? ¿Cómo podemos asociar una referencia por pedido, mediante QR dinámico o código de cobranza? Solicitamos el formato de integración, entorno de pruebas, tarifas, requisitos y procedimiento para gestionar anulaciones.
+
+Confirma que el producto bancario cubre la modalidad contratada y que devuelve el identificador creado para el pedido. Si solo ofrece importes y horas, mantén la conciliación manual. Antes de activar, prueba dos pedidos del mismo importe y la entrega duplicada del mismo aviso en un entorno aislado.
+
 ## Integración opcional con la cuenta receptora
 
 El receptor privado de eventos permanece desactivado sin configuración. Es un contrato propio de la tienda. Requiere un servicio de confianza con acceso autorizado a movimientos ya liquidados que pueda identificar sin ambigüedad el pedido y la operación de la cuenta receptora. La instalación por sí sola no conecta las aplicaciones de Yape o Plin.
 
-- Configurar solo en servidores de confianza `ASTRA_CREDIT_ACCOUNT` con un alias de la cuenta y `ASTRA_CREDIT_WEBHOOK_SECRET` con 32 bytes aleatorios en hexadecimal. Mantenerlos fuera de clientes, chats, registros públicos y modelos.
+- Para un único servicio autorizado a conciliar todos los medios en la misma cuenta, configurar solo en servidores de confianza `ASTRA_CREDIT_ACCOUNT` con un alias de la cuenta y `ASTRA_CREDIT_WEBHOOK_SECRET` con 32 bytes aleatorios en hexadecimal. Mantenerlos fuera de clientes, chats, registros públicos y modelos.
+- Para separar medios, usar `ASTRA_CREDIT_YAPE_ACCOUNT` y `ASTRA_CREDIT_YAPE_WEBHOOK_SECRET` para Yape, y `ASTRA_CREDIT_PLIN_ACCOUNT` y `ASTRA_CREDIT_PLIN_WEBHOOK_SECRET` para Plin. Si también hay transferencias usar `ASTRA_CREDIT_TRANSFERENCIA_ACCOUNT` y `ASTRA_CREDIT_TRANSFERENCIA_WEBHOOK_SECRET`. Cada medio requiere una clave propia. En cuanto se especifica algún valor de un medio, se ignora la clave común. Los medios incompletos permanecen manuales. Si se repite una clave entre medios configurados, se desactiva la recepción automática. El panel muestra la configuración del receptor. Solo se prueba la conexión real con un abono originado por el banco.
 - Enviar `POST /api/integrations/astra-credit` por HTTPS, sin Origin, con Content-Type application/json y Content-Length de 1 a 4096 bytes. En `x-credit-time` enviar segundos Unix actuales, con tolerancia de cinco minutos. En `x-credit-signature` enviar en hexadecimal minúsculo el HMAC-SHA256 con la clave decodificada sobre el tiempo en ASCII, un punto y los bytes UTF-8 exactos del cuerpo.
 - Ejemplo ficticio. El importe está en céntimos. Los medios admitidos son YAPE, PLIN y TRANSFERENCIA. El evento debe contener el identificador único y estable del movimiento, el número del pedido, el momento real del ingreso y la cuenta configurada.
 

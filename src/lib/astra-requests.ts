@@ -134,7 +134,7 @@ function services(s: string) {
   )
     topics.add("human");
   if (
-    /\b(pague|pagado|pago realizado|comprobante|voucher|yapee|transferi|deposite|ya pagamos|(?:hice|realice) el pago|confirmar? (?:mi |el )?pago)\b/.test(
+    /\b(pague|pagado|pago realizado|comprobante|voucher|yapee|yapie|plinee|plinie|transferi|deposite|ya pagamos|(?:hice|realice) (?:el|mi) pago|confirmar? (?:mi |el )?pago)\b/.test(
       s,
     )
   )

@@ -20,7 +20,7 @@ test("una afirmación posterior a una tarjeta activa el paso de pago, no una bú
   assert.equal(isSimulatorQuantityReply("¿Tienen otro color?"), false);
   assert.equal(isSimulatorProductAffirmation("Lo quiero"), true);
   assert.equal(isSimulatorProductAffirmation("¿Tienen otro color?"), false);
-  assert.equal(simulatorPaymentCopy(card, true), "S/ 59.90. Puedes pagar con tarjeta o Yape por Culqi, transferencia Interbank o Plin.");
+  assert.equal(simulatorPaymentCopy(card, true), "S/ 59.90. Aceptamos pagos directos por Yape y Plin. También puedes pagar por transferencia bancaria.");
   assert.match(simulatorPaymentCopy(card, false), /imagen oficial de métodos de pago aún no está configurada/i);
 });
 

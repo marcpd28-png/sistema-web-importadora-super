@@ -78,6 +78,6 @@ export function catalogAnswer(kind: "catalog" | "categories") {
   );
 }
 export const protectedInquiry = (raw: string) =>
-  /\b(?:asesor(?:a|as|es)?|persona|humano|operador|reclamo|pague|pagado|pagar|pago|pedido|voucher|comprobante|transferencia|deposito|tarjeta|devolucion|reembolso|cancelar|denuncia|estafa|dni|ruc|ya compre|ya pague|yapee|plin|garantia|factura|boleta|fallo|falla)\b/.test(
+  /\b(?:asesor(?:a|as|es)?|persona|humano|operador|reclamo|pague|pagado|pagar|pago|pedido|voucher|comprobante|transferencia|deposito|tarjeta|devolucion|reembolso|cancelar|denuncia|estafa|dni|ruc|ya compre|ya pague|yapee|yapie|plinee|plinie|plin|garantia|factura|boleta|fallo|falla)\b/.test(
     words(raw),
   ) || /\d{8,}|@[\w.-]+|https?:\/\//i.test(raw);

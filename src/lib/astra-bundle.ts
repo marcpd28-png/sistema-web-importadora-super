@@ -8,6 +8,7 @@ import { getPublicProductName } from "./product-name";
 import { requests, type ServiceTopic } from "./astra-requests";
 import type { ShopAssistantProductCard as Card, ShopAssistantReply } from "./shop-assistant-types";
 import { paymentMethods, warrantyCoverage, whatsappContact, reviewFacts } from "./super-bot";
+import { reportedPayment } from "./astra-wallet";
 import { customerRequest, guide, guidancePlan, guidanceSources, wantsCatalog } from "./astra-guidance";
 import { packageTerms } from "./astra-package";
 import { factSheet } from "./astra-fact-sheet";
@@ -59,7 +60,7 @@ export async function serviceText(topic: ServiceTopic, deps: Services, policy: P
     case "human":
       return "Entiendo que solicitas atención de una asesora. Podemos continuar por aquí.";
     case "payment":
-      return "Gracias por avisar. Necesito revisar el comprobante antes de confirmar el pago.";
+      return reportedPayment;
     case "order":
       return "Necesito verificar el estado del pedido antes de confirmar cualquier cambio o entrega.";
     case "returns":

@@ -170,7 +170,7 @@ for (const channel of channels) {
     assert.match(delivery.text, /Yape/);
     assert.match(delivery.text, /N299/);
     const pay = await draft(channel, ["Ya pagué", "¿Dónde está mi pedido?", "¿Hacen envíos?"]);
-    assert.match(pay.text, /revisar el comprobante/);
+    assert.match(pay.text, /verificar el abono en la cuenta.*no vuelvas a pagar/);
     assert.match(pay.text, /verificar el estado del pedido/);
     assert.doesNotMatch(pay.text, /pago confirmado|pedido confirmado|llega mañana/i);
   });
@@ -180,7 +180,7 @@ test("match individual attributes to the requested SKU and separate receipt, dis
   const specs = await draft("WEB", ["¿Qué material tiene el N299 y qué capacidad tiene el M100?"]);
   assert.match(specs.text, /N299.*\nMaterial PVC\nM100.*\nCapacidad 50 litros$/);
   const transaction = await draft("MESSENGER", ["Ya realicé el pago", "¿Emiten factura?", "¿Hay descuento?"]);
-  assert.match(transaction.text, /revisar el comprobante/);
+  assert.match(transaction.text, /verificar el abono en la cuenta/);
   assert.match(transaction.text, /boleta o factura/);
   assert.match(transaction.text, /descuento adicional queda por confirmar/);
   assert.doesNotMatch(transaction.text, /pago confirmado/i);

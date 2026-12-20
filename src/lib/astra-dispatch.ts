@@ -145,7 +145,7 @@ export function currentBatch(
   const query = words(raw);
   if (
     !query ||
-    /\b(?:asesor[a]?s?|persona|humano|reclamo|pague|pagado|pedido|voucher|comprobante|transferencia|deposito|tarjeta|devolucion|reembolso|cancelar|denuncia|estafa|dni|ruc|ya compre|ya pague|yapee|plin|garantia aprobada)\b/.test(
+    /\b(?:asesor[a]?s?|persona|humano|reclamo|pague|pagado|pedido|voucher|comprobante|transferencia|deposito|tarjeta|devolucion|reembolso|cancelar|denuncia|estafa|dni|ruc|ya compre|ya pague|yapee|yapie|plinee|plinie|plin|garantia aprobada)\b/.test(
       query,
     ) ||
     /\d{8,}|@[\w.-]+|https?:\/\//i.test(raw)

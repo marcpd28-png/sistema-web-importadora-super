@@ -1,4 +1,5 @@
 import { validCustomer } from "./astra-conversation";
+import { asksWallet, walletReply } from "./astra-wallet";
 import { normalizeRequest } from "./astra-sales-context";
 import { storedWebOrder, webMoney, type WebOrder } from "./web-order";
 import type { Turn } from "./whatsapp-draft";
@@ -9,14 +10,15 @@ import { isAdultAssistantProduct } from "./shop-assistant";
 import { getPublicProductName } from "./product-name";
 import { words } from "./astra-policy";
 
-type Topic = "received" | "items" | "total" | "delivery" | "box" | "panel" | "availability" | "payment";
+type Topic = "received" | "items" | "total" | "delivery" | "box" | "panel" | "availability" | "payment" | "methods";
 const needsItem = (topic: Topic) => topic === "box" || topic === "panel" || topic === "availability";
 export type OrderReference = { conversationId: string; messageId: string; number: string; topic: Topic };
 export const orderMessage = /^shop:order-[a-f0-9]{64}:0$/;
 
 function question(text: string): Topic | undefined {
   const q = normalizeRequest(text).replace(/^(?:y |me dices |me puedes decir )/, "");
-  if (/^(?:ya (?:pague|yapee|hice (?:el|mi) pago|deposite|transferi)(?: por (?:yape|plin|transferencia))?|(?:ya )?(?:recibieron|llego|figura|confirmaron) (?:el |mi )?(?:pago|abono|yape|plin|deposito)|(?:estado de |como va |que paso con )mi pago|(?:ya )?esta pagado (?:el |mi )?pedido)$/.test(q))
+  if (asksWallet(text, q)) return "methods";
+  if (/^(?:(?:ya )?(?:te |les )?(?:yapee|yapie|plinee|plinie)|(?:ya )?(?:pague|(?:hice|realice) (?:el|mi) pago|deposite|transferi)(?: (?:por|con|via) (?:yape|plin|transferencia))?|(?:ya )?(?:recibieron|llego|figura|confirmaron) (?:el |mi )?(?:pago|abono|yape|plin|deposito)|(?:estado de |como va |que paso con )mi pago|(?:ya )?esta pagado (?:el |mi )?pedido)$/.test(q))
     return "payment";
   if (/^(?:(?:aun |todavia )?(?:(?:lo |la )?tienes?|tienen|esta|sigue|hay) disponibles?|(?:aun |todavia )?(?:hay|tienes?|tienen) stock|disponibilidad|disponible)(?: estoy esperando)?$/.test(q)) return "availability";
   if (/^(?:viene complet[oa]|que (?:incluye|trae) (?:el producto|la caja|el equipo)|que viene en la caja)$/.test(q)) return "box";
@@ -60,7 +62,7 @@ export function orderContext(conversationId: string, turns: Turn[], history: num
 // price, exposing the order note or asking for a new quantity.
 export async function orderAnswer(order: WebOrder, topic: Topic,
   io = { identities, currentOptions }) {
-  if (topic === "payment") return;
+  if (topic === "payment" || topic === "methods") return;
   if (topic !== "box" && topic !== "panel" && topic !== "availability") return receiptReply(order, topic);
   if (order.items.length !== 1) return;
   const item = order.items[0];
@@ -90,7 +92,7 @@ export async function orderAnswer(order: WebOrder, topic: Topic,
   return label + "la ficha no detalla todo lo que viene en la caja. ¿Qué accesorio necesitas confirmar?";
 }
 
-export function receiptReply(order: WebOrder, topic: Exclude<Topic, "box" | "panel" | "availability" | "payment">, paid = false) {
+export function receiptReply(order: WebOrder, topic: Exclude<Topic, "box" | "panel" | "availability" | "payment" | "methods">, paid = false) {
   const money = (cents: number) => webMoney(cents, order.currency);
   const delivery = order.delivery === "pickup" ? "Recojo en tienda sin costo." :
     "Envío estimado de " + money(order.shippingCents) + ".";
@@ -131,17 +133,22 @@ export async function refreshOrder(ref: OrderReference) {
   if (!order || order.number !== ref.number) return;
   if (ref.topic === "box" || ref.topic === "panel" || ref.topic === "availability") return orderAnswer(order, ref.topic);
   const sale = await prisma.astraSale.findUnique({ where: { receiptId: ref.messageId }, include: { order: true } });
-  if (!sale && ref.topic !== "payment") return receiptReply(order, ref.topic);
-  if (!sale || sale.conversationId !== ref.conversationId || sale.order.isTest ||
+  if (!sale) {
+    if (ref.topic === "methods") return walletReply();
+    if (ref.topic !== "payment") return receiptReply(order, ref.topic);
+    return;
+  }
+  if (sale.conversationId !== ref.conversationId || sale.order.isTest ||
       sale.order.orderNumber !== ref.number || Math.round(Number(sale.order.total) * 100) !== order.totalCents) return;
   if (sale.order.status === "CANCELED") return "Tu pedido " + ref.number + " figura cancelado. Si hiciste un abono, el equipo debe revisarlo.";
   if (sale.order.status === "PENDING" && !sale.confirmedAt) {
+    if (ref.topic === "methods") return walletReply(ref.number);
     if (ref.topic !== "payment") return receiptReply(order, ref.topic);
     return "Tu pedido " + ref.number + " sigue pendiente de verificación. Si ya pagaste, no vuelvas a pagar. Te avisaremos aquí cuando se confirme el abono.";
   }
   if (sale.confirmedAt && sale.settlementKey && ["BANK", "STAFF"].includes(sale.paymentSource ?? "") &&
       ["PAID", "SHIPPED", "DELIVERED"].includes(sale.order.status)) {
-    if (ref.topic !== "payment") return receiptReply(order, ref.topic, true);
+    if (ref.topic !== "payment" && ref.topic !== "methods") return receiptReply(order, ref.topic, true);
     return "El pago de " + webMoney(order.totalCents, "S/") + " del pedido " + ref.number + " ya está confirmado.";
   }
 }

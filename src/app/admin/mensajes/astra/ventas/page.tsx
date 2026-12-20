@@ -19,6 +19,7 @@ export default async function Sales({ searchParams }: {
   const period = q.periodo && Object.hasOwn(periods, q.periodo) ? q.periodo : "todas";
   const group = q.grupo === "pending" || (q.grupo && Object.hasOwn(attributionLabels, q.grupo)) ? q.grupo : "";
   const result = await salesReport(prisma, period, Number(q.pagina ?? 1), group);
+  const receivers = creditConfig();
   const href = (which: string, page = 1) => "?periodo=" + period + "&grupo=" + which + "&pagina=" + page;
   return <main className={s.board}>
     <nav><Link href="/admin/mensajes/astra">← Astra</Link><Link href="/admin/orders">Pedidos y pagos</Link></nav>
@@ -26,8 +27,17 @@ export default async function Sales({ searchParams }: {
     <p>Los cierres se cuentan por fecha de confirmación del abono, en hora de Lima. Se excluyen órdenes de prueba y canceladas.</p>
     <nav>{["hoy", "7", "30", "todas"].map(key => <Link key={key} aria-current={key === period ? "page" : undefined}
       href={"?periodo=" + key}>{periods[key as keyof typeof periods]}</Link>)}</nav>
-    {!creditConfig() && <aside>Sin conexión automática a la cuenta receptora. Los abonos de Yape, Plin y transferencias
-      requieren verificación en Pedidos y pagos. Esa revisión queda separada de los cierres de Astra sola.</aside>}
+    <aside>
+      <strong>Confirmación de abonos</strong>
+      <div>{(["YAPE", "PLIN", "TRANSFERENCIA"] as const).map((method, index) => {
+        const configured = receivers?.some(r => !r.method || r.method === method);
+        return <span key={method}>{index > 0 && " · "}{["Yape","Plin","Transferencias"][index]}{configured
+          ? " con receptor configurado" : " con revisión manual"}</span>;
+      })}</div>
+      {receivers ? "Solo un abono verificado para el número y total exactos del pedido permite un cierre automático."
+        : "Sin conexión automática a la cuenta receptora. Verifica el movimiento en la app y regístralo en Pedidos y pagos."}
+      {" "}Una captura o un mensaje del cliente por sí solos no confirman el pago.
+    </aside>
     <div className={s.cards}>
       {result.stats.map(row => <Link key={row.key} href={href(row.key)} aria-current={group === row.key ? "page" : undefined}>
         {row.label}<strong>{row.count}</strong><span>{currency.format(row.amount)}</span></Link>)}

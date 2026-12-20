@@ -1,6 +1,7 @@
 import { access } from "node:fs/promises";
 import path from "node:path";
 import type { ShopAssistantProductCard } from "@/lib/shop-assistant-types";
+import { paymentMethods } from "./astra-wallet";
 
 const PAYMENT_IMAGE_PATH = "/uploads/communications/metodos-pago-importaciones-super-20260929-v2.jpeg";
 
@@ -39,7 +40,7 @@ export function simulatorImageProductQuoteCopy(product: ShopAssistantProductCard
 
 export function simulatorPaymentCopy(product: ShopAssistantProductCard, hasPaymentImage: boolean) {
   const imageNote = hasPaymentImage ? "" : " La imagen oficial de métodos de pago aún no está configurada.";
-  return `${product.unitPrice}. Puedes pagar con tarjeta o Yape por Culqi, transferencia Interbank o Plin.${imageNote}`;
+  return `${product.unitPrice}. ${paymentMethods}${imageNote}`;
 }
 
 export async function getSimulatorPaymentImageUrl() {

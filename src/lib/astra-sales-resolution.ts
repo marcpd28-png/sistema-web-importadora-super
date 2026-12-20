@@ -695,7 +695,8 @@ export async function resolveSales(
       writer: "Carrito web", reason: "Detalle del pedido recibido", history: policy.history,
       resolution: { type: "webOrder", groups: [], order: order.ref }, products: [],
     };
-    const text = order.ref.topic === "payment" || order.recheck ? await refreshOrder(order.ref) : await orderAnswer(order.order, order.ref.topic, io);
+    const text = order.ref.topic === "payment" || order.ref.topic === "methods" || order.recheck
+      ? await refreshOrder(order.ref) : await orderAnswer(order.order, order.ref.topic, io);
     return text ? { status: 200 as const, text, evidence } : undefined;
   }
   const batch = inquiryTurns(turns, policy.history);

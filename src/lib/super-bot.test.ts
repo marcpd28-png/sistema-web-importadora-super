@@ -520,7 +520,8 @@ test("al interesarse por un producto informa pagos y entrega a un asesor", async
 
   const reply = await answer({ message: "Me interesa ese producto" });
 
-  assert.match(reply.text, /tarjeta o Yape.*Interbank o Plin/i);
+  assert.match(reply.text, /pagos directos por Yape y Plin.*transferencia bancaria/i);
+  assert.doesNotMatch(reply.text, /culqi|tarjeta/i);
   assert.match(reply.text, /asesor continuará/i);
   assert.equal(reply.quickActions?.[0]?.href, "https://m.me/atencion-configurada");
   assert.equal(reply.meta?.intent, "payment");

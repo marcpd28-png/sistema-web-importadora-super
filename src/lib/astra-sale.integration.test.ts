@@ -26,6 +26,10 @@ test("Pedidos del chat, validación independiente, reintentos, abonos y exclusi�
   t.after(async () => {
     delete process.env.ASTRA_CREDIT_WEBHOOK_SECRET;
     delete process.env.ASTRA_CREDIT_ACCOUNT;
+    for (const method of ["YAPE","PLIN"]) {
+      delete process.env["ASTRA_CREDIT_" + method + "_ACCOUNT"];
+      delete process.env["ASTRA_CREDIT_" + method + "_WEBHOOK_SECRET"];
+    }
     await prisma.order.deleteMany({ where: { items: { some: { code } } } });
     await prisma.astraReferral.deleteMany({ where: { id: campaign.id } });
     await prisma.astraDispatch.deleteMany({ where: source });
@@ -76,6 +80,13 @@ test("Pedidos del chat, validación independiente, reintentos, abonos y exclusi�
   const ask = { ...history[0], id: "shop:inquiry", webOrder: undefined, content: "Ya pagué por Yape", createdAt: new Date() };
   const context = orderContext(a.conversationId, [ask, ...history], 6)!;
   assert.equal(context.ref.topic, "payment");
+  for (const content of ["Ya pagué con Plin", "Te yapeé", "Ya plineé", "Ya realicé mi pago por Yape"]) {
+    const match = orderContext(a.conversationId, [{ ...ask, content }, ...history], 6);
+    assert.equal(match?.ref.topic, "payment", content);
+  }
+  const methods = orderContext(a.conversationId, [{ ...ask, content: "¿Aceptan Plin?" }, ...history], 6)!;
+  assert.equal(methods.ref.topic, "methods");
+  assert.match((await refreshOrder(methods.ref))!, /Yape y Plin.*pendiente/);
   assert.match((await refreshOrder(context.ref))!, /pendiente.*no vuelvas a pagar/);
   assert.equal(await refreshOrder({ ...context.ref, conversationId: randomUUID() }), undefined);
   assert.equal(orderContext(a.conversationId, [{ ...ask, content: "Ya pagué por Yape pero quiero una devolución" }, ...history], 6), undefined);
@@ -95,6 +106,7 @@ test("Pedidos del chat, validación independiente, reintentos, abonos y exclusi�
   const notices = (await readWebAgents(a.sessionId)).filter(m => m.id.startsWith("shop-status-"));
   assert.equal(notices.length, 1);
   assert.match((await refreshOrder(context.ref))!, /120\.00.*confirmado/);
+  assert.match((await refreshOrder(methods.ref))!, /120\.00.*confirmado/);
   const updated = (await reviewThread({ channel: "WEB", conversationId: a.conversationId, messageId: "" }, 6))!;
   const details = orderContext(a.conversationId, [{ ...ask, createdAt: new Date(), content: "¿Cuánto debo pagar?" }, ...updated], 6)!;
   assert.equal(details.recheck, true);
@@ -129,5 +141,31 @@ test("Pedidos del chat, validación independiente, reintentos, abonos y exclusi�
   assert.equal((await salesReport(prisma, "todas", 1)).stats[0].count, base.stats[0].count);
   assert.equal((await credit(a.event)).status, 409);
   assert.match((await refreshOrder(context.ref))!, /cancelado/);
+  assert.match((await refreshOrder(methods.ref))!, /cancelado/);
+  // Two transfers of exactly the same amount into different accounts.
+  const yape = await make(), plin = await make();
+  const yapeKey = randomBytes(32).toString("hex"), plinKey = randomBytes(32).toString("hex");
+  process.env.ASTRA_CREDIT_YAPE_ACCOUNT = randomUUID();
+  assert.equal((await credit(yape.event)).status, 404);
+  process.env.ASTRA_CREDIT_YAPE_WEBHOOK_SECRET = yapeKey;
+  process.env.ASTRA_CREDIT_PLIN_ACCOUNT = randomUUID();
+  process.env.ASTRA_CREDIT_PLIN_WEBHOOK_SECRET = yapeKey;
+  assert.equal((await credit(yape.event, yapeKey)).status, 404);
+  process.env.ASTRA_CREDIT_PLIN_WEBHOOK_SECRET = plinKey;
+  const y = { ...yape.event, account: process.env.ASTRA_CREDIT_YAPE_ACCOUNT };
+  const p = { ...plin.event, method: "PLIN", account: process.env.ASTRA_CREDIT_PLIN_ACCOUNT };
+  assert.equal(y.amountCents, p.amountCents);
+  assert.equal((await credit(plin.event)).status, 401);
+  assert.equal((await credit({ ...p, method: "YAPE" }, plinKey)).status, 401);
+  assert.equal((await credit({ ...p, account: y.account }, plinKey)).status, 401);
+  assert.equal((await credit(p, yapeKey)).status, 401);
+  assert.equal((await credit({ ...p, receipt: undefined }, plinKey)).status, 401);
+  assert.equal((await credit(p, plinKey)).status, 200);
+  assert.equal((await prisma.order.findUniqueOrThrow({ where: { id: yape.order.id } })).status, "PENDING");
+  assert.equal((await prisma.order.findUniqueOrThrow({ where: { id: plin.order.id } })).paymentMethod, "PLIN");
+  assert.equal((await credit({ ...y, reference: p.reference }, yapeKey)).status, 409);
+  assert.equal((await credit(y, yapeKey)).status, 200);
+  assert.equal((await prisma.order.findUniqueOrThrow({ where: { id: yape.order.id } })).paymentMethod, "YAPE");
+  assert.equal((await salesReport(prisma, "todas", 1)).stats[0].count - base.stats[0].count, 2);
   assert.equal((await prisma.product.findUniqueOrThrow({ where: { code } })).stockUnits, 10);
 });

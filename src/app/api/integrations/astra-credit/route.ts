@@ -6,7 +6,7 @@ export async function POST(request: Request) {
   const config = creditConfig();
   if (!config) return new Response(null, { status: 404 });
   const size = Number(request.headers.get("content-length"));
-  if (request.headers.has("origin") || !request.headers.get("content-type")?.startsWith("application/json") ||
+  if (request.headers.has("origin") || request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json" ||
       !Number.isInteger(size) || size < 1 || size > 4096) return new Response(null, { status: 400 });
   const bytes = new Uint8Array(await request.arrayBuffer());
   const credit = bytes.length === size && signedCredit(bytes, request.headers, config);

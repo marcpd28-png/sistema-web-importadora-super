@@ -1,4 +1,6 @@
 import { isProductPriceQuestion } from "./product-reference";
+import { paymentMethods, reportedPayment } from "./astra-wallet";
+export { paymentMethods } from "./astra-wallet";
 import { PET_QUESTION } from "./bot-corrections/messenger-pet";
 import { answerShopAssistant, normalizeAssistantText } from "./shop-assistant";
 import {
@@ -172,7 +174,6 @@ function catalogDiscoveryReply(
   };
 }
 
-export const paymentMethods = "Puedes pagar con tarjeta o Yape por Culqi, transferencia Interbank o Plin.";
 export const whatsappContact = "Para atención por WhatsApp: Kimberlin (mayor y cajón) 952 778 675; Leydy (ventas por unidad) 902 567 545.";
 export const warrantyCoverage = "Garantía por falla de fábrica: 30 días o más, según la marca.";
 
@@ -459,6 +460,9 @@ function serviceReply(message: string, messengerUrl: string): ShopAssistantReply
     };
   }
 
+  if (/^(?:ya )?(?:(?:te |les )?(?:yapee|yapie|plinee|plinie)|(?:pague|transferi|hice (?:el|mi) pago)(?: (?:por|con|via) (?:yape|plin))?)$/.test(text)) {
+    return { meta: { intent: "payment" }, text: reportedPayment };
+  }
   if (hasAnyIntent(text, ["pago", "pagos", "pagar", "transferencia", "yape", "plin", "deposito", "banco"])) {
     return paymentAndAdvisorReply(messengerUrl);
   }
