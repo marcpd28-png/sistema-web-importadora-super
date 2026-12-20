@@ -20,7 +20,7 @@ export type Attributes = {
   bluetooth?: boolean;
   microphone?: boolean;
 };
-export type AttributeRequest = { attributes: Attributes; query: string; max?: number; quantity?: number };
+export type AttributeRequest = { attributes: Attributes; query: string; max?: number; quantity?: number; sizeUnverified?: boolean };
 export type Difference = "watts" | "brand";
 
 const intro = /^(?:(?:quiero|quisiera|me interesa|necesito|busco|deseo|tendran?|tienes?|tienen|manejan|venden|hay|cuentan con|cuanto (?:esta|cuesta|vale)|a como|precios?|de|del|los|las|el|la|un|una) )+/;
@@ -37,6 +37,10 @@ export function attributeRequest(raw: string): AttributeRequest | undefined {
   let q = normalizeRequest(raw.replace(/(\d)\s*["″”]/g, "$1 pulgadas "))
     .replace(/\b(luz|control(?: remoto)?) y (luz|control(?: remoto)?)\b/, "$1 $2")
     .replace(intro, "").replace(/ (?:cuanto (?:cuesta|esta|vale)|precios?|disponibles?|tienen|hay stock)$/, "");
+  // In a fan inquiry "30 whats" refers to power. Never infer dimensions from watts.
+  const sizeUnverified = /^ventilador (?:de )?[1-9]\d{0,3}\s*(?:w|watts?|vatios?|whats|wats) el mas (?:chico|pequeno)$/.test(q);
+  if (sizeUnverified) q = q.replace(/ el mas (?:chico|pequeno)$/, "");
+  if (/\bventilador(?:es)?\b/.test(q)) q = q.replace(/\b([1-9]\d{0,3})\s*(?:whats|wats)\b/, "$1w");
   const budget = / hasta (?:s )?([1-9]\d{0,4})(?: soles)?$/.exec(q);
   if (budget) q = q.slice(0, budget.index);
   const count = /^([1-9]\d?|dos|tres|cuatro|cinco) (?:unidades de )?(?!(?:w|watts?|vatios?|pulgadas?)\b)(?=[a-z])/.exec(q);
@@ -95,7 +99,8 @@ export function attributeRequest(raw: string): AttributeRequest | undefined {
   attrs.identity = name;
   const quantity = count ? Number(count[1]) || (["dos", "tres", "cuatro", "cinco"].indexOf(count[1]) + 2) : undefined;
   if (quantity && budget) return;
-  return { attributes: attrs, query: q, max: budget ? Number(budget[1]) : undefined, quantity };
+  return { attributes: attrs, query: q, max: budget ? Number(budget[1]) : undefined, quantity,
+    ...(sizeUnverified ? { sizeUnverified: true } : {}) };
 }
 
 // Accept only an explicit list of installation modes in the structured field.
@@ -203,6 +208,7 @@ export function attributeOptions<T extends CatalogIdentity>(request: AttributeRe
     if (quantity && exact.length > 1) return;
     return { items: exact.slice(0, Math.min(2, limit)), offer: request };
   }
+  if (request.sizeUnverified) return;
   const distance = (r: T) => Math.abs((powerOf(r) ?? 0) - (attributes.watts ?? 0));
   const knownBrand = !!attributes.identity && (attributes.noun === "ventilador" || choices.length > 0) && (selection.rows.some(row =>
     words(brandOf(row)) === attributes.identity) || inventory.some(row =>

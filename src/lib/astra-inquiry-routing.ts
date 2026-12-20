@@ -21,7 +21,28 @@ export const formalQuote =
 
 // Closed informational templates. Do not use a broad match on "pedido" or
 // "reclamo" to respond to a payment, dispute or a request for an adviser.
-export function serviceInquiry(raw: string) {
+function provinceInquiry(q: string) {
+  return /^(?:(?:hacen|realizan|tienen) envios?|envios?|envian|despachan) (?:a|para) (?:las? )?provincias?(?: (?:deseo|desearia|quiero|quisiera) (?:1|una) unidad)?$/.test(q);
+}
+
+export function shoppingInquiry(raw: string, policy?: Policy) {
+  const q = normalizeRequest(raw);
+  if (!/[@<>$]|https?:|[+−-]\s*\d|\d[.,]\d/.test(raw)) {
+    if (/^(?:(?:quiero|quisiera|deseo|necesito|para|como(?: puedo)?) )?(?:hacer|realizar) (?:un |mi )?pedido$/.test(q))
+      return "¿Qué producto y cuántas unidades te interesan? Con una descripción o foto puedo verificar el precio para tu pedido.";
+    if (provinceInquiry(q)) {
+      const shipping = policy?.shipping || "Sí, hacemos envíos a provincias de todo el Perú. Confirmamos el costo y la cobertura antes del pago.";
+      return shipping + (q.endsWith(" unidad") ? "\n¿Qué producto deseas y en qué ciudad recibirías esa unidad?" :
+        "\n¿En qué ciudad lo recibirías?");
+    }
+    if (/^(?:si )?(?:tienen|tienes|venden|hay) (?:el |la )?play$/.test(q))
+      return "¿Buscas una consola PlayStation, un juego o un accesorio? ¿Para qué versión?";
+  }
+}
+
+export function serviceInquiry(raw: string, policy?: Policy) {
+  const shopping = shoppingInquiry(raw, policy);
+  if (shopping) return shopping;
   const q = normalizeRequest(raw);
   // Keep the specialised returns flow, which asks which product the
   // ambiguous name refers to and preserves the original channel.

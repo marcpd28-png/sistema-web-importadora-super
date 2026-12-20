@@ -141,7 +141,7 @@ export function currentBatch(
 export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = Date.now()) {
   if (!p.enabled || p.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " ")))
     return;
-  const info = !ev.medium && serviceInquiry(raw);
+  const info = !ev.medium && serviceInquiry(raw, p);
   if (info) return info;
   if (ev.resolution) {
     if (protectedInquiry(raw)) return;

@@ -66,6 +66,26 @@ test("Resuelve nombres en distinto orden y adjunta imágenes sin petición expl�
     assert.match(r.text, /TT22/);
   }
 });
+test("Una cantidad partida retoma una oferta reciente y conserva los dos mensajes para la validación", async () => {
+  const offer = await resolveSales("MESSENGER", "1", [inbound("TT21")], defaults, io);
+  const turns: Turn[] = [
+    { ...inbound("unidades"), createdAt: new Date(Date.now() - 8000) },
+    { ...inbound("3"), id: "1", createdAt: new Date(Date.now() - 9000) },
+    { ...inbound(offer!.text), id: "0", direction: "OUTBOUND", senderType: "AGENT", astraReply: true,
+      createdAt: new Date(Date.now() - 10000) },
+  ];
+  const reply = await resolveSales("MESSENGER", "1", turns, defaults, io);
+  assert.match(reply!.text, /TT21.*3 unidades.*150\.00/);
+  const ev = reply!.evidence;
+  ev.batchDigest = inquiryDigest(turns, defaults.history, ev);
+  const check = () => currentBatch({ channel: "MESSENGER", conversationId: "1", messageId: "2" },
+    turns, new Date(0), ev, defaults.history);
+  assert.equal(check(), "3 unidades");
+  turns[1].content = "4";
+  assert.equal(check(), undefined);
+  turns[2].astraReply = false;
+  assert.equal(await resolveSales("MESSENGER", "1", turns, defaults, io), undefined);
+});
 test("WhatsApp prepara las fotos por nombre y recupera borradores sin foto sin activar envíos", async () => {
   const r = await resolveSales("WHATSAPP", "1", [inbound("precio de ventilador foco")], defaults, io);
   assert.ok(r);

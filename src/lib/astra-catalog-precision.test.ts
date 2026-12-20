@@ -10,6 +10,7 @@ import { reviewFacts } from "./super-bot";
 import { refreshResolution, resolveSales } from "./astra-sales-resolution";
 import { briefInquiry, briefOptions, briefText, offerReply } from "./astra-brief-offer";
 import { questionFocus, detailById } from "./astra-question";
+import { serviceInquiry } from "./astra-inquiry-routing";
 import { mapAssistantProduct } from "./shop-assistant";
 import type { Turn } from "./whatsapp-draft";
 
@@ -73,8 +74,8 @@ const wrong = [
   { ...row("FV20", "Ventilador Opalux 30W"), description: "También se busca como ventilador de techo" },
 ];
 
-type SearchItem = Omit<ReturnType<typeof row>, "technicalSpecs" | "description"> & {
-  technicalSpecs: string | null; description: string | null;
+type SearchItem = Omit<ReturnType<typeof row>, "technicalSpecs" | "description" | "localImageUrl"> & {
+  technicalSpecs: string | null; description: string | null; localImageUrl: string | null;
 };
 function searchSale(channel: AstraChannel, catalog: SearchItem[], text: string, previous?: string) {
   const turns = [text, ...(previous ? [previous] : [])].map((content, i): Turn => ({
@@ -90,6 +91,124 @@ function searchSale(channel: AstraChannel, catalog: SearchItem[], text: string, 
 }
 
 const target = "ventilador de techo Opalux 30w";
+const commerce = [
+  row("S10", "Mini parlante Bluetooth"),
+  row("S11", "Parlante con luces"),
+  row("S12", "Cable para parlante"),
+  row("S13", "Parlante Bluetooth económico", 0),
+  { ...row("T11", "Tablet Android 10"), unitPrice: 150 },
+  row("T12", "Tablet Android 8"),
+  row("W12", "Smart Watch T900"),
+  row("G13", "Consola con 1000 juegos"),
+  row("V21", "Ventilador sombrero con panel solar"),
+  { ...row("M22", "Masajeador para pies"), slug: "masajeador-m22", localImageUrl: "/uploads/products/M22.png" },
+  row("P23", "Proyector HY300 Pro"),
+  row("P24", "Pack gamer proyector HY300 Pro con consola"),
+  row("P25", "Proyector HY300 Ultra"),
+  { ...row("P26", "Parlante boomsbox 4 mini"), unitPrice: 150 },
+  { ...row("P27", "JBL parlante Boombox 4 azul"), unitPrice: 200 },
+  row("P28", "Estación de energía Ecoflow River 3"),
+];
+
+for (const channel of channels) {
+  test(channel + " reduce la consulta completa a opciones disponibles sin mezclar modelos o accesorios", async () => {
+    for (const [q, ids] of [
+      ["Hola, el precio de sus parlantes", ["S10", "S11"]],
+      ["Buenos días información sobre rablets", ["T12", "T11"]],
+      ["Tables de las más económicas", ["T12"]],
+      ["Relojes digitales smart", ["W12"]],
+      ["Precio de la consola de juehos", ["G13"]],
+      ["Gorro con ventilador", ["V21"]],
+      ["HY300 pro", ["P23"]],
+      ["Precio de la Boombox4", ["P27"]],
+      ["Me podría mandar su catálogo de Ecoflow", ["P28"]],
+    ] as const) {
+      const reply = await searchSale(channel, commerce, q);
+      assert.deepEqual(reply?.evidence.products.map(p => p.code), ids, q);
+      assert.match(reply!.text, /S\/.*\n.*\?$/);
+      if (q.includes("catálogo")) assert.match(reply!.text, /tiendavirtualsuper\.com\/catalogo/);
+    }
+    for (const q of ["tablets de Samsung", "No quiero tablets", "precio de sus parlantes JBL",
+      "precio de la Boombox 5", "HY300 pro max", "sus parlantes en cuotas", "rablets para dibujar"])
+      assert.equal(await searchSale(channel, commerce, q), undefined, q);
+  });
+
+  test(channel + " conserva la potencia y distingue una medida de una cantidad", async () => {
+    const price = await searchSale(channel, [small, large], "Precio del ventilador de 30 whats el más chico");
+    assert.deepEqual(price?.evidence.products.map(p => p.code), ["FV11"]);
+    assert.match(price!.text, /No tengo confirmado.*pequeño.*\n.*30 W/);
+    assert.doesNotMatch(price!.text, /30 unidades|48 W/);
+    assert.match((await answer(channel, 'Buenas, le queda de 32"'))!.text, /Qué producto/);
+    assert.match((await answer(channel, "Ya te llegó panel portátil de 48 wats"))!.text, /panel solar u otro/);
+    assert.equal(await answer(channel, "ya pagué por el panel portátil de 48 wats"), undefined);
+  });
+
+  test(channel + " solo acepta SKU completos o referencias impresas inequívocas", async () => {
+    const sku = row("FT12", "(FT12-S) Foco ventilador de techo");
+    const other = row("FT13", "Foco ventilador de pared");
+    const exact = row("FT12-S", "Ventilador de mesa");
+    const check = async (msg: string, list = [sku, other]) =>
+      (await searchSale(channel, list, msg))?.evidence.products.map(p => p.code);
+    assert.deepEqual(await check("FT13 FT13"), ["FT13"]);
+    assert.deepEqual(await check("Código FT12-S"), ["FT12"]);
+    assert.deepEqual(await check("Código FT12-S", [sku, exact]), ["FT12-S"]);
+    assert.deepEqual(await check("Llegó el modelo FT13"), ["FT13"]);
+    assert.equal(await check("FT12-S", [sku, { ...sku, id: "FT14", code: "FT12." }]), undefined);
+    for (const q of ["FT12-R", "FT12 FT13", "FT13 con envío", "ya pagué FT13", "FT13 falló", "cancelar FT13"])
+      assert.equal(await check(q), undefined, q);
+    const soldOut = await searchSale(channel, [row("BT19", "Audífono Bluetooth Superbuds 19", 0),
+      row("BT01", "Audífono Bluetooth Superbuds 1")], "La marca es Superbuds 19 tienen?");
+    assert.match(soldOut?.text ?? "", /Superbuds 19.*agotado/);
+    assert.doesNotMatch(soldOut!.text, /BT01|S\//);
+  });
+
+  test(channel + " mantiene la versión de robot y separa cámaras y cargadores", async () => {
+    const models = [...rows, row("C01", "Cámara robot inteligente"), row("C02", "Cargador para robot inteligente EMO")];
+    const get = (msg: string) => searchSale(channel, models, msg);
+    assert.deepEqual((await get("Consulta el precio del EMO"))?.evidence.products.map(p => p.code), ["R13"]);
+    assert.match((await get("Precio del robot"))!.text, /robot de compañía/);
+    assert.doesNotMatch((await get("Precio del robot"))!.text, /C0[12]/);
+    assert.match((await get("Robot eiliko"))?.text ?? "", /Eilik.*agotado/);
+    assert.equal(await get("Robot EMO1"), undefined);
+  });
+
+  test(channel + " conserva el envío y permite cambiar a recojo al indicar la cantidad", async () => {
+    const start = await searchSale(channel, commerce, "Tendrán el masajeador de pies? Lo quiero con delivery");
+    assert.match(start?.text ?? "", /cuántas unidades deseas para envío/i);
+    const quote = await searchSale(channel, commerce, "dos", start!.text);
+    assert.match(quote!.text, /Subtotal S\/ 180\.00.*\n.*distrito o ciudad/);
+    assert.match(quote!.text, /Añadir al carrito.*https:\/\/tiendavirtualsuper\.com\/producto\/masajeador-m22$/);
+    const invalid = await searchSale(channel, commerce.map(r => ({ ...r, slug: "../redirect" })), "dos", start!.text);
+    assert.doesNotMatch(invalid!.text, /https|redirect/);
+    const pickup = await searchSale(channel, commerce, "dos con recojo", start!.text);
+    assert.match(pickup!.text, /recogerlo en tienda/);
+  });
+
+  test(channel + " selecciona entre tres ofertas, sin adivinar el modelo por un número aislado", async () => {
+    const options = [small, large, fanModel("FV15", 60)];
+    const start = await searchSale(channel, options, "Precio del ventilador foco");
+    assert.match(start!.text, /Cuál te interesa/);
+    const offer = (q: string) => searchSale(channel, options, q, start!.text);
+    assert.match((await offer("dos del tercero"))?.text ?? "", /FV12.*2 unidades/);
+    assert.match((await offer("el de 30 W"))?.text ?? "", /FV11/);
+    assert.equal(await offer("3"), undefined);
+    assert.equal(await offer("el más económico de los dos"), undefined);
+  });
+}
+
+test("Da el siguiente paso para pedidos nuevos y envíos, sin confirmar pagos ni intervenir en reclamos", () => {
+  assert.match(serviceInquiry("Para hacer pedido")!, /producto.*unidades/);
+  assert.match(serviceInquiry("Deseo realizar un pedido")!, /precio/);
+  assert.match(serviceInquiry("Hacen envío a provincia?")!, /costo.*\n.*ciudad/);
+  assert.match(serviceInquiry("Realizan envíos a provincia? Desearía 1 unidad")!, /esa unidad/);
+  assert.match(serviceInquiry("Hacen envíos a provincia", { ...defaults, shipping: "Cobertura según zona." })!, /^Cobertura/);
+  assert.match(serviceInquiry("Si tienen play")!, /consola.*juego.*accesorio/);
+  for (const q of ["mi pedido", "ya pagué quiero hacer un pedido", "quiero hacer mi pedido con una asesora",
+      "pedido equivocado", "dónde está mi pedido", "hacer pedido 12345678", "hacer pedido @",
+      "realizan envíos a provincia tengo un reclamo", "no llegó mi pedido", "quiero hacer un pedido y pagar"])
+    assert.equal(serviceInquiry(q), undefined, q);
+});
+
 for (const channel of channels) {
   test(channel + " combina tipo, montaje, marca de la ficha y potencia sin código", async () => {
     for (const q of [target, "Hola! tienen ventiladores Opalux de 30 watts para el techo?",

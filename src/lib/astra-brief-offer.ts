@@ -10,19 +10,24 @@ import { priceForQuantity } from "./astra-question";
 import { windowMs } from "./astra-sales-context";
 import type { Turn } from "./whatsapp-draft";
 import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
+import { catalogPortalUrl } from "./web-assistant-shortcuts";
 
 // Parse only the whole inquiry. Never discard an unrecognized brand, model,
 // service question, quantity, budget or condition to get a broader match.
 const intro = /^(?:(?:quiero|quisiera|necesito|deseo|busco|me interesa|me interesan|tendra[n]?|tienes?|tienen|venden|manejan|hay|me muestra[s]?|me da[s]?|cuentan con|que modelos de|que|cuanto (?:esta[n]?|cuesta[n]?)|precios?|de|del|los|las|el|la|un|una|unos|unas|ver) )+/;
 const ending = / (?:precios?|tienes?|tienen|venden|hay|disponibles?|cuanto (?:esta[n]?|cuesta[n]?))$/;
-const cheap = /\b(?:barat[oa]s?|economic[oa]s?)$/;
+const cheap = /\b(?:(?:de (?:los|las) )?mas )?(?:barat[oa]s?|economic[oa]s?)$/;
 const fan = /^ventilador(?:es)?\b/;
 const mount = /^(?:(?:para|de|del|en|con|tipo) )?(?:(?:la|el) )?(pared|muro|techo|pedestal|pie|piso|torre|mesa|escritorio|mano|carro|auto|industrial(?:es)?|portatil(?:es)?|recargables?|control(?: remoto)?|luz)(?: (?:con )?(luz|control(?: remoto)?))?$/;
 const detail = /^(?:bluetooth|inalambric[oa]s?|con (?:microfonos?|luces|cable)|recargables?|portatil(?:es)?|de (?:vincha|diadema|seguridad|vigilancia|aire|mano|agua|mesa|pared)|para (?:ninos|ninas|carro|karaoke)|karaoke|gamer|led|wifi|solar(?:es)?|inteligentes?)$/;
-type Inquiry = { query: string; types?: string[]; cheap: boolean; clarify?: boolean; party?: boolean; max?: number };
+type Inquiry = { query: string; types?: string[]; cheap: boolean; clarify?: boolean; party?: boolean; max?: number; catalog?: boolean; delivery?: boolean };
 type Fact = "speed" | "power" | "runtime";
 type Fulfillment = "shipping" | "pickup";
 export type ShortOffer = {
+  printed?: string;
+  delivery?: boolean;
+  catalog?: boolean;
+  sizeUnverified?: boolean;
   fulfillment?: Fulfillment;
   wholesale?: boolean;
   chosenPower?: number;
@@ -33,9 +38,10 @@ export type ShortOffer = {
   mounts?: { code: string; type: string }[];
 };
 const quantityQuestion = "¿Cuántas unidades te gustaría llevar?";
+const shipQuantity = "¿Cuántas unidades deseas para envío?";
 const deliveryQuestion = "¿Prefieres envío o recojo en tienda?";
-const alternativeQuestion = "¿Te sirve esta opción?";
-const choiceQuestion = "¿Cuál te interesa para tu pedido?";
+export const alternativeQuestion = "¿Te sirve esta opción?";
+export const choiceQuestion = "¿Cuál te interesa para tu pedido?";
 
 function fanType(value: string) {
   const match = mount.exec(value.replace(fan, "").trim());
@@ -47,6 +53,12 @@ function fanType(value: string) {
 }
 
 export function briefInquiry(q: string, previous?: string): Inquiry | undefined {
+  const delivery = / (?:lo |la )?quiero con (?:delivery|envio)$/.exec(q);
+  if (delivery) {
+    const request = interest(q.slice(0, delivery.index), previous);
+    if (request && !request.clarify && !request.catalog) return { ...request, delivery: true };
+    return;
+  }
   const price = / hasta (?:s )?([1-9]\d{0,4})(?: soles)?$/.exec(q);
   if (!price) return interest(q, previous);
   const request = interest(q.slice(0, price.index), previous);
@@ -54,10 +66,28 @@ export function briefInquiry(q: string, previous?: string): Inquiry | undefined 
 }
 
 function interest(q: string, previous?: string): Inquiry | undefined {
-  if (!q || q.length > 130 || /\d/.test(q)) return;
-  const subject = q.replace(/^(?:y |mejor |ahora )/, "").replace(intro, "").replace(ending, "");
+  if (!q || q.length > 130) return;
+  const catalog = /^(?:(?:quiero|quisiera|deseo|necesito|me podrias? (?:mandar|enviar)|enviame|mandame) )?(?:informacion y )?(?:(?:su|tu|el) )?catalogo (?:de|del) (.+)$/.exec(q);
+  if (catalog) {
+    const name = catalog[1].replace(/^(?:los|las|la|el) /, "");
+    if (name === "ecoflow") return { query: name, catalog: true, cheap: false };
+    if (!catalogFamilyKey(name) || name.includes(" ")) return;
+    const request = interest(name);
+    if (request && !request.clarify) return { ...request, catalog: true };
+    return;
+  }
+  const subject = q.replace(/^(?:y |mejor |ahora |consulta )/, "").replace(intro, "")
+    .replace(/^(?:info(?:rmacion)? (?:sobre|de|del) )/, "").replace(/^(?:su|sus|tu|tus|los|las|el|la) /, "").replace(ending, "");
   const economy = cheap.test(subject);
   const text = subject.replace(cheap, "").trim();
+  if (/^(?:proyector )?hy ?300 pro$/.test(text)) return { query: "proyector hy300 pro", cheap: economy };
+  if (/^(?:parlante )?boombox ?4$/.test(text)) return { query: "boombox 4", cheap: economy };
+  if (/\d/.test(q)) return;
+  if (/^(?:rablets?|tables)$/.test(text)) return { query: "tablets", cheap: economy };
+  if (/^consolas? de (?:video ?)?juegos?$/.test(text)) return { query: "consola juegos", cheap: economy };
+  if (/^robots?(?: inteligentes?| de compania)?$/.test(text)) return { query: "robot", cheap: economy };
+  if (/^(?:gorros?|sombreros?) (?:con )?ventilador$/.test(text)) return { query: "sombrero ventilador", cheap: economy };
+  if (/^masajeador(?:es)? (?:de|para) pies$/.test(text)) return { query: "masajeador pies", cheap: economy };
   const heat = /^(?:algo )?para (?:combatir |aliviar )?(?:el )?calor$/.test(text);
   const fanRequest = fan.test(text);
   const preference = text.replace(fan, "").trim();
@@ -74,7 +104,7 @@ function interest(q: string, previous?: string): Inquiry | undefined {
   if (/^parlantes? para fiestas?$/.test(text)) return { query: "parlante", party: true, cheap: economy };
   if (/^(?:power ?banks?|cargador(?:es)? portatil(?:es)?|baterias? externas?)$/.test(text))
     return { query: "powerbank", cheap: economy };
-  if (/^(?:reloj(?:es)? inteligentes?|smart ?watch(?:es)?)$/.test(text)) return { query: "smartwatch", cheap: economy };
+  if (/^(?:reloj(?:es)? (?:inteligentes?|(?:digital(?:es)? )?smart)|smart ?watch(?:es)?)$/.test(text)) return { query: "smartwatch", cheap: economy };
   const qualified = detail.test(text) && previous && /\b(?:audifonos?|auriculares?)\b/.test(previous)
     ? "audifonos " + text : text;
   const [noun, ...rest] = qualified.split(" ");
@@ -86,7 +116,8 @@ function interest(q: string, previous?: string): Inquiry | undefined {
 }
 
 export function briefOptions<T extends CatalogIdentity>(request: Inquiry, available: T[], limit: number) {
-  const offer: ShortOffer = { query: request.query, max: request.max };
+  const offer: ShortOffer = { query: request.query, max: request.max, ...(request.catalog ? { catalog: true } : {}),
+    ...(request.delivery ? { delivery: true } : {}) };
   if (request.clarify) return { offer: { clarify: true }, items: [] as T[] };
   const query = request.types ? "ventilador" : request.query;
   const selection = gallerySelection(query, available);
@@ -97,8 +128,15 @@ export function briefOptions<T extends CatalogIdentity>(request: Inquiry, availa
     Number(a.unitPrice) - Number(b.unitPrice) || a.code.localeCompare(b.code));
   const count = Math.min(limit, request.cheap ? 1 : 2);
   if (!request.types) {
-    const items = rows.filter(r => !/\b(?:sin|no)\b/.test(words(r.name)) &&
-      (!request.party || /\b(?:partybox|fiestas?)\b/.test(words(r.name)))).slice(0, count);
+    const items = rows.filter(r => {
+      const name = words(getPublicProductName(r.name));
+      if (/\b(?:sin|no)\b/.test(name)) return false;
+      if (query === "robot") return /^(?:sq )?(?:mini )?robot inteligente\b/.test(name);
+      if (query === "boombox 4") return /\bboombox ?4\b/.test(name) && !/\bmini\b/.test(name);
+      if (query === "proyector hy300 pro") return /\bhy ?300 pro\b/.test(name) && !/\b(?:combo|pack|consola|kit)\b/.test(name);
+      if (query === "ecoflow") return /\becoflow\b/.test(name);
+      return !request.party || /\b(?:partybox|fiestas?)\b/.test(name);
+    }).slice(0, count);
     if (items.length || request.max) return { offer, items };
     return;
   }
@@ -198,8 +236,8 @@ export function ordinalOption(q: string) {
 }
 
 function chooseOffer(q: string, raw: string, text: string, codes: string[]): Reply | undefined {
-  if (codes[0] === codes[1] || /\d[.,]\d|[-−+%$\/]/.test(raw)) return;
-  if (/^(?:(?:cual es|cual sale|quiero|prefiero|me interesa) )?(?:el |la )?mas (?:barat[oa]|economic[oa])(?: de (?:los|las) dos)?$/.test(q))
+  if (new Set(codes).size !== codes.length || /\d[.,]\d|[-−+%$\/]/.test(raw)) return;
+  if (codes.length === 2 && /^(?:(?:cual es|cual sale|quiero|prefiero|me interesa) )?(?:el |la )?mas (?:barat[oa]|economic[oa])(?: de (?:los|las) dos)?$/.test(q))
     return { code: codes[0], compareWith: codes[1] };
   // A number before "del" counts units. A number after "de" can be a
   // wattage, but only when it identifies one of the two printed options.
@@ -207,16 +245,17 @@ function chooseOffer(q: string, raw: string, text: string, codes: string[]): Rep
   const quantity = order ? offerQuantity(order[1]) : undefined;
   if (order && !quantity) return;
   const choice = (order?.[2] ?? q).replace(/^(?:quiero|prefiero|dame|me interesa) /, "");
-  const index = ordinalOption(choice);
+  const index = codes.length === 3 && /^(?:el |la )?(?:tercer[oa]|tercer modelo|tercera opcion|opcion (?:3|tres))$/.test(choice)
+    ? 2 : ordinalOption(choice);
   if (index !== undefined) return quantity ? { code: codes[index], quantity } : { code: codes[index] };
   const watts = /^(?:el |la )?(?:de )?([1-9]\d{0,3})\s*(w|watts?|vatios?)?$/.exec(choice);
   if (!watts) return;
   const power = Number(watts[1]);
   const lines = text.split("\n").filter(line => line.includes(") a S/"));
   const powers = lines.map(name => powerOf({ name, brand: null }));
-  if (lines.length !== 2 || powers.filter(w => w === power).length !== 1) return;
+  if (lines.length !== codes.length || powers.filter(w => w === power).length !== 1) return;
   if (!watts[2] && (!choice.includes("de ") || powers.includes(undefined) ||
-    lines.some(line => Number(line.split(") a S/").pop()?.replace(/,/g, "").replace(/\.$/, "")) === power))) return;
+    lines.some(line => Number(line.split(") a S/").pop()?.replace(/,/g, "").replace(/(?: por unidad)?\.$/, "")) === power))) return;
   return { code: codes[powers.indexOf(power)], chosenPower: power, ...(quantity ? { quantity } : {}) };
 }
 
@@ -261,10 +300,14 @@ export function offerReply(q: string, turns: Turn[], history: number): Reply | u
     const limited = remaining.exec(text);
     if (limited) return accepted.test(q) ? { code: limited[1], quantity: Number(limited[2]) }
       : quantityReply(limited[1], q, turns[0].content);
-    const codes = [...text.matchAll(/\(([^()\n]{1,64})\) a S\/\s*[\d.,]+\.\s*$/gm)].map(m => m[1]);
+    const codes = [...text.matchAll(/\(([^()\n]{1,64})\) a S\/\s*[\d.,]+(?: por unidad)?\.\s*$/gm)].map(m => m[1]);
     if (!codes.length || codes.length !== (text.match(/ a S\//g) ?? []).length) return;
-    if (codes.length === 2 && text.endsWith(choiceQuestion))
+    if ((codes.length === 2 || codes.length === 3) && text.endsWith(choiceQuestion))
       return chooseOffer(q, turns[0].content, text, codes);
+    if (codes.length === 1 && text.endsWith(shipQuantity)) {
+      const reply = quantityReply(codes[0], q, turns[0].content);
+      return reply && { ...reply, fulfillment: reply.fulfillment ?? "shipping" };
+    }
     if (codes.length !== 1 || !(text.endsWith(quantityQuestion) || text.endsWith(alternativeQuestion))) return;
     if (fact && text.endsWith(quantityQuestion)) return { code: codes[0], fact };
     if (accepted.test(q)) return { code: codes[0] };
@@ -308,17 +351,33 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
     const price = priceForQuantity(card, q);
     const line = name + " · " + q + (q === 1 ? " unidad" : " unidades") + " a " + price.unit + " c/u.";
     const formal = policy?.tone === "formal";
+    // The shop still lets the buyer confirm the quantity and submit the cart.
+    // Build the link only from the freshly loaded product, never from chat text.
+    const cart = policy?.catalog !== "advisor" && card.imageUrl && !card.artwork?.conflict &&
+      card.slug && /^[a-z0-9][a-z0-9-]{0,119}$/.test(card.slug)
+      ? (formal ? "\nElija la cantidad y pulse «Añadir al carrito» en " : "\nElige la cantidad y pulsa «Añadir al carrito» en ") +
+        "https://tiendavirtualsuper.com/producto/" + card.slug : "";
     if (offer.fulfillment === "shipping") {
       const ask = formal ? "¿En qué distrito o ciudad desea recibirlo?" : "¿En qué distrito o ciudad lo recibirías?";
-      return line + " Subtotal " + price.total + ".\n" + (policy?.shipping || "Envío por cotizar. " + ask);
+      return line + " Subtotal " + price.total + ".\n" + (policy?.shipping || "Envío por cotizar. " + ask) + cart;
     }
     if (offer.fulfillment === "pickup") {
       const ask = formal ? "¿Qué día desea recogerlo en tienda?" : "¿Qué día te gustaría recogerlo en tienda?";
-      return line + " Total " + price.total + ".\n" + (policy?.location ? policy.location + "\n" : "") + ask;
+      return line + " Total " + price.total + ".\n" + (policy?.location ? policy.location + "\n" : "") + ask + cart;
     }
     return line + " Total " + price.total + ".\n" + deliveryQuestion;
   }
   const lines: string[] = [];
+  if (offer.printed) {
+    if (cards.length !== 1 || /^\s*\(([^()]+)\)/.exec(cards[0].name)?.[1].toUpperCase() !== offer.printed) return;
+    lines.push("El código " + offer.printed + " corresponde a este producto.");
+  }
+  if (offer.catalog) {
+    if (policy?.catalog === "advisor") return;
+    lines.push("Catálogo completo " + catalogPortalUrl);
+  }
+  if (offer.query === "robot") lines.push("Si buscas un robot de compañía, te ofrezco lo siguiente.");
+  if (offer.sizeUnverified) lines.push("No tengo confirmado cuál es el más pequeño.");
   if (offer.missing?.length)
     lines.push("No tengo confirmado un ventilador " + offer.missing.map(fanLabel).join(" ni ") +
       (offer.max ? " dentro de tu presupuesto." : "."));
@@ -344,7 +403,10 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
     }
     lines.push(offer.alternative ? "Como alternativa tengo un " + text[0].toLowerCase() + text.slice(1) : text);
   }
-  lines.push(!cards.length ? "¿Te serviría otro tipo de ventilador?" :
+  if (offer.delivery) {
+    if (cards.length !== 1 || offer.alternative) return;
+    lines.push(policy?.shipping || "Costo y cobertura del envío por confirmar.", shipQuantity);
+  } else lines.push(!cards.length ? "¿Te serviría otro tipo de ventilador?" :
     offer.alternative ? alternativeQuestion : cards.length === 1 ? quantityQuestion : choiceQuestion);
   const body = lines.join("\n");
   return body.length <= 300 ? body : undefined;

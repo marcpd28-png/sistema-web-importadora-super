@@ -31,15 +31,16 @@ import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 import { photoIntent } from "./astra-photo-request";
 import { primaryPhoto } from "./astra-product-delivery";
 import { stockAlternatives, unavailableByName } from "./astra-stock-alternative";
-import { catalogConstraint, inches, measuredOptions, namedRobot } from "./astra-catalog-constraints";
-import { catalogCode } from "./astra-gallery-filter";
-import { briefInquiry, briefOptions, briefText, offeredItem, offerReply, type ShortOffer } from "./astra-brief-offer";
+import { catalogConstraint, emoModels, inches, measuredOptions, namedRobot } from "./astra-catalog-constraints";
+import { catalogCode, matchesCode } from "./astra-gallery-filter";
+import { alternativeQuestion, briefInquiry, briefOptions, briefText, choiceQuestion, offeredItem, offerReply, type ShortOffer } from "./astra-brief-offer";
 import { isBlockedPublicProductCode } from "./public-product-blocklist";
 import { orderContext, receiptReply, refreshOrder, type OrderReference } from "./astra-web-order";
 import {
   delayedDelivery,
   delayReply,
   serviceInquiry,
+  shoppingInquiry,
   quotationQuery,
   formalQuote,
 } from "./astra-inquiry-routing";
@@ -62,6 +63,7 @@ export type SalesPlan = {
   screenSizes?: number[];
   requestedInches?: number[];
   brief?: ShortOffer;
+  clarifyProduct?: "inches" | "panel";
   comparedWith?: { id: string; code: string; name: string; price: number };
   contents?: Contents | "clarify" | "choose";
   note?: "cooling" | "edition" | "charge" | "cameraExample";
@@ -78,6 +80,33 @@ const sellable = (r: Row) =>
 function unavailableGroup(row: Row, kind: Kind = "code"): Group {
   const { id, code, name } = row;
   return { kind, codes: [], unavailable: { id, code, name, soldOut: row.stockUnits <= 0 } };
+}
+
+// A customer often replies to the photo question with the code printed on
+// the box. Match the whole reference, retaining punctuation and every digit.
+function salesReference(raw: string, q: string, rows: Row[]) {
+  const buds = /^(?:(?:la marca es|precio de|tienen|busco|modelo) )?(?:los )?super ?buds ?([1-9]\d{0,2})(?: tienen)?$/.exec(q);
+  if (buds) {
+    const model = new RegExp("\\bsuper ?buds ?" + buds[1] + "\\b");
+    const matches = rows.filter(r => {
+      const title = words(getPublicProductName(r.name));
+      return model.test(title) && /\b(?:audifonos?|auriculares?|bluetooth|bt)\b/.test(title) &&
+        !/\b(?:funda|cable|estuche|repuesto|cargador|protector|para)\b/.test(title);
+    });
+    if (matches.length === 1) return { item: matches[0] };
+    return;
+  }
+  const key = raw.trim().replace(/^[¿¡]/, "").replace(/[!?]+$/, "")
+    .replace(/^(?:hola[, ]+)?(?:ya )?lleg[oó] (?:el )?/i, "")
+    .replace(/^(?:hola[, ]+)?(?:(?:precio|stock|del|de|tienes?|tienen|hay|el|c[oó]digo|sku|modelo) )+/i, "");
+  const requested = /^([a-z]{1,6}\d{2,6}(?:[-_][a-z0-9]{1,12}){0,2})(?: \1)?$/i.exec(key)?.[1]?.toUpperCase();
+  if (!requested) return;
+  const exact = rows.filter(r => r.code.toUpperCase() === requested);
+  if (exact.length) return exact.length === 1 ? { item: exact[0] } : undefined;
+  if (!/[-_]/.test(requested)) return;
+  const printed = rows.filter(r => matchesCode(requested, r) &&
+    /^\s*\(([^()]+)\)/.exec(r.name)?.[1].toUpperCase() === requested);
+  if (printed.length === 1) return { item: printed[0], printed: requested };
 }
 
 function reelGroup(obs: Observation, catalog: Row[]): Group {
@@ -326,6 +355,12 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   }
   if (p.type === "catalog" || p.type === "categories")
     return policy.catalog === "advisor" ? undefined : catalogAnswer(p.type);
+  if (p.type === "ask" && p.clarifyProduct) {
+    if (!policy.interpretNames || cards.length || ev.products.length) return;
+    return p.clarifyProduct === "inches"
+      ? "¿Qué producto buscas en esa medida? Así puedo revisar el precio y la disponibilidad."
+      : "¿Buscas un panel solar u otro tipo de panel portátil? Así puedo verificar la potencia y el precio.";
+  }
   if (p.type === "ask")
     return "¡Con gusto te ayudo con los precios! ¿Qué productos te interesan? Puedes enviarme sus nombres o fotos.";
   if ((p.visual && !policy.images) || (p.photos && !policy.matchPhoto) || !p.groups.length) return;
@@ -356,6 +391,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   if (p.type === "alternatives")
     return p.alternatives ? alternativesText(p.alternatives, cards, policy) : undefined;
   if (p.brief) {
+    if (!policy.interpretNames) return;
     const line = briefText(p.brief, cards, policy);
     if (!p.comparedWith) return line;
     if (!line || !policy.interpretNames || cards.length !== 1 || cards[0].code !== p.brief.query ||
@@ -479,7 +515,8 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     !["desktop_robot", "unknown"].includes(p.groups[0].kind) &&
     cards.length
   )
-    out.push(p.groups[0].unavailable ? "¿Te gustaría conocer más sobre esta opción?" :
+    out.push(p.groups[0].unavailable ? alternativeQuestion :
+      cards.length > 1 ? policy.tone === "formal" ? "¿Cuál le interesa para su pedido?" : choiceQuestion :
       policy.tone === "formal" ? "¿Cuántas unidades le gustaría llevar?" : "¿Cuántas unidades te gustaría llevar?");
   if (p.screenSizes) {
     for (const n of p.screenSizes)
@@ -593,14 +630,15 @@ export async function resolveSales(
   if (policy.rules.some((r) => (" " + words(sourceText) + " ").includes(" " + words(r.phrase) + " "))) return;
   const formal = channel !== "WHATSAPP" ? quotationQuery(sourceText) : undefined;
   const raw = formal ?? sourceText;
-  const info = !batch.some((t) => t.media) && serviceInquiry(raw);
-  if (info && channel !== "WHATSAPP")
+  const info = !batch.some((t) => t.media) &&
+    (channel === "WHATSAPP" ? shoppingInquiry(raw, policy) : serviceInquiry(raw, policy));
+  if (info)
     return {
       status: 200 as const,
       text: info,
       evidence: {
         writer: "Atención de la tienda",
-        reason: "Contacto verificado",
+        reason: "Información verificada de la tienda",
         products: [],
         history: policy.history,
       } as Evidence,
@@ -638,8 +676,13 @@ export async function resolveSales(
   const contents = policy.interpretNames && !formal && batch.length && batch.every(t => !t.media && plainCustomer(t))
     ? contentsInquiry(raw) ?? (batch.length === 1 && !turns[0].productContextCode
       ? contentsChoiceReply(q, turns, policy.history) : undefined) : undefined;
-  const reply = policy.interpretNames && !formal && !turns[0].productContextCode && batch.length === 1 && !batch[0].media
-    ? offerReply(q, turns, policy.history) : undefined;
+  // Join only a split quantity and its unit. Keep both originals in the
+  // dispatch digest, and don't shift a product or an attachment out of view.
+  const splitQuantity = batch.length === 2 && batch.every(t => !t.media && !t.productContextCode) &&
+    /^[1-9]\d{0,2}$/.test(batch[0].content.trim()) && /^(?:unidades|unidad|unds?|uds?|piezas?)$/.test(normalizeRequest(batch[1].content));
+  const reply = policy.interpretNames && !formal && !turns[0].productContextCode && (batch.length === 1 || splitQuantity) && !batch[0].media
+    ? offerReply(q, splitQuantity ? [{ ...turns[0], content: raw }, ...turns.slice(2)] : turns, policy.history - Number(splitQuantity))
+    : undefined;
   const alternatives = channel !== "WHATSAPP" && !formal && !reply && !contents
     ? await findAlternatives(turns, batch, policy, io.identities)
     : undefined;
@@ -844,8 +887,10 @@ export async function resolveSales(
       ? attributeRequest(raw) : undefined;
     const inventory = !alternatives && (attributes || brief || reply || constraint || /\d/.test(q)) ? await io.identities() : [];
     const available = brief || attributes ? inventory.filter(r => sellable(r) && !isAdultAssistantProduct(r)) : [];
-    const offer = brief ? briefOptions(brief, available, policy.products) :
+    const offer = brief ? (!brief.catalog || policy.catalog !== "advisor") && briefOptions(brief, available, policy.products) :
       attributes && attributeOptions(attributes, available, policy.products, inventory);
+    const reference = policy.interpretNames && !contextCode && !formal && !alternatives && !constraint && !reply && !sizes && !offer &&
+      /\d/.test(q) ? salesReference(raw, q, inventory) : undefined;
     // A split serial can resemble a phone number to the redactor. Only use
     // a complete local SKU match, without forwarding the original text.
     const serial = /\b[a-z]{1,5}\d{4,6}-\d{2,5}\b/i.test(raw) && catalogCode(raw, inventory);
@@ -871,6 +916,15 @@ export async function resolveSales(
       } else if (!reply.fact && (!item.isVisible || item.stockUnits <= 0)) {
         plan = { type: "products", groups: [unavailableGroup(item)] };
       }
+    } else if (reference) {
+      const { item, printed } = reference;
+      if (!safeTitle(item) || isAdultAssistantProduct(item)) return;
+      if (sellable(item)) {
+        rows = [item];
+        plan = { type: "products", brief: { query: item.code, printed }, groups: [{ kind: "code", codes: [item.code] }] };
+      } else if (item.stockUnits <= 0) {
+        plan = { type: "products", groups: [unavailableGroup(item)] };
+      }
     } else if (exact && sellable(exact)) {
       rows = [exact];
       plan = { type: "products", groups: [{ kind: "code", codes: [exact.code] }] };
@@ -883,7 +937,11 @@ export async function resolveSales(
         };
       } else {
         const item = namedRobot(constraint.model, inventory);
-        if (item && safeTitle(item) && !isAdultAssistantProduct(item)) {
+        if (!item && constraint.model === "emo" && !bulk(q)) {
+          rows = emoModels(inventory.filter(r => sellable(r) && !isAdultAssistantProduct(r))).slice(0, Math.min(2, policy.products));
+          if (rows.length) plan = { type: "products", brief: { query: "robot emo" },
+            groups: [{ kind: "code", codes: rows.map(r => r.code) }] };
+        } else if (item && safeTitle(item) && !isAdultAssistantProduct(item)) {
           if (sellable(item)) {
             rows = [item];
             plan = { type: "products", groups: [{ kind: "code", codes: [item.code] }], bulk: bulk(q) };
@@ -944,6 +1002,14 @@ export async function resolveSales(
           photos: photoIntent(q) === "request",
         };
     } else if (catalog && policy.catalog !== "advisor") plan = { type: catalog, groups: [] };
+    else if (policy.interpretNames && !contextCode && !formal && !sizes &&
+        (!prior || isGreeting(prior) || prior.startsWith(normalizeRequest(astraGreeting))) &&
+        /^(?:(?:les? )?quedan?|tienen|hay|busco|quiero) (?:de )?[1-9]\d{0,2} pulgadas$/.test(
+          normalizeRequest(raw.replace(/(\d)\s*["″”]/g, "$1 pulgadas "))))
+      plan = { type: "ask", groups: [], clarifyProduct: "inches" };
+    else if (policy.interpretNames && !contextCode && !formal && !sizes && !/\b(?:solar|led|matrix)\b/.test(prior) &&
+        /^(?:(?:ya )?(?:te |les? )?llego |tienen |busco |precio del )?(?:el )?panel portatil (?:de )?[1-9]\d{0,3}\s*(?:w|wats|whats|watts?|vatios?)$/.test(q))
+      plan = { type: "ask", groups: [], clarifyProduct: "panel" };
     else if (isGreeting(q)) {
       plan = { type: "greeting", groups: [] };
       if (/\bled matrix\b/.test(prior)) {

@@ -23,8 +23,10 @@ const outro = / (?:cuanto es el precio|cuanto cuesta|cuanto esta|precio|hay stoc
 // topics, combined quotes and budget comparisons to the bundle path.
 export function catalogConstraint(raw: string): Constraint | undefined {
   if (/\d[.,]\d/.test(raw)) return;
-  const q = normalizeRequest(raw.replace(inchLabel, "$1 pulgadas ")).replace(intro, "").replace(outro, "");
+  const q = normalizeRequest(raw.replace(inchLabel, "$1 pulgadas ")).replace(/^consulta /, "")
+    .replace(intro, "").replace(outro, "").replace(/^(robot(?: inteligente)?) eiliko$/, "$1 eilik");
   const size = /^([a-z][a-z ]{1,64}?) (?:de )?([1-9]\d{0,2}(?:(?: pulgadas)? (?:o|y) [1-9]\d{0,2}){0,4}) pulgadas$/.exec(q);
+  if (size && /^(?:les? )?quedan?$/.test(size[1])) return;
   if (size && !/\b(?:y|o|unidades|docenas?|con|envio|catalogo|cuanto|cuantos|cuantas|hasta|desde|entre|para mi)\b/.test(size[1])) {
     const query = galleryQuery(size[1]);
     const sizes = [...new Set(size[2].match(/\d+/g)?.map(Number))];
@@ -45,6 +47,13 @@ export function namedRobot<T extends CatalogIdentity>(model: string, rows: T[]) 
       (" " + title + " ").includes(" " + model + " ");
   });
   if (matches.length === 1) return matches[0];
+}
+
+// When the customer asks for a series, keep the numbered versions distinct.
+// Neither a robot camera nor an accessory belongs in a companion robot offer.
+export function emoModels<T extends CatalogIdentity>(rows: T[]) {
+  return rows.filter(r => /^(?:sq )?(?:mini )?robot inteligente emo ?[12]$/.test(words(getPublicProductName(r.name))))
+    .sort((a, b) => Number(a.unitPrice) - Number(b.unitPrice));
 }
 
 export function measuredOptions<T extends CatalogIdentity>(request: Measurement, rows: T[], limit: number) {
