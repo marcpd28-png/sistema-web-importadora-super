@@ -12,7 +12,7 @@ import {
   protectedInquiry,
   windowMs,
 } from "./astra-sales-context";
-import { albumFiles, observePhoto, photoCandidates, type Observation, type ReelProduct } from "./astra-visual-inquiry";
+import { albumFiles, observePhoto, photoCandidates, photoCaption, samePhotoFamily, type Observation, type ReelProduct } from "./astra-visual-inquiry";
 import { catalogTitle, currentOptions, identities, stillUnavailable } from "./astra-catalog-retrieval";
 import { isAdultAssistantProduct } from "./shop-assistant";
 import { catalogImageAliases, imageCodeKey } from "./catalog-image-codes";
@@ -64,6 +64,7 @@ export type SalesPlan = {
   requestedInches?: number[];
   brief?: ShortOffer;
   clarifyProduct?: "inches" | "panel";
+  clarifyPhoto?: "label" | "several" | "conflict" | "fan" | "robot" | "camera";
   comparedWith?: { id: string; code: string; name: string; price: number };
   contents?: Contents | "clarify" | "choose";
   note?: "cooling" | "edition" | "charge" | "cameraExample";
@@ -364,6 +365,21 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   if (p.type === "ask")
     return "¡Con gusto te ayudo con los precios! ¿Qué productos te interesan? Puedes enviarme sus nombres o fotos.";
   if ((p.visual && !policy.images) || (p.photos && !policy.matchPhoto) || !p.groups.length) return;
+  if (p.visual && cards.some(c => c.artwork?.conflict || isAdultAssistantProduct(c) || !safeTitle(c))) return;
+  if (p.clarifyPhoto) {
+    if (!p.visual || cards.length || ev.products.length || p.groups.length !== 1 || p.groups[0].kind !== "unknown") return;
+    if (p.clarifyPhoto === "several")
+      return "¿Cuál de los productos de la imagen te interesa? Puedes señalarlo o enviarme un recorte para darte el precio.";
+    if (p.clarifyPhoto === "conflict")
+      return "No puedo confirmar el modelo con esos datos. ¿Me envías una foto de la etiqueta de la caja para verificar el precio?";
+    if (p.clarifyPhoto === "fan")
+      return "Veo un ventilador. ¿Lo buscas de mesa, de pedestal, de pared o de techo? Así puedo mostrarte opciones con precio.";
+    if (p.clarifyPhoto === "robot")
+      return "¿Se ve el nombre del robot en la caja o en otra toma? Así puedo distinguir el modelo y darte el precio.";
+    if (p.clarifyPhoto === "camera")
+      return "¿Necesitas la cámara con ese mismo diseño o te muestro modelos similares con precio?";
+    return "¿Me muestras la etiqueta o el frente de la caja? Con la marca o el modelo puedo verificar el precio y el stock.";
+  }
   if (
     cards.length !== ev.products.length ||
     cards.some(
@@ -673,7 +689,7 @@ export async function resolveSales(
   }
   const q = normalizeRequest(raw);
   const prior = fromContext(turns, batch, policy.history);
-  const contents = policy.interpretNames && !formal && batch.length && batch.every(t => !t.media && plainCustomer(t))
+  let contents = policy.interpretNames && !formal && batch.length && batch.every(t => !t.media && plainCustomer(t))
     ? contentsInquiry(raw) ?? (batch.length === 1 && !turns[0].productContextCode
       ? contentsChoiceReply(q, turns, policy.history) : undefined) : undefined;
   // Join only a split quantity and its unit. Keep both originals in the
@@ -736,17 +752,25 @@ export async function resolveSales(
   if (!files || (count && files.length !== count)) return;
   if (files.length && /\b(?:fotos?|imagenes?)\b/.test(q) && wantsPhotos(q)) return;
   if (files.length) {
+    const caption = !follows && !formal ? photoCaption(q, raw) : undefined;
+    const photoContents = !follows && !formal && files.length === 1 && policy.interpretNames
+      ? contentsInquiry(raw) : undefined;
+    const box = photoContents && !photoContents.subject && !photoContents.quantity &&
+      (!photoContents.possession || photoContents.part) ? photoContents : undefined;
+    if ((caption?.quantity || caption?.correction || caption?.confirm) && files.length !== 1) return;
+    if (!caption?.quantity && /\b\d+ (?:unidades|unidad|unds?|uds?)\b/.test(q)) return;
     if (
       !policy.images ||
       (q &&
-        !follows &&
+        !follows && !caption && !box &&
         !/\b(?:precios?|cuanto|costo|vale|cotizar|cotizacion formal|comprar|stock|disponible|tiene|tienen|quiero|cuentan con|tendran|tendra)\b/.test(
           q,
         ))
     )
       return;
     if (
-      /\b(?:garantia|reparar|funciona|caracteristicas|compatib\w*|cuanto demora|envios?|horario|direccion|catalogo|oferta|descuento|talla|promocion|cuotas|original|medidas|incluye)\b/.test(
+      (!box && /\b(?:incluye|trae|viene con)\b/.test(q)) ||
+      /\b(?:garantia|reparar|funciona|caracteristicas|compatib\w*|cuanto demora|envios?|horario|direccion|catalogo|oferta|descuento|talla|promocion|cuotas|original|medidas|reclamos?|queja|abono|deposite|transferi|cancelacion)\b/.test(
         q,
       )
     )
@@ -759,9 +783,17 @@ export async function resolveSales(
         )),
       );
     }
-    if (observations.some((o) => !o)) return;
+    if (observations.some((o) => !o || o.scene === "unrelated")) return;
+    const single = observations.length === 1 ? observations[0] : undefined;
+    // A legible reference in the shopper's text must not be overwritten
+    // by a different one on the picture, even for a simple price request.
+    const references = raw.match(/\b[a-z]{1,6}\d{2,6}(?:[-_][a-z0-9]{1,16})*\b/gi);
+    if (references?.some(ref => !observations.some(o => o &&
+      (imageCodeKey(o.sku) === imageCodeKey(ref) || (" " + words(o.model) + " ").includes(" " + words(ref) + " "))))) return;
+    if (caption?.family && !observations.some(o => o && words(o.noun) === caption.family)) return;
+    if (caption?.model && (!single || words(single.model) !== caption.model)) return;
     if (
-      /\b(?:parlante|camara|auricular|televisor|tablet|ventilador|microfono|reloj|cargador|plancha|zapatilla|celular)s?\b/.test(
+      !caption?.confirm && !box && /\b(?:parlante|camara|auricular|televisor|tablet|ventilador|microfono|reloj|cargador|plancha|zapatilla|celular)s?\b/.test(
         q,
       )
     ) {
@@ -793,19 +825,62 @@ export async function resolveSales(
     for (const obs of observations) {
       if (!obs) return;
       if (follows && requested.length && !count && !requested.includes(obs.category)) continue;
-      if (obs.reel !== undefined) {
-        plan.groups.push(reelGroup(obs, catalog));
+      if (single && obs.scene === "several") {
+        plan.clarifyPhoto = "several";
+        plan.groups.push({ kind: "unknown", codes: [] });
         continue;
       }
+      const noun = words(obs.noun);
+      const clarification = obs.sku || obs.model ? "conflict" : noun === "ventilador" ? "fan" :
+        noun === "robot" ? "robot" : noun === "camara" ? "camera" : "label";
+      if (single && (caption?.correction || (obs.reel === null && !obs.model && !obs.sku &&
+          (clarification === "fan" || clarification === "robot" || clarification === "camera")))) {
+        plan.clarifyPhoto = clarification;
+        plan.groups.push({ kind: "unknown", codes: [] });
+        continue;
+      }
+      // The comparison is a suggestion, never proof of stock, exact model
+      // or contents. Recheck id, name, code, family and sale eligibility.
+      if (single && obs.comparison && !obs.sku && !obs.model && obs.category === "other" && !formal && !bulk(q)) {
+        const ref = obs.comparison;
+        const candidate = rows.find(r => r.id === ref.id && r.code === ref.code && r.name === ref.name);
+        if (candidate && !isAdultAssistantProduct(candidate) && samePhotoFamily(obs.noun, candidate.name)) {
+          plan.groups.push({ kind: "code", codes: [candidate.code] });
+          plan.brief = { query: candidate.code, confirmPhoto: true };
+          continue;
+        }
+      }
+      // A missed video match may still contain a complete printed model.
+      // Never override a contradictory match from another reference.
+      const readModel = single && obs.reel === null && obs.category === "other" && !!(obs.sku || obs.model) &&
+        !formal && !bulk(q) && photoCandidates(obs, catalog).length === 1;
+      if (obs.reel !== undefined && !readModel) {
+        const group = reelGroup(obs, catalog);
+        plan.groups.push(group);
+        if (single && group.codes.length === 1 && !group.unavailable) {
+          if (box) contents = box;
+          else if (caption?.quantity) plan.brief = { query: group.codes[0], quantity: caption.quantity };
+        }
+        continue;
+      }
+      let exact: Row[] | undefined;
       if (obs.sku || obs.model) {
-        const exact = photoCandidates(obs, catalog);
+        exact = photoCandidates(obs, catalog);
         if (exact.length === 1 && (exact[0].stockUnits <= 0 || !exact[0].isVisible) &&
             safeTitle(exact[0]) && !isAdultAssistantProduct(exact[0])) {
           plan.groups.push(unavailableGroup(exact[0]));
           continue;
         }
       }
-      let found = photoCandidates(obs, rows);
+      let found = obs.sku && exact ? exact.filter(sellable) : photoCandidates(obs, rows);
+      if (single && found.length === 1 && !formal && !bulk(q) && !plan.comas &&
+          obs.category !== "desktop_robot" && obs.category !== "kids_sphere") {
+        const item = found[0];
+        const confirmPhoto = !!(readModel || caption?.confirm || (!obs.sku && exact?.length !== 1));
+        if (confirmPhoto || caption?.quantity)
+          plan.brief = { query: item.code, confirmPhoto, quantity: confirmPhoto ? undefined : caption?.quantity };
+        else if (box) contents = box;
+      }
       if (
         !found.length &&
         obs.category === "other" &&
@@ -831,11 +906,14 @@ export async function resolveSales(
         }
       }
       const kind = found.length || obs.category === "starlink_mini" ? obs.category : "unknown";
+      if (single && kind === "unknown" && obs.category !== "unknown" && !formal) {
+        plan.clarifyPhoto = clarification;
+      }
       if (found.length > 5 || (/^(?:red_stick|pan|other)$/.test(kind) && found.length !== 1)) return;
       plan.groups.push({ kind, codes: found.sort(priceOrder).map((r) => r.code) });
     }
     if (
-      plan.groups.every((g) => g.kind === "unknown") &&
+      !plan.clarifyPhoto && plan.groups.every((g) => g.kind === "unknown") &&
       q &&
       !/\b(?:modelo|productos?|cuanto|precio|stock|disponible|tienen?|cuentan con|cotizacion formal)\b/.test(
         q,
@@ -843,7 +921,7 @@ export async function resolveSales(
     )
       return;
     if (
-      subjects.some(
+      !plan.clarifyPhoto && subjects.some(
         (s) =>
           !plan?.groups.some(
             (g) =>

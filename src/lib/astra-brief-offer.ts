@@ -24,6 +24,7 @@ type Inquiry = { query: string; types?: string[]; cheap: boolean; clarify?: bool
 type Fact = "speed" | "power" | "runtime";
 type Fulfillment = "shipping" | "pickup";
 export type ShortOffer = {
+  confirmPhoto?: boolean;
   printed?: string;
   delivery?: boolean;
   catalog?: boolean;
@@ -39,6 +40,7 @@ export type ShortOffer = {
 };
 const quantityQuestion = "¿Cuántas unidades te gustaría llevar?";
 const shipQuantity = "¿Cuántas unidades deseas para envío?";
+const confirmPhotoQuestion = "¿Es este el modelo que buscas?";
 const deliveryQuestion = "¿Prefieres envío o recojo en tienda?";
 export const alternativeQuestion = "¿Te sirve esta opción?";
 export const choiceQuestion = "¿Cuál te interesa para tu pedido?";
@@ -304,6 +306,10 @@ export function offerReply(q: string, turns: Turn[], history: number): Reply | u
     if (!codes.length || codes.length !== (text.match(/ a S\//g) ?? []).length) return;
     if ((codes.length === 2 || codes.length === 3) && text.endsWith(choiceQuestion))
       return chooseOffer(q, turns[0].content, text, codes);
+    if (codes.length === 1 && text.endsWith(confirmPhotoQuestion)) {
+      if (accepted.test(q)) return { code: codes[0] };
+      return q.startsWith("si ") ? quantityReply(codes[0], q, turns[0].content) : undefined;
+    }
     if (codes.length === 1 && text.endsWith(shipQuantity)) {
       const reply = quantityReply(codes[0], q, turns[0].content);
       return reply && { ...reply, fulfillment: reply.fulfillment ?? "shipping" };
@@ -403,7 +409,10 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
     }
     lines.push(offer.alternative ? "Como alternativa tengo un " + text[0].toLowerCase() + text.slice(1) : text);
   }
-  if (offer.delivery) {
+  if (offer.confirmPhoto) {
+    if (cards.length !== 1 || offer.quantity) return;
+    lines.push(confirmPhotoQuestion);
+  } else if (offer.delivery) {
     if (cards.length !== 1 || offer.alternative) return;
     lines.push(policy?.shipping || "Costo y cobertura del envío por confirmar.", shipQuantity);
   } else lines.push(!cards.length ? "¿Te serviría otro tipo de ventilador?" :

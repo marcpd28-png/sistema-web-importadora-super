@@ -142,8 +142,37 @@ test("Una toma o el título del video no bastan para afirmar un modelo", async (
       getCurrencySymbol: async () => "S/",
     });
     assert.equal(lookups, single ? 1 : 0);
-    assert.equal(requests, single ? 2 : 1);
+    // A plain photo without a code now gets a catalog comparison, but it
+    // never loads frames from a post or quotes a hidden item by resemblance.
+    assert.equal(requests, single || scenario === "ordinary" ? 2 : 1);
+    assert.equal(result?.comparison, undefined);
     assert.equal(result?.reel, single || scenario === "several" ? null : undefined);
+  }
+});
+
+test("Una comparación visual exige una referencia de la misma familia, vigente y sin ambigüedad", async () => {
+  const photo = asJpeg(await frame());
+  const available = { ...extender, isVisible: true, stockUnits: 5 };
+  for (const mode of ["ok", "low", "family", "ambiguous", "changed", "no-reference", "printed"]) {
+    let count = 0;
+    const result = await analyzeProductPhoto(photo, "test", {
+      fetchImpl: async () => reply(++count === 1 ? {
+        ...observation, capture: "none", noun: mode === "family" ? "cargador" : "extensor",
+        sku: mode === "printed" ? "O979" : "",
+      } : {
+        productId: available.id, confidence: mode === "low" ? .95 : .99,
+        ambiguous: mode === "ambiguous", evidence: "visual_reference",
+      }),
+      findScene: async () => assert.fail("La foto no es un video"),
+      findVisualCandidates: async () => [],
+      findCandidates: async () => [available],
+      readCandidateImage: async () => mode === "no-reference" ? null : photo,
+      refreshCandidate: async () => mode === "changed" ? { ...available, code: "O980" } : available,
+      getCurrencySymbol: async () => "S/",
+    });
+    assert.equal(result?.comparison?.code, mode === "ok" ? "O979" : undefined, mode);
+    assert.equal(result?.reel, undefined);
+    assert.equal(count, mode === "printed" ? 1 : 2);
   }
 });
 

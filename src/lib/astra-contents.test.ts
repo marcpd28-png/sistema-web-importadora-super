@@ -7,6 +7,8 @@ import { refreshResolution, resolveSales } from "./astra-sales-resolution";
 import { inquiryDigest } from "./astra-sales-context";
 import { mapAssistantProduct } from "./shop-assistant";
 import type { Turn } from "./whatsapp-draft";
+import { photoCandidates, type Observation } from "./astra-visual-inquiry";
+import { currentBatch } from "./astra-dispatch";
 
 function product(code: string, name: string, model: string, includes: string, field = "Incluye") {
   const specifications = [{ name: "Marca", value: "TecPlus" }, { name: "Modelo", value: model },
@@ -28,6 +30,91 @@ const rows = [
 ];
 function card(row: typeof speaker) {
   return { ...mapAssistantProduct(row, "S/"), published: "Producto publicado" };
+}
+
+const fan = product("F080", '(F080-S) Ventilador 16" con botones C-39', "C-39", "Un control remoto");
+const wall = product("CX10", "(CX10-S) Aire acondicionado 2 en 1 CX-141", "CX-141", "Control remoto");
+const printed: Observation = { category: "other", noun: "ventilador", model: "C-39", sku: "F080-S" };
+const inventory = [fan, wall, speaker, product("R12", "SQ MINI ROBOT INTELIGENTE Eilik", "Eilik", "")];
+const photo = (content: string) => turn(content, false, { media: { kind: "image", id: "img" },
+  createdAt: new Date(Date.now() - 10000) });
+function visual(channel: AstraChannel, turns: Turn[], obs: Observation = printed) {
+  return resolveSales(channel, "prueba", turns, defaults, {
+    identities: async () => inventory,
+    currentOptions: async items => items.map(item => card(inventory.find(p => p.id === item.id)!)),
+    observePhoto: async () => obs,
+  });
+}
+
+test("La etiqueta completa, el modelo y la familia deben coincidir, aunque haya un código parecido", () => {
+  const ids = (obs: Partial<Observation>, extra: typeof inventory = []) =>
+    photoCandidates({ ...printed, ...obs }, [...inventory, ...extra]).map(i => i.code);
+  assert.deepEqual(ids({}), ["F080"]);
+  assert.deepEqual(ids({ sku: "F080" }), ["F080"]);
+  assert.deepEqual(ids({ sku: "F080-X" }), []);
+  assert.deepEqual(ids({ sku: "F080-S" }, [product("F080-S", "Radio C-39", "C-39", "")]), []);
+  assert.deepEqual(ids({ model: "C-390" }), []);
+  assert.deepEqual(ids({ model: "C-39", noun: "radio" }), []);
+  assert.deepEqual(ids({ sku: "CX10", model: "CX-141", noun: "aire acondicionado" }), ["CX10"]);
+  assert.deepEqual(ids({ sku: "", model: "Eilik", noun: "robot" }), ["R12"]);
+  assert.deepEqual(ids({ sku: "", model: "", noun: "ventilador" }), []);
+  assert.deepEqual(ids({ sku: "X11", model: "C-39" }, [product("X11", "Soporte para ventilador C-39", "C-39", "")]), []);
+});
+
+for (const channel of channels) {
+  test(channel + " retoma una foto indicada con pocas palabras y cotiza la cantidad del mismo modelo", async () => {
+    for (const q of ["Estoy interesado en este ventilador", "En tienda hay este modelo", "Este", "Ese??",
+      "Me interesa este producto", "Esta de acá", "Ese ventilador", "Ahí está"]) {
+      const result = await visual(channel, [photo(q)]);
+      assert.deepEqual(result?.evidence.products.map(p => p.code), ["F080"], q);
+      assert.match(result!.text, /90\.00.*\n.*unidades/);
+    }
+    const split = [photo("El cliente compartió una imagen"),
+      turn("unidades", false, { id: "2", createdAt: new Date(Date.now() - 11500) }),
+      turn("3", false, { id: "3", createdAt: new Date(Date.now() - 12500) })];
+    const result = await visual(channel, split);
+    assert.match(result!.text, /3 unidades a S\/ 75\.00.*Total S\/ 225\.00/);
+    const ev = result!.evidence;
+    ev.batchDigest = inquiryDigest(split, defaults.history, ev);
+    const check = () => currentBatch({ channel, conversationId: "prueba", messageId: "1" }, split, new Date(0), ev, 6);
+    assert.equal(check(), channel === "WHATSAPP" ? undefined : "3 unidades");
+    split[0].media = { kind: "image", id: "otra" };
+    assert.equal(check(), undefined);
+    const refresh = (stockUnits: number) => refreshResolution(ev, defaults, async () => [card({ ...fan, stockUnits, wholesalePrice: 68 })]);
+    assert.match((await refresh(5))!.text, /204\.00/);
+    assert.match((await refresh(1))!.text, /Solo queda 1 unidad/);
+    assert.equal(await refresh(0), undefined);
+  });
+
+  test(channel + " responde qué incluye una foto identificada y evita vender con evidencia contradictoria", async () => {
+    const box = await visual(channel, [photo("Qué incluye?")]);
+    assert.match(box?.text ?? "", /Incluye un control remoto/);
+    assert.equal(box?.evidence.products[0].code, fan.code);
+    const wrong = await visual(channel, [photo("Este")], { ...printed, model: "C-42" });
+    assert.match(wrong!.text, /etiqueta/);
+    assert.doesNotMatch(wrong!.text, /S\//);
+    assert.equal((await visual(channel, [photo("Este")], { ...printed, scene: "unrelated" })), undefined);
+    assert.match((await visual(channel, [photo("Este")], { ...printed, scene: "several" }))!.text, /recorte/);
+    for (const q of ["Ya pagué", "cancela mi pedido", "quiero hablar con una asesora", "reclamo", "voucher", "este proyector", "ese X2 Ultra",
+        "precio del F080-X", "precio CX10"])
+      assert.equal(await visual(channel, [photo(q)]), undefined, q);
+  });
+
+  test(channel + " pide confirmar un parecido, conserva la ficha correcta y bloquea referencias que cambian", async () => {
+    const vague: Observation = { ...printed, sku: "", model: "", comparison: fan };
+    const offer = await visual(channel, [photo("Este")], vague);
+    assert.match(offer!.text, /F080.*\n¿Es este el modelo/);
+    const next = (q: string) => visual(channel, [turn(q), turn(offer!.text, true)]);
+    assert.match((await next("Sí"))?.text ?? "", /F080.*\n¿Cuántas unidades/);
+    assert.match((await next("Sí, quiero 2 unidades"))?.text ?? "", /F080.*2 unidades.*180\.00/);
+    assert.equal(await next("3"), undefined);
+    const stale = await visual(channel, [photo("Este")], { ...vague, comparison: { ...fan, id: "otra" } });
+    assert.equal(stale!.evidence.products.length, 0);
+    const reel = await visual(channel, [photo("Ese modelo")], { ...printed, sku: "", reel: null });
+    assert.match(reel!.text, /F080.*\n¿Es este el modelo/);
+    const other = await visual(channel, [photo("Ese modelo")], { ...printed, reel: wall });
+    assert.equal(other!.evidence.products.length, 0);
+  });
 }
 function turn(content: string, bot = false, extra: Partial<Turn> = {}): Turn {
   return { id: bot ? "2" : "1", content, messageType: "TEXT", senderType: bot ? "AGENT" : "CUSTOMER",
