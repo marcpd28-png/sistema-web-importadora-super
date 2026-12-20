@@ -16,6 +16,7 @@ import {
   windowMs,
 } from "./astra-sales-context";
 import { refreshResolution } from "./astra-sales-resolution";
+import { writtenTopic } from "./astra-sales-continuity";
 import { orderContext } from "./astra-web-order";
 import { prepareCatalogUpload, type CatalogUpload } from "./astra-catalog-upload";
 import { photoIntent } from "./astra-photo-request";
@@ -90,12 +91,19 @@ export function currentBatch(
     return "Detalle del carrito web";
   }
   const batch = ev.resolution ? inquiryTurns(turns!, history) : [...pending, last];
+  const written = ev.resolution?.writtenOnly;
+  if (written && (job.channel !== "MESSENGER" || writtenTopic(batch) !== written ||
+      ev.medium || ev.resolution?.visual || ev.photoIntent !== "avoid" || ev.products.some(t => t.photo) ||
+      (written === "iceMaker"
+        ? ev.resolution?.type !== "products" || ev.resolution.followUp !== "unreadablePhoto" || !ev.products.length
+        : ev.resolution?.type !== "ask" || ev.resolution.guidance !== written || ev.products.length))) return;
   if (
     !batch.length ||
     batch.some(
       (t) =>
         t.createdAt < enabledFrom ||
-        (!ev.resolution?.visual && (t.media || t.content.startsWith("El cliente compartió "))),
+        (!ev.resolution?.visual && (t.media || (t.content.startsWith("El cliente compartió ") &&
+          !(written && t.unverifiedAttachment)))),
     ) ||
     inquiryDigest(turns!, history, ev) !== ev.batchDigest
   )

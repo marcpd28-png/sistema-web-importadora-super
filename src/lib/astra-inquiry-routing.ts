@@ -47,6 +47,11 @@ export function serviceInquiry(raw: string, policy?: Policy) {
   // Keep the specialised returns flow, which asks which product the
   // ambiguous name refers to and preserves the original channel.
   if (/\bpower band\b/.test(q)) return;
+  const change = /^(?:les )?compre (?:un |una )?(?:cargador(?: de celular)?|parlante|camara|ventilador|audifonos?|producto) (?:y )?(?:quiero|deseo|necesito) (?:un cambio|cambiar(?:lo|la|los|las)?)( catalogo)?$/.exec(q);
+  if (change && !protectedInquiry(raw) && !/[@<>$]/.test(raw)) {
+    const help = "¿El cambio es por una falla o buscas otro modelo? Si hay una falla, registra la solicitud en https://tiendavirtualsuper.com/posventa con el comprobante. El cambio requiere evaluación.";
+    return help + (change[1] && policy?.catalog !== "advisor" ? "\nPuedes ver los modelos en https://tiendavirtualsuper.com/catalogo" : "");
+  }
   // A reported failure after a purchase is a support inquiry even when
   // it contains a model and a quantity. Never turn it into a new offer.
   if (

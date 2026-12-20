@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defaults, channels } from "./astra-policy";
-import { inquiryDigest, modelQuestion, protectedInquiry } from "./astra-sales-context";
+import { inquiryDigest, modelQuestion, protectedInquiry, reelQuestion } from "./astra-sales-context";
+import { messengerTurns } from "./astra-review";
+import { storeStatus, writtenTopic } from "./astra-sales-continuity";
+import { DEFAULT_STORE_HOURS, storeHoursAnswer } from "./store-hours";
+import { draftServices } from "./whatsapp-draft";
 import { currentBatch, verifiedText } from "./astra-dispatch";
 import { refreshResolution, resolveSales } from "./astra-sales-resolution";
 import { mapAssistantProduct } from "./shop-assistant";
@@ -217,6 +221,117 @@ test("Pide detalles de compatibilidad y promoción y no promete una fecha de ent
   assert.match((await ask("¿Sigue vigente esta promoción?"))!.text, /precio que viste/);
   const screen = turn("El producto del video es SQ monitor portátil para laptop extensor 16. Por ahora está agotado.\n¿Qué característica te interesa más?", true);
   assert.match((await ask("Tengo una laptop marca Dell", [screen]))!.text, /modelo exacto.*puertos/);
+});
+
+test("Usa solo la consulta escrita cuando Messenger no permite verificar el adjunto y exige confirmar el modelo", async () => {
+  const [file] = messengerTurns([{ id: "file", createdAt: new Date(Date.now() - 6000).toISOString(), text: "",
+    messageType: "incoming", attachments: [] } as unknown as Parameters<typeof messengerTurns>[0][number]]);
+  const ice = product("M77", "Máquina para hacer hielo X77");
+  const request = turn("Buenos días, información sobre la máquina de hielo", false, { id: "typed" });
+  const resolve = (batch: Turn[]) => resolveSales("MESSENGER", "test", batch, defaults, {
+    identities: async () => [ice], currentOptions: async () => [card(ice)], observePhoto: async () => null,
+  });
+  for (const turns of [[file, request], [turn("Costo por favor"), file, request]]) {
+    const quote = (await resolve(turns))!;
+    assert.match(quote.text, /No pude verificar el adjunto.*\n.*M77.*30\.00.*\n¿Es este el modelo/);
+    const ev = quote.evidence;
+    assert.equal(ev.products[0].photo, null);
+    ev.batchDigest = inquiryDigest(turns, defaults.history, ev);
+    const key = { channel: "MESSENGER" as const, conversationId: "test", messageId: turns[0].id };
+    const check = (items: Turn[]) => currentBatch(key, items, new Date(0), ev, defaults.history, turns[0].createdAt.getTime() + 8100);
+    assert.match(check(turns)!, /hielo/);
+    for (const change of [{ unverifiedAttachment: false }, { attachmentRefs: ["different"] },
+      { status: "deleted" }, { media: { kind: "image" as const, id: "1" } }])
+      assert.equal(check(turns.map(t => t === file ? { ...t, ...change } : t)), undefined);
+    assert.equal(check([...turns, turn("Ya pagué")]), undefined);
+    const confirmed = await ask("Sí", [turn(quote.text, true)], [ice]);
+    assert.match(confirmed!.text, /M77.*\n¿Cuántas/);
+    assert.equal(await refreshResolution(ev, defaults, async () => []), undefined);
+  }
+  for (const phrase of ["Ya pagué", "Asesor", "Máquina de hielo x 2", "Máquina de hielo gratis", "Precio del robot"])
+    assert.equal(writtenTopic([file, turn(phrase)]), undefined);
+  assert.equal(writtenTopic([request, file, file]), undefined);
+  assert.equal(writtenTopic([request, { ...file, unverifiedAttachment: false }]), undefined);
+  assert.equal(writtenTopic([file, turn("Sigue vigente esta promoción")]), "promotion");
+});
+
+test("Horario de Lima, ubicación, consultas de domingo y una llamada retirada sin prometer que se realizará", async t => {
+  const hours = storeHoursAnswer("", DEFAULT_STORE_HOURS);
+  assert.match(storeStatus(hours, new Date("2026-12-21T00:30:00Z")), /ahora estamos atendiendo/);
+  assert.match(storeStatus(hours, new Date("2026-12-21T01:00:00Z")), /fuera del horario/);
+  assert.match(storeStatus(hours, new Date("2026-12-22T00:00:00Z")), /fuera del horario/);
+  assert.equal(storeStatus("Cerrado por inventario", new Date()), "Cerrado por inventario");
+  t.mock.method(draftServices, "findFacts", async ({ message }: { message: string }) =>
+    message === "ubicación" ? { text: "Local de prueba", meta: { intent: "location" } } : { text: hours, meta: { intent: "hours" } });
+  const file = turn("El cliente compartió un adjunto sin contenido verificado. Pide una aclaración breve.", false,
+    { unverifiedAttachment: true });
+  const current = await ask("Nono solo quiero saber si ahora están atendiendo", [file, turn("Llamarme por Messenger")]);
+  assert.match(current!.text, /horario habitual.*domingos/);
+  assert.doesNotMatch(current!.text, /llamaremos|llamarme/);
+  assert.match((await ask("Zona Norte ubicación", [turn("No pude identificar el modelo con seguridad. ¿Qué código o marca aparece en la etiqueta?", true)]))!.text,
+    /Local de prueba.*\n.*envío/);
+  const monitor = turn("El producto del video es SQ monitor portátil para laptop extensor. Por ahora está agotado.", true);
+  const answer = await ask("Mañana domingo hasta qué hora atienden?", [turn("Precio del extensor para laptop"), monitor]);
+  assert.match(answer!.text, /domingos.*\n.*extensor.*puertos/);
+});
+
+test("Consulta de cambio sin venta adicional ni aprobación automática del cambio", async () => {
+  const request = "Compré un cargador de celular, deseo cambiar";
+  const first = await ask(request);
+  assert.match(first!.text, /falla.*posventa.*evaluación/);
+  assert.doesNotMatch(first!.text, /cat[aá]logo|aprobado|S\/|cuántas unidades/i);
+  const catalog = await ask("Catálogo", [turn(request)]);
+  assert.match(catalog!.text, /posventa.*\n.*catalogo/);
+  assert.equal(catalog!.evidence.products.length, 0);
+  for (const extra of ["asesora", "reembolso", "ya pagué"])
+    assert.equal(await ask(request + " " + extra), undefined);
+});
+
+test("Un precio tras enlace antiguo o foto sin identificar exige una nueva pista sin inventar producto", async () => {
+  const expired = turn("https://example.org/producto", false, { createdAt: new Date(Date.now() - 940000) });
+  assert.match((await ask("Precio", [expired]))!.text, /producto del enlace/);
+  const photo = turn("No pude identificar el modelo con seguridad. ¿Qué código o marca aparece en la etiqueta?", true);
+  assert.match((await ask("¿Cuál es su precio?", [photo]))!.text, /tipo de artículo/);
+  const late = await ask("¿Nadie atiende?", [turn("Uhm"), turn("Marca Amazon"), turn(modelQuestion, true)]);
+  assert.match(late!.text, /Disculpa la espera.*Amazon/);
+  assert.equal(late!.evidence.products.length, 0);
+});
+
+test("Reutiliza las preferencias de audífonos y revalida la autonomía sin convertir compras anteriores en cantidades", async () => {
+  const model = { ...product("B01", "Super audífonos inalámbricos"),
+    technicalSpecs: "**Cancelación de ruido:** ANC para escucha y ENC para llamadas\n**Autonomía:** Hasta 50 horas de música" };
+  const callsOnly = { ...product("B02", "Super audífonos"),
+    technicalSpecs: "**Cancelación de ruido:** ENC para llamadas\n**Autonomía:** Hasta 70 horas de música" };
+  const prev = turn("Encontré varias opciones. ¿Qué modelo buscas?", true);
+  const preference = turn("Quiero audífonos de cancelación de ruido que dure mucho, Super o Sony");
+  const q = "Esos modelos los vi en tienda, compré dos audífonos";
+  const result = await ask(q, [prev, turn("Catálogo"), turn("¿Qué modelo buscas?", true), preference], [callsOnly, model]);
+  assert.match(result!.text, /cancelación activa.*50 horas.*\n.*B01.*\n¿Cuántas/);
+  assert.equal(await refreshResolution(result!.evidence, defaults, async () =>
+    [{ ...card(model), technicalSpecs: callsOnly.technicalSpecs }]), undefined);
+  const interrupted = await ask(q, [prev, turn("Otro asunto", true, { astraReply: false }), preference], [model]);
+  assert.equal(interrupted?.evidence.resolution?.followUp, undefined);
+});
+
+test("Si hay dos ventiladores pregunta cuál y acepta el formato como elección", async () => {
+  const items = [product("A10", "Ventilador para escritorio"), product("A11", "Ventilador de torre")];
+  const prev = turn("Ventilador para escritorio (A10) a S/ 18.00.\nVentilador de torre (A11) a S/ 72.00.\n¿Cuál te interesa para tu pedido?", true);
+  const reply = await ask("Es grande", [turn("Este producto qué tamaño tiene"), turn("Imagen", true, { outgoingPhoto: true }), prev], items);
+  assert.match(reply!.text, /confirmar el tamaño.*\n.*A10.*\n.*A11/);
+  assert.match((await ask("el de torre", [turn(reply!.text, true)], items))!.text, /A11.*\n¿Cuántas/);
+  assert.match((await ask("el de escritorio", [turn(reply!.text, true)], items))!.text, /A10.*\n¿Cuántas/);
+});
+
+test("Las consultas sobre videos distinguen la bocina ofrecida de una identificación visual y el precio actual del histórico", async () => {
+  const items = [product("P11", "Parlante Bluetooth"), product("P12", "Parlante portátil")];
+  const reply = await ask("Me interesa un parlante o bocina", [turn(reelQuestion, true)], items);
+  assert.match(reply!.text, /No pude confirmar el modelo del video.*\n.*P11/);
+  const previous = turn("El producto del video es SQ MINI ROBOT INTELIGENTE Eilik. Por ahora está agotado.\nComo alternativa tengo en stock Robot (R11) a S/ 99.00 por unidad.\n¿Te gustaría conocer más sobre esta opción?", true);
+  for (const phrase of ["Sale en sus videos", "Lo vi en un video cuánto costaba"]) {
+    const result = await ask(phrase, [previous]);
+    assert.match(result!.text, /Eilik.*agotado.*\nNo tengo confirmado el precio del video/);
+    assert.doesNotMatch(result!.text, /99\.00/);
+  }
 });
 
 test("Distingue el contenido de una caja del resumen de un carrito web y nunca confirma un panel sin respaldo", async () => {

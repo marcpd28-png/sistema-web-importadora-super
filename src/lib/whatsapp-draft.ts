@@ -19,6 +19,8 @@ import { getSuperBotAutomationState } from "./super-bot-automation";
 
 export type Turn = Pick<ChatMessage, "id" | "direction" | "senderType" | "messageType" | "content" | "status" | "createdAt"> & {
   media?: TurnMedia;
+  unverifiedAttachment?: boolean;
+  attachmentRefs?: string[];
   outgoingPhoto?: boolean;
   astraReply?: boolean;
   webCodes?: string[];

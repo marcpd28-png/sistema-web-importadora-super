@@ -50,6 +50,8 @@ export function messengerTurns(messages: SocialMessage[]): Turn[] {
       ...(m.messageType === "outgoing" && m.authorName==="Astra"?{astraReply:true}:{}),
       messageType: "TEXT", status: m.deletedAt ? "deleted" : m.sendError ? "failed" : "sent",
       media: messengerMedia(m), outgoingPhoto: m.messageType === "outgoing" && !!m.attachments?.length,
+      ...(m.messageType === "incoming" && !m.text?.trim()
+        ? { unverifiedAttachment: true, attachmentRefs: m.attachments?.map(f => f.id) ?? [] } : {}),
       content: m.text?.trim() || describeAttachment("un adjunto"),
     }));
 }

@@ -19,6 +19,7 @@ import { pairReply, pairText, type PairOffer } from "./astra-pair-offer";
 import { followUpLead, followUpRequest, followUpSelection, type Lead } from "./astra-sales-follow-up";
 import { catalogTitle, currentOptions, identities, stillUnavailable } from "./astra-catalog-retrieval";
 import { reviewedArtwork } from "./astra-catalog-evidence";
+import { guidanceFor, guidanceText, writtenTopic, type Guidance, type WrittenTopic } from "./astra-sales-continuity";
 import { isAdultAssistantProduct } from "./shop-assistant";
 import { catalogImageAliases, imageCodeKey } from "./catalog-image-codes";
 import { words, type AstraChannel, type Evidence, type Policy } from "./astra-policy";
@@ -70,6 +71,9 @@ export type SalesPlan = {
   brief?: ShortOffer;
   pair?: PairOffer;
   followUp?: Lead;
+  guidance?: Guidance;
+  writtenOnly?: WrittenTopic;
+  previousOffer?: boolean;
   poolSize?: boolean;
   clarifyProduct?: "inches" | "panel" | "brand" | "delivery" | "promotion" | "screenPorts";
   clarifyPhoto?: "label" | "several" | "conflict" | "fan" | "robot" | "camera" | "woofer";
@@ -341,7 +345,7 @@ function line(c: Card, kind: Kind, volume: boolean) {
 
 export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   const p = ev.resolution;
-  if (!p || !policy.enabled) return;
+  if (!p || !policy.enabled || p.guidance) return;
   if (p.contents === "clarify") {
     if (!policy.interpretNames || cards.length || ev.products.length) return;
     return policy.tone === "formal"
@@ -499,6 +503,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
       const label = verifiedName(original);
       out.push(prefix + (g.kind === "reel" ? "El producto del video es " + label + ". " : label + ". ") +
         (original.soldOut ? "Por ahora está agotado." : "Por ahora no está disponible."));
+      if (p.previousOffer) out.push("No tengo confirmado el precio del video.");
       const other = items[0];
       if (other) {
         if (!original.soldOut || other.id === original.id || other.code === original.code ||
@@ -592,6 +597,11 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
 }
 
 export async function refreshResolution(ev: Evidence, p: Policy, load = currentOptions) {
+  if (ev.resolution?.guidance) {
+    if (ev.resolution.type !== "ask" || ev.products.length || ev.resolution.groups.length || ev.medium) return;
+    const text = await guidanceText(ev.resolution.guidance, p);
+    return text ? { text, evidence: ev } : undefined;
+  }
   if (ev.resolution?.type === "webOrder") {
     if (!p.enabled || !ev.resolution.order || ev.products.length) return;
     const text = await refreshOrder(ev.resolution.order);
@@ -734,6 +744,18 @@ export async function resolveSales(
     };
   }
   const q = normalizeRequest(raw);
+  const plain = policy.interpretNames && !formal && batch.length > 0 && batch.every(t => !t.media && !t.productContextCode);
+  const writtenOnly = plain && channel === "MESSENGER" ? writtenTopic(batch) : undefined;
+  const guidance = writtenOnly === "hours" || writtenOnly === "promotion" ? writtenOnly :
+    plain && batch.every(t => plainCustomer(t).trim()) ? guidanceFor(q, turns, batch.length, policy.history) : undefined;
+  if (guidance) {
+    const evidence: Evidence = {
+      writer: "Atención de la tienda", reason: "Continuación verificada", history: policy.history,
+      resolution: { type: "ask", guidance, writtenOnly, groups: [] }, products: [], photoIntent: "avoid",
+    };
+    const text = await guidanceText(guidance, policy);
+    return text ? { status: 200 as const, text, evidence } : undefined;
+  }
   const prior = fromContext(turns, batch, policy.history);
   let contents = policy.interpretNames && !formal && batch.length && batch.every(t => !t.media && plainCustomer(t))
     ? contentsInquiry(raw) ?? (batch.length === 1 && !turns[0].productContextCode
@@ -1099,10 +1121,16 @@ export async function resolveSales(
       } else if (!reply.fact && (!item.isVisible || item.stockUnits <= 0)) {
         plan = { type: "products", groups: [unavailableGroup(item)] };
       }
+    } else if (resume?.unavailable) {
+      if (!safeTitle(resume.unavailable) || isAdultAssistantProduct(resume.unavailable)) return;
+      plan = { type: "products", previousOffer: true, groups: [unavailableGroup(resume.unavailable)] };
     } else if (resume?.items.length) {
       rows = resume.items;
-      plan = { type: "products", followUp: resume.lead, poolSize: resume.pool, photos: resume.photos,
-        brief: { query: rows.length === 1 ? rows[0].code : undefined, alternative: resume.alternative, explainedAlternative: !!resume.lead },
+      const textOnly = writtenOnly === "iceMaker" && followUp?.kind === "iceMaker";
+      plan = { type: "products", followUp: textOnly ? "unreadablePhoto" : resume.lead, poolSize: resume.pool, photos: resume.photos,
+        writtenOnly: textOnly ? writtenOnly : undefined,
+        brief: { query: rows.length === 1 ? rows[0].code : undefined, alternative: resume.alternative,
+          confirmPhoto: textOnly && rows.length === 1, explainedAlternative: !!resume.lead },
         groups: [{ kind: "code", codes: rows.map(r => r.code) }] };
     } else if (preference && selected.length) {
       rows = selected;
@@ -1326,6 +1354,7 @@ export async function resolveSales(
       shopping: { query: plan.brief.query, shown: codes, max: plan.brief.max },
     } : {}),
     resolution: plan,
+    ...(plan.writtenOnly ? { photoIntent: "avoid" as const } : {}),
     ...(plan.contents ? { photoIntent: "avoid" as const, shopping: codes.length ? {
       query: plan.contents === "choose" ? contents!.subject : codes[0], shown: codes, specific: codes.length === 1,
     } : undefined } : {}),
@@ -1337,7 +1366,7 @@ export async function resolveSales(
       name: c.name,
       price: c.unitPrice,
       stock: c.stockUnits,
-      photo: !plan?.contents && policy.matchPhoto && photoIntent(raw) !== "avoid" ? primaryPhoto(c) : null,
+      photo: !plan?.contents && !plan?.writtenOnly && policy.matchPhoto && photoIntent(raw) !== "avoid" ? primaryPhoto(c) : null,
     })),
   };
   if (plan.photos && evidence.products.some((r) => !r.photo)) return;

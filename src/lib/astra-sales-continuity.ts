@@ -1,0 +1,84 @@
+import { serviceText } from "./astra-bundle";
+import { validCustomer } from "./astra-conversation";
+import { normalizeRequest, plainCustomer, protectedInquiry, windowMs } from "./astra-sales-context";
+import { words, type Policy } from "./astra-policy";
+import { DEFAULT_STORE_HOURS, storeHoursAnswer } from "./store-hours";
+import { draftServices, type Turn } from "./whatsapp-draft";
+
+export type WrittenTopic = "iceMaker" | "promotion" | "hours";
+export type Guidance = "promotion" | "hours" | "location" | "brandWait" | "unknownPhoto" | "oldLink" | "screenHours";
+
+// Only the adapter can mark an unreadable attachment. Check the same
+// bounded request again before delivery. Never treat the file as evidence.
+export function writtenTopic(batch: Turn[]): WrittenTopic | undefined {
+  if (batch.length < 2 || batch.length > 3 ||
+      batch.some(t => !validCustomer(t) || t.media || t.productContextCode || t.messageType !== "TEXT")) return;
+  const missing = batch.filter(t => t.unverifiedAttachment);
+  if (missing.length !== 1 || (missing[0].attachmentRefs?.length ?? 0) > 1 || missing[0].content !==
+      "El cliente compartió un adjunto sin contenido verificado. Pide una aclaración breve.") return;
+  const typed = batch.filter(t => !t.unverifiedAttachment);
+  if (typed.some(t => !plainCustomer(t).trim() || protectedInquiry(t.content) || /[@<>$%]|\d/.test(t.content))) return;
+  const q = normalizeRequest(typed.map(plainCustomer).join(" "));
+  if (/^(?:informacion (?:sobre|de) |precio de |tienen? |busco )?(?:la |una )?(?:maquina (?:de |para hacer |de hacer )hielo|fabricadora de hielo)(?: precio| costo)?$/.test(q))
+    return "iceMaker";
+  if (/^sigue vigente (?:esta|la|esa) promocion$/.test(q)) return "promotion";
+  if (/^(?:llamarme por messenger (?:no ?no|no) )?(?:solo quiero saber si )?(?:ahora )?(?:estan atendiendo|estan abiertos|atienden ahora)$/.test(q))
+    return "hours";
+}
+
+export function recentAstra(t: Turn | undefined, current: Turn) {
+  if (!t?.astraReply || t.direction !== "OUTBOUND" || t.status === "failed" || t.status === "deleted") return "";
+  const delta = current.createdAt.getTime() - t.createdAt.getTime();
+  return delta >= 0 && delta <= windowMs ? t.content.trim() : "";
+}
+
+export function guidanceFor(q: string, turns: Turn[], count: number, history: number): Guidance | undefined {
+  const prev = count <= history ? turns[count] : undefined;
+  const text = recentAstra(prev, turns[0]);
+  if (/^(?:ahora estan atendiendo|estan atendiendo ahora|estan abiertos ahora|atienden ahora|estan atendiendo)$/.test(q))
+    return "hours";
+  if (/^(?:el |su |cual es su )?precio$/.test(q) && prev && validCustomer(prev) && !prev.media &&
+      turns[0].createdAt.getTime() - prev.createdAt.getTime() > windowMs && /^https?:\/\/\S+$/i.test(prev.content.trim()))
+    return "oldLink";
+  if (!text) return;
+  const prior = words(text);
+  if (prior.startsWith("no pude identificar el modelo con seguridad ")) {
+    if (/^(?:y )?(?:(?:cual es|cuanto es) )?(?:el |su )?precio$/.test(q)) return "unknownPhoto";
+    if (/^(?:[a-z]+ ){1,4}ubicacion$/.test(q) && !/\b(?:pedido|paquete|tracking|mi|gps|entrega|envio|reparto|despacho|chofer|agencia)\b/.test(q))
+      return "location";
+  }
+  if (prior.startsWith("me compartes la marca o una foto mas cercana ") &&
+      /^(?:la )?marca amazon(?: uhm)? (?:nadie atiende|me atienden|siguen ahi)$/.test(q)) return "brandWait";
+  if (/^el producto del video es (?:sq )?monitor portatil para laptop extensor\b.*\bpor ahora esta agotado\b/.test(prior) &&
+      /\bextensor para (?:laptop|portatil)\b/.test(q) && /\bprecio\b/.test(q) &&
+      /\b(?:manana )?domingo hasta que hora atienden$/.test(q) &&
+      !/\b(?:comprar|pedido|garantia|descuento|envio|reclamo|otra consulta|pagar|llamar|apartar|reservar|devolver|gratis)\b/.test(q))
+    return "screenHours";
+}
+
+export function storeStatus(hours: string, now: Date) {
+  if (hours !== storeHoursAnswer("", DEFAULT_STORE_HOURS)) return hours;
+  const local = new Intl.DateTimeFormat("en-US", { timeZone: "America/Lima", weekday: "short", hour: "numeric",
+    hourCycle: "h23" }).formatToParts(now);
+  const hour = Number(local.find(p => p.type === "hour")?.value);
+  const sunday = local.find(p => p.type === "weekday")?.value === "Sun";
+  const open = hour >= 8 && hour < (sunday ? 20 : 19);
+  return (open ? "Según el horario habitual, ahora estamos atendiendo. " :
+    "Ahora estamos fuera del horario habitual. ") + hours;
+}
+
+export async function guidanceText(kind: Guidance, policy: Policy) {
+  if (!policy.enabled || !policy.interpretNames) return;
+  switch (kind) {
+    case "promotion": return "No pude verificar el adjunto. ¿Qué producto y precio viste en la promoción? Así puedo compararlos con la oferta vigente.";
+    case "unknownPhoto": return "Aún no identifico el producto de la foto. ¿Qué tipo de artículo es o para qué lo necesitas? Así puedo darte un precio.";
+    case "oldLink": return "No pude verificar el producto del enlace. ¿Qué artículo quieres cotizar? Puedes decirme el tipo o la marca.";
+    case "brandWait": return "Disculpa la espera. Ya tengo la marca Amazon. ¿Buscas un parlante Echo, un Fire TV u otro producto?";
+    case "location": return (await serviceText("location", draftServices, policy)) +
+      "\nSi buscas envío a tu localidad, ¿qué producto te interesa?";
+    case "hours": return storeStatus(await serviceText("hours", draftServices, policy), new Date()) +
+      "\n¿Qué producto necesitas?";
+    case "screenHours": return (await serviceText("hours", draftServices, policy)) +
+      "\nNo tengo un precio vigente confirmado para ese extensor. ¿Qué modelo de laptop tienes y qué puertos de video usa? Así puedo buscar otra opción.";
+  }
+}

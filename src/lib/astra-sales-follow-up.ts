@@ -1,8 +1,8 @@
 import { hasType, singleField } from "./astra-attribute-search";
-import { deliveryDestination } from "./astra-brief-offer";
+import { briefOptions, deliveryDestination } from "./astra-brief-offer";
 import type { identities } from "./astra-catalog-retrieval";
 import { words } from "./astra-policy";
-import { normalizeRequest, plainCustomer, windowMs } from "./astra-sales-context";
+import { normalizeRequest, plainCustomer, protectedInquiry, reelQuestion, windowMs } from "./astra-sales-context";
 import { stockAlternatives } from "./astra-stock-alternative";
 import { getPublicProductName } from "./product-name";
 import type { Turn } from "./whatsapp-draft";
@@ -30,9 +30,13 @@ const leads = {
   designs: "Te muestro una selección de Echo Dot Kids con stock.",
   designsVideo: "No tengo un video verificado. Te muestro opciones de Echo Dot Kids disponibles.",
   deadline: "Aún no puedo confirmar la entrega para esa fecha. Hay que verificar la cobertura y el plazo.",
+  unreadablePhoto: "No pude verificar el adjunto. Por lo que escribiste, te propongo esta opción.",
+  speakerOptions: "No pude confirmar el modelo del video. Estas son opciones de parlantes disponibles.",
+  fanMeasurements: "No puedo confirmar el tamaño solo por la foto. Te mostré estos dos ventiladores.",
+  headphones: "Estos audífonos tienen cancelación activa de ruido.",
 };
 export type Lead = keyof typeof leads;
-type Kind = Lead | "kids" | "smart" | "camera" | "larger" | "substitute" | "iceMaker";
+type Kind = Lead | "kids" | "smart" | "camera" | "larger" | "substitute" | "iceMaker" | "videoPrice";
 type Request = { kind: Kind; keys?: string[]; source?: string };
 const tv = /\b(?:smart tv|tv smart)\b/;
 const robot = /^(?:sq )?(?:mini )?robot inteligente (?:emo ?[12]|looi|loona|ebo se)$/;
@@ -49,12 +53,30 @@ const original = (r: Item) => /^parlante jbl charge 6 original\b/.test(name(r));
 const dotKids = (r: Item) => /^(?:asistente )?alexa echo dot\b.*\bkids\b/.test(name(r)) &&
   !/\b(?:base|soporte|funda|cable|adaptador|repuesto)\b/.test(name(r));
 const iceMaker = /^(?:maquina (?:(?:para |de )?hacer |de )hielo|fabricadora de hielo|ice maker)\b/;
+function musicHours(r: Item) {
+  if (!/\baudifonos?\b/.test(name(r)) ||
+      !/^anc (?:para escucha|y modo ambiente)\b/.test(singleField(r.technicalSpecs, "cancelación de ruido"))) return 0;
+  const duration = /^hasta ([1-9]\d?) horas de musica$/.exec(words(singleField(r.technicalSpecs, "autonomía")));
+  return duration ? Number(duration[1]) : 0;
+}
+const deskAndTower = (items: Item[]) => items.length === 2 &&
+  items.every(r => /^ventilador\b/.test(name(r))) &&
+  items.some(r => /\bescritorio\b/.test(name(r))) && items.some(r => /\btorre\b/.test(name(r)));
 
 // Recheck changing attributes on the live cards, including those inferred
 // from specifications. No customer text is used as a sales claim.
 export function followUpLead(key: Lead, cards: Item[]) {
   if (!cards.length) return;
   const first = cards[0];
+  if (key === "headphones") {
+    const hours = musicHours(first);
+    if (hours && cards.length === 1) return leads.headphones + " Hasta " + hours +
+      " horas de música. La duración con la cancelación activada puede variar.";
+    return;
+  }
+  if (key === "unreadablePhoto" && !cards.every(c => iceMaker.test(name(c)))) return;
+  if (key === "speakerOptions" && !cards.every(c => /\b(?:parlante|bocina)s?\b/.test(name(c)))) return;
+  if (key === "fanMeasurements" && !deskAndTower(cards)) return;
   if ((key === "tripod" && !tripod(first)) || (key === "game" && !game(first)) ||
       ((key === "designs" || key === "designsVideo") && !cards.every(dotKids)) ||
       (key === "original" && !original(first)) || (key === "stand" && !fan16(first)) ||
@@ -89,6 +111,27 @@ export function followUpRequest(q: string, turns: Turn[], count: number, history
   const last = context[index];
   if (!last?.astraReply || last.direction !== "OUTBOUND" || !recent(last)) return;
   const text = last.content.trim();
+  if (text === reelQuestion && /^(?:(?:[a-z]{2,18} ){1,3}y )?(?:me interesa|busco|quiero) (?:un |una )?(?:parlante(?: o bocina)?|bocina)$/.test(q) &&
+      !/\b(?:no|sin|nunca|solo|para|marca|pero|otro|gratis|descuento)\b/.test(q))
+    return { kind: "speakerOptions" };
+  if (/^(?:yo )?(?:esos modelos|los modelos)\b.{0,95}\b(?:vi|compre)\b.{0,48}\baudifonos$/.test(q) &&
+      text.startsWith("Encontré varias opciones.") && !/\b(?:no|cambio|falla|malogrado|devolver)\b/.test(q)) {
+    // A prior sale is not a new quantity. Recover preferences only from
+    // the customer's own recent request, without crossing a staff reply.
+    for (const t of context.slice(index + 1)) {
+      if (!recent(t) || t.media || (t.direction === "OUTBOUND" && !t.astraReply)) break;
+      if (t.direction !== "INBOUND") continue;
+      if (t.senderType !== "CUSTOMER" || protectedInquiry(t.content)) break;
+      const asked = normalizeRequest(plainCustomer(t));
+      if (!/\baudifonos\b/.test(asked)) continue;
+      if (/\bcancelacion (?:activa )?de ruido\b/.test(asked) && /\b(?:dure mucho|larga duracion|mucha bateria)\b/.test(asked) &&
+          !/\b(?:sin|no quiero|no sean|excepto|menos de|presupuesto|soles|solo|unicamente)\b|\d/.test(asked)) {
+        const brands = asked.match(/\b(?:super|samsung|sony)\b/g);
+        if (brands?.length) return { kind: "headphones", keys: [...new Set(brands)] };
+      }
+      break;
+    }
+  }
   if (/^Alexa Echo Dot Kids esférico a S\/ [\d,.]+ por unidad\. Diseños disponibles según catálogo, /i.test(text) &&
       /^(?:(?:estos modelos tienen?|tienen? estos modelos|que disenos tienen?)(?: tienen? (?:algun |un )?(?:video|videito))?|tienen? (?:algun |un )?(?:video|videito))$/.test(q))
     return { kind: /\b(?:video|videito)\b/.test(q) ? "designsVideo" : "designs" };
@@ -108,6 +151,12 @@ export function followUpRequest(q: string, turns: Turn[], count: number, history
   }
   const keys = [...text.matchAll(/\(([a-z0-9_-]{2,64})\) (?:·|a) S\/ [\d,.]+(?: por unidad)?(?=\.| · |$)/gim)].map(m => m[1]);
   if (!keys.length || keys.length !== (text.match(/(?:·|a) S\//g) ?? []).length || new Set(keys).size !== keys.length) return;
+  if (keys.length === 2 && /^(?:este producto )?(?:que tamano tiene|que medidas tiene|cuanto mide)(?: es grande)?$/.test(q))
+    return { kind: "fanMeasurements", keys };
+  const sold = /^El producto del video es ([^\n]{3,105})\. Por ahora está agotado\.\nComo alternativa tengo en stock /.exec(text);
+  if (sold && keys.length === 1 &&
+      /^(?:sale|lo vi|aparece) en (?:sus |tus |el |un )?videos?(?: de (?:tik tok|tiktok|facebook|instagram))?(?: cuanto (?:estaba|esta|costaba)(?: su precio)?| que precio tiene)?$/.test(q))
+    return { kind: "videoPrice", source: words(sold[1]) };
   const photos = /^(?:(?:quiero|quisiera|puedo) ver (?:en )?(?:imagen(?:es)?|fotos?)|(?:mandame |enviame )?(?:fotos?|imagen(?:es)?) de) (?:los |las )?(2|3|dos|tres) modelos(?: fotos?)?$/.exec(q);
   if (photos && keys.length === (/^(?:dos|2)$/.test(photos[1]) ? 2 : 3)) return { kind: "photos", keys };
   if (keys.length !== 1) return;
@@ -120,7 +169,7 @@ export function followUpRequest(q: string, turns: Turn[], count: number, history
   if (/^(?:(?:una?|otro|otra) )?mas grande$/.test(q)) return { kind: "larger", keys };
 }
 
-type Picked = { items: Row[]; lead?: Lead; alternative?: boolean; photos?: boolean; pool?: boolean };
+type Picked = { items: Row[]; lead?: Lead; alternative?: boolean; photos?: boolean; pool?: boolean; unavailable?: Row };
 export function followUpSelection(request: Request, available: Row[], catalog: Row[], limit: number): Picked | undefined {
   const cap = (items: Row[]) => items.slice(0, Math.min(limit, 2));
   const one = (row: Row | undefined, lead?: Lead, alternative = false) =>
@@ -131,6 +180,18 @@ export function followUpSelection(request: Request, available: Row[], catalog: R
   };
   const previous = request.keys?.length === 1 ? fromKey(request.keys[0]) : undefined;
   const kind = request.kind;
+  if (kind === "headphones") {
+    const matches = available.filter(r => musicHours(r) > 0 && request.keys?.some(b => name(r).split(" ").includes(b)));
+    return one(matches.sort((a, b) => musicHours(b) - musicHours(a))[0], "headphones");
+  }
+  if (kind === "speakerOptions") {
+    const items = briefOptions({ query: "parlante", cheap: false }, available, limit)?.items;
+    if (items?.length) return { items, lead: kind };
+  }
+  if (kind === "fanMeasurements" && limit >= 2 && request.keys) {
+    const items = request.keys.map(fromKey).filter((r): r is Row => !!r);
+    if (deskAndTower(items)) return { items, lead: kind };
+  }
   if (kind === "deadline") return one(previous, "deadline");
   if (kind === "iceMaker") {
     const items = cap(available.filter(r => iceMaker.test(name(r)) &&
@@ -186,12 +247,14 @@ export function followUpSelection(request: Request, available: Row[], catalog: R
     }
     if (items.length) return { items: cap(items), lead: kind };
   }
-  if (kind !== "substitute") return;
+  if (kind !== "substitute" && kind !== "videoPrice") return;
   const originals = catalog.filter(r => name(r) === request.source);
   if (originals.length !== 1) return;
   const originalRow = originals[0];
   const restored = available.find(r => r.id === originalRow.id);
   if (restored) return one(restored, "available");
+  if (kind === "videoPrice")
+    return originalRow.stockUnits <= 0 ? { items: [], unavailable: originalRow } : undefined;
   const title = name(originalRow);
   if (/^ventilador\b.*\bpanel solar\b/.test(title)) {
     const solar = available.find(r => /^ventilador (?:\w+ )?con panel solar\b/.test(name(r)) &&

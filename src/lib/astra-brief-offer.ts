@@ -256,7 +256,7 @@ function chooseOffer(q: string, raw: string, text: string, codes: string[]): Rep
   const quantity = order ? offerQuantity(order[1]) : undefined;
   if (order && !quantity) return;
   const choice = (order?.[2] ?? q).replace(/^(?:quiero|prefiero|dame|me interesa) /, "");
-  const family = /^(?:el |la )?(?:alexa )?(?:echo )?(pop|dot|emo|looi|loona|ebo se|enfriador|buho|dragon|galaxia|rainbow)$/.exec(choice);
+  const family = /^(?:el |la )?(?:alexa )?(?:echo )?(pop|dot|emo|looi|loona|ebo se|enfriador|buho|dragon|galaxia|rainbow|escritorio|torre)$/.exec(choice.replace(/^(el |la )?de (torre|escritorio)$/, "$2"));
   if (family) {
     const names = text.split("\n").filter(line => line.includes(") a S/")).map(line => words(line.split(") a S/")[0]));
     const matches = names.map(name => new RegExp("\\b" + family[1] + (family[1] === "emo" ? " ?[12]?" : "") + "\\b").test(name));
