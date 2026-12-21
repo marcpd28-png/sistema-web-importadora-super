@@ -343,6 +343,13 @@ export async function planCart(
     return;
   }
   if (prev?.items.some((i) => i.mode === "box") || last.box) return result("carton", cartonReply);
+  const orderHere = /^(?:(?:tienes?|tienen|me mandas|me pasas) (?:el |un )?catalogo(?: con precios)?(?: y)? )?(?:puedo|podria|se puede) (?:comprar|pedir|(?:hacer|realizar|registrar) (?:un |mi |el )?pedidos?) (?:por (?:este medio|este chat|aqui|aca|chat)|aqui|aca|en este chat)$/.test(q);
+  if (orderHere && !prev) {
+    const link = q.includes("catalogo") ? "\nCatálogo con precios "+catalogPortalUrl : "";
+    return result("notice","Sí, puedes hacer tu pedido aquí mismo."+link+"\n"+
+      (choices.length>1 ? "¿Qué opción prefieres y cuántas unidades?" :
+        active ? "¿Cuántas unidades de "+active+" deseas?" : "¿Qué producto y cuántas unidades deseas?"),remembered);
+  }
   if (/\b(?:catalogo|catalogos)\b/.test(q)) {
     const scope = catalogRequest(q);
     if (channel !== "WHATSAPP" || !scope || !(scope.general || scope.filter)) return;

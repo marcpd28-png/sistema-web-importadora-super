@@ -1,8 +1,22 @@
 import { test } from "node:test";
 import { kidsCameraFollowup } from "./astra-direct-sales";
 import { galleryCaptions } from "./astra-product-delivery";
+import { planCart } from "./astra-chat-cart";
+import { prisma } from "./prisma";
 import assert from "node:assert/strict";
 import sharp from "sharp";
+
+test("Aclara cómo pedir directamente por chat y conserva la selección sin crear un pedido",async()=>{
+  for(const channel of ["MESSENGER","WHATSAPP"] as const) {
+    const answer=await planCart(prisma,channel,"Tienes catálogo? Se puede hacer pedido? Por este mwdio?","P-1234567890");
+    assert.equal(answer?.kind,"notice");
+    assert.match(answer?.text??"",/aquí mismo.*\n.*tiendavirtualsuper.com\/catalogo\n.*unidades/);
+    const next=await planCart(prisma,channel,"Puedo comprar por aquí?","P-1234567890",{choices:["O843"]});
+    assert.deepEqual(next?.cart.choices,["O843"]);
+    assert.match(next?.text??"",/unidades de O843/);
+    assert.equal(await planCart(prisma,channel,"Ya pagué por este medio","P-1234567890"),undefined);
+  }
+});
 
 test("Messenger conserva la pregunta final con la última imagen de la galería",()=>{
   const body="Opciones disponibles\nTablet azul (O843) a S/ 419.00.\nTablet rosa (O1150-PINK) a S/ 319.00.\n¿Cuál te interesa?";

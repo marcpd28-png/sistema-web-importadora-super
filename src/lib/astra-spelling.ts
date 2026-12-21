@@ -5,6 +5,8 @@ const variants: Record<string, string> = {
   quisiera: "kisiera kiciera quiciera kisira quisira quisirra qusiera quiziera",
   necesito: "necwsito nesecito nesesito nececito necesiro necsito necesitoo",
   comprar: "conprar comprr comrpar",
+  medio: "mwdio mediiio meido",
+  pedido: "peddo pediod peiddo",
   interesan: "interezan",
   interesa: "intereza intersa",
   tienes: "tines tieness",
