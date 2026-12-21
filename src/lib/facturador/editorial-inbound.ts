@@ -1,4 +1,5 @@
 import { prisma } from "../prisma";
+import { createHash } from "node:crypto";
 import { isGenericOffer } from "./editorial-merge";
 
 type RecordData = Record<string, unknown>;
@@ -12,7 +13,7 @@ export function incomingFields(row: RecordData) {
 
 // Convert the editor's paragraphs, lists and two-column tables to plain text.
 // Never forward source HTML to the storefront.
-function lines(raw: unknown, summary: boolean) {
+function lines(raw: unknown, summary: boolean, fromEditor = false) {
   if (typeof raw !== "string" || raw.length > 20000 ||
       /<(?!\/?(?:p|br|ul|ol|li|b|strong|i|em|span|div|h[1-6]|table|tbody|thead|tr|td|th)\b)/i.test(raw)) return [];
   const entities: Record<string,string> = {nbsp:" ",aacute:"á",eacute:"é",iacute:"í",oacute:"ó",uacute:"ú",ntilde:"ñ",quot:'"',deg:"°"};
@@ -20,11 +21,11 @@ function lines(raw: unknown, summary: boolean) {
     .replace(/<\/?(?:br|p|li|div|tr|h[1-6])\b[^>]*>/gi, "\n")
     .replace(/<[^>]*>/g, "").replace(/&(\w+);/g, (s,k) => Object.hasOwn(entities,k) ? entities[k] : s)
     .split(summary ? /[\n|]/ : /\n/);
-  if (summary && raw.length >= 250) parts.pop(); // possible truncated summary
+  if (summary && !fromEditor && raw.length >= 250) parts.pop(); // possible truncated summary
   return parts.map(s => s.replace(/\s+/g," ").trim().replace(/^[-•–]\s*/, "")).filter(Boolean);
 }
 
-export function mergeIncoming(row: RecordData, previous: string | null, facts: Fact[]) {
+export function mergeIncoming(row: RecordData, previous: string | null, facts: Fact[], fromEditor = false) {
   const additions: Fact[] = [];
   const known = [...facts];
   for (const line of (previous || "").split("\n")) {
@@ -34,7 +35,7 @@ export function mergeIncoming(row: RecordData, previous: string | null, facts: F
   let review = false;
   let index = 1;
   for (const summary of [false,true]) {
-    const input = lines(summary ? row.factory_code : row.name_long, summary);
+    const input = lines(summary ? row.factory_code : row.name_long, summary, fromEditor);
     for (const line of input) {
       if (/^(especificaciones( tecnicas)?|caracteristicas|descripcion( detallada)?):?$/.test(key(line))) continue;
       const split = line.indexOf(":");
@@ -65,21 +66,35 @@ export function mergeIncoming(row: RecordData, previous: string | null, facts: F
 }
 
 export async function importSheet(source: string, row: RecordData) {
+  const result = await processSheet(source,row);
+  return typeof result === "string" ? result : result.status;
+}
+
+// Only an authenticated administrator can submit editor text. Resolve the
+// external ID locally, then bind approval to the exact product and changes.
+export async function processSheet(source: string, row: RecordData, editor?: { stamp: string }) {
   if (!incomingFields(row)) return "SIN_DATOS";
   const externalId = String(row.id);
   const code = String(row.internal_id ?? "");
-  if (!/^\d+$/.test(externalId) || !code) return "REVISAR_VINCULO";
+  if ((!editor && !/^\d+$/.test(externalId)) || !code) return "REVISAR_VINCULO";
   return prisma.$transaction(async tx => {
     const p = await tx.product.findFirst({
-      where:{ externalSource:source, externalId, code, externalCode:code, syncEnabled:true },
-      select:{ id:true, name:true, technicalSpecs:true, digitalProfile:{select:{status:true}},
+      where:{ externalSource:source, ...(editor ? {} : {externalId}), code, externalCode:code, syncEnabled:true },
+      select:{ id:true, name:true, externalId:true, slug:true, technicalSpecs:true, digitalProfile:{select:{status:true}},
         specifications:{select:{name:true,value:true,sortOrder:true}} },
     });
-    if (!p || isGenericOffer(code,p.name) || /\bofertas?\b/i.test(p.name)) return "OMITIDA";
+    if (!p || !p.externalId || !/^\d+$/.test(p.externalId)) return "REVISAR_VINCULO";
+    if (isGenericOffer(code,p.name) || /\bofertas?\b/i.test(p.name)) return "OMITIDA";
     if (p.digitalProfile && p.digitalProfile.status !== "PUBLICADA") return "BORRADOR";
     if (!p.digitalProfile && (p.specifications.length || p.technicalSpecs)) return "REVISAR_CONTENIDO";
-    const plan = mergeIncoming(row,p.technicalSpecs,p.specifications);
+    const plan = mergeIncoming(row,p.technicalSpecs,p.specifications,Boolean(editor));
     if (plan.review || plan.additions.length > 100) return "REVISAR_CONTENIDO";
+    const info = {id:p.id, slug:p.slug, name:p.name, count:p.specifications.length, additions:plan.additions};
+    if (editor) {
+      const stamp = createHash("sha256").update(JSON.stringify([source,code,p.externalId,info,p.technicalSpecs])).digest("hex");
+      if (!editor.stamp || !plan.additions.length) return {...info,stamp,status:"VISTA_PREVIA"};
+      if (editor.stamp !== stamp) return "CAMBIO";
+    }
     if (!plan.additions.length) return "SIN_CAMBIOS";
     const last = Math.max(0,...p.specifications.map(s => s.sortOrder));
     await tx.product.update({where:{id:p.id}, data:{
@@ -87,6 +102,6 @@ export async function importSheet(source: string, row: RecordData) {
       specifications:{create:plan.additions.map((f,i)=>({...f,sortOrder:last+i+1}))},
       digitalProfile:p.digitalProfile ? {update:{updatedAt:new Date()}} : {create:{status:"PUBLICADA"}},
     }});
-    return "IMPORTADA";
+    return editor ? {...info,stamp:"",status:"IMPORTADA"} : "IMPORTADA";
   },{isolationLevel:"Serializable"});
 }

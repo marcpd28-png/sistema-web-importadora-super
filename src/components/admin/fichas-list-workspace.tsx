@@ -230,6 +230,7 @@ export function FichasListWorkspace({
           <h1 style={{ fontSize: "28px", fontWeight: "800", color: "#0f172a", margin: 0, lineHeight: "1.2", border: "none", padding: 0 }}>
             Fichas Digitales y <span style={{ background: "linear-gradient(to right, #4f46e5, #0ea5e9)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>Códigos QR</span>
           </h1>
+          <a href="/admin/fichas/importar-erp" style={{fontWeight:600,color:"#4338ca"}}>Importar especificaciones del editor ERP →</a>
 
           <p style={{ fontSize: "14px", color: "#475569", margin: "8px 0 0", maxWidth: "620px", lineHeight: "1.6" }}>
             Digitaliza la experiencia de compra en tu tienda física. Vincula cada producto a una ficha técnica interactiva con fotos, especificaciones, videos y manuales descargables escaneando un código QR en góndola.

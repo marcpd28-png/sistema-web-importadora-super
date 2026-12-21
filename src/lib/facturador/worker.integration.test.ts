@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { prisma } from "../prisma";
 import { FacturadorClient } from "./client";
+import { processSheet } from "./editorial-inbound";
 import { ErpSyncAlreadyRunningError, ErpSyncCancelledError, reserveErpSync } from "./sync";
 import { enqueueSyncEvent, processSyncQueue } from "./sync-processor";
 
@@ -93,6 +94,20 @@ test("ERP completes a queued sync before changing releases", {
   assert.equal(fresh.technicalSpecs,"- **Color:** Azul\n- **Peso:** 50 g");
   assert.equal(fresh.specifications.length,2);
   assert.equal(fresh.digitalProfile?.status,"PUBLICADA");
+  const editor = {internal_id:"NEW",name_long:"Color: Azul\nFuncionamiento silencioso.",factory_code:"Peso: 50 g"};
+  const preview = await processSheet(client.source,editor,{stamp:""});
+  assert.ok(typeof preview!=="string" && preview.status==="VISTA_PREVIA");
+  assert.equal(preview.additions.length,1);
+  assert.equal(await processSheet(client.source,{...editor,name_long:"Sonido estéreo."},{stamp:preview.stamp}),"CAMBIO");
+  assert.equal(await prisma.productSpecification.count({where:{productId:fresh.id}}),2);
+  const saved = await processSheet(client.source,editor,{stamp:preview.stamp});
+  assert.ok(typeof saved!=="string" && saved.status==="IMPORTADA");
+  await processSheet(client.source,editor,{stamp:preview.stamp});
+  const after = await prisma.product.findUniqueOrThrow({where:{id:fresh.id},include:{specifications:true}});
+  assert.equal(after.specifications.length,3);
+  assert.ok(after.technicalSpecs?.startsWith(fresh.technicalSpecs));
+  assert.equal(after.stockUnits,fresh.stockUnits);
+  assert.equal(String(after.unitPrice),String(fresh.unitPrice));
   assert.equal((await prisma.product.findUniqueOrThrow({ where: { code: "CURRENT" } })).stockUnits, 55);
   assert.equal((await prisma.product.findUniqueOrThrow({ where: { code: "HISTORICAL" } })).stockUnits, 1);
   await t.test("late ERP events leave the archived SKU intact and current stock still updates", async () => {
