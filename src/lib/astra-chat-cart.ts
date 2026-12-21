@@ -227,7 +227,7 @@ export async function planCart(
     const property =
       !contents && includes?.possession && row.technicalSpecs?.trim() ? photoQuestion(q) : undefined;
     const list = specs
-      ? productSpecs(card, feature?.match, photoAsk?.phrase, !!specAsk && /\b(?:todas|completas?)\b/.test(q))
+      ? productSpecs(card, feature?.match, photoAsk?.phrase, !!specAsk && /\b(?:todas|completas?)\b/.test(q), photoAsk?.quantity)
       : contents || (property && productSpecs(card, undefined, property.phrase));
     if (!list) return;
     const detail = !contents

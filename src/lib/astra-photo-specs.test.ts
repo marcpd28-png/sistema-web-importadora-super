@@ -9,6 +9,26 @@ import { planCart } from "./astra-chat-cart";
 import { photoQuestion } from "./astra-product-specs";
 import { getPhotoTranscripts } from "./catalog-photo-text";
 
+test("Consultas breves conservan la característica impresa y exigen una cantidad explícita", async () => {
+  const values = ["Tres aspas metálicas", "Altura ajustable", "Batería recargable.", "Carga rápida de 20 W", "Puertos USB laterales"];
+  const specifications = values.map((value, i) => ({ name: "Característica " + (i + 1), value }));
+  const row = {
+    id: "test", name: "Ventilador", code: "N2479", unitPrice: 50, stockUnits: 5, documents: [],
+    digitalProfile: { status: "PUBLICADA" }, specifications,
+    technicalSpecs: specifications.map(s => "- **" + s.name + ":** " + s.value).join("\n"),
+  };
+  const tx = { product: { findFirst: async () => row } } as unknown as Prisma.TransactionClient;
+  for (const channel of ["MESSENGER", "WHATSAPP"] as const) {
+    const ask = async (q: string) => (await planCart(tx, channel, q, "P-1234567890", { choices: ["N2479"] }))?.text ?? "";
+    assert.match(await ask("¿Cuántas aspas tiene?"), /Tres aspas metálicas/);
+    assert.match(await ask("¿Se puede ajustar la altura?"), /Altura ajustable/);
+    assert.match(await ask("¿Se puede recargar?"), /Batería recargable\.\n/);
+    assert.match(await ask("¿Es de carga rápida?"), /Carga rápida de 20 W/);
+    assert.equal(await ask("¿Cuántos puertos USB tiene?"), "");
+    assert.equal(await ask("¿Se puede recargar el N417?"), "");
+  }
+});
+
 test("Texto de la foto en campos publicados, con seguimiento y ficha completa", async () => {
   const values = [
     "Cuello flexible ajustable",

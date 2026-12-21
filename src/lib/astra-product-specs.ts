@@ -37,6 +37,20 @@ export function specificFeature(q: string) {
 // A short, affirmative feature question must match a whole phrase in one
 // published line. Do not infer accessories, quantities, negatives or availability.
 export function photoQuestion(q: string) {
+  // Resolve only short questions about the current model. Keep the entire
+  // published line, including any qualification on the printed feature.
+  const variants: Record<string, string> = {
+    "se puede recargar": "recargable",
+    "es de carga rapida": "carga rapida",
+    "se puede ajustar la altura": "altura ajustable",
+    "es ajustable en altura": "altura ajustable",
+    "se puede plegar": "plegable",
+    "se conecta por bluetooth": "bluetooth",
+  };
+  const key = q.replace(/^y /, "");
+  if (Object.hasOwn(variants, key)) return { phrase: variants[key], code: undefined };
+  const count = /^cuant[ao]s (aspas|niveles de velocidad|niveles de brillo|modos de luz|modos de iluminacion|puertos usb|compartimentos) tiene$/.exec(key);
+  if (count) return { phrase: count[1], code: undefined, quantity: true };
   const ask =
     /^(?:y )?(?:(?:el )?([a-z]{1,6}\d{1,7}[a-z]?) )?(?:tiene|es|cuenta con|se puede|permite|soporta|tiene la funcion de) (?:un |una |el |la )?([a-z ]{4,56}?)(?: (?:el |del )([a-z]{1,6}\d{1,7}[a-z]?))?$/.exec(
       q,
@@ -54,7 +68,7 @@ export function photoQuestion(q: string) {
 
 // Only use published fields found identically in the technical sheet.
 // Do not infer included accessories from individual features.
-export function productSpecs(card: ShopAssistantProductCard, match?: RegExp, phrase?: string, all = false) {
+export function productSpecs(card: ShopAssistantProductCard, match?: RegExp, phrase?: string, all = false, quantity = false) {
   if (!card.specsPublished || !card.technicalSpecs) return;
   const safe = new Set(verifiedDetails(card));
   const facts: { text: string; priority: number }[] = [];
@@ -77,6 +91,10 @@ export function productSpecs(card: ShopAssistantProductCard, match?: RegExp, phr
     const field = words(name),
       description = words(value);
     const photo = /^caracteristica \d+$/.test(field);
+    if (quantity) {
+      const count = /^(?:[1-9][0-9]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez) /.exec(description);
+      if (!count || !phrase || !(description + " ").startsWith(count[0] + phrase + " ")) continue;
+    }
     if (match && !match.test(field) && !(photo && match.test(words(value.split(":")[0])))) continue;
     if (
       phrase &&
@@ -95,7 +113,7 @@ export function productSpecs(card: ShopAssistantProductCard, match?: RegExp, phr
         : /^(?:montaje|diseno|identificacion de video)\b/.test(field)
           ? 0
           : 1;
-    if (!facts.some((line) => words(line.text) === words(fact))) facts.push({ text: fact, priority });
+    if (!facts.some((line) => words(line.text) === words(fact))) facts.push({ text: fact.replace(/\.+$/, ""), priority });
   }
   if (!facts.length || (phrase && facts.length !== 1)) return;
   if (all) return facts.map((line) => line.text).join("\n");
