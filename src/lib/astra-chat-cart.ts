@@ -30,6 +30,7 @@ import { verifyOrder, WebOrderConflict } from "./web-order-service";
 
 export type DirectChannel = "WHATSAPP" | "MESSENGER";
 export type Cart = {
+  cameraChoice?: boolean;
   detailChoice?: boolean;
   search?: string;
   asking?: boolean;

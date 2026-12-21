@@ -245,12 +245,13 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.deepEqual(visuals, [["VM120"], ["VM121"]]);
   assert.match(sent.at(-2)!,/^1\. .*\(VM120\)/);
   assert.match(sent.at(-1)!,/^2\. .*\(VM121\)/);
+  assert.match(await step("Siiiiii por favor"), /1\. VM120.*\n2\. VM121/);
   assert.match(await step("1"), /100\.00/);
   assert.equal(visuals.length, 2);
   assert.match(await step("Agrega una lampara de escritorio"), /150\.00/);
   assert.deepEqual(visuals.at(-1), ["VM122"]);
   assert.match(await step("recojo en tienda"), /Confirmo mi pedido/);
-  assert.equal(await step("sí"), "");
+  assert.match(await step("sí"), /Confirmo mi pedido/);
   assert.equal(await db.order.count(), 0);
   await db.product.update({ where: { code: "VM120" }, data: { stockUnits: 0 } });
   assert.match(await step("Confirmo mi pedido"), /stock|disponible/i);

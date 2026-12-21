@@ -1,5 +1,6 @@
 import { salesPhotos, selectionCards } from "./astra-sales-photos";
 import { quoteFollowup } from "./astra-quote-context";
+import { affirmative, continueNegotiation } from "./astra-affirmative";
 import { photoIntent } from "./astra-photo-request";
 import { astraGreeting, isGreeting } from "./astra-sales-context";
 import { salesLessons, chooseStep } from "./astra-coaching";
@@ -173,7 +174,12 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         ) &&
         !/[-+−%/@]|\d[.,]\d/.test(raw) &&
         followQuantity(normalizeRequest(raw));
-      if (camera) {
+      if (isLast && thread.previousBot && thread.incoming.length===1 &&
+        ["ask","select","summary"].includes(previous.kind) &&
+        (affirmative(raw) || prior.cameraChoice || /^s[ií]+[,! ]+\d/i.test(raw.trim()))) {
+        answer=await continueNegotiation(prisma,channel,raw,number,prior,thread.previousText);
+      }
+      if (!answer && camera) {
         answer = await planCart(prisma,channel,"precio de cámara para niños",number);
       } else if (
         split &&
@@ -188,7 +194,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
           answer = await planCart(prisma, channel, raw, number, item.cart);
         else if (item?.kind === "select") answer = { ...item, cart: { ...item.cart, quantity: split } };
         else return false;
-      } else answer = await planCart(prisma, channel, refinement ?? raw, number, prior, offered);
+      } else answer ??= await planCart(prisma, channel, refinement ?? raw, number, prior, offered);
     } catch (error) {
       if (!(error instanceof WebOrderConflict)) throw error;
       answer = {
