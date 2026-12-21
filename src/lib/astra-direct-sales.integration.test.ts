@@ -125,6 +125,11 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   });
   const number = "P-9876543210";
   const tablets = await planCart(db,"MESSENGER","presio de tablte",number);
+  for (const channel of ["WHATSAPP","MESSENGER"] as const) {
+    const inquiry = await planCart(db,channel,"Consulta por soporte de tablet",number);
+    assert.deepEqual(inquiry?.cart.choices,["N1213"]);
+    assert.equal(inquiry?.cart.webOrder,undefined);
+  }
   assert.deepEqual(tablets?.cart.choices?.sort(),["O1150-BLUE","O843"]);
   assert.deepEqual((await planCart(db,"MESSENGER","precio de soporte de tablet",number))?.cart.choices,["N1213"]);
   assert.deepEqual((await planCart(db,"MESSENGER","soporte para tablet",number))?.cart.choices,["N1213"]);

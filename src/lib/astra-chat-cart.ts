@@ -475,7 +475,7 @@ export async function planCart(
   const deliverySet = Boolean(wantsDelivery || pickup || last.deliverySet);
   const newItem = /^(?:agrega|agregar|anade|tambien quiero|suma)\b/.test(q);
   const sales =
-    priceAsk ||
+    priceAsk || (!prev && /^consulta por (?!mi pedido\b|envio\b|pago\b|garantia\b)[a-z]/.test(q)) ||
     /^(?:quiero|me llevo|me interesa|quisiera|deseo|mandame|dame|necesito|comprar|pedido|voy a llevar|me lo llevo|lo quiero|hacer un pedido|realizar un pedido|quiero comprar|precio|cuanto cuesta|tienen)\b/.test(
       q,
     );
@@ -516,6 +516,7 @@ export async function planCart(
   const clean = follow
     ? String(follow)
     : (city ? q.slice(0, region?.index ?? 0) : q)
+        .replace(/^consulta por /, "")
         .replace(
           /\b(?:al |por |x )?mayor y (?:al |por |x )?menor\b|\b(?:por |x )?(?:unidad|menor) y (?:al |por |x )?mayor\b/g,
           "por mayor",
