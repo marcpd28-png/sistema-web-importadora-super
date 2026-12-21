@@ -68,6 +68,18 @@ test("Ficha técnica publicada y contenido se responden por separado en la venta
   assert.doesNotMatch(first!.text, /Bluetooth/);
   const next = await planCart(tx, "MESSENGER", "¿Qué incluye?", "P-1234567890", first?.cart);
   assert.match(next?.text ?? "", /incluye aro RGB y trípode/);
+  assert.match(
+    (await planCart(tx, "WHATSAPP", "¿qué diámetro tiene?", "P-1234567890", first?.cart))?.text ?? "",
+    /36 cm/,
+  );
+  assert.match(
+    (await planCart(tx, "MESSENGER", "qué diámetro tiene el N452", "P-1234567890"))?.text ?? "",
+    /36 cm/,
+  );
+  assert.equal(
+    await planCart(tx, "WHATSAPP", "¿cuántos lúmenes tiene?", "P-1234567890", first?.cart),
+    undefined,
+  );
   p.digitalProfile.status = "BORRADOR";
   assert.equal(await planCart(tx, "WHATSAPP", "Ficha técnica N452", "P-1234567890"), undefined);
 });

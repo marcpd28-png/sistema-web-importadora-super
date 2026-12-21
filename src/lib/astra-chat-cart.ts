@@ -1,4 +1,4 @@
-import { productSpecs } from "./astra-product-specs";
+import { productSpecs, specificFeature } from "./astra-product-specs";
 import { photoIntent, photoSubject } from "./astra-photo-request";
 import { verifiedContents, contentsInquiry, contentsEvidence } from "./astra-contents";
 import { ASSISTANT_PRODUCT_SELECT, mapAssistantProduct, isAdultAssistantProduct } from "./shop-assistant";
@@ -198,8 +198,10 @@ export async function planCart(
     /^(?:y |sus |que |dame |me das |pasame |cuales son |las )*(?:caracteristicas|especificaciones(?: tecnicas)?|ficha tecnica)(?: tiene)?(?: (?:de |del |el |la )*([a-z]{1,6}\d{1,7}[a-z]?))?$/.exec(
       q,
     );
+  const feature = specificFeature(q);
+  const specs = !!specAsk || !!feature;
   const includes = contentsInquiry(raw);
-  const requested = specAsk?.[1] ?? includes?.subject;
+  const requested = specAsk?.[1] ?? feature?.code ?? includes?.subject;
   const explicit =
     requested && /^[a-z]{1,6}\d{1,7}[a-z]?$/.test(requested) ? requested.toUpperCase() : undefined;
   if (explicit && active && explicit !== active) return;
@@ -208,7 +210,7 @@ export async function planCart(
     target &&
     !last.compare &&
     !last.choices?.slice(1).length &&
-    (specAsk || (includes && (!includes.subject || explicit) && !includes.possession && !includes.quantity))
+    (specs || (includes && (!includes.subject || explicit) && !includes.possession && !includes.quantity))
   ) {
     const row = await tx.product.findFirst({
       where: { ...filter(), code: target, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
@@ -216,9 +218,11 @@ export async function planCart(
     });
     if (!row || isAdultAssistantProduct(row)) return;
     const card = { ...mapAssistantProduct(row, "S/"), ...productSources(row) };
-    const list = specAsk ? productSpecs(card) : verifiedContents(card);
-    if (!list || (!specAsk && (!includes || contentsEvidence(card, includes).partial))) return;
-    const detail = safeName(row.name) + " (" + target + ")" + (specAsk ? "\n" : " incluye ") + list + ".";
+    const list = specs ? productSpecs(card, feature?.match) : verifiedContents(card);
+    if (!list || (!specs && (!includes || contentsEvidence(card, includes).partial))) return;
+    const detail = specs
+      ? safeName(row.name) + " (" + target + ")\n" + list + "."
+      : "Este modelo (" + target + ") incluye " + list + ".";
     if (prev) {
       const fresh = await verifyOrder(tx, prev, prev.number);
       return result("summary", detail + "\n" + cartSummary(fresh, !!last.deliverySet), {
