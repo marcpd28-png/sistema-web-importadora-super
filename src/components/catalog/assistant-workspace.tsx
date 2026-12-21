@@ -186,7 +186,7 @@ function Bubble({ message, sessionId, onPreview, latest, send, busy }: {
 }) {
   const outgoing = message.role === "user";
   const sender = message.id.startsWith("shop-status-") ? "Estado del pedido" :
-    message.id.startsWith("astra-") ? "Astra" : message.agent ? "Asesor" : "Super Bot";
+    message.agent && !message.id.startsWith("astra-") ? "Asesor" : "Superbot";
   return (
     <article className={outgoing ? styles.outgoing : styles.incoming} aria-label={outgoing ? "Tú" : sender}
       data-latest-photo={latest && message.agent && (message.catalogPhoto || message.paymentSheet) ? true : undefined}>
@@ -715,7 +715,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
           {startedAt && <>
             <div className={styles.day}>{dayLabel(new Date(startedAt))}</div>
             <Bubble message={{ id: "welcome", role: "assistant", createdAt: startedAt,
-              text: "¡Hola! 👋 Cuéntanos qué estás buscando y un asesor te responderá por aquí." }} />
+              text: "¡Hola! Soy Superbot de Importaciones Super. ¿Qué producto buscas?" }} />
             {!messages.length && <>{promptButtons}{contactButton}</>}
           </>}
           {timeline.map((message, i) => (

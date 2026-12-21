@@ -216,7 +216,7 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
       <div ref={body} className={styles.body} role="log" aria-live="polite" aria-label="Conversación con la tienda">
         {!messages.length && <div className={styles.empty}><span className={styles.emptyIcon}><MessageCircle size={30} strokeWidth={1.3} /></span><h3>¿En qué puedo ayudarte?</h3><p>Consulta productos, precios o detalles de tu compra.<br />Estoy aquí para ayudarte.</p></div>}
         {timeline.map(message => <article key={message.id} className={message.role === "user" ? styles.userMessage : styles.assistantMessage}>
-          <span className={styles.speaker}>{message.role === "user" ? "Tú" : message.id.startsWith("astra-") ? "Astra" : message.agent ? "Asesor" : "Super Bot"}</span>
+          <span className={styles.speaker}>{message.role === "user" ? "Tú" : message.agent && !message.id.startsWith("astra-") ? "Asesor" : "Superbot"}</span>
           {message.agent && message.paymentSheet && webId ?
             <PaymentSheet session={webId} number={message.paymentSheet} caption={message.text} report={send} busy={loading} /> :
             <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined} />}

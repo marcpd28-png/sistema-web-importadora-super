@@ -1,3 +1,4 @@
+import { photoIntent, photoSubject } from "./astra-photo-request";
 import { verifiedContents, contentsInquiry, contentsEvidence } from "./astra-contents";
 import { ASSISTANT_PRODUCT_SELECT, mapAssistantProduct, isAdultAssistantProduct } from "./shop-assistant";
 import { productSources, publishedFields } from "./astra-fact-sheet";
@@ -27,6 +28,8 @@ import { verifyOrder, WebOrderConflict } from "./web-order-service";
 export type DirectChannel = "WHATSAPP" | "MESSENGER";
 export type Cart = {
   asking?: boolean;
+  shown?: string[];
+  noPhotos?: boolean;
   extra?: string;
   compare?: boolean;
   choices?: string[];
@@ -129,6 +132,21 @@ export async function planCart(
 ): Promise<Answer | undefined> {
   if (raw.length > 240 || /[@$<>:/]|www\.|[0-9][.,][0-9]/.test(raw)) return;
   const prev = storedWebOrder(last);
+  const intentPhoto = photoIntent(raw);
+  if (intentPhoto !== "normal") {
+    const subject = photoSubject(raw);
+    if (intentPhoto === "avoid" && !subject) return;
+    if (intentPhoto === "request" && !subject && !prev && (last.choices?.length ?? offerCodes.length) !== 1)
+      return;
+    raw =
+      intentPhoto === "avoid"
+        ? subject
+        : !subject
+          ? "precio"
+          : /^(?:precio|cuanto|quiero|me interesa)\b/.test(subject)
+            ? subject
+            : "precio de " + subject;
+  }
   let q = normalizeRequest(raw)
     .replace(/^(?:hola |buenos dias |buenas tardes )/, "")
     .replace(/ por favor$/, "");

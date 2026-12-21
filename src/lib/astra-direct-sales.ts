@@ -1,3 +1,6 @@
+import { salesPhotos } from "./astra-sales-photos";
+import { photoIntent } from "./astra-photo-request";
+import { astraGreeting, isGreeting } from "./astra-sales-context";
 import { salesLessons, chooseStep } from "./astra-coaching";
 import { followQuantity } from "./astra-sales-followup";
 import { normalizeRequest } from "./astra-sales-context";
@@ -7,7 +10,13 @@ import type { AstraDraft, Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { collectProof, receiptKey } from "./astra-collection";
 import { orderConfirmation, planCart, type Answer, type Cart, type DirectChannel } from "./astra-chat-cart";
-import { salesKey, readSalesThread, sendSalesAnswer, uploadSheet } from "./astra-sales-provider";
+import {
+  salesKey,
+  readSalesThread,
+  sendSalesAnswer,
+  uploadSheet,
+  uploadProductPhotos,
+} from "./astra-sales-provider";
 import { verifyOrder, WebOrderConflict } from "./web-order-service";
 import { sheetCaption, sheetVersion } from "./astra-payment-sheet";
 import { createChatOrder } from "./astra-sale-order";
@@ -20,6 +29,7 @@ export const salesIO = {
   read: readSalesThread,
   post: sendSalesAnswer,
   upload: uploadSheet,
+  products: uploadProductPhotos,
   enabled: draftServices.enabled,
 };
 type Job = Pick<AstraDraft, "channel" | "conversationId" | "messageId" | "receivedAt" | "state">;
@@ -93,6 +103,17 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     /S\//.test(thread.previousText)
       ? [...new Set([...thread.previousText.matchAll(/\(([A-Z0-9_-]{2,36})\)/g)].map((m) => m[1]))]
       : [];
+  if (
+    !answer &&
+    channel === "WHATSAPP" &&
+    thread.incoming.length === 1 &&
+    !recentOffer &&
+    !prior.webOrder &&
+    !prior.choices?.length &&
+    isGreeting(words(raw))
+  ) {
+    answer = { kind: "notice", cart: {}, text: policy.config.greeting || astraGreeting };
+  }
   const confirming = orderConfirmation(raw);
   if (!answer && confirming) {
     const pending = await prisma.astraSale.findFirst({
@@ -183,6 +204,17 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   if (!answer.text || answer.text.length > 1000) return true;
   let uploaded: Awaited<ReturnType<typeof io.upload>> | undefined;
   if (order && !needsQuote) uploaded = await io.upload(channel);
+  const intentPhoto = photoIntent(raw);
+  const allowPhotos =
+    !order &&
+    policy.config.images &&
+    policy.config.matchPhoto &&
+    ["ask", "select", "summary"].includes(answer.kind);
+  const photos = allowPhotos ? await salesPhotos(answer, raw, prior).catch(() => []) : [];
+  if (photos.length) uploaded = await io.products(channel, photos).catch(() => undefined);
+  if (allowPhotos && intentPhoto === "request" && !uploaded && answer.text.length <= 920) {
+    answer.text += "\nNo pude adjuntar la foto verificada de este modelo.";
+  }
   const again = await io.read(chat);
   if (
     !again?.enabled ||
@@ -199,6 +231,11 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     (await currentPolicy(channel)).revision !== policy.revision ||
     (await enabledFrom(channel)) !== since ||
     !(await io.enabled())
+  )
+    return true;
+  if (
+    uploaded?.products &&
+    JSON.stringify(await salesPhotos(answer, raw, prior)) !== JSON.stringify(uploaded.products)
   )
     return true;
   const { kind, cart, text } = answer;
@@ -232,6 +269,14 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     }
     const payload = {
       ...cart,
+      ...(allowPhotos
+        ? {
+            shown: [
+              ...new Set([...(prior.shown ?? []), ...(uploaded?.products?.map((p) => p.url) ?? [])]),
+            ].slice(-12),
+            noPhotos: intentPhoto === "avoid" || (!!prior.noPhotos && intentPhoto !== "request"),
+          }
+        : {}),
       ...(kind === "ask" && cart.choices?.length && /S\/\s*\d/.test(text) ? { quoted: true } : {}),
       ...(order ? { ...(needsQuote ? {} : { sheetVersion }), summaryId: previous!.id } : {}),
     } as unknown as Prisma.InputJsonObject;

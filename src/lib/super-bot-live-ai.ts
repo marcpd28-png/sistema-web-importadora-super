@@ -198,7 +198,7 @@ function selectVerifiedProducts(
 
 function withControlledGreeting(text: string, isFirstContact: boolean | undefined) {
   if (!isFirstContact) return text;
-  return `¡Hola! Soy Super Bot de Importaciones Super. ${text}`.slice(0, 360);
+  return `¡Hola! Soy Superbot de Importaciones Super. ${text}`.slice(0, 360);
 }
 
 /**

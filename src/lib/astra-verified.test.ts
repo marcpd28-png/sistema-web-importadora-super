@@ -72,7 +72,7 @@ test("La entrega automática excluye lotes antiguos, derivaciones, comprobantes 
     "confirmar el pago 90564654",
   ])
     assert.equal(check([{ ...turn, content }]), undefined);
-  assert.match((await verifiedText(base, defaults, "Hola"))!, /Astra/);
+  assert.match((await verifiedText(base, defaults, "Hola"))!, /^¡Hola! Soy Superbot de Importaciones Super\./);
   assert.match((await verifiedText(base, defaults, "Hola catálogo por favor"))!, /Enviar pedido/);
   assert.equal(await verifiedText(base, defaults, "catálogo y reclamo"), undefined);
   assert.equal(await verifiedText({ ...base, medium: "image" }, defaults, "Catálogo"), undefined);

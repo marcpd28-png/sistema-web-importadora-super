@@ -71,6 +71,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
       data: {
         code: "VM12" + i,
         name,
+        localImageUrl: "/uploads/products/super-qa" + i + ".jpg",
         slug: "producto" + i,
         stockUnits: 100 - i,
         unitPrice: 50,
@@ -175,7 +176,14 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
       canNotify: true,
     };
   const sent: string[] = [];
+  const visuals: string[][] = [];
   const io: typeof salesIO = {
+    products: async (channel, products) => ({
+      products,
+      ...(channel === "MESSENGER"
+        ? { messenger: { url: "test", path: "test", size: 1, mimeType: "image/jpeg", name: "product.jpg" } }
+        : { wa: "catalog" }),
+    }),
     enabled: async () => true,
     read: async () => ms,
     upload: async () => ({
@@ -183,7 +191,8 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     }),
     post: async (_, text, key, file) => {
       sent.push(text);
-      if (file) assert.match(text, /QR|Yape/);
+      if (file?.products) visuals.push(file.products.map((p) => p.code));
+      else if (file) assert.match(text, /QR|Yape/);
       return "out" + mid;
     },
   };
@@ -211,8 +220,11 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.match(await step("Confirmo"), /producto|modelo/i);
   assert.equal(await db.order.count(), 0);
   assert.match(await step("Quiero 2 ventiladores Opalux"), /Cuál prefieres/);
+  assert.deepEqual(visuals, [["VM120", "VM121"]]);
   assert.match(await step("1"), /100\.00/);
+  assert.equal(visuals.length, 1);
   assert.match(await step("Agrega una lampara de escritorio"), /150\.00/);
+  assert.deepEqual(visuals.at(-1), ["VM122"]);
   assert.match(await step("recojo en tienda"), /Confirmo mi pedido/);
   assert.equal(await step("sí"), "");
   assert.equal(await db.order.count(), 0);
@@ -299,19 +311,30 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     await directSales(job, wa);
     return job;
   }
+  await incoming("Hola");
+  assert.match(calls.at(-1)?.text?.body || "", /^¡Hola! Soy Superbot/);
   await incoming("kiero el presio del vemtilador d techo opalux 30w");
-  assert.match(calls.at(-1)?.text?.body || "", /VM120.*\n.*50\.00.*Desde 3.*40\.00/);
+  assert.equal(calls.at(-1)?.image?.id, "catalog");
+  const sentPhoto = await db.chatMessage.findFirstOrThrow({
+    where: { senderType: "BOT", messageType: "IMAGE", conversation: { channel: "WHATSAPP" } },
+  });
+  assert.equal((sentPhoto.metadata as { paymentSheet: boolean }).paymentSheet, false);
+  assert.match(sentPhoto.mediaUrl ?? "", /super-qa0.jpg$/);
+  assert.match(calls.at(-1)?.image?.caption || "", /VM120.*\n.*50\.00.*Desde 3.*40\.00/);
   await incoming("y el presio x mallor");
   assert.match(calls.at(-1)?.text?.body || "", /Desde 3.*40\.00/);
+  await incoming("mándame la foto");
+  assert.equal(calls.at(-1)?.image?.id, "catalog");
   await incoming("kiero 3");
+  assert.equal(calls.filter((x) => x.image?.id === "catalog").length, 2);
   assert.match(calls.at(-1)?.text?.body || "", /120\.00/);
   await incoming("confimo mi pedido");
-  assert.equal(calls.filter((x) => x.image).length, 0);
+  assert.equal(calls.filter((x) => x.image?.id === "999").length, 0);
   await incoming("Recojo");
   assert.match(calls.at(-1)?.text?.body || "", /Confirmo mi pedido/);
   await incoming("confirmo");
   assert.equal(calls.at(-1)?.image?.id, "999");
-  assert.equal(calls.filter((x) => x.image).length, 1);
+  assert.equal(calls.filter((x) => x.image?.id === "999").length, 1);
   assert.equal(calls.at(-1)?.to, sender);
   const job = await incoming("Ya pagué", true);
   assert.match(calls.at(-1)?.text?.body ?? "", /verificar/);
@@ -345,11 +368,11 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal(stats.orders, 1);
   assert.equal(stats.paid, 1);
   await incoming("kiero dos VM120 con enbio a Lima");
-  assert.match(calls.at(-1)?.text?.body || "", /Lima/);
-  assert.match(calls.at(-1)?.text?.body || "", /cotiza.*envío/);
+  assert.match(calls.at(-1)?.image?.caption || "", /Lima/);
+  assert.match(calls.at(-1)?.image?.caption || "", /cotiza.*envío/);
   await incoming("Confirmo mi pedido");
   assert.match(calls.at(-1)?.text?.body || "", /asesora.*envío/);
-  assert.equal(calls.filter((x) => x.image).length, 1);
+  assert.equal(calls.filter((x) => x.image?.id === "999").length, 1);
   const key = { channel: "WHATSAPP" as const, conversationId: job.conversationId };
   const task = await pendingQuote(key, advisor);
   assert.equal(task?.subtotal, 10000);
@@ -371,7 +394,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   } finally {
     process.env.SUPER_BOT_LIVE_AI_ENABLED = saved;
   }
-  assert.equal(calls.filter((x) => x.image).length, 2);
+  assert.equal(calls.filter((x) => x.image?.id === "999").length, 2);
   assert.match(calls.at(-1)?.image?.caption ?? "", /8.75.*108.75/);
   assert.equal((await salesAttention("WHATSAPP")).open, 0);
 });

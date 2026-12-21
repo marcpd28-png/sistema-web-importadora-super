@@ -39,11 +39,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npx prisma db push --skip-generate
       - name: Probar catálogo, imágenes, cantidades, objeciones y seguridad del pedido
         run: |
           set -eu
           node --import tsx --test $(find src/lib -maxdepth 1 -name 'astra-*.test.ts' ! -name '*.integration.test.ts' | sort)
       - name: Recorrer pedidos y verificación de pago con proveedores simulados
         run: |
-          npx prisma db push --skip-generate
           WEB_CHAT_TEST=1 node --conditions=react-server --import tsx --test src/lib/astra-direct-sales.integration.test.ts

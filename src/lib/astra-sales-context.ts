@@ -7,7 +7,7 @@ import { catalogRequest, catalogSpelling, productSpelling } from "./astra-catalo
 
 export const windowMs = 15 * 60_000;
 export const modelQuestion = "¿Me compartes la marca o una foto más cercana? Así puedo ayudarte a ubicar el modelo.";
-export const astraGreeting = "¡Hola! Soy Astra. ¿En qué te puedo ayudar hoy?";
+export const astraGreeting = "¡Hola! Soy Superbot de Importaciones Super. ¿Qué producto buscas?";
 export const reelQuestion = "¿Me envías otra captura del video donde se vea de cerca el producto o su caja? Así puedo confirmar el modelo.";
 export function inquiryTurns(turns: Turn[], history: number) {
   const batch: Turn[] = [];

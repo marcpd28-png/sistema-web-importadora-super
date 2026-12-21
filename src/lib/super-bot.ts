@@ -66,7 +66,7 @@ const VIRTUAL_STORE_URL = "https://tiendavirtualsuper.com/";
 const MAX_CATALOG_REFERENCE_PRODUCTS = 3;
 
 function initialWelcomeText(hours: string) {
-  return `👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER.
+  return `👋💙 ¡Hola! Soy Superbot de Importaciones Super.
 
 ${catalogInstructions}
 
@@ -394,7 +394,7 @@ function hasAnyIntent(text: string, terms: string[]) {
 export async function reviewFacts(input: Parameters<typeof answerShopAssistant>[0] & { allProductPhotos?: boolean }): Promise<ShopAssistantReply> {
   const text = normalizeAssistantText(input.message);
   if (isSimpleGreeting(input.message) || /^(buenas|hol[ai]+|saludos)$/.test(text)) {
-    return { meta: { intent: "welcome" }, text: "¡Hola! ¿En qué te puedo ayudar hoy?" };
+    return { meta: { intent: "welcome" }, text: "¡Hola! Soy Superbot de Importaciones Super. ¿Qué producto buscas?" };
   }
   if (/^(muchas |mil )?gracias( por (todo|la (ayuda|informacion)))?$/.test(text)) {
     return { meta: { intent: "thanks" }, text: "¡Con gusto! Si necesitas algo más, aquí estamos." };
@@ -434,7 +434,7 @@ function serviceReply(message: string, messengerUrl: string): ShopAssistantReply
 
   if (/^(hola|ola|hey|buenos dias|buenas tardes|buenas noches|buen dia)$/.test(text)) {
     return {
-      text: "¡Hola! Soy Super Bot. Puedo consultar el catálogo actualizado, precios, stock, compras por mayor y opciones de entrega.",
+      text: "¡Hola! Soy Superbot de Importaciones Super. ¿Qué producto buscas?",
       quickActions: [
         { label: "Explorar catálogo", href: "/?focus=search", accent: true },
         { label: "Ver ofertas", href: "/?featured=1" },
@@ -695,7 +695,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     const text = normalizeAssistantText(input.message);
     if (isStoreHoursQuestion(text)) {
       const [schedule, messengerUrl] = await Promise.all([hours(), getMessengerUrl().catch(() => PUBLIC_MESSENGER_URL)]);
-      const greeting = input.isFirstContact ? "¡Hola! Soy Super Bot de Importaciones Super. " : "";
+      const greeting = input.isFirstContact ? "¡Hola! Soy Superbot de Importaciones Super. " : "";
       return {
         text: greeting + storeHoursAnswer(text, schedule),
         quickActions: [contactAction(messengerUrl)],

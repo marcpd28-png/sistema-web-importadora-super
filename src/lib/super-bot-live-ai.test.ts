@@ -158,7 +158,7 @@ test("uses Responses with verified facts while preserving the verified product p
   assert.equal(requestUrl, "https://api.openai.com/v1/responses");
   assert.equal(requestInit?.method, "POST");
   assert.equal(new Headers(requestInit?.headers).get("Authorization"), "Bearer test-key");
-  assert.equal(result.text, "¡Hola! Soy Super Bot de Importaciones Super. Te comparto dos opciones que podrían servirte.");
+  assert.equal(result.text, "¡Hola! Soy Superbot de Importaciones Super. Te comparto dos opciones que podrían servirte.");
   assert.deepEqual(result.products?.map((product) => product.code), ["PAR-001", "PAR-002", "PAR-003", "PAR-004"]);
   assert.equal(result.document?.url, verifiedReply.document?.url);
 

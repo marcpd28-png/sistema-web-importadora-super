@@ -6,6 +6,7 @@ import { isAdvisorConversationAccessible } from "@/lib/messages-service";
 import { prisma } from "@/lib/prisma";
 import { inboxPreviewResponse } from "@/lib/inbox-preview-response";
 import { ycloudMediaKind } from "@/lib/ycloud-media";
+import { savedProductPhotos,salesPhotoFile } from "@/lib/astra-sales-photos";
 import { voiceResponse, webPhoto } from "@/lib/web-voice";
 
 export const runtime = "nodejs";
@@ -23,6 +24,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       select: {
         mediaUrl: true,
         direction: true,
+        senderType: true,
         messageType: true,
         metadata: true,
         conversation: { select: { id: true, channel: true } },
@@ -36,6 +38,15 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: "Vista previa no disponible" }, { status: 404 });
     }
     const canStillRead = async () => session.role !== "ASESOR" || isAdvisorConversationAccessible(message.conversation.id, session.userId);
+    if (message.conversation.channel === "WHATSAPP" && message.direction === "OUTBOUND" && message.senderType === "BOT" && message.messageType === "IMAGE") {
+      const meta = message.metadata as Record<string,unknown> | null;
+      const photos = meta?.astra === true && meta.paymentSheet === false ? savedProductPhotos(meta.productPhotos) : [];
+      if (photos.length && photos[0].url === message.mediaUrl) {
+        const file = await salesPhotoFile(photos).catch(() => null);
+        if (!file || !(await canStillRead())) return new Response(null,{status:404});
+        return new Response(file,{headers:{"Content-Type":"image/jpeg","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+      }
+    }
     const image = id.match(/^shop:(photo-[a-f0-9]{64}):0$/);
     if (image && message.conversation.channel === "WEB" && message.direction === "INBOUND" && message.messageType === "IMAGE") {
       const bytes = await webPhoto(image[1]).catch(()=>null);

@@ -41,7 +41,7 @@ test("si no se puede leer la configuración, el respaldo también incluye el dom
     getMessengerUrl: async () => "https://m.me/test",
   });
   const reply = await answer({ message: "¿Cuál es el horario de la tienda?", isFirstContact: true });
-  assert.equal(reply.text, "¡Hola! Soy Super Bot de Importaciones Super. Atendemos " + schedule.toLowerCase());
+  assert.equal(reply.text, "¡Hola! Soy Superbot de Importaciones Super. Atendemos " + schedule.toLowerCase());
 });
 
 test("el simulador y la web conservan el horario aunque el historial esté desactualizado", async () => {
@@ -293,7 +293,7 @@ test("el catálogo general inicial entrega la bienvenida aprobada", async () => 
   for (const message of ["catálogo", "catálogo general", "Quiero el catálogo completo, por favor", "catalgo virtual"]) {
     const reply = await answer({ message, isFirstContact: true });
     assert.equal(reply.meta?.intent, "catalog-link", message);
-    assert.match(reply.text, /^👋💙 ¡Hola! Bienvenido a IMPORTACIONES SUPER\./, message);
+    assert.match(reply.text, /^👋💙 ¡Hola! Soy Superbot de Importaciones Super\./, message);
     assert.match(reply.text, /Generar mi pedido.*Enviar pedido/, message);
     assert.match(reply.text, /Kimberlin — Mayor y cajón: 960 890 271/, message);
     assert.match(reply.text, /Dayana — Solo por unidad: 973735781/, message);
@@ -319,7 +319,7 @@ test("una primera consulta de producto recibe bienvenida antes de la atención p
 
   const reply = await answer({ message: "tiene parlantes", isFirstContact: true });
 
-  assert.match(reply.prelude ?? "", /Bienvenido a IMPORTACIONES SUPER/);
+  assert.match(reply.prelude ?? "", /Soy Superbot de Importaciones Super/);
   assert.match(reply.prelude ?? "", /Kimberlin — Mayor y cajón: 960 890 271/);
   assert.equal(reply.text, "Tenemos parlantes disponibles.");
 });
@@ -343,7 +343,7 @@ test("un saludo del día siguiente retoma el último producto consultado", async
   assert.match(reply.text, /continuar con la consulta de Audifonos Jbl/i);
 });
 
-test("uses the configured Messenger URL when Super Bot needs an adviser", async () => {
+test("uses the configured Messenger URL when Superbot needs an adviser", async () => {
   const answer = createSuperBotService({
     answerShopAssistant: async () => ({ text: "" }),
     getMessengerUrl: async () => "https://m.me/atencion-configurada",
@@ -539,7 +539,7 @@ test("una consulta sin coincidencia pide el nombre o código sin detener la auto
   assert.equal(reply.meta?.handoffAfterReply, undefined);
 });
 
-test("una imagen sin texto recibe acuse sin pausar Super Bot", async () => {
+test("una imagen sin texto recibe acuse sin pausar Superbot", async () => {
   const answer = createSuperBotService({
     answerShopAssistant: async () => {
       throw new Error("Una imagen sin texto no debe buscar ni cotizar productos.");

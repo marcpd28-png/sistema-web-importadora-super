@@ -1,3 +1,5 @@
+import { salesPhotoFile } from "./astra-sales-photos";
+import type { ProductPhoto } from "./astra-product-delivery";
 import { randomUUID } from "node:crypto";
 import { socialAttachmentKind, socialConversation, socialRequest, type SocialMessage } from "./social-inbox";
 import { socialConversationHistory } from "./social-inbox-history";
@@ -136,7 +138,7 @@ export async function readSalesThread({ channel, conversationId }: Destination):
   };
 }
 
-type Upload = { wa?: string; messenger?: CatalogUpload };
+type Upload = { wa?: string; messenger?: CatalogUpload; products?: ProductPhoto[] };
 function waSettings() {
   const from = phone(process.env.YCLOUD_WHATSAPP_FROM),
     key = process.env.YCLOUD_API_KEY?.trim();
@@ -147,6 +149,17 @@ export async function uploadSheet(channel: DirectChannel, http = fetch): Promise
   const data = await paymentJPEG();
   if (!data) throw Error("No hay ficha validada");
   const file = new File([new Uint8Array(data)], "Importaciones-Super.jpg", { type: "image/jpeg" });
+  return uploadImage(channel, file, http);
+}
+export async function uploadProductPhotos(
+  channel: DirectChannel,
+  products: ProductPhoto[],
+  http = fetch,
+): Promise<Upload> {
+  const file = await salesPhotoFile(products);
+  return { ...(await uploadImage(channel, file, http)), products };
+}
+async function uploadImage(channel: DirectChannel, file: File, http: typeof fetch): Promise<Upload> {
   if (channel === "MESSENGER") return { messenger: await uploadVerifiedFile(file) };
   const { from, key } = waSettings();
   const body = new FormData();
@@ -172,6 +185,7 @@ export async function sendSalesAnswer(
 ) {
   const { conversationId, incoming, address } = thread;
   const notification = key.startsWith("shop-status-");
+  if (attachment?.products && (notification || staffQuote || !attachment.products.length)) return;
   // Only the authenticated freight action may send a sheet on a human-owned chat.
   if (staffQuote && (!key.startsWith("shop-status-quote-") || !attachment)) return;
   const owner = staffQuote
@@ -227,12 +241,16 @@ export async function sendSalesAnswer(
         senderType: "BOT",
         status: "pending",
         messageType: attachment ? "IMAGE" : "TEXT",
+        ...(attachment?.products ? { mediaUrl: attachment.products[0].url } : {}),
         metadata: {
           provider: "ycloud",
           astra: true,
           author: "Astra",
           checkout: key,
-          paymentSheet: !!attachment,
+          paymentSheet: !!attachment && !attachment.products,
+          ...(attachment?.products
+            ? { productPhotos: attachment.products.map(({ code, url }) => ({ code, url })) }
+            : {}),
         },
       },
     });
@@ -281,7 +299,10 @@ export async function sendSalesAnswer(
           author: "Astra",
           checkout: key,
           astra: true,
-          paymentSheet: !!attachment,
+          paymentSheet: !!attachment && !attachment.products,
+          ...(attachment?.products
+            ? { productPhotos: attachment.products.map(({ code, url }) => ({ code, url })) }
+            : {}),
           providerId: String(data.id || record(msg.metadata).providerId || ""),
           wamid: String(data.wamid || record(msg.metadata).wamid || ""),
         },
