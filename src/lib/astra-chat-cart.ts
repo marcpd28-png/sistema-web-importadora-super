@@ -1,3 +1,16 @@
+import { verifiedContents, contentsInquiry, contentsEvidence } from "./astra-contents";
+import { ASSISTANT_PRODUCT_SELECT, mapAssistantProduct, isAdultAssistantProduct } from "./shop-assistant";
+import { productSources, publishedFields } from "./astra-fact-sheet";
+import { salesGuard, mentionsInactive, reviewNotice, reviewPrices } from "./astra-eligibility";
+import {
+  followQuantity,
+  readyToBuy,
+  objection,
+  hesitation,
+  addOnQuestion,
+  budgetOption,
+  memoryOption,
+} from "./astra-sales-followup";
 import { deliveryDestination } from "./astra-brief-offer";
 import { cartonRequest, cartonReply, shippingQuestion, shippingTerms, volumeReply } from "./astra-commerce";
 import { catalogRequest, searchLink } from "./astra-catalog-search";
@@ -14,6 +27,8 @@ import { verifyOrder, WebOrderConflict } from "./web-order-service";
 export type DirectChannel = "WHATSAPP" | "MESSENGER";
 export type Cart = {
   asking?: boolean;
+  extra?: string;
+  compare?: boolean;
   choices?: string[];
   quantity?: number;
   box?: boolean;
@@ -28,7 +43,7 @@ export type Answer = {
   cart: Cart;
 };
 const money = (n: number) => webMoney(n, "S/");
-const filter = buildSellableProductWhere;
+const filter = () => ({ AND: [buildSellableProductWhere(), salesGuard] });
 const words = (s: string) =>
   normalizeRequest(s)
     .replace(/[^a-z0-9 ]/g, " ")
@@ -63,6 +78,10 @@ function priceText(unitCents: number, wholesaleCents?: number, min = 3) {
 }
 
 export function cartSummary(order: WebOrder, deliverySet: boolean) {
+  const saving = order.items.reduce(
+    (n, i) => n + (i.wholesale && i.unitCents ? Math.max(0, i.unitCents - i.priceCents) * i.quantity : 0),
+    0,
+  );
   const single = order.items.length === 1 && order.items[0];
   return [
     "Pedido " + order.number,
@@ -79,9 +98,11 @@ export function cartSummary(order: WebOrder, deliverySet: boolean) {
         " = " +
         money(i.lineCents),
     ),
-    ...(single && single.unitCents
-      ? [priceText(single.unitCents, single.wholesaleCents, single.wholesaleMin)]
-      : []),
+    ...(saving
+      ? ["Ahorras " + money(saving) + " frente al precio por unidad."]
+      : single && single.unitCents
+        ? [priceText(single.unitCents, single.wholesaleCents, single.wholesaleMin)]
+        : []),
     !deliverySet
       ? "Subtotal " + money(order.subtotalCents) + ". ¿Recojo en tienda o envío?"
       : order.shippingPending
@@ -108,7 +129,7 @@ export async function planCart(
 ): Promise<Answer | undefined> {
   if (raw.length > 240 || /[@$<>:/]|www\.|[0-9][.,][0-9]/.test(raw)) return;
   const prev = storedWebOrder(last);
-  const q = normalizeRequest(raw)
+  let q = normalizeRequest(raw)
     .replace(/^(?:hola |buenos dias |buenas tardes )/, "")
     .replace(/ por favor$/, "");
   if (prev && /^(?:cancelar|cancela|olvida|anula)(?: (?:el |mi )?pedido)?$/.test(q))
@@ -127,6 +148,11 @@ export async function planCart(
     const checked = await verifyOrder(tx, prev, prev.number);
     return result("pay", "", { webOrder: checked, deliverySet: true });
   }
+  if (hesitation(q))
+    return result(
+      "stop",
+      "De acuerdo. Cuando quieras retomarlo, dime qué producto buscas y reviso el precio y el stock.",
+    );
   if (cartonRequest(raw)) return result("carton", cartonReply);
   if (
     !q ||
@@ -135,6 +161,112 @@ export async function planCart(
     )
   )
     return;
+  if (mentionsInactive(q)) return result("stop", reviewNotice);
+  const held = reviewPrices.find((c) =>
+    (" " + q.replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + c.toLowerCase().replace(/-/g, " ") + " "),
+  );
+  if (
+    held &&
+    (await tx.product.findFirst({ where: { code: held, unitPrice: { lte: 1 } }, select: { id: true } }))
+  )
+    return result("stop", reviewNotice);
+  if (/(?:^|\s)[−+-]\s*\d|\d\s*[-−+%]\s*(?:\d|$)/.test(raw)) return;
+  const choices = last.choices?.length ? last.choices : offerCodes;
+  const current = prev?.items.length === 1 ? prev.items[0] : undefined;
+  const active = current?.code ?? (choices.length === 1 ? choices[0] : undefined);
+  const remembered = prev ? last : { ...last, ...(choices.length ? { choices } : {}) };
+  const includes = active && !last.compare && !last.choices?.slice(1).length ? contentsInquiry(raw) : undefined;
+  if (active && includes && !includes.subject && !includes.possession && !includes.quantity) {
+    const row = await tx.product.findFirst({
+      where: { ...filter(), code: active, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
+      select: { ...ASSISTANT_PRODUCT_SELECT, ...publishedFields },
+    });
+    if (!row || isAdultAssistantProduct(row)) return;
+    const card = { ...mapAssistantProduct(row, "S/"), ...productSources(row) };
+    const list = verifiedContents(card);
+    if (!list || contentsEvidence(card, includes).partial) return;
+    const detail = safeName(row.name) + " (" + active + ") incluye " + list + ".";
+    if (prev) {
+      const fresh = await verifyOrder(tx, prev, prev.number);
+      return result("summary", detail + "\n" + cartSummary(fresh, !!last.deliverySet), {
+        ...last,
+        webOrder: fresh,
+      });
+    }
+    return result("ask", detail + " ¿Cuántas unidades deseas?", remembered);
+  }
+  if (
+    last.extra &&
+    current &&
+    /^(?:agrega|agregar|anade|suma)(?: una?| la)?(?: memoria| tarjeta| micro ?sd)?$/.test(q)
+  ) {
+    const live = await memoryOption(tx, current.code);
+    if (!live || live.code !== last.extra)
+      return result("ask", "Necesito volver a comprobar la memoria antes de agregarla.", last);
+    q = "agrega 1 " + live.code.toLowerCase();
+  }
+  if (addOnQuestion(q) && active) {
+    const extra = await memoryOption(tx, active);
+    return result(
+      "ask",
+      extra
+        ? extra.text +
+            (current
+              ? " Si ya verificaste la velocidad, escribe «agrega la memoria» para ver el subtotal."
+              : "")
+        : "¿Qué accesorio buscas para " + active + "? Puedo revisar el modelo antes de agregarlo.",
+      { ...remembered, extra: extra?.code },
+    );
+  }
+  if (objection(q)) {
+    if (prev && !current) return result("ask", "¿De qué producto del pedido quieres revisar el precio?", last);
+    if (!active)
+      return result(
+        "ask",
+        choices.length > 1
+          ? "¿Cuál de las opciones quieres comparar? Dime el número."
+          : "¿Qué modelo y presupuesto tienes en mente?",
+        remembered,
+      );
+    const count = current?.quantity ?? last.quantity ?? 1;
+    const answer = await budgetOption(tx, active, count);
+    if (!answer)
+      return result(
+        "ask",
+        "Voy a necesitar otra opción. ¿Qué modelo y presupuesto tienes en mente?",
+        remembered,
+      );
+    if (!answer.code) return result("ask", answer.text, remembered);
+    return result("select", answer.text, {
+      choices: [active, answer.code],
+      quantity: count,
+      compare: true,
+      delivery: last.delivery ?? prev?.delivery,
+      deliverySet: last.deliverySet,
+      destination: last.destination,
+    });
+  }
+  if (readyToBuy(q)) {
+    if (prev) {
+      const fresh = await verifyOrder(tx, prev, prev.number);
+      return result("summary", cartSummary(fresh, !!last.deliverySet), { ...last, webOrder: fresh });
+    }
+    if (choices.length)
+      return result(
+        "ask",
+        choices.length === 1
+          ? "¿Cuántas unidades de " + choices[0] + " deseas?"
+          : "¿Qué opción quieres llevar? Elige el número de modelo.",
+        remembered,
+      );
+    if (!/^(?:me interesa(?: .*)?|este deseo|quiero este producto)$/.test(q))
+      return result(
+        "ask",
+        "¿Qué producto quieres y cuántas unidades? Puedes describirlo o enviar una foto.",
+        last,
+      );
+    return;
+  }
   if (prev?.items.some((i) => i.mode === "box") || last.box) return result("carton", cartonReply);
   if (/\b(?:catalogo|catalogos)\b/.test(q)) {
     const scope = catalogRequest(q);
@@ -167,6 +299,10 @@ export async function planCart(
   if (/\b(?:incluye|trae|contiene|accesorios|fotos?|imagenes?|cajas?|cajones?|cajon)\b/.test(q)) return;
   if (prev && /^(?:confimo|confrimo|comfirmo|confirno|confiemo|confirma)(?: (?:mi |el )?pedido)?$/.test(q))
     return result("summary", "Aún no confirmé tu compra.\n" + cartSummary(prev, !!last.deliverySet), last);
+  if (/^(?:como (?:puedo )?(?:comprar|compro)|venden|venta) (?:al )?(?:por mayor|mayorista)$/.test(q)) {
+    if (!active) return result("ask", volumeReply, remembered);
+    q = "precio por mayor";
+  }
   const priceAsk =
     /\b(?:precios?|cuanto (?:esta|vale|cuesta|sale|estan|cuestan)|por mayor|al por mayor|mayorista|descuento|por unidad|al por menor|por menor)\b/.test(
       q,
@@ -186,11 +322,16 @@ export async function planCart(
     /^(?:quiero|me llevo|me interesa|quisiera|deseo|mandame|dame|necesito|comprar|pedido|voy a llevar|me lo llevo|lo quiero|hacer un pedido|realizar un pedido|quiero comprar|precio|cuanto cuesta|tienen)\b/.test(
       q,
     );
+  const choiceWithUnits =
+    choices.length > 1 &&
+    /^(?:(?:quiero|deseo|me llevo) )?(?:(?:el|la) )?(?:opcion )?([123]|primer[oa]?|segund[oa]|tercer[oa]?) (?:por |x |quiero |dame )?([1-9]\d{0,3}) (?:unidades?|unds?|unids?|piezas?)$/.exec(
+      q,
+    );
   const picking =
+    choiceWithUnits ||
     /^(?:quiero (?:el |la ))?(?:el |la |opcion )*([123]|primer[oa]?|segund[oa]|tercer[oa]?)(?: por favor)?$/.exec(
       q,
     );
-  const choices = last.choices?.length ? last.choices : offerCodes;
   const selected =
     picking && choices.length > 1
       ? choices[
@@ -202,27 +343,46 @@ export async function planCart(
           ) - 1
         ]
       : "";
-  const clean = (city ? q.slice(0, region?.index ?? 0) : q)
-    .replace(/^y (?:el |los )?(?=precios?|cuanto|por mayor|al por mayor|mayorista)/, "")
-    .replace(
-      /\b(?:y |el |los |que |cual es el |me das |mejor |me das el )?(?:precios?(?: (?:de venta|unitarios?|mayoristas?|por favor))?|cuanto (?:esta|vale|cuesta|sale|estan|cuestan)|(?:al )?(?:por|x) (?:mayor|menor|unidad)|mayorista|descuento)\b/g,
-      " ",
-    )
-    .replace(/^\s*(?:y |e )?(?:(?:por |x )?(?:unidad|und|unid)|al detalle|al detal)(?: |$)/, "")
-    .replace(/^\s*y\s+/, "")
-    .replace(/\b(?:con|para|en|por)$/, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(
-      /^(?:agrega|agregar|anade|tambien quiero|suma|quiero|me llevo|me interesa|quisiera|deseo|mandame|dame|necesito|pedido|voy a llevar|me lo llevo|lo quiero|hacer un pedido|precio|cuanto cuesta|tienen) ?/,
-      "",
-    )
-    .replace(/^(?:comprar|pedir|llevar|(?:hacer|realizar) (?:un|mi) pedido|un pedido|mi pedido) ?/, "")
-    .replace(
-      /\b(?:para |con |en |por )?(?:recojo(?: en tienda)?|recoger(?:lo)?(?: en tienda)?|retiro|delivery|envio|a domicilio)\b/g,
-      " ",
-    )
+  if (picking && choices.length > 1 && !selected)
+    return result("ask", "Elige una de las opciones disponibles, del 1 al " + choices.length + ".", remembered);
+  const turnText = (city ? q.slice(0, region?.index ?? 0) : q)
+    .replace(/(?: (?:con|para|por))? (?:envio|delivery|recojo(?: en tienda)?)$/, "")
     .trim();
+  const follow =
+    active && !newItem && !selected && !/[-+−%]|\d\s*[-/]\s*\d/.test(raw)
+      ? followQuantity(turnText)
+      : undefined;
+  const clean = follow
+    ? String(follow)
+    : (city ? q.slice(0, region?.index ?? 0) : q)
+        .replace(
+          /\b(?:al |por |x )?mayor y (?:al |por |x )?menor\b|\b(?:por |x )?(?:unidad|menor) y (?:al |por |x )?mayor\b/g,
+          "por mayor",
+        )
+        .replace(
+          /\b(?:este|esta|ese|esa) (?=ventilador|parlante|audifono|tablet|proyector|camara|cargador)/g,
+          "",
+        )
+        .replace(/^y (?:el |los )?(?=precios?|cuanto|por mayor|al por mayor|mayorista)/, "")
+        .replace(
+          /\b(?:y |el |los |que |cual es el |me das |mejor |me das el )?(?:precios?(?: (?:de venta|unitarios?|mayoristas?|por favor))?|cuanto (?:esta|vale|cuesta|sale|estan|cuestan)|(?:al )?(?:por|x) (?:mayor|menor|unidad)|mayorista|descuento)\b/g,
+          " ",
+        )
+        .replace(/^\s*(?:y |e )?(?:(?:por |x )?(?:unidad|und|unid)|al detalle|al detal)(?: |$)/, "")
+        .replace(/^\s*y\s+/, "")
+        .replace(/\b(?:con|para|en|por)$/, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(
+          /^(?:agrega|agregar|anade|tambien quiero|suma|quiero|me llevo|me interesa|quisiera|deseo|mandame|dame|necesito|pedido|voy a llevar|me lo llevo|lo quiero|hacer un pedido|precio|cuanto cuesta|tienen) ?/,
+          "",
+        )
+        .replace(/^(?:comprar|pedir|llevar|(?:hacer|realizar) (?:un|mi) pedido|un pedido|mi pedido) ?/, "")
+        .replace(
+          /\b(?:para |con |en |por )?(?:recojo(?: en tienda)?|recoger(?:lo)?(?: en tienda)?|retiro|delivery|envio|a domicilio)\b/g,
+          " ",
+        )
+        .trim();
   const amount =
     /^(\d{1,5}|uno?|una|dos|tres|cuatro|cinco|seis|diez)(?:\s+(?:unidad(?:es)?|unds?|cajas?|piezas?|unid))?(?:\s+|$)/.exec(
       clean,
@@ -238,13 +398,22 @@ export async function planCart(
     seis: 6,
     diez: 10,
   };
-  const qty = amount && !selected ? Number(amount[1]) || written[amount[1]] : undefined;
+  const qty = choiceWithUnits
+    ? Number(choiceWithUnits[2])
+    : amount && !selected
+      ? Number(amount[1]) || written[amount[1]]
+      : undefined;
   const box = false;
   const intent =
     sales || !!last.asking || newItem || !!selected || !!qty || !!(prev && (wantsDelivery || pickup));
+  if (choices.length > 1 && qty && !selected && !clean.slice(amount?.[0].length || 0).trim())
+    return result("ask", "¿Qué opción quieres para " + qty + " unidades? Elige el número de modelo.", {
+      ...remembered,
+      quantity: qty,
+    });
   if (!intent && channel === "MESSENGER" && !last.choices?.length) return;
   if (!intent && !last.choices?.length && q.split(" ").length > 10) return;
-  if (!intent && /^(?:hola|ok|ya|si|gracias|listo|buenas|todo bien)$/.test(q)) return;
+  if (/^(?:hola|ok|ya|si|gracias|listo|buenas|todo bien|muchas gracias|ok gracias)$/.test(q)) return;
   if (amount && !qty && !selected) return;
   const query = (selected ? "" : clean.slice(amount?.[0].length || 0))
     .replace(/^(?:de |el |la |del |las |los )+/, "")
@@ -374,6 +543,8 @@ export async function planCart(
   const items = inputs.map((i) => {
     const p = rows.find((r) => r.code === i.code);
     if (!p) throw new WebOrderConflict("Producto no disponible.");
+    if (i.quantity > p.stockUnits)
+      throw new WebOrderConflict("Solo hay " + p.stockUnits + " unidades de " + p.code + ".");
     const priceCents = Math.round(
       100 *
         orderUnitPrice({

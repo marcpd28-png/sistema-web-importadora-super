@@ -1,3 +1,4 @@
+import type {Prisma as IdentityPrisma} from "@prisma/client";
 import { customerSpelling } from "./astra-spelling";
 import { prisma } from "./prisma";
 import { matchesCatalogProductFamily } from "./catalog-product-family";
@@ -475,8 +476,9 @@ const CATALOG_IDENTITY_SELECT = {
   unitPrice: true,
 } as const;
 
-export async function loadCatalogIdentities() {
+export async function loadCatalogIdentities(where?:IdentityPrisma.ProductWhereInput) {
   return prisma.product.findMany({
+    where,
     select: CATALOG_IDENTITY_SELECT,
     orderBy: [{ isFeatured: "desc" }, { name: "asc" }, { id: "asc" }],
   });

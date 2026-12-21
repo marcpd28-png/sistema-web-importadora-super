@@ -1,3 +1,4 @@
+import {inactiveCodes} from "./astra-eligibility";
 import { createHash } from "node:crypto";
 import type { AstraDraft } from "@prisma/client";
 import { prisma } from "./prisma";
@@ -159,6 +160,7 @@ export function currentBatch(
 export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = Date.now()) {
   if (!p.enabled || p.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " ")))
     return;
+  if(ev.products.some(x=>inactiveCodes.includes(x.code.toUpperCase()))) return;
   const info = !ev.medium && serviceInquiry(raw, p);
   if (info) return info;
   if (ev.resolution) {

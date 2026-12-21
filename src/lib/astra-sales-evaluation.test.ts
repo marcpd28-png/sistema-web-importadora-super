@@ -1,0 +1,164 @@
+import { measureSteps, chooseStep, stepText } from "./astra-coaching";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { planCart, orderConfirmation, type Cart } from "./astra-chat-cart";
+import { photoCandidates, type Observation } from "./astra-visual-inquiry";
+import { comparable, followQuantity, memoryRange, objection } from "./astra-sales-followup";
+import { normalizeRequest } from "./astra-sales-context";
+import { cartonRequest, shippingQuestion } from "./astra-commerce";
+import type { Prisma } from "@prisma/client";
+
+// Fully offline. Never call a messaging provider or a production database.
+const data = {
+  code: "V123",
+  name: "Foco ventilador de techo 30W",
+  unitPrice: 59,
+  wholesalePrice: 45,
+  wholesaleMinQty: 3,
+  stockUnits: 150,
+  boxPrice: 500,
+  unitsPerBox: 12,
+};
+const tx = {
+  product: { findMany: async () => [data] },
+  storeSettings: { findUnique: async () => ({ currencySymbol: "S/" }) },
+} as unknown as Prisma.TransactionClient;
+const code = "P-1234567890";
+const context: Cart = { choices: ["V123"], asking: true };
+const quantities = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
+const patterns = [
+  "quiero #",
+  "dame # cuanto seria",
+  "cuánto me salen # unidades",
+  "# unds",
+  "necesito #",
+  "me llevo #",
+  "por #",
+  "quisiera comprar #",
+  "cuánto me costarían #",
+  "si llevo #",
+  "kiero # con enbio a Lima",
+  "deseo # para recojo",
+];
+for (const channel of ["WHATSAPP", "MESSENGER"] as const) {
+  for (const pattern of patterns) {
+    test(channel + " · " + pattern + " · 12 cantidades", async () => {
+      for (const n of quantities) {
+        const q = pattern.replace("#", n);
+        const a = await planCart(tx, channel, q, code, context);
+        assert.equal(a?.kind, "summary", q);
+        const o = a!.cart.webOrder!;
+        assert.equal(o.items[0].quantity, +n, q);
+        assert.equal(o.totalCents, +n * (+n < 3 ? 5900 : 4500), q);
+        assert.equal(o.items[0].wholesale, +n >= 3, q);
+        assert.equal(!!o.shippingPending, q.includes("enbio"), q);
+        if (+n >= 3) assert.match(a!.text, /Ahorras/);
+      }
+    });
+  }
+  test(channel + " · retoma una oferta sin cobrar por una respuesta ambigua", async () => {
+    const ask = await planCart(tx, channel, "este deseo", code, {}, ["V123"]);
+    assert.equal(ask?.kind, "ask");
+    const a = await planCart(tx, channel, "dame 4 cuanto seria", code, ask!.cart);
+    assert.match(a!.text, /180\.00.*\nAhorras S\/ 56\.00/);
+    const ship = await planCart(tx, channel, "enbio a Chiclayo", code, a!.cart);
+    assert.match(ship!.text, /Chiclayo/);
+    assert.equal(ship?.cart.webOrder?.items[0].quantity, 4);
+    for (const m of [
+      "sí",
+      "ok",
+      "ya",
+      "listo",
+      "gracias",
+      "confimo mi pedido",
+      "me interesa",
+      "te aviso",
+      "lo voy a pensar",
+      "se pagó",
+      "ya pague",
+      "no confirmo",
+      "cancelar",
+    ]) {
+      assert.equal(orderConfirmation(m), null);
+      assert.notEqual((await planCart(tx, channel, m, code, ship!.cart))?.kind, "pay", m);
+    }
+    const pending = await planCart(tx, channel, "confirmo mi pedido", code, ship!.cart);
+    assert.equal(pending?.cart.webOrder?.shippingPending, true);
+    for (const hold of ["BT454", "CC06", "N2052"])
+      assert.equal((await planCart(tx, channel, "precio " + hold, code))?.kind, "stop");
+    assert.equal((await planCart(tx, channel, "2 cajas de V123", code))?.kind, "carton");
+  });
+}
+test("No interpretar variantes, presupuestos, referencias ni rangos como unidades", () => {
+  for (const q of [
+    "opcion 2",
+    "entre 3 y 4",
+    "me interesa el N2546",
+    "numero 3",
+    "de 30w",
+    "s/ 12.50",
+    "no quiero 4",
+  ])
+    assert.equal(followQuantity(normalizeRequest(q)), undefined, q);
+  assert.equal(followQuantity("cuanto me sale la docena"), 12);
+  assert.equal(followQuantity("media docena"), 6);
+  assert.ok(cartonRequest("precio x cajon"));
+  assert.equal(cartonRequest("qué incluye la caja"), false);
+  assert.equal(shippingQuestion("cuanto sale el envio a lima"), true);
+  for (const q of ["muy caro", "está muy caro", "tienes algo más barato", "último precio", "hay descuento"])
+    assert.ok(objection(normalizeRequest(q)), q);
+  assert.equal(comparable("Ventilador de pared", "Ventilador de techo"), false);
+  assert.equal(comparable("Foco ventilador de techo", "Foco ventilador 48W"), true);
+  assert.equal(comparable("Parlante 4W", "Funda para parlante"), false);
+});
+test("Lectura de modelo impreso, potencia, ambigüedad y memoria incluida", () => {
+  const input: Observation = {
+    category: "other",
+    noun: "ventilador de techo",
+    model: "OP-LF30W-DM",
+    sku: "",
+    watts: [30],
+  };
+  const item = {
+    ...data,
+    id: "x",
+    name: "FOCO VENTILADOR CON CONTROL 30W OPALUX",
+    technicalSpecs: "- **Modelo:** OP-LF30W-DM",
+  };
+  const rows = [item] as unknown as Parameters<typeof photoCandidates>[1];
+  assert.equal(photoCandidates(input, rows).length, 1);
+  for (const other of [
+    { sku: "X456" },
+    { watts: [48] },
+    { watts: [30, 48] },
+    { model: "OP-LF30W" },
+    { scene: "several" as const },
+    { noun: "parlante" },
+  ])
+    assert.equal(photoCandidates({ ...input, ...other }, rows).length, 0);
+  assert.equal(photoCandidates(input, [...rows, ...rows]).length, 0);
+  const spec = "**Almacenamiento:** MicroSD de 8 a 256 GB\n**Incluye:** Cámara con cable";
+  assert.deepEqual(memoryRange(spec), { min: 8, max: 256 });
+  assert.equal(memoryRange(spec + " y memoria microSD"), undefined);
+  assert.equal(memoryRange("Almacenamiento microSD de 8 a 256 GB"), undefined);
+});
+
+test("La mejora continua exige varias conversaciones y nunca reutiliza el texto de una asesora", () => {
+  const pairs = ["1", "2", "3"].map((conversationId) => ({
+    conversationId,
+    channel: "WHATSAPP",
+    question: "Kiero catálogo",
+    answer: "¿Cuántas unidades necesitas? Soy asesora. Aplica S/ 9.99",
+    next: "3 unidades",
+  }));
+  const repeated = measureSteps([...pairs.slice(0, 2), pairs[0], pairs[0]]);
+  assert.equal(chooseStep(repeated, "catalogo", ["cantidad"]), undefined);
+  const good = measureSteps(pairs);
+  assert.equal(chooseStep(good, "catalogo", ["cantidad"]), stepText.cantidad);
+  assert.equal(chooseStep(good, "catalogo", ["modelo"]), undefined);
+  assert.doesNotMatch(JSON.stringify(good), /asesora|9\.99|Kiero/);
+  assert.equal(
+    measureSteps(pairs.map((p) => ({ ...p, answer: "Deposita en Yape, ¿cuántas unidades?" }))).length,
+    0,
+  );
+});

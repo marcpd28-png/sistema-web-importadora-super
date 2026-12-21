@@ -65,6 +65,7 @@ export type Observation = z.infer<typeof observation> & {
   reel?: ReelProduct | null;
   comparison?: ReelProduct;
   capacities?: string[];
+  watts?: number[];
   scene?: "several" | "unrelated";
 };
 const instructions =
@@ -85,7 +86,7 @@ export async function analyzeProductPhoto(
       " Para el kit de internet Starlink, usa starlink_standard solo si la imagen indica el kit estándar V4 o generación 4, y starlink_mini solo si se lee kit Starlink Mini. No los confundas con repuestos, soportes ni routers sueltos." +
       " Usa capture=video si se ven controles de Reels, TikTok o un reproductor de video. Si se distingue el autor de TikTok usa su opción específica. Usa none para fotos comunes, chats o páginas. El formato vertical por sí solo no basta." +
       " Usa scene=single si hay un producto protagonista, incluso si no se lee el modelo. Por ejemplo, un extensor de pantalla con dos paneles instalado en una laptop es un solo accesorio. Ignora al presentador y al equipo usado para la demostración. Usa several si no se distingue cuál consulta y unrelated para documentos, comprobantes o imágenes ajenas a productos." +
-      " En una ficha de tienda busca el recuadro CÓDIGO del producto principal. Conserva el sufijo completo y los guiones. No uses el precio del anuncio, su stock, los comentarios ni referencias de otros artículos. Si no se lee un código, deja sku vacío. En model copia solo la referencia impresa, sin añadir características. En noun puedes usar nombres compuestos como aire acondicionado. Incluye en searchTerms el tipo, uso, rasgos distintivos y marca o modelo legibles en español.",
+      " En una ficha de tienda busca el recuadro CÓDIGO del producto principal. Conserva el sufijo completo y los guiones. No uses el precio del anuncio, su stock, los comentarios ni referencias de otros artículos. Si no se lee un código, deja sku vacío. En model copia solo la referencia impresa, sin añadir características. En noun puedes usar nombres compuestos como aire acondicionado. Incluye en searchTerms el tipo, uso, rasgos distintivos y marca o modelo legibles en español. Para lámparas, ventiladores y calefactores incluye la potencia en W únicamente si es legible en la caja del producto principal.",
     [{ role: "user", content: [{ type: "input_image", image_url, detail: "high" }] }],
     schema,
     "product_observation",
@@ -100,6 +101,8 @@ export async function analyzeProductPhoto(
   if (obs.appearance === "none") delete obs.appearance;
   const capacities = storageLabels([obs.model, ...searchTerms].join(" "));
   if (capacities.length) obs.capacities = capacities;
+  const watts=printedPower(searchTerms.join(" "));
+  if(watts.length && /\b(?:ventilador|foco|lampara|calefactor)\b/.test(words(obs.noun))) obs.watts=watts;
   // A crop can omit all player controls. Require an independently observed
   // robot and a reviewed region, without overriding a printed identifier.
   if (!obs.model.trim() && !obs.sku.trim() && !capacities.length &&
@@ -169,6 +172,7 @@ export async function observePhoto(channel: AstraChannel, conversationId: string
 // storage, edition or supplier suffix when comparing current and old cards.
 export function photoFamily(noun: string) {
   const family = words(noun);
+  if(/^(?:foco ventilador|ventilador de techo con luz|ventilador de techo tipo foco|ventilador tipo foco)$/.test(family))return "foco ventilador";
   if (/^(?:consola(?: gamer| de (?:video ?)?juegos?)?|videoconsola)$/.test(family)) return "consola";
   if (/^(?:mini )?robot (?:de escritorio|de compania|inteligente)$/.test(family)) return "robot";
   return family;
@@ -178,7 +182,23 @@ const storageLabels = (text: string) => [...new Set(Array.from(
   text.matchAll(/\b([1-9]\d{0,3})\s*(gb|tb)\b/gi), m => m[1] + m[2].toLowerCase(),
 ))];
 
+function printedPower(text:string){
+  return [...new Set([...text.matchAll(/(?:^|[^\w.,])([1-9]\d{0,3})\s*(?:w|watts?|vatios?)\b/gi)].map(m=>Number(m[1])))];
+}
+function photoIdentity(row:Row, model:string) {
+  if(!model)return true;
+  const name=words(getPublicProductName(row.name));
+  const printed=(row.technicalSpecs||"").split(/\r?\n/).map(s=>s.replace(/[*_]/g,"").trim())
+    .map(s=>/^[-• ]*modelo\s*:\s*([A-Z0-9 ./-]{3,48})\s*$/i.exec(s)?.[1]).filter((v):v is string=>!!v);
+  const compact=(v:string)=>words(v).replace(/ /g,"");
+  const matchesSpec=printed.length===1 && /[a-z]/.test(model) && /\d/.test(model) && compact(model).length>=4 && compact(printed[0])===compact(model);
+  return matchesSpec || (" "+name+" ").includes(" "+model+" ");
+}
 export function compatiblePhotoStorage(obs: Observation, title: string) {
+  if(obs.watts?.length){
+    const visible=printedPower(title);
+    if(obs.watts.length!==1||visible.length!==1||obs.watts[0]!==visible[0])return false;
+  }
   if (!obs.capacities?.length) return true;
   const available = storageLabels(title);
   return obs.capacities.every(value => available.includes(value));
@@ -191,7 +211,8 @@ export function samePhotoFamily(noun: string, title: string) {
       /^(?:producto|aparato|dispositivo|equipo|accesorio|articulo|objeto)$/.test(family)) return false;
   if (/^ (?:sq |pt )?(?:funda|repuesto|soporte|protector|cable|adaptador|correa|base|mando|control|joystick|estuche|memoria|cargador) (?:para |de )?/.test(name) &&
       !name.startsWith(" " + family + " ")) return false;
-  return name.includes(" " + family + " ") ||
+  return (family==="ventilador de techo" && /\bfoco ventilador\b/.test(name)) ||
+    name.includes(" " + family + " ") ||
     (family === "walkie talkie" && /\btalkie video\b/.test(name)) ||
     (/^(?:audifono|auricular)(?:s)?$/.test(family) && /\b(?:audifonos?|auriculares?)\b/.test(name));
 }
@@ -204,6 +225,7 @@ export function photoCaption(q: string, raw: string) {
     const quantity = offerQuantity(q);
     if (quantity) return { quantity };
   }
+  if(/^(?:quisiera comprar|quisiera saber el precio de|cuanto (?:me )?(?:cuesta|sale)|precio de|este deseo|me interesa)(?: (?:este|ese|esta|esa))?(?: (?:producto|modelo|de la foto))?(?: por favor)?$/.test(q))return {};
   const model = /^(?:este|ese|esta|esa)(?: modelo)? ([a-z]{1,5}\d{1,5}(?: (?:pro|ultra|max|plus|mini))?)$/.exec(q);
   if (model) return { model: model[1] };
   if (/^no (?:ese|esa|este|esta) (?:no es|noe|no)(?: es (?:asi|haci))?$/.test(q)) return { correction: true };
@@ -261,7 +283,7 @@ export function photoCandidates(obs: Observation, rows: Row[]) {
       samePhotoFamily(family, r.name) &&
       compatiblePhotoStorage(obs, r.name) &&
       (!namedRobot || /^(?:sq )?(?:mini )?robot inteligente /.test(words(getPublicProductName(r.name)))) &&
-      (!model || (" " + words(getPublicProductName(r.name)) + " ").includes(" " + model + " ")),
+      photoIdentity(r,model),
   );
   return result.length === 1 ? result : [];
 }

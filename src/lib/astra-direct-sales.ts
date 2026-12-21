@@ -1,3 +1,6 @@
+import { salesLessons, chooseStep } from "./astra-coaching";
+import { followQuantity } from "./astra-sales-followup";
+import { normalizeRequest } from "./astra-sales-context";
 import { queueAdvisor, deliveryReply } from "./astra-handoff";
 import { disableSocialBot } from "./social-inbox";
 import type { AstraDraft, Prisma } from "@prisma/client";
@@ -71,11 +74,23 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     where: { ...chat, createdAt: { gte: new Date(Date.now() - day) } },
     orderBy: { createdAt: "desc" },
   });
-  const isLast = !!previous && previous.status === "accepted" && previous.outgoingId === thread.previousId;
+  const recentOffer =
+    !!thread.previousAt &&
+    +thread.previousAt <= +latest.receivedAt &&
+    +latest.receivedAt - +thread.previousAt <= 15 * 60000;
+  const isLast =
+    !!previous &&
+    +latest.receivedAt - +previous.createdAt <= 60 * 60000 &&
+    previous.status === "accepted" &&
+    previous.outgoingId === thread.previousId;
   const prior: Cart = isLast && previous.kind !== "pay" ? (previous.payload as Cart) : {};
   if (isLast && previous.kind === "ask") prior.asking = true;
   const offered =
-    thread.previousBot && !isLast && /S\//.test(thread.previousText)
+    recentOffer &&
+    thread.previousBot &&
+    !isLast &&
+    !/P-[\dA-F]{10}|pago|abono|comprobante/i.test(thread.previousText) &&
+    /S\//.test(thread.previousText)
       ? [...new Set([...thread.previousText.matchAll(/\(([A-Z0-9_-]{2,36})\)/g)].map((m) => m[1]))]
       : [];
   const confirming = orderConfirmation(raw);
@@ -104,7 +119,32 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   }
   if (!answer) {
     try {
-      answer = await planCart(prisma, channel, raw, "P-" + id.slice(0, 10).toUpperCase(), prior, offered);
+      const number = "P-" + id.slice(0, 10).toUpperCase();
+      const earlier = thread.incoming[1];
+      const split =
+        thread.incoming.length === 2 &&
+        !earlier.files.length &&
+        +latest.receivedAt - +earlier.receivedAt <= 90000 &&
+        +earlier.receivedAt >= since &&
+        !policy.config.rules.some((r) =>
+          (" " + words(earlier.text) + " ").includes(" " + words(r.phrase) + " "),
+        ) &&
+        !/[-+−%/@]|\d[.,]\d/.test(raw) &&
+        followQuantity(normalizeRequest(raw));
+      if (
+        split &&
+        !confirming &&
+        !/[\d]{7}|(?:pago|pague|abono|confir|cancel|reclam|transfer|envio|^no\b)/i.test(words(earlier.text))
+      ) {
+        const item = await planCart(prisma, channel, earlier.text, number);
+        if (
+          item?.cart.choices?.length === 1 ||
+          (item?.kind === "summary" && item.cart.webOrder?.items.length === 1)
+        )
+          answer = await planCart(prisma, channel, raw, number, item.cart);
+        else if (item?.kind === "select") answer = { ...item, cart: { ...item.cart, quantity: split } };
+        else return false;
+      } else answer = await planCart(prisma, channel, raw, number, prior, offered);
     } catch (error) {
       if (!(error instanceof WebOrderConflict)) throw error;
       answer = {
@@ -115,6 +155,21 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     }
   }
   if (!answer) return false;
+  // Only a verified question can change. Never learn prices, links, transfer
+  // instructions or confirmations from a previous conversation.
+  if (channel === "WHATSAPP" && !prior.webOrder && !prior.choices?.length && !offered.length) {
+    if (answer.kind === "notice" && answer.text.startsWith("Aquí tienes el catálogo ")) {
+      const prompt = chooseStep(await salesLessons(channel), "catalogo", ["modelo", "cantidad"]);
+      if (prompt) answer.text = answer.text.split("\n")[0] + "\n" + prompt;
+    } else if (
+      answer.kind === "ask" &&
+      !answer.cart.choices?.length &&
+      /^¿Qué producto quieres/.test(answer.text)
+    ) {
+      const topic = /precio|mayor|cuanto/.test(words(raw)) ? "precio" : "compra";
+      answer.text = chooseStep(await salesLessons(channel), topic, ["modelo"]) || answer.text;
+    }
+  }
   const order = answer.kind === "pay" ? answer.cart.webOrder : undefined;
   if (answer.text.includes("https://tiendavirtualsuper.com/catalogo") && policy.config.catalog === "advisor")
     return false;
@@ -135,6 +190,10 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     again.address !== thread.address ||
     again.incoming[0]?.messageId !== messageId ||
     again.incoming[0].text !== raw ||
+    again.incoming.length !== thread.incoming.length ||
+    again.incoming.some(
+      (msg, i) => msg.messageId !== thread.incoming[i].messageId || msg.text !== thread.incoming[i].text,
+    ) ||
     again.previousId !== thread.previousId ||
     Date.now() - +latest.receivedAt >= 120000 ||
     (await currentPolicy(channel)).revision !== policy.revision ||
@@ -173,6 +232,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     }
     const payload = {
       ...cart,
+      ...(kind === "ask" && cart.choices?.length && /S\/\s*\d/.test(text) ? { quoted: true } : {}),
       ...(order ? { ...(needsQuote ? {} : { sheetVersion }), summaryId: previous!.id } : {}),
     } as unknown as Prisma.InputJsonObject;
     await tx.astraCheckout.create({ data: { id, ...chat, messageId, kind, payload, status: "sending" } });

@@ -83,6 +83,80 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
       },
     });
   }
+  const fixture = [
+    { code: "SP901", name: "PARLANTE XBR 20W", unitPrice: 90, wholesalePrice: 60 },
+    { code: "SP902", name: "PARLANTE XBR 10W", unitPrice: 68, wholesalePrice: 65 },
+    { code: "SP903", name: "PARLANTE MINI", unitPrice: 75, wholesalePrice: 49 },
+    { code: "SP904", name: "FUNDA PARA PARLANTE", unitPrice: 9, wholesalePrice: 7 },
+    {
+      code: "CM100",
+      name: "CAMARA C301",
+      technicalSpecs: "Almacenamiento: MicroSD de 8 a 256 GB\nIncluye: Cámara y cable",
+      unitPrice: 100,
+      wholesalePrice: 85,
+    },
+    { code: "SD-16", name: "MEMORIA MICRO SD 16GB", unitPrice: 19, wholesalePrice: 15 },
+    { code: "SD512", name: "MEMORIA MICRO SD 512GB", unitPrice: 9, wholesalePrice: 7 },
+    { code: "BT454", name: "Audífonos PRO", unitPrice: 8, wholesalePrice: 7 },
+  ];
+  for (const p of fixture)
+    await db.product.create({
+      data: {
+        ...p,
+        category: "Test",
+        slug: "test-" + p.code,
+        wholesaleMinQty: 3,
+        stockUnits: 10,
+        isVisible: true,
+        imageUrl: "/uploads/products/qa.webp",
+      },
+    });
+  await db.product.update({
+    where: { code: "CM100" },
+    data: {
+      digitalProfile: { create: { status: "PUBLICADA" } },
+      specifications: { create: { name: "Incluye", value: "Cámara y cable" } },
+    },
+  });
+  const number = "P-9876543210";
+  const budget = await planCart(db, "WHATSAPP", "quiero 3 SP901 para recojo", number);
+  const cheaper = await planCart(db, "WHATSAPP", "tienes algo mas barato", number, budget?.cart);
+  assert.equal(cheaper?.kind, "select");
+  assert.deepEqual(cheaper?.cart.choices, ["SP901", "SP903"]);
+  assert.match(cheaper!.text, /147\.00.*Ahorras S\/ 33\.00/);
+  const chosenUnits = await planCart(db, "WHATSAPP", "la opción 2, 4 unidades", number, cheaper!.cart);
+  assert.equal(chosenUnits?.cart.webOrder?.totalCents, 19600);
+  assert.equal(chosenUnits?.cart.webOrder?.items.length, 1);
+  const chosen = await planCart(db, "WHATSAPP", "2", number, cheaper!.cart);
+  assert.equal(chosen?.cart.webOrder?.items.length, 1);
+  assert.equal(chosen?.cart.webOrder?.totalCents, 14700);
+  assert.equal(chosen?.cart.deliverySet, true);
+  const camera = await planCart(db, "MESSENGER", "quiero 1 CM100", number);
+  const box = await planCart(db, "MESSENGER", "Qué incluye en la caja?", number, camera?.cart);
+  assert.match(box?.text ?? "", /incluye cámara y cable/i);
+  assert.equal(
+    (await planCart(db, "MESSENGER", "cuánto me salen 3 unidades", number, box?.cart))?.cart.webOrder
+      ?.totalCents,
+    25500,
+  );
+  assert.equal(await planCart(db, "MESSENGER", "-2", number, box?.cart), undefined);
+  assert.match(
+    (await planCart(db, "WHATSAPP", "me interesa este producto", number, {}, ["CM100"]))?.text ?? "",
+    /CM100/,
+  );
+  assert.match((await planCart(db, "WHATSAPP", "como comprar por mayor", number))?.text ?? "", /3 unidades/);
+  const rec = await planCart(db, "MESSENGER", "que mas necesito", number, camera?.cart);
+  assert.equal(rec?.cart.extra, "SD-16");
+  assert.match(rec!.text, /Falta verificar/);
+  assert.equal(rec?.cart.webOrder?.totalCents, 10000);
+  const extra = await planCart(db, "MESSENGER", "agrega la memoria", number, rec?.cart);
+  assert.equal(extra?.cart.webOrder?.totalCents, 11900);
+  assert.equal(extra?.cart.webOrder?.items.length, 2);
+  assert.equal((await planCart(db, "MESSENGER", "precio BT454", number))?.kind, "stop");
+  assert.equal(
+    (await planCart(db, "MESSENGER", "precio de los ventiladores al por mayor y menor", number))?.kind,
+    "select",
+  );
   const messenger = "1234567";
   let mid = 0,
     ms: Thread = {
@@ -175,7 +249,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   ms.enabled = false;
   assert.equal(await step("quiero 1 VM120"), "");
 
-  const calls: {to?:string;text?:{body:string};image?:{caption:string;id:string}}[] = [];
+  const calls: { to?: string; text?: { body: string }; image?: { caption: string; id: string } }[] = [];
   const http: typeof fetch = async (url, init) => {
     if (String(url).endsWith("/upload")) {
       assert.ok(init?.body instanceof FormData);

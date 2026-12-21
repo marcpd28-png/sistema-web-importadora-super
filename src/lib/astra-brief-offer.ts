@@ -415,7 +415,8 @@ export function offerReply(q: string, turns: Turn[], history: number): Reply | u
     if (fact && text.endsWith(quantityQuestion)) return { code: codes[0], fact };
     if (text.endsWith(quantityQuestion) && /^(?:y )?(?:(?:el )?precio|cuanto (?:sale|cuesta|esta)) (?:por |la |el |de la |del )(?:caja|cajon)(?: cerrad[oa])?$/.test(q))
       return { code: codes[0], carton: true };
-    if (accepted.test(q)) return { code: codes[0] };
+    if (/^(?:me interesa(?: este producto)?|este deseo|como (?:lo )?compro|como hago (?:mi|el) pedido|lo quiero comprar|me lo llevo)$/.test(q) || accepted.test(q)) return { code: codes[0] };
+    if (/^(?:(?:esta |es |muy ){0,2}car[oa]|hay descuento|mejor precio|ultimo precio|a cuanto me lo dejas|precio (?:por |al )?mayor y menor)$/.test(q)) return {code:codes[0],wholesale:true};
     if (/^(?:y )?(?:(?:cuanto (?:es|esta|sale|cuesta)|precio|a como) )?(?:al por mayor|por mayor|al mayor|mayorista)$/.test(q))
       return { code: codes[0], wholesale: true };
     return quantityReply(codes[0], q, turns[0].content);

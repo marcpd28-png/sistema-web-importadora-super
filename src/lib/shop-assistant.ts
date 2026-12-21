@@ -1,3 +1,4 @@
+import {salesGuard} from "./astra-eligibility";
 import { requestedBoomboxGeneration, isJblBoomboxVariant } from "./jbl-boombox";
 import { buildProductTypeClarification, hasPendingProductTypeClarification, narrowProductsToKnownUse, productContextMatchesMessage, resolveProductSearchContext } from "./product-clarification";
 import { inferShownProductReference, isProductPriceQuestion, resolveShownProductReference, type ReferenceInput, type ReferenceProduct, type ReferenceDecision } from "./product-reference";
@@ -1250,7 +1251,7 @@ function createRealRepository(): ShopAssistantRepository {
 
       return prisma.product.findFirst({
         where: {
-          OR: [
+          ...salesGuard, OR: [
             ...candidates.map((candidate) => ({
               code: {
                 equals: candidate,
@@ -1296,7 +1297,7 @@ function createRealRepository(): ShopAssistantRepository {
       // Refresh sale eligibility after the identity scan; do not quote a
       // cached price or a row that just became unavailable.
       const alternatives = evidence.alternativeIds.length ? await prisma.product.findMany({
-        where: { id: { in: evidence.alternativeIds }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
+        where: { ...salesGuard, id: { in: evidence.alternativeIds }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
         select: ASSISTANT_PRODUCT_SELECT,
       }) : [];
       return { ...evidence, alternatives };
@@ -1309,7 +1310,7 @@ function createRealRepository(): ShopAssistantRepository {
       const { ids, query: resolvedQuery } = await searchCatalogIdentity(query, searchLimit);
       if (!ids.length) return [];
       const products = await prisma.product.findMany({
-        where: { id: { in: ids }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
+        where: { ...salesGuard, id: { in: ids }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
         select: ASSISTANT_PRODUCT_SELECT,
       });
       return products.filter(product => matchesProductQuery(product, resolvedQuery))
@@ -1321,7 +1322,7 @@ function createRealRepository(): ShopAssistantRepository {
       const { unavailableIds, query: resolvedQuery } = await searchCatalogIdentity(query, MAX_SEARCH_CANDIDATES);
       if (!unavailableIds.length) return [];
       const products = await prisma.product.findMany({
-        where: { id: { in: unavailableIds } },
+        where: { ...salesGuard, id: { in: unavailableIds } },
         select: ASSISTANT_PRODUCT_SELECT,
       });
       return products.filter(product => matchesProductQuery(product, resolvedQuery))
@@ -1331,7 +1332,7 @@ function createRealRepository(): ShopAssistantRepository {
     async getFeaturedProducts() {
       return prisma.product.findMany({
         where: {
-          isVisible: true,
+          ...salesGuard, isVisible: true,
           stockUnits: { gt: 0 },
           isFeatured: true,
           AND: [buildRealProductPhotoWhere()],
@@ -1345,7 +1346,7 @@ function createRealRepository(): ShopAssistantRepository {
     async getCategoryProducts(categoryId) {
       return prisma.product.findMany({
         where: {
-          isVisible: true,
+          ...salesGuard, isVisible: true,
           stockUnits: { gt: 0 },
           categoryId,
           AND: [buildRealProductPhotoWhere()],
@@ -1363,7 +1364,7 @@ function createRealRepository(): ShopAssistantRepository {
       return prisma.product.findMany({
         where: {
           id: { not: product.id },
-          isVisible: true,
+          ...salesGuard, isVisible: true,
           stockUnits: { gt: 0 },
           AND: [buildRealProductPhotoWhere()],
           ...(product.categoryId

@@ -22,6 +22,7 @@ export type Thread = Destination & {
   incoming: Incoming[];
   previousId: string;
   previousText: string;
+  previousAt?: Date;
   previousBot: boolean;
 };
 export const salesKey = (channel: DirectChannel) => channel + "_VENTAS";
@@ -79,6 +80,7 @@ export async function readSalesThread({ channel, conversationId }: Destination):
       previousId: prev?.id ?? "",
       previousBot: prev?.authorName === "Astra",
       previousText: prev?.text || "",
+      previousAt: prev ? new Date(prev.createdAt) : undefined,
       hadAgent: rows.some(
         (m) => m.messageType === "outgoing" && m.authorName !== "Astra" && recent(new Date(m.createdAt)),
       ),
@@ -129,6 +131,7 @@ export async function readSalesThread({ channel, conversationId }: Destination):
     hadAgent: chat.messages.some((m) => m.senderType === "AGENT" && recent(m.createdAt)),
     previousId: prev?.id || "",
     previousText: prev?.content || "",
+    previousAt: prev?.createdAt,
     previousBot: prev?.senderType === "BOT",
   };
 }

@@ -1,3 +1,4 @@
+import {salesGuard} from "./astra-eligibility";
 import {webHandoff} from "./astra-handoff";
 import { createHash } from "node:crypto";
 import type { Prisma, ShopAssistantLog } from "@prisma/client";
@@ -19,7 +20,7 @@ export class WebOrderConflict extends Error {}
 export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebOrderInput, "delivery" | "note" | "items" | "totalCents">, number: string, approvedFreight?: number): Promise<WebOrder> {
   const codes = [...new Set(input.items.map(item => item.code))];
   const rows = await tx.product.findMany({
-    where: { AND: [buildSellableProductWhere(), { code: { in: codes } }] },
+    where: { AND: [buildSellableProductWhere(), salesGuard, { code: { in: codes } }] },
     select: {
       code: true, name: true, stockUnits: true, unitsPerBox: true, boxPrice: true,
       unitPrice: true, wholesalePrice: true, wholesaleMinQty: true,

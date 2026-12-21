@@ -1,0 +1,49 @@
+name: Evaluación comercial diaria de Astra
+on:
+  schedule:
+    - cron: '17 10 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'src/lib/astra-*.ts'
+      - 'src/lib/web-order*.ts'
+      - 'src/lib/catalog*.ts'
+      - '.github/workflows/astra-evaluation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  sales:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SUPER_BOT_LIVE_AI_ENABLED: "false"
+      DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/astra_offline?schema=astra_direct_test
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: astra_offline
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d astra_offline"
+          --health-interval 3s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Probar catálogo, imágenes, cantidades, objeciones y seguridad del pedido
+        run: |
+          set -eu
+          node --import tsx --test $(find src/lib -maxdepth 1 -name 'astra-*.test.ts' ! -name '*.integration.test.ts' | sort)
+      - name: Recorrer pedidos y verificación de pago con proveedores simulados
+        run: |
+          npx prisma db push --skip-generate
+          WEB_CHAT_TEST=1 node --conditions=react-server --import tsx --test src/lib/astra-direct-sales.integration.test.ts

@@ -1,3 +1,4 @@
+import {salesGuard} from "./astra-eligibility";
 import { reviewedArtwork } from "./astra-catalog-evidence";
 import { publishedFields, productSources } from "./astra-fact-sheet";
 import { z } from "zod";
@@ -144,7 +145,7 @@ export function catalogTitle<T extends { name: string }>(item: T): T {
 export async function identities() {
   if (cached && cached.until > Date.now()) return cached.rows;
   if (!loading) {
-    loading = loadCatalogIdentities().then(rows => {
+    loading = loadCatalogIdentities(salesGuard).then(rows => {
       cached = { until: Date.now() + 45_000, rows: rows.map(catalogTitle) };
       return cached.rows;
     }).finally(() => { loading = undefined; });
@@ -166,7 +167,7 @@ export async function currentOptions(records: { id?: string; code: string; name:
   const ids = records.flatMap(r => r.id ? [r.id] : []);
   if (!ids.length || ids.length !== records.length || new Set(ids).size !== ids.length) return [];
   const [items, settings] = await Promise.all([
-    prisma.product.findMany({ where: { id: { in: ids }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
+    prisma.product.findMany({ where: { ...salesGuard, id: { in: ids }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
       select: { ...ASSISTANT_PRODUCT_SELECT, ...publishedFields, media: { ...ASSISTANT_PRODUCT_SELECT.media, take: undefined, where: { type: "IMAGE" } } } }),
     prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } }),
   ]);

@@ -40,10 +40,11 @@ const offerCount = new RegExp("^" + count + "(?: (unidades|unidad|unids?|unds?|u
 export function offerQuantity(normalized: string) {
   const value = normalized
     .replace(/^(?:y |si )/, "")
+    .replace(/^(?:cuanto (?:me )?(?:costarian?|saldrian?|quedan?|serian?)|si llevo) (?:las? |los? )?/,"")
     .replace(/^(?:mejor |en realidad |solo )/, "")
     .replace(/^(?:cuanto (?:es|serian?|(?:me )?salen?|cuestan?)|a como(?: me salen?)?|precio|total) (?:por |para |si (?:me )?llevo )?/, "")
     .replace(/^cuanto por /, "")
-    .replace(/^(?:quiero|quisiera|deseo|dame|deme|necesito|(?:me )?(?:llevo|llevare)|serian?|por|para) /, "")
+    .replace(/^(?:quiero llevar|quiero comprar|me interesan|me das|quiero|quisiera|deseo|dame|deme|necesito|(?:me )?(?:llevo|llevare)|serian?|por|para) /, "")
     .replace(/ (?:por favor|mejor|cuanto (?:es|serian?|(?:me )?salen?|cuestan?))$/, "")
     .replace(/^(\d+)(unids?|unds?|uds?|unidades|unidad)$/, "$1 $2");
   if (value === "media docena") return 6;
