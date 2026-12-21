@@ -176,7 +176,7 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
     ev.products.length > 12
   )
     return verifiedGallery(raw, ev, p);
-  const query = words(raw)
+  const query = normalizeRequest(raw)
     .replace(/^(?:hola|buenos dias|buenas tardes|buenas noches|buenas) /, "")
     .replace(/ (?:por favor|porfa|gracias)$/, "");
   if (!ev.bundle && !ev.products.length) {
@@ -204,7 +204,7 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
     ev.catalogRequested &&
     p.catalog !== "advisor" &&
     /^(?:(?:hola|buenos dias|buenas tardes|por favor|me pueden? (?:enviar|pasar|mandar)|enviame|mandame|pasame|quisiera|quiero|tienen|ver|el|su|un|catalogos?|gracias|porfa) *)+$/.test(
-      words(raw),
+      query,
     )
   )
     return catalogInstructions;

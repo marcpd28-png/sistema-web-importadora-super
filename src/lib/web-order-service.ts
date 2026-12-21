@@ -1,3 +1,4 @@
+import {webHandoff} from "./astra-handoff";
 import { createHash } from "node:crypto";
 import type { Prisma, ShopAssistantLog } from "@prisma/client";
 import { prisma } from "./prisma";
@@ -15,7 +16,7 @@ import {
 
 export class WebOrderConflict extends Error {}
 
-export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebOrderInput, "delivery" | "note" | "items" | "totalCents">, number: string): Promise<WebOrder> {
+export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebOrderInput, "delivery" | "note" | "items" | "totalCents">, number: string, approvedFreight?: number): Promise<WebOrder> {
   const codes = [...new Set(input.items.map(item => item.code))];
   const rows = await tx.product.findMany({
     where: { AND: [buildSellableProductWhere(), { code: { in: codes } }] },
@@ -49,12 +50,14 @@ export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebO
     }
     return {
       ...line, name: getPublicProductName(product.name), unitsPerBox, priceCents,
-      wholesale: !box && product.wholesalePrice !== null && line.quantity >= product.wholesaleMinQty,
+      unitCents: Math.round(Number(product.unitPrice)*100),
+      ...(Number(product.wholesalePrice)>0 ? {wholesaleCents: Math.round(Number(product.wholesalePrice)*100), wholesaleMin:product.wholesaleMinQty} : {}),
+      wholesale: !box && Number(product.wholesalePrice)>0 && line.quantity >= product.wholesaleMinQty,
       lineCents: line.quantity * priceCents,
     };
   });
   const subtotalCents = items.reduce((sum, line) => sum + line.lineCents, 0);
-  const shippingCents = input.delivery === "delivery" ? webDeliveryCents : 0;
+  const shippingCents = input.delivery === "delivery" ? (approvedFreight ?? webDeliveryCents) : 0;
   const totalCents = subtotalCents + shippingCents;
   if (!Number.isSafeInteger(totalCents) || totalCents <= 0 || totalCents > 999999999999)
     throw new WebOrderConflict("Revisa el importe del pedido.");
@@ -64,6 +67,7 @@ export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebO
     throw new WebOrderConflict("Verifica la moneda del pedido con la tienda.");
   return {
     number, currency: store?.currencySymbol || "S/", items, delivery: input.delivery, note: input.note,
+    ...(input.delivery === "delivery" ? {shippingPending: approvedFreight===undefined} : {}),
     subtotalCents, shippingCents, totalCents,
   };
 }
@@ -91,6 +95,7 @@ export async function submitWebOrder(input: WebOrderInput) {
       }
       return { chatCode: code, message: orderMessage(prior, stored) };
     }
+    if(input.items.some(i=>i.mode==="box")) throw new WebOrderConflict("Para cotizar por cajón, escribe a la asesora en este chat.");
     const webOrder = await verifyOrder(tx, input, "P-" + digest.slice(0, 10).toUpperCase());
     // A request for confirmation belongs to the chat. It neither reserves
     // inventory nor creates a charge or a paid sale.
@@ -108,7 +113,8 @@ export async function submitWebOrder(input: WebOrderInput) {
       where: { id: conversationId },
       data: { botEnabled: auto, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" },
     });
-    if (auto && input.confirmOrder && !paymentConcern(webOrder.note))
+    if(webOrder.shippingPending) await webHandoff(tx,conversationId,id,auto && !paymentConcern(webOrder.note),{id:order.id,number:webOrder.number});
+    else if (auto && input.confirmOrder && !paymentConcern(webOrder.note))
       await issuePaymentSheet(tx, conversationId, sheetPrefix + order.id, webOrder, row.createdAt);
     return { chatCode: code, message: orderMessage(row, webOrder) };
   });
@@ -132,7 +138,7 @@ export async function confirmFromChat(tx: Prisma.TransactionClient, conversation
   const match = await sheetOrder(tx, conversationId, number);
   if (!match || paymentConcern(match.original.note)) return;
   try {
-    await verifyOrder(tx, match.original, number);
+    await verifyOrder(tx, match.original, number, match.original.shippingCents);
   } catch (error) {
     if (error instanceof WebOrderConflict) return;
     throw error;
@@ -150,7 +156,7 @@ export async function canReadPaymentSheet(sessionId: string, number: string) {
       metadata: { path: ["paymentSheet"], equals: sheetVersion } }, select: { id: true } });
     if (!message) return false;
     try {
-      await verifyOrder(tx, match.original, number);
+      await verifyOrder(tx, match.original, number, match.original.shippingCents);
       return true;
     } catch (error) {
       if (error instanceof WebOrderConflict) return false;

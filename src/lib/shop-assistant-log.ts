@@ -1,5 +1,7 @@
 import "server-only";
 
+import {cartonRequest} from "./astra-commerce";
+import {webHandoff} from "./astra-handoff";
 import { prisma } from "@/lib/prisma";
 import { lockWebChat, notifyWebChat } from "./web-chat";
 import { registerPaymentNotice } from "./astra-payment-review";
@@ -38,7 +40,8 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
     if (id) await tx.conversation.update({
       where: { id }, data: { status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR", botEnabled: auto },
     });
-    if (id && auto) await confirmFromChat(tx, id, row.userMessage, row.createdAt);
+    if(id && !contact && cartonRequest(row.userMessage)) await webHandoff(tx,id,row.id,auto);
+    else if (id && auto) await confirmFromChat(tx, id, row.userMessage, row.createdAt);
     return { answered: false, queued: !state?.assignedUserId, createdAt: row.createdAt };
   });
   if (id && result.queued) notifyWebChat(id);

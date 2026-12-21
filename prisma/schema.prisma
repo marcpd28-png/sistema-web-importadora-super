@@ -991,7 +991,25 @@ model Order {
 
 // A conversation can have several receipts, but a payment belongs to exactly one.
 // Retain the accounting record even if the chat is removed later.
+model AstraHandoff {
+  id String @id
+  channel String
+  conversationId String
+  orderId String? @unique
+  sale AstraSale? @relation(fields: [orderId], references: [orderId], onDelete: Cascade)
+  kind String
+  advisorId String?
+  createdAt DateTime @default(now())
+  closedAt DateTime?
+  quotedBy String?
+  shippingCents Int?
+
+  @@index([channel, conversationId, closedAt])
+  @@index([closedAt, createdAt])
+}
+
 model AstraSale {
+  handoff AstraHandoff?
   channel String @default("WEB")
   proofs AstraProof[]
   orderId String @id

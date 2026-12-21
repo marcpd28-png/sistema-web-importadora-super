@@ -5,7 +5,6 @@ import { normalizeRequest, protectedInquiry, windowMs } from "./astra-sales-cont
 import { shoppingSearch, withinBudget } from "./astra-shopping";
 import { words, type Policy, type ShoppingMemory } from "./astra-policy";
 import { publicLabel } from "./astra-product-quote";
-import { packageTerms } from "./astra-package";
 import { getStorefrontCategorySlug, STOREFRONT_CATEGORIES, variantGroupKey } from "./storefront-taxonomy";
 import type { CatalogIdentity as Row } from "./catalog-query";
 import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
@@ -398,7 +397,6 @@ export function alternativesText(detail: Alternatives, cards: Card[], p: Policy)
         c.unitPrice +
         " por unidad. " +
         (c.stockUnits === 1 ? "Queda 1 unidad." : "Hay " + c.stockUnits + " disponibles.") +
-        (detail.packageInquiry ? packageTerms(c) || " Sin precio por caja confirmado." : "") +
         (c.artwork?.conflict
           ? " Ver ficha https://tiendavirtualsuper.com/?q=" + encodeURIComponent(c.code)
           : ""),

@@ -14,7 +14,7 @@ import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 import { catalogPortalUrl } from "./web-assistant-shortcuts";
 import { photoOptionLead, type PhotoOption } from "./astra-photo-options";
 import { matchesPreference, type Preference } from "./astra-customer-preferences";
-import { packageTerms } from "./astra-package";
+import { cartonReply } from "./astra-commerce";
 
 // Parse only the whole inquiry. Never discard an unrecognized brand, model,
 // service question, quantity, budget or condition to get a broader match.
@@ -427,12 +427,7 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
   if (offer.carton) {
     const c = cards[0];
     if (cards.length !== 1 || c.code !== offer.query || !(c.stockUnits > 0 && c.unitPriceValue > 1)) return;
-    const terms = packageTerms(c);
-    const box = terms.trim() || (c.unitsPerBox && c.unitsPerBox > c.stockUnits
-      ? "No alcanza para una caja de " + c.unitsPerBox + ". Quedan " + c.stockUnits + " unidades."
-      : "No tengo un precio confirmado por caja.");
-    return label(printedCard(c)) + " a " + c.unitPrice + ".\n" + box +
-      (!terms ? priceForQuantity(c, 1).terms : "") + "\n" + quantityQuestion;
+    return cartonReply;
   }
   if (offer.photoOption) {
     const card = cards[0];

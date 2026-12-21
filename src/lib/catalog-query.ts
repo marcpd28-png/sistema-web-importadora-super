@@ -1,3 +1,4 @@
+import { customerSpelling } from "./astra-spelling";
 import { prisma } from "./prisma";
 import { matchesCatalogProductFamily } from "./catalog-product-family";
 
@@ -491,6 +492,7 @@ export async function inferCatalogSearchIntentFromDatabase(query: string) {
 /** Resolve identity before checking sale eligibility. Prices/stock are read
  * afresh, never cached in an approximate-search index or supplied by a model. */
 export async function searchCatalogIdentity(query: string, limit = 80) {
+  query = customerSpelling(query);
   const terms = productQueryTerms(query);
   if (!terms.length || terms.length > 24) return { query, ids: [], unavailableIds: [] };
   const rows = await loadCatalogIdentities();

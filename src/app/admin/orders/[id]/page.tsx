@@ -41,7 +41,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   const order = await prisma.order.findUnique({
     where: { id },
     include: {
-      astraSale: { include: { referral: true, proofs:{orderBy:{receivedAt:"asc"}} } },
+      astraSale: { include: { handoff:true,referral: true, proofs:{orderBy:{receivedAt:"asc"}} } },
       reviews: { orderBy: { createdAt: "desc" }, take: 100 },
       items: {
         include: { product: { select: { id: true, name: true } } },
@@ -58,6 +58,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   const total = Number(order.total);
   const discount = Number(order.discountAmount);
   const commission = Number(order.commissionAmount);
+  const quotePending = order.astraSale?.handoff?.kind==="shipping" && !order.astraSale.handoff.closedAt && order.status==="PENDING";
   const shipping = (order.astraSale?.shippingCents ?? 0) / 100;
   const subtotal = total + discount - shipping;
 
@@ -169,8 +170,9 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
                 <span>Subtotal</span>
                 <span>S/ {subtotal.toFixed(2)}</span>
               </div>
+              {quotePending && <p>La asesora debe cotizar el envío en la conversación antes del cobro.</p>}
               {shipping > 0 && <div style={{display:"flex", justifyContent:"space-between"}}>
-                <span>Envío estimado</span><span>S/ {shipping.toFixed(2)}</span>
+                <span>{order.astraSale?.handoff ? "Envío cotizado":"Envío estimado"}</span><span>S/ {shipping.toFixed(2)}</span>
               </div>}
               {discount > 0 && (
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, marginBottom: 6, color: "#10b981" }}>
@@ -185,7 +187,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
                 </div>
               )}
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 18, fontWeight: 800, marginTop: 8 }}>
-                <span>TOTAL</span>
+                <span>{quotePending?"PRODUCTOS SIN ENVÍO":"TOTAL"}</span>
                 <span style={{ color: "#4f46e5" }}>S/ {total.toFixed(2)}</span>
               </div>
             </div>
@@ -212,6 +214,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
             </div>
 
             <OrderActions
+              quotePending={quotePending}
               linked={!!order.astraSale}
               orderId={order.id}
               status={order.status}

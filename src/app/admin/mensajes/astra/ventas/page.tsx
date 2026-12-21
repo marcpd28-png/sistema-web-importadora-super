@@ -1,3 +1,4 @@
+import {SalesAttention} from "./sales-attention";
 import Link from "next/link";
 import { requireMessagingOwner } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -74,6 +75,7 @@ export default async function Sales({
           </Link>
         ))}
       </nav>
+      <SalesAttention channel={channel} />
       <div className={s.metrics}>
         <Link href={href("paid")}>
           <span>Ventas cobradas</span>
@@ -168,7 +170,8 @@ export default async function Sales({
                             ? "Aviso por chat"
                             : "—"}
                       </td>
-                      <td>{currency.format(Number(row.total))}</td>
+                      <td>{currency.format(Number(row.total))}
+                        {sale.handoff?.kind==="shipping" && !sale.handoff.closedAt && row.status==="PENDING" && <small>Solo productos · Falta cotizar envío</small>}</td>
                       <td>
                         {row.status === "CANCELED" ? (
                           "Cancelado"

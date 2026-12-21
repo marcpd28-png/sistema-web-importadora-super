@@ -10,9 +10,10 @@ type Props = {
   initialNotes: string | null;
   isTest?: boolean;
   linked?: boolean;
+  quotePending?:boolean;
 };
 
-export function OrderActions({ orderId, status, initialNotes, isTest = false, linked }: Props) {
+export function OrderActions({ orderId, status, initialNotes, isTest = false, linked,quotePending }: Props) {
   const [method, setMethod] = useState("");
   const [reference, setReference] = useState("");
   const [amount, setAmount] = useState("");
@@ -67,7 +68,7 @@ export function OrderActions({ orderId, status, initialNotes, isTest = false, li
       {initialNotes && <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{initialNotes}</p>}
       {isTest && <p role="status">Pedido de prueba: no cobrar ni despachar.</p>}
       {status === "PENDING" && !isTest && <p>Confirma el pago después de comprobar el abono en la cuenta receptora y escribir su referencia. El comprobante adjunto no acredita por sí solo el pago.</p>}
-      {linked && status === "PENDING" && !isTest && <fieldset style={{ display: "grid", gap: 10, padding: 12 }}>
+      {linked && !quotePending && status === "PENDING" && !isTest && <fieldset style={{ display: "grid", gap: 10, padding: 12 }}>
         <legend>Abono en la cuenta receptora</legend>
         <select aria-label="Medio de pago" value={method} onChange={e => setMethod(e.target.value)}>
           <option value="">Selecciona el medio verificado</option><option value="YAPE">Yape Empresa</option>
@@ -87,7 +88,7 @@ export function OrderActions({ orderId, status, initialNotes, isTest = false, li
         {status === "PENDING" && !isTest && (
           <button
             className="button button-primary"
-            disabled={isPending || (!!linked && (!method || !amountCents || !reference.trim()))}
+            disabled={isPending || quotePending || (!!linked && (!method || !amountCents || !reference.trim()))}
             onClick={() => run(() => approveOrderAction(orderId, notes, linked ? { method, reference, amountCents } : undefined))}
             style={{ background: "#10b981", borderColor: "#10b981", display: "flex", alignItems: "center", gap: 6 }}
           >

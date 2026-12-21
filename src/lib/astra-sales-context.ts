@@ -1,3 +1,4 @@
+import { customerSpelling } from "./astra-spelling";
 import { batchDigest, unanswered, validCustomer } from "./astra-conversation";
 import { words, type Evidence } from "./astra-policy";
 import type { Turn } from "./whatsapp-draft";
@@ -47,7 +48,7 @@ export function plainCustomer(t: Turn) {
     : t.content;
 }
 export function normalizeRequest(text: string) {
-  return catalogSpelling(productSpelling(words(text)))
+  return catalogSpelling(productSpelling(words(customerSpelling(text))))
     .replace(/^(?:jola+|hols|ola+) /, "hola ")
     .replace(/^bs (dias|tardes|noches)\b/, (_, part) => part === "dias" ? "buenos dias" : "buenas " + part)
     .replace(/\b(?:porfa(?:vor|bor)?|porfvaor|xfa|x favor)\b/g, "por favor")

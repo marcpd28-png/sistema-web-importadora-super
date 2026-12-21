@@ -1,3 +1,4 @@
+import {quotedOrder} from "./web-order";
 import { validCustomer } from "./astra-conversation";
 import { asksWallet, paymentNotice, walletReply } from "./astra-wallet";
 import { recentOrders } from "./astra-payment-review";
@@ -101,10 +102,11 @@ export async function orderAnswer(order: WebOrder, topic: Topic,
 
 export function receiptReply(order: WebOrder, topic: Exclude<Topic, "box" | "panel" | "availability" | "payment" | "methods">, paid = false, sheet = false) {
   const money = (cents: number) => webMoney(cents, order.currency);
+  if(order.shippingPending) return "Pedido "+order.number+" · Productos "+money(order.subtotalCents)+". Una asesora cotizará el envío. Espera el total antes de pagar.";
   const delivery = order.delivery === "pickup" ? "Recojo en tienda sin costo." :
-    "Envío estimado de " + money(order.shippingCents) + ".";
+    order.shippingPending===false ? "Envío de "+money(order.shippingCents)+"." : "Envío estimado de " + money(order.shippingCents) + ".";
   const summary = "Subtotal de " + money(order.subtotalCents) + ". " + delivery +
-    (paid ? " Total pagado de " : sheet && order.delivery === "pickup" ? " Total de " : " Total estimado de ") + money(order.totalCents) + ".";
+    (paid ? " Total pagado de " : (sheet && order.delivery === "pickup" || order.shippingPending===false) ? " Total de " : " Total estimado de ") + money(order.totalCents) + ".";
   const lines = [topic === "received" ? "¡Gracias por enviarme tu pedido! Recibí tu solicitud " + order.number + "." :
     "Con gusto. Este es el detalle de tu pedido " + order.number + "."];
   if (topic === "items" || topic === "received") {
@@ -124,7 +126,7 @@ export function receiptReply(order: WebOrder, topic: Exclude<Topic, "box" | "pan
     }
   }
   lines.push(summary, paid ? "Pago confirmado. No necesitas volver a pagar." :
-    sheet ? (order.delivery === "pickup" ? "Tienes el QR y las cuentas en la ficha de este pedido." :
+    sheet ? (order.delivery === "pickup" || order.shippingPending===false ? "Tienes el QR y las cuentas en la ficha de este pedido." :
       "Espera el costo final del envío antes de pagar.") :
     "Falta confirmar el stock y el monto final. Tu pedido seguirá pendiente hasta verificar el abono en la cuenta de la tienda.");
   return lines.join("\n");
@@ -138,15 +140,16 @@ export async function refreshOrder(ref: OrderReference) {
     select: { status: true, metadata: true },
   });
   if (!row || row.status === "deleted" || row.status === "failed") return;
-  const order = storedWebOrder(row.metadata);
+  let order = storedWebOrder(row.metadata);
   if (!order || order.number !== ref.number) return;
   if (ref.topic === "box" || ref.topic === "panel" || ref.topic === "availability") return orderAnswer(order, ref.topic);
-  const sale = await prisma.astraSale.findUnique({ where: { receiptId: ref.messageId }, include: { order: true } });
+  const sale = await prisma.astraSale.findUnique({ where: { receiptId: ref.messageId }, include: { order: true,handoff:true } });
   if (!sale) {
     if (ref.topic === "methods") return walletReply();
     if (ref.topic !== "payment") return receiptReply(order, ref.topic);
     return;
   }
+  order=quotedOrder(order,sale.handoff)!;
   if (sale.conversationId !== ref.conversationId || sale.order.isTest ||
       sale.order.orderNumber !== ref.number || Math.round(Number(sale.order.total) * 100) !== order.totalCents) return;
   if (ref.topic === "payment" && !ref.explicit &&
@@ -159,9 +162,10 @@ export async function refreshOrder(ref: OrderReference) {
     const attached = ref.topic !== "payment" && !!(await prisma.chatMessage.findFirst({ where: {
       id: sheetPrefix + sale.orderId, conversationId: ref.conversationId, status: "sent", senderType: "BOT",
     }, select: { id: true } }));
+    if(order.shippingPending) return receiptReply(order,"received");
     if (ref.topic === "methods") return attached ? "La ficha del pedido " + ref.number +
       " contiene el QR para Yape o Plin y las cuentas de BCP e Interbank. " +
-      (order.delivery === "pickup" ? "Verifica el titular antes de pagar." : "Espera el costo final del envío antes de pagar.")
+      (order.delivery === "pickup" || order.shippingPending===false ? "Verifica el titular antes de pagar." : "Espera el costo final del envío antes de pagar.")
       : walletReply(ref.number);
     if (ref.topic !== "payment") return receiptReply(order, ref.topic, false, attached && !sale.paymentReportedAt);
     return "Tu pedido " + ref.number + " sigue pendiente de verificación. Si ya pagaste, no vuelvas a pagar. Te avisaremos aquí cuando se confirme el abono.";

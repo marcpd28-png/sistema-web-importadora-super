@@ -274,9 +274,9 @@ test("Destino, recordatorio y precio por cajón conservan el SKU y consultan las
   assert.match((await ask("3 unidades con envío a Huánuco"))!.text, /225.00.*\nEnvío a Huánuco/);
   assert.match((await answer("???", [turn("1"), prev]))!.text, /1 unidad.*90.00/);
   const limited = await ask("Precio por cajón?");
-  assert.match(limited!.text, /caja de 10.*Quedan 6.*Desde 3 unidades/);
+  assert.match(limited!.text, /asesora.*cajón/);
   assert.doesNotMatch(limited!.text, /650/);
-  assert.match((await ask("Cuánto cuesta la caja", 20))!.text, /caja completa de 10 unidades, S\/ 650.00/);
+  assert.match((await ask("Cuánto cuesta la caja", 20))!.text, /asesora.*cajón/);
   for (const q of ["2 para el Cusco y 1 a Lima", "2 para el Cusco gratis", "Pagué 2 para Lima", "2 para Lima 987654321"])
     assert.equal((await ask(q))?.evidence.resolution?.brief?.destination, undefined);
 });

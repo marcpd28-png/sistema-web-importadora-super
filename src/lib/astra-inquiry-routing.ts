@@ -1,3 +1,4 @@
+import {cartonRequest,cartonReply,shippingQuestion,shippingTerms,volumeReply} from "./astra-commerce";
 import { normalizeRequest, protectedInquiry } from "./astra-sales-context";
 import { asksWallet, walletReply } from "./astra-wallet";
 import { whatsappContact } from "./super-bot";
@@ -35,11 +36,14 @@ export function shoppingInquiry(raw: string, policy?: Policy) {
   if (!/[@<>$]|https?:|[+−-]\s*\d|\d[.,]\d/.test(raw)) {
     if (/^(?:(?:quiero|quisiera|deseo|necesito|para|como(?: puedo)?) )?(?:hacer|realizar) (?:un |mi )?pedido$/.test(q))
       return "¿Qué producto y cuántas unidades te interesan? Con una descripción o foto puedo verificar el precio para tu pedido.";
+    if (cartonRequest(q)) return cartonReply;
+    if (/^(?:desde |a partir de |de )?(?:cuantas? (?:unidades |piezas )?(?:es |aplica |para )?(?:el )?(?:precio )?(?:por mayor|mayorista)|(?:a partir de )?que cantidad (?:es |aplica )?(?:el )?(?:por mayor|mayorista))$/.test(q)) return volumeReply;
     if (provinceInquiry(q)) {
-      const shipping = policy?.shipping || "Sí, hacemos envíos a provincias de todo el Perú. Confirmamos el costo y la cobertura antes del pago.";
+      const shipping = policy?.shipping || "Sí, hacemos envíos a provincias de todo el Perú. " + shippingTerms;
       return shipping + (q.endsWith(" unidad") ? "\n¿Qué producto deseas y en qué ciudad recibirías esa unidad?" :
         "\n¿En qué ciudad lo recibirías?");
     }
+    if (shippingQuestion(q) && !/^(?:envio|delivery|envio a domicilio)$/.test(q)) return (policy?.shipping || shippingTerms) + " ¿Qué producto deseas y en qué distrito o ciudad lo recibirías?";
     if (/^(?:si )?(?:tienen|tienes|venden|hay) (?:el |la )?play$/.test(q))
       return "¿Buscas una consola PlayStation, un juego o un accesorio? ¿Para qué versión?";
   }

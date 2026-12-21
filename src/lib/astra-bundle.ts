@@ -10,7 +10,6 @@ import type { ShopAssistantProductCard as Card, ShopAssistantReply } from "./sho
 import { paymentMethods, warrantyCoverage, whatsappContact, reviewFacts } from "./super-bot";
 import { reportedPayment } from "./astra-wallet";
 import { customerRequest, guide, guidancePlan, guidanceSources, wantsCatalog } from "./astra-guidance";
-import { packageTerms } from "./astra-package";
 import { factSheet } from "./astra-fact-sheet";
 import { catalogInstructions } from "./web-assistant-shortcuts";
 import { formatCurrency } from "./utils";
@@ -184,8 +183,6 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
     ) {
       text += priceForQuantity(item, 1).terms;
     }
-    if (bundle.bulk || bundle.packageInquiry || (q && item.unitsPerBox && q >= item.unitsPerBox))
-      text += packageTerms(item, q);
     if (item.artwork?.ai && line.option && !line.fullDetails) text += "\n"+item.artwork.note;
     if (line.offer) text += "\n"+offerNotice(line.offer,Date.now(),item);
     if (line.fullDetails) text += "\n" + factSheet(item);

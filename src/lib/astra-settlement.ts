@@ -1,3 +1,4 @@
+import {quotedOrder} from "./web-order";
 import { createHash } from "node:crypto";
 import type { AstraReferral, Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
@@ -71,7 +72,11 @@ export async function confirmSale(tx: Tx, order: LinkedOrder, details: z.infer<t
       : sale.channel === "MESSENGER" ? {assignedUserId:null} : null;
   const receipt = direct ? null : await tx.chatMessage.findFirst({ where: { id: sale.receiptId, conversationId: sale.conversationId,
     direction: "INBOUND", senderType: "CUSTOMER", conversation: { channel: "WEB" } } });
-  const saved = storedWebOrder(direct ? original?.payload : receipt?.metadata);
+  const receiptOrder = storedWebOrder(direct ? original?.payload : receipt?.metadata);
+  const quote = receiptOrder?.shippingPending ? await tx.astraHandoff.findUnique({where:{orderId:order.id}}) : null;
+  const saved = quotedOrder(receiptOrder,quote);
+  if (saved?.shippingPending || (quote && sale.shippingCents!==saved?.shippingCents))
+    throw new SettlementError("Falta la cotización del envío. No confirmes solo el subtotal.");
   if (!state || !saved || saved.number !== order.orderNumber || saved.totalCents !== cents ||
       receipt?.status === "deleted" || receipt?.status === "failed")
     throw new SettlementError("No se encontró el pedido original en el chat.");

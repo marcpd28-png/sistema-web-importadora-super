@@ -1,3 +1,4 @@
+import { customerSpelling } from "./astra-spelling";
 import { words } from "./astra-policy";
 
 export type PhotoIntent = "request" | "avoid" | "normal";
@@ -8,7 +9,7 @@ const again = /\b(?:otra vez|de nuevo|nuevamente|otra oportunidad|otra ves|una v
 // A customer's own image, an adviser caption and a reference to earlier
 // photos are not consent to send the gallery again.
 export function photoIntent(value: string): PhotoIntent {
-  const text = words(value);
+  const text = words(customerSpelling(value));
   if (/\b(?:solo (?:el )?texto|sin (?:mas )?(?:fotos?|imagenes|imagen)|no (?:me )?(?:re)?(?:mandes|envies|muestres|pases|quiero|necesito)(?: mas)?(?: las?| esas?| ninguna)? (?:fotos?|imagenes|imagen)|no (?:las?|me las?) (?:reenvies|mandes|envies))\b/.test(text)) return "avoid";
   if (/\b(?:pague|comprobante|pedido|reclamo|devolucion|voucher|transferi|garantia)\b/.test(text)) return "normal";
   if (/\b(camaras? de fotos?|portarretratos?|album de fotos?|marcos? de fotos?)\b/.test(text) &&
@@ -30,8 +31,8 @@ export function photoIntent(value: string): PhotoIntent {
 export function photoSubject(value: string) {
   const intent = photoIntent(value);
   if (intent === "normal") return value;
-  if (intent === "avoid") return words(value).replace(/\b(solo (?:el )?texto|sin (?:mas )?(?:fotos?|imagenes|imagen)|no (?:me )?(?:re)?(?:mandes|envies|muestres|pases|quiero|necesito)(?: mas)?(?: las?| esas?| ninguna)? (?:fotos?|imagenes|imagen))\b/g, "").trim();
-  return words(value)
+  if (intent === "avoid") return words(customerSpelling(value)).replace(/\b(solo (?:el )?texto|sin (?:mas )?(?:fotos?|imagenes|imagen)|no (?:me )?(?:re)?(?:mandes|envies|muestres|pases|quiero|necesito)(?: mas)?(?: las?| esas?| ninguna)? (?:fotos?|imagenes|imagen))\b/g, "").trim();
+  return words(customerSpelling(value))
     .replace(/\b(?:esos|estos|esas|estas|los|las) \d{1,3}(?= (?:modelos|opciones|fotos|imagenes)|$)/g, " ")
     .replace(/\b(?:las |esas )?\d{1,3} (?=fotos|imagenes)/g, "")
     .replace(/\b(otra vez|de nuevo|nuevamente|otra ves|una vez mas|por favor|porfa|vuelve a|volver a|me puedes?|puedes?|podrias?|quisiera ver|quiero ver|puedo ver|me gustaria ver)\b/g, " ")

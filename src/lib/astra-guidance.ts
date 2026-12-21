@@ -1,4 +1,3 @@
-import { validPackage } from "./astra-package";
 import { explicitModel } from "./astra-continuity";
 import { reviewedArtwork } from "./astra-catalog-evidence";
 import { companionRequest } from "./astra-catalog-context";
@@ -259,8 +258,7 @@ export async function guide(
       const min = r.wholesaleMinQty;
       const tier = min && min > 1 && Number(r.wholesalePrice)>0 && Number(r.wholesalePrice)<Number(r.unitPrice)
         ? " El precio mayorista de este modelo aplica desde "+min+" unidades del mismo código." : "";
-      const box = validPackage(r);
-      return only(notice + tier + (box ? " El siguiente tramo registrado es la caja completa de "+box.count+" unidades." : "")+
+      return only(notice + tier +
         " No puedo ofrecer un descuento ni confirmar una entrega sin existencias.");
     }
     // Require the same product family and a shared purpose for substitutes.

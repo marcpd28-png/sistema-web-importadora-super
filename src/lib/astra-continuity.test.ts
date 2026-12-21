@@ -106,6 +106,6 @@ for (const channel of channels) {
     const t = await answer("¿Es más barato el AC-30 por mayor?", "Sin stock.", "¿Y si llevo 12 del AC-30?");
     assert.match(t, /AC-30/);
     assert.doesNotMatch(t, /S\//);
-    assert.match(t, /caja/i);
+    assert.doesNotMatch(t, /caja completa/i);
   });
 }

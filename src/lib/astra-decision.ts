@@ -1,3 +1,4 @@
+import { customerSpelling } from "./astra-spelling";
 import { continueInquiry } from "./astra-continuity";
 import { companionAnswer } from "./astra-catalog-context";
 import { prepareBundle } from "./astra-bundle";
@@ -144,6 +145,10 @@ function referenceQuestion(context: Context, config: Policy, message: string) {
 }
 
 export async function prepareDraft(context: Context, deps: Services, config: Policy, allowBackup = true) {
+  if (!protectedTurn(words(context.message)) && !config.rules.some(r=>(" "+words(context.message)+" ").includes(" "+words(r.phrase)+" "))) {
+    context = {...context, message:customerSpelling(context.message),
+      pending:context.pending?.map(m=>protectedTurn(words(m)) ? m : customerSpelling(m))};
+  }
   context = continueInquiry(context, config);
   const comment = words(context.message);
   if (!context.pending?.length && !/[?¿]/.test(context.message) &&

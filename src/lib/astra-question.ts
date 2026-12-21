@@ -121,7 +121,7 @@ export function priceForQuantity(item: ShopAssistantProductCard, q: number) {
   const cents = Math.round((bulk && q >= min ? discounted : item.unitPriceValue) * 100);
   const symbol = item.unitPrice.replace(/[\d.,]+$/, "").trim();
   const terms = bulk ? " Desde " + min + " unidades, " + formatCurrency(discounted, symbol) + " c/u." :
-    discounted === item.unitPriceValue ? " El precio es único." : " Necesito confirmar el precio por mayor.";
+    discounted === item.unitPriceValue ? " El precio es único." : discounted && discounted > 0 && min > item.stockUnits ? " No hay stock suficiente para el mínimo mayorista." : " Sin otra tarifa mayorista publicada.";
   return {unit:formatCurrency(cents/100,symbol), total:formatCurrency(cents*q/100,symbol), cents:cents*q, terms};
 }
 

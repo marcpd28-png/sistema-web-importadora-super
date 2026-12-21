@@ -410,6 +410,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
   const totalCents = items.reduce((sum, item) => sum + Math.round(linePrice(item) * 100) * item.quantity,
     delivery === "delivery" ? webDeliveryCents : 0);
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
+  const carton = items.some(i=>i.mode==="box");
   const grandTotal = money(totalCents / 100, currencySymbol);
   const busy = loading || sendingVoice || sendingOrder || !sessionId;
 
@@ -484,6 +485,10 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
 
   async function sendOrder() {
     if (!sessionId || !items.length || active.current) return;
+    if(carton) {
+      const detail=items.map(i=>i.quantity+(i.mode==="box"?" cajones de ":" unidades de ")+i.code).join(", ");
+      return send("Quiero cotizar por cajón. "+detail+". "+(delivery==="delivery"?"Envío":"Recojo")+(note ? ". "+note : ""));
+    }
     const controller = new AbortController();
     active.current = controller;
     setSendingOrder(true);
@@ -636,9 +641,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
               <strong>{item.name}</strong>
               <button type="button" onClick={() => removeItem(item.key)} aria-label={`Quitar ${item.name}`}><Trash2 size={19} /></button>
             </div>
-            <small>{item.code} · {money(linePrice(item), currencySymbol)} {item.mode === "box"
-              ? "por caja de " + item.unitsPerBox + " unid." : item.wholesalePrice !== null && item.quantity >= item.wholesaleMinQty
-                ? "c/u · Mayorista" : "c/u"}</small>
+            <small>{item.code} · {item.mode === "box" ? "Cajón por cotizar" : money(linePrice(item),currencySymbol) + (item.wholesalePrice && item.quantity >= item.wholesaleMinQty ? " c/u · Mayorista" : " c/u")}</small>
             <div>
               <div className={styles.stepper}>
                 <button type="button" disabled={item.quantity === 1} onClick={() => setQuantity(item.key, item.quantity - 1)} aria-label="Reducir cantidad"><Minus size={17} /></button>
@@ -646,25 +649,25 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
                 <button type="button" disabled={item.quantity >= (item.mode === "box" && item.unitsPerBox ? Math.floor(item.stockUnits / item.unitsPerBox) : item.stockUnits)}
                   onClick={() => setQuantity(item.key, item.quantity + 1)} aria-label="Aumentar cantidad"><Plus size={17} /></button>
               </div>
-              <strong>{money(linePrice(item) * item.quantity, currencySymbol)}</strong>
+              {item.mode!=="box" && <strong>{money(linePrice(item) * item.quantity, currencySymbol)}</strong>}
             </div>
           </article>
         ))}
         <fieldset className={styles.delivery}>
           <legend>Entrega</legend>
           <label><input type="radio" name="delivery" checked={delivery === "pickup"} onChange={() => setDelivery("pickup")} /> Recojo en tienda <b>Gratis</b></label>
-          <label><input type="radio" name="delivery" checked={delivery === "delivery"} onChange={() => setDelivery("delivery")} /> Envío estimado <b>{money(webDeliveryCents / 100, currencySymbol)}</b></label>
+          <label><input type="radio" name="delivery" checked={delivery === "delivery"} onChange={() => setDelivery("delivery")} /> Envío <b>por cotizar</b></label>
         </fieldset>
         <label className={styles.note}>Nota para el pedido
           <textarea value={note} onChange={event => setNote(event.target.value)} placeholder="Ej.: entregar por la tarde" maxLength={300} rows={2} />
         </label>
-        <small>Al enviar confirmas tu pedido. No se realiza ningún cobro ni se reserva stock.
+        <small>{carton ? "Una asesora te cotizará por cajón en el chat." : "Al enviar confirmas tu pedido."} No se realiza ningún cobro ni se reserva stock.
           {delivery === "delivery" && " Espera el costo final del envío antes de pagar."}</small>
         <div className={styles.checkout}>
           {orderError && <p role="alert" className={styles.orderError}>{orderError}</p>}
-          <div className={styles.total}>{delivery === "pickup" ? "Total" : "Total estimado"} <strong>{grandTotal}</strong></div>
+          <div className={styles.total}>{delivery === "pickup" ? "Total" : "Subtotal"} <strong>{carton ? "Por cotizar" : grandTotal}</strong></div>
           <button type="button" className={styles.share} disabled={busy} onClick={() => void sendOrder()}>
-            <SendHorizontal size={19} /> {sendingOrder ? "Enviando pedido…" : "Enviar pedido y ver QR"}
+            <SendHorizontal size={19} /> {sendingOrder ? "Enviando pedido…" : carton ? "Consultar a una asesora" : delivery==="delivery" ? "Confirmar y cotizar envío" : "Enviar pedido y ver QR"}
           </button>
         </div>
       </fieldset>}

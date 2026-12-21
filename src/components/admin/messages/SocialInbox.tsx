@@ -11,6 +11,7 @@ import { MessageAuthor } from "./MessageAuthor";
 import { SocialImageAttachment } from "./SocialImageAttachment";
 import { ChatTimeline } from "./ChatTimeline";
 import { HISTORY_WINDOW_SIZE } from "@/lib/history-window";
+import {QuoteTask} from "./QuoteTask";
 import { MessageInput } from "./MessageInput";
 import { DynamicAvatar } from "./ConversationItem";
 import { DocumentAttachment } from "./DocumentAttachment";
@@ -398,9 +399,6 @@ export function SocialInbox({
     document.addEventListener("visibilitychange", poller.wake);
     return () => { poller.stop(); window.removeEventListener("focus", poller.wake); document.removeEventListener("visibilitychange", poller.wake); };
   }, [activeConversationId, loadMessages, realtimeReady]);
-  useEffect(() => {
-    if (initialChat) void select(initialChat);
-  }, [initialChat?.id]);
   async function select(conversation: Conversation) {
     const { intent, fresh } = historyIntent.consume(conversation.id);
     if (conversation.id === selectedId.current && !error) return;
@@ -412,6 +410,9 @@ export function SocialInbox({
     try { await loadMessages(conversation.id, undefined, fresh, intent); } catch (e) { setError((e as Error).message); }
     finally { if (selectedId.current === conversation.id && messageVersion.current === version) setMessageLoading(false); }
   }
+  useEffect(() => {
+    if (initialChat) void select(initialChat);
+  }, [initialChat?.id]);
   function selectView(nextView: InboxView, advisorId = sourceId) {
     if (nextView === view && advisorId === sourceId) return;
     releaseTypingLease();
@@ -710,6 +711,7 @@ export function SocialInbox({
             {messages.length > HISTORY_WINDOW_SIZE && <button className="messages-latest" type="button" onClick={() => timeline.current?.showLatest()}>Ir al último</button>} · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
           {channel !== "messenger" && !selected.botEnabled && canManageBot && <div className={styles.notice} role="status"><strong>Atención humana activa.</strong> {canManageBot ? <><span>La atención humana no lo reactiva automáticamente. </span><button className="btn btn-outline" type="button" disabled={!configured || sending || uploading || messageLoading || uncertain || reactivatingBot} onClick={() => void reactivateSuperBot()}>{reactivatingBot ? "Reactivando…" : "Reactivar Super Bot"}</button></> : null}</div>}
           {uncertain && <p className={styles.notice}>Comprueba el envío antes de repetirlo. <button className="btn btn-outline" onClick={async () => { try { await loadMessages(selected.id); setUncertain(false); setError(""); } catch (e) { setError((e as Error).message); } }}>Revisar conversación</button></p>}
+          {channel==="messenger" && <QuoteTask key={"quote-"+selected.id} channel="MESSENGER" conversationId={selected.id}/>}
           <MessageInput key={`composer:${selected.id}`}
             astraDraft={channel === "messenger" && !messageLoading && lastTurn?.messageType === "incoming"
               && !lastTurn.deletedAt

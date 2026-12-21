@@ -14,6 +14,7 @@ import wait from "./ReplyWait.module.css";
 import { CustomerPanel } from "./CustomerPanel";
 import { MessageBubble } from "./MessageBubble";
 import { AstraDraft } from "./AstraDraft";
+import {QuoteTask} from "./QuoteTask";
 import { MessageInput } from "./MessageInput";
 import type { ChatMessage, Conversation, MessageType } from "@/types/messages";
 import { createMessageReply, readMessageReply, type MessageReply } from "@/lib/message-reply";
@@ -933,6 +934,7 @@ export function MessagesWorkspace({
                 </button>
               </div>
             )}
+            {!readOnly && !historyOnly && (whatsapp || webChat) && <QuoteTask key={"quote-"+activeConversation.id} channel={whatsapp?"WHATSAPP":"WEB"} conversationId={activeConversation.id}/>}
             {readOnly ? (
               <p className="messages-channel-notice" role="status">Esta conversación solo está disponible para consulta.</p>
             ) : !historyOnly && (

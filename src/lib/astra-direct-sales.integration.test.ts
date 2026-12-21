@@ -1,3 +1,5 @@
+import { salesAttention } from "./astra-attention";
+import { completeQuote, pendingQuote } from "./astra-quote";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -24,6 +26,8 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   process.env.YCLOUD_WHATSAPP_FROM = from;
   process.env.YCLOUD_API_KEY = "test-only";
   async function clean() {
+    await db.astraHandoff.deleteMany();
+    await db.socialAdvisorQueue.deleteMany();
     await db.astraProof.deleteMany();
     await db.order.deleteMany();
     await db.astraCheckout.deleteMany();
@@ -40,6 +44,16 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   await clean();
   await db.user.create({
     data: { id: actorId, role: "ADMIN", email: "demo@example.invalid", name: "QA", passwordHash: "disabled" },
+  });
+  const advisor = { userId: randomUUID(), role: "ASESOR" };
+  await db.user.create({
+    data: {
+      id: advisor.userId,
+      role: "ASESOR",
+      name: "Prueba",
+      email: "agent@example.invalid",
+      passwordHash: "disabled",
+    },
   });
   await db.astraDeliveryChannel.createMany({
     data: ["MESSENGER", "MESSENGER_VENTAS", "WHATSAPP_VENTAS"].map((channel) => ({
@@ -151,10 +165,17 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   await reviewOrder(db, { orderId: order.id, actorId, action: "CANCELED", note: "Prueba" });
   await notifySales(io);
   assert.match(sent.at(-1)!, /cancelado/);
+  assert.match(await step("kiero 2 cajones de VM120"), /asesora.*cajón/);
+  const chat = { channel: "MESSENGER" as const, conversationId: messenger };
+  const carton = await pendingQuote(chat, advisor);
+  assert.equal(carton?.kind, "carton");
+  assert.equal((await salesAttention("MESSENGER")).open, 1);
+  assert.equal(await step("quiero un VM120"), "");
+  assert.match(await completeQuote(chat, advisor, carton!.id), /atendida/);
   ms.enabled = false;
   assert.equal(await step("quiero 1 VM120"), "");
 
-  const calls: Record<string, any>[] = [];
+  const calls: {to?:string;text?:{body:string};image?:{caption:string;id:string}}[] = [];
   const http: typeof fetch = async (url, init) => {
     if (String(url).endsWith("/upload")) {
       assert.ok(init?.body instanceof FormData);
@@ -204,8 +225,14 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     await directSales(job, wa);
     return job;
   }
-  await incoming("quiero 2 cajas de VM120");
-  assert.match(calls.at(-1)?.text?.body || "", /420\.00/);
+  await incoming("kiero el presio del vemtilador d techo opalux 30w");
+  assert.match(calls.at(-1)?.text?.body || "", /VM120.*\n.*50\.00.*Desde 3.*40\.00/);
+  await incoming("y el presio x mallor");
+  assert.match(calls.at(-1)?.text?.body || "", /Desde 3.*40\.00/);
+  await incoming("kiero 3");
+  assert.match(calls.at(-1)?.text?.body || "", /120\.00/);
+  await incoming("confimo mi pedido");
+  assert.equal(calls.filter((x) => x.image).length, 0);
   await incoming("Recojo");
   assert.match(calls.at(-1)?.text?.body || "", /Confirmo mi pedido/);
   await incoming("confirmo");
@@ -213,30 +240,64 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal(calls.filter((x) => x.image).length, 1);
   assert.equal(calls.at(-1)?.to, sender);
   const job = await incoming("Ya pagué", true);
-  assert.match(calls.at(-1)?.text.body, /verificar/);
+  assert.match(calls.at(-1)?.text?.body ?? "", /verificar/);
   const pending = await salesReport(db, "todas", 1, "review", new Date(), "WHATSAPP");
   const row = pending.rows[0];
   assert.equal(row.astraSale?.proofs.length, 1);
   assert.match(proofLink(row.astraSale!.proofs[0]), /\/messages\/.+\/media/);
   assert.equal(salesChat(row.astraSale!).href, "/admin/mensajes/whatsapp?chat=" + job.conversationId);
   assert.equal(row.status, "PENDING");
-  const payment = { method: "YAPE", amountCents: 42000, reference: "TEST0001" };
+  const payment = { method: "YAPE", amountCents: 12000, reference: "TEST0001" };
   const check = { actorId, orderId: row.id, action: "PAYMENT_CONFIRMED" as const, payment };
   await assert.rejects(reviewOrder(db, { ...check, payment: { ...payment, amountCents: 100 } }));
   await reviewOrder(db, check);
   await assert.rejects(reviewOrder(db, check));
   await notifySales(wa);
   await notifySales(wa);
-  assert.match(calls.at(-1)?.text.body, /Pago confirmado/);
+  assert.match(calls.at(-1)?.text?.body ?? "", /Pago confirmado/);
   assert.equal(calls.filter((c) => c.text?.body.includes("Pago confirmado")).length, 1);
   const done = await salesReport(db, "todas", 1);
   assert.equal(done.closed, 1);
-  assert.equal(done.amount, 420);
+  assert.equal(done.amount, 120);
   assert.equal(done.reviews, 0);
   assert.equal(done.stats.find((s) => s.key === "ASTRA_REVIEWED")?.count, 1);
   assert.equal((await salesReport(db, "todas", 1, "paid", new Date(), "MESSENGER")).total, 0);
   assert.equal(
     (await planCart(db, "MESSENGER", "quiero dos VM120 con envío", "P-12345678AA"))?.cart.webOrder?.totalCents,
-    11000,
+    10000,
   );
+  const stats = await salesAttention("WHATSAPP");
+  assert.equal(stats.quoted, 1);
+  assert.equal(stats.orders, 1);
+  assert.equal(stats.paid, 1);
+  await incoming("kiero dos VM120 con enbio a Lima");
+  assert.match(calls.at(-1)?.text?.body || "", /Lima/);
+  assert.match(calls.at(-1)?.text?.body || "", /cotiza.*envío/);
+  await incoming("Confirmo mi pedido");
+  assert.match(calls.at(-1)?.text?.body || "", /asesora.*envío/);
+  assert.equal(calls.filter((x) => x.image).length, 1);
+  const key = { channel: "WHATSAPP" as const, conversationId: job.conversationId };
+  const task = await pendingQuote(key, advisor);
+  assert.equal(task?.subtotal, 10000);
+  assert.equal(
+    (await db.conversation.findUniqueOrThrow({ where: { id: key.conversationId } })).botEnabled,
+    false,
+  );
+  const saved = process.env.SUPER_BOT_LIVE_AI_ENABLED;
+  process.env.SUPER_BOT_LIVE_AI_ENABLED = "true";
+  try {
+    assert.match(
+      await completeQuote(key, advisor, task!.id, 875, {
+        read: wa.read,
+        upload: wa.upload,
+        send: (thread, text, id, file, _, owner) => sendSalesAnswer(thread, text, id, file, http, owner),
+      }),
+      /108.75.*enviada/,
+    );
+  } finally {
+    process.env.SUPER_BOT_LIVE_AI_ENABLED = saved;
+  }
+  assert.equal(calls.filter((x) => x.image).length, 2);
+  assert.match(calls.at(-1)?.image?.caption ?? "", /8.75.*108.75/);
+  assert.equal((await salesAttention("WHATSAPP")).open, 0);
 });

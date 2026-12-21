@@ -1,3 +1,5 @@
+import { queueAdvisor, deliveryReply } from "./astra-handoff";
+import { disableSocialBot } from "./social-inbox";
 import type { AstraDraft, Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { collectProof, receiptKey } from "./astra-collection";
@@ -50,6 +52,12 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     const proof = await prisma.$transaction((tx) => collectProof(tx, msg));
     if (proof) answer = { kind: "notice", text: proof.text, cart: {} };
   }
+  if (
+    await prisma.astraHandoff.findFirst({
+      where: { ...chat, closedAt: null, OR: [{ kind: "carton" }, { sale: { order: { status: "PENDING" } } }] },
+    })
+  )
+    return true;
   if (!thread.enabled || Date.now() - +latest.receivedAt >= 120000 || !(await io.enabled())) return !!answer;
   const policy = await currentPolicy(channel);
   const raw = latest.text;
@@ -108,14 +116,18 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   }
   if (!answer) return false;
   const order = answer.kind === "pay" ? answer.cart.webOrder : undefined;
-  if (order && !policy.config.images) return true;
+  if (answer.text.includes("https://tiendavirtualsuper.com/catalogo") && policy.config.catalog === "advisor")
+    return false;
+  const needsQuote = !!order?.shippingPending;
+  if (order && !needsQuote && !policy.config.images) return true;
   if (order)
-    answer.text =
-      sheetCaption(order) +
-      "\nEnvía aquí la foto o el PDF del comprobante con el número de pedido. El equipo verificará el abono.";
+    answer.text = needsQuote
+      ? deliveryReply(order.number, !!order.note)
+      : sheetCaption(order) +
+        "\nEnvía aquí la foto o el PDF del comprobante con el número de pedido. El equipo verificará el abono.";
   if (!answer.text || answer.text.length > 1000) return true;
   let uploaded: Awaited<ReturnType<typeof io.upload>> | undefined;
-  if (order) uploaded = await io.upload(channel);
+  if (order && !needsQuote) uploaded = await io.upload(channel);
   const again = await io.read(chat);
   if (
     !again?.enabled ||
@@ -138,12 +150,22 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
       where: { channel_conversationId_messageId: { ...chat, messageId } },
     });
     if (draft && draft.state !== "running") return false;
+    if (
+      await tx.astraHandoff.findFirst({
+        where: {
+          ...chat,
+          closedAt: null,
+          OR: [{ kind: "carton" }, { sale: { order: { status: "PENDING" } } }],
+        },
+      })
+    )
+      return false;
     if (order) {
       const check = await tx.astraCheckout.findFirst({ where: chat, orderBy: { createdAt: "desc" } });
       if (
         check?.id !== previous?.id ||
         check?.kind !== "summary" ||
-        !uploaded ||
+        (!uploaded && !needsQuote) ||
         (await tx.astraSale.findFirst({ where: { ...chat, order: { status: "PENDING" } } }))
       )
         return false;
@@ -151,11 +173,11 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     }
     const payload = {
       ...cart,
-      ...(order ? { sheetVersion, summaryId: previous!.id } : {}),
+      ...(order ? { ...(needsQuote ? {} : { sheetVersion }), summaryId: previous!.id } : {}),
     } as unknown as Prisma.InputJsonObject;
     await tx.astraCheckout.create({ data: { id, ...chat, messageId, kind, payload, status: "sending" } });
-    if (order)
-      await createChatOrder(tx, order, {
+    if (order) {
+      const created = await createChatOrder(tx, order, {
         ...chat,
         receiptId: id,
         createdAt: new Date(),
@@ -164,17 +186,31 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         name: again.name,
         phone: phone(again.address),
       });
-    return true;
+      // Persist the request with the order before contacting the messaging provider.
+      if (needsQuote)
+        await tx.astraHandoff.create({ data: { id, ...chat, kind: "shipping", orderId: created.id } });
+      return { orderId: created.id };
+    }
+    if (kind === "carton") await tx.astraHandoff.create({ data: { id, ...chat, kind: "carton" } });
+    return { orderId: null };
   });
   if (!reserved) return true;
   let outgoingId: string | undefined;
   try {
     outgoingId = await io.post(again, text, id, uploaded);
   } finally {
-    await prisma.astraCheckout.update({
-      where: { id },
-      data: { outgoingId, status: outgoingId ? "accepted" : "unknown" },
+    await prisma.$transaction(async (tx) => {
+      await tx.astraCheckout.update({
+        where: { id },
+        data: { outgoingId, status: outgoingId ? "accepted" : "unknown" },
+      });
+      const task = { ...chat, id, name: again.name };
+      if (kind === "carton") await queueAdvisor(tx, { ...task, kind: "carton" });
+      if (needsQuote && reserved.orderId)
+        await queueAdvisor(tx, { ...task, kind: "shipping", orderId: reserved.orderId });
     });
+    if ((needsQuote || kind === "carton") && channel === "MESSENGER" && io === salesIO)
+      await disableSocialBot("messenger", conversationId, "super-bot:" + id).catch(() => undefined);
   }
   return true;
 }

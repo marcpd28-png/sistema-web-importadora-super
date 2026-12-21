@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Prisma } from "@prisma/client";
 import { policySchema, defaults } from "./astra-policy";
-import { storedWebOrder, webMoney, type WebOrder } from "./web-order";
+import { quotedOrder, storedWebOrder, webMoney, type WebOrder } from "./web-order";
 
 // This customer-approved JPEG lives outside public/ and the source tree.
 // Pin its exact bytes so a different upload cannot redirect a payment.
@@ -22,7 +22,8 @@ export async function paymentJPEG() {
 
 export function sheetCaption(order: WebOrder) {
   const amount = order.delivery === "pickup" ? "Total para recojo " + webMoney(order.totalCents, "S/") + "." :
-    "Envío por confirmar. Espera el total final antes de pagar.";
+    order.shippingPending !== false ? "Envío por confirmar. Espera el total final antes de pagar." :
+    "Productos " + webMoney(order.subtotalCents,"S/") + " · Envío " + webMoney(order.shippingCents,"S/") + " · Total " + webMoney(order.totalCents,"S/") + ".";
   return "Pedido " + order.number + " · " + amount +
     "\nVerifica que el titular sea ORIGINAL J.J. S.A.C. antes de pagar por Yape, Plin o transferencia.";
 }
@@ -34,7 +35,7 @@ export function confirmation(text: string) {
 
 type Tx = Prisma.TransactionClient;
 export async function sheetOrder(tx: Tx, conversationId: string, number: string) {
-  const order = await tx.order.findUnique({ where: { orderNumber: number }, include: { astraSale: true } });
+  const order = await tx.order.findUnique({ where: { orderNumber: number }, include: { astraSale: {include:{handoff:true}} } });
   const sale = order?.astraSale;
   if (!order || !sale || sale.conversationId !== conversationId || order.isTest ||
       order.adminNotes?.includes("PRUEBA BC AUTORIZADA") || order.status !== "PENDING" ||
@@ -42,7 +43,8 @@ export async function sheetOrder(tx: Tx, conversationId: string, number: string)
   const receipt = await tx.chatMessage.findFirst({ where: { id: sale.receiptId, conversationId,
     direction: "INBOUND", senderType: "CUSTOMER", conversation: { channel: "WEB" } },
     select: { status: true, metadata: true } });
-  const original = storedWebOrder(receipt?.metadata);
+  const original = quotedOrder(storedWebOrder(receipt?.metadata), sale.handoff);
+  if ((original?.delivery==="delivery" && original.shippingPending!==false) || original?.items.some(i=>i.mode==="box")) return;
   if (!original || original.number !== number || original.totalCents !== Math.round(Number(order.total) * 100) ||
       original.delivery.toUpperCase() !== order.deliveryType || original.shippingCents !== sale.shippingCents ||
       receipt?.status === "deleted" || receipt?.status === "failed") return;
@@ -52,6 +54,7 @@ export async function sheetOrder(tx: Tx, conversationId: string, number: string)
 // Called with the WEB conversation locked. Payment images are transactional
 // attachments and never enter a product gallery, prompt or public media URL.
 export async function issuePaymentSheet(tx: Tx, conversationId: string, id: string, order: WebOrder, time: Date) {
+  if ((order.delivery==="delivery" && order.shippingPending!==false) || order.items.some(i=>i.mode==="box")) return;
   if (process.env.SUPER_BOT_LIVE_AI_ENABLED !== "true") return;
   const settings = await tx.storeSettings.findUnique({ where: { id: 1 }, select: { botMasterSwitch: true } });
   const channel = await tx.astraDeliveryChannel.findUnique({ where: { channel: "WEB" } });

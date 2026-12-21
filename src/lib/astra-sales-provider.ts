@@ -38,7 +38,8 @@ export async function readSalesThread({ channel, conversationId }: Destination):
       .filter((m) => m.contactInboxId === inbox.id && !m.systemEvent && !m.deletedAt && !m.sendError)
       .sort(
         (a, b) =>
-          Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id, "en", { numeric: true }),
+          Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
+          b.id.localeCompare(a.id, "en", { numeric: true }),
       );
     const prev = rows.find((m) => m.messageType === "outgoing");
     for (const m of rows) {
@@ -164,15 +165,21 @@ export async function sendSalesAnswer(
   key: string,
   attachment?: Upload,
   http = fetch,
+  staffQuote?: { assignedUserId: string | null },
 ) {
   const { conversationId, incoming, address } = thread;
   const notification = key.startsWith("shop-status-");
+  // Only the authenticated freight action may send a sheet on a human-owned chat.
+  if (staffQuote && (!key.startsWith("shop-status-quote-") || !attachment)) return;
+  const owner = staffQuote
+    ? { assignedUserId: staffQuote.assignedUserId }
+    : { assignedUserId: null, botEnabled: true };
   if (
     !text ||
     text.length > 1000 ||
     !thread.lastCustomer ||
     !recent(thread.lastCustomer) ||
-    (notification ? !thread.canNotify : !incoming[0])
+    (notification ? !staffQuote && !thread.canNotify : !incoming[0])
   )
     return;
   if (thread.channel === "MESSENGER") {
@@ -195,8 +202,7 @@ export async function sendSalesAnswer(
       where: {
         id: conversationId,
         channel: "WHATSAPP",
-        botEnabled: true,
-        assignedUserId: null,
+        ...owner,
         ...(!notification ? { status: "REQUIERE_ASESOR" as const } : {}),
         contact: { externalId: address },
       },
@@ -205,7 +211,7 @@ export async function sendSalesAnswer(
     if (!c || c.messages[0]?.id !== thread.lastId || (!notification && c.messages[0].senderType !== "CUSTOMER"))
       return false;
     const changed = await tx.conversation.updateMany({
-      where: { id: conversationId, assignedUserId: null, botEnabled: true },
+      where: { id: conversationId, ...owner },
       data: { lastMessageAt: new Date() },
     });
     if (!changed.count) return false;
@@ -218,7 +224,13 @@ export async function sendSalesAnswer(
         senderType: "BOT",
         status: "pending",
         messageType: attachment ? "IMAGE" : "TEXT",
-        metadata: { provider: "ycloud", astra: true, author: "Astra", checkout: key, paymentSheet: !!attachment },
+        metadata: {
+          provider: "ycloud",
+          astra: true,
+          author: "Astra",
+          checkout: key,
+          paymentSheet: !!attachment,
+        },
       },
     });
     return true;
@@ -258,7 +270,9 @@ export async function sendSalesAnswer(
       where: { id },
       data: {
         status: nextStatus(msg.status, status),
-        ...(!msg.externalMessageId && external && external.length <= 120 ? { externalMessageId: external } : {}),
+        ...(!msg.externalMessageId && external && external.length <= 120
+          ? { externalMessageId: external }
+          : {}),
         metadata: {
           provider: "ycloud",
           author: "Astra",

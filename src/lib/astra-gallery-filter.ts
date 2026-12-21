@@ -1,3 +1,4 @@
+import { customerSpelling } from "./astra-spelling";
 import { catalogFamilyKey, matchesCatalogProductFamily } from "./catalog-product-family";
 import { matchesProductQuery, normalizeProductQuery, productQueryTerms, productTermAlternatives, resolveCatalogQuery, type CatalogIdentity } from "./catalog-query";
 import { isAdultAssistantProduct, isAdultIntent } from "./shop-assistant";
@@ -75,7 +76,7 @@ export function catalogCode(message: string, inventory: CatalogIdentity[]) {
 
 const modifiers = /^(color|claro|oscuro|primero|segundo|tercero|grande|pequeno|mediano|si|ese|esa|aquel|aquella|izquierda|derecha|centro)$/;
 export function galleryQuery(message: string) {
-  const text = normalizeModel(message);
+  const text = normalizeModel(customerSpelling(message));
   if (/\b(no|sin|solo texto|excepto|menos|hasta|presupuesto|soles|asesor|asesora|pago|pague|pedidos?|cotiza\w*|devolucion|entregas?|envios?|delivery|direccion|horario|garantia|soporta|mide|incluye|compatible|funciona|sirve|diferencias?|alternativas?|similares?|barat\w*|mayor|mayorista|unidades|docenas?|caja cerrada)\b/.test(text)) return;
   if (/https?:|\[correo\]|\[enlace\]|\[número\]/i.test(message)) return;
   const query = text.replace(/\b(fotos?|fotografias?|imagen|imagenes|variantes?|colores?|mandarme|muestrame|enviame|envia|manda|muestra|pasar|pasarme|quisiera|info|tendras|manejan|marca|categorias?|del modelo|cuales|vendes|me muestras|puedes mandarme)\b/g, " ");

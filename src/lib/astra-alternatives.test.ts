@@ -106,8 +106,7 @@ test("Los tres modelos conserva la lista, el orden y la solicitud por cajón, in
     result?.evidence.products.map((r) => r.code),
     ["NX22", "NX21", "NX23"],
   );
-  assert.match(result?.text ?? "", /caja completa de 4 unidades, S\/ 160/);
-  assert.match(result?.text ?? "", /sin precio por caja confirmado/i);
+  assert.doesNotMatch(result?.text ?? "", /caja completa|S\/ 160|precio por caja/i);
   assert.equal(
     await run([
       ask("Los 3 modelos"),
