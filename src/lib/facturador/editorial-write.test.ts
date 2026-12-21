@@ -1,3 +1,4 @@
+import { isGenericOffer, planAddition } from "./editorial-merge";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
@@ -63,7 +64,7 @@ function fixture() {
   let readError: Error | null = null;
   let response: unknown = { success: true };
   let failAccepted = false;
-  const product = { id: "product", externalId: "3744", externalCode: "O186", externalSource: "test-erp", code: "O186", digitalProfile: { ...content, updatedAt: profileDate }, specifications: content.specifications };
+  const product = { isVisible:true, syncEnabled:true, name:"Cargador", id: "product", externalId: "3744", externalCode: "O186", externalSource: "test-erp", code: "O186", digitalProfile: { status:"PUBLICADA", ...content, updatedAt: profileDate }, specifications: content.specifications };
   const model = {
     findUnique: async ({ where }: { where: { id: string } }) => rows.find((r) => r.id === where.id) ?? null,
     findUniqueOrThrow: async ({ where }: { where: { id: string } }) => rows.find((r) => r.id === where.id)!,
@@ -98,6 +99,43 @@ function fixture() {
     setPostError: (e: Error) => { postError = e; }, setReadError: (e: Error) => { readError = e; },
     setResponse: (v: unknown) => { response = v; }, failAccepted: () => { failAccepted = true; } };
 }
+
+test("exclude generic offers and require both readable fields", () => {
+  assert.ok(isGenericOffer("N002-22","ACCESORIOS VARIOS EN OFERTA"));
+  assert.ok(!isGenericOffer("N002-22","Cable USB"));
+  for (const r of [{}, {name_long:""}, {factory_code:null}, {name_long:[],factory_code:""}]) {
+    assert.throws(()=>planAddition(r,content));
+  }
+  const original={name_long:"<p>Conservar</p>",factory_code:"AC-75"};
+  const added=planAddition(original,content)!;
+  assert.equal(added.factory_code,"AC-75");
+  assert.ok(added.name_long.startsWith(original.name_long));
+  assert.equal(planAddition(added,content),null);
+  assert.throws(()=>planAddition({...original,name_long:"<table>Anterior</table>"},content));
+});
+
+test("automatic sync requires readback and stops on missing data or changes", async () => {
+  for (const mode of ["hidden","changed","lost","complete"]) {
+    const f=fixture();
+    const original=mode==="hidden"?record:{...record,name_long:"Previo",factory_code:"AB"};
+    let current: Record<string,unknown>={...original};
+    if(mode==="changed") current.description="Cambio";
+    let posts=0;
+    const client={source:f.client.source,async request(path:string,options?:{method?:string;body?:unknown}){
+      if(options?.method==="POST"){
+        posts++;
+        assert.ok(f.rows[0].beforeData);
+        if(mode==="complete") current={...current,...options.body as object};
+        return {success:true};
+      }
+      return {data:current};
+    }};
+    const automatic={original,block:buildEditorialFields(content).name_long};
+    const result=await sendErpEditorial({...f.input,automatic},{db:f.db,client});
+    assert.equal(result.status,mode==="complete"?"ACCEPTED":mode==="lost"?"UNCERTAIN":"FAILED");
+    assert.equal(posts,["lost","complete"].includes(mode)?1:0);
+  }
+});
 
 test("acknowledges acceptance without claiming read-back verification; identical request is not sent twice", async () => {
   const f = fixture();

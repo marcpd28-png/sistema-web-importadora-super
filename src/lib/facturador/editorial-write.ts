@@ -1,3 +1,4 @@
+import { planAddition, isGenericOffer } from "./editorial-merge";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { FacturadorApiError, FacturadorClient, getFacturadorConfig } from "./client";
@@ -23,6 +24,7 @@ function json(value: unknown) { return JSON.parse(JSON.stringify(value)) as Pris
 
 export async function sendErpEditorial(input: {
   productId: string; requestId: string; actorEmail: string; expectedProfileUpdatedAt: string;
+  automatic?: { original: Record<string, unknown>; block: string };
 }, dependencies: Dependencies = {}): Promise<EditorialWriteSummary> {
   const db = dependencies.db ?? prisma;
   // Configuration errors happen before we reserve a write.
@@ -47,6 +49,11 @@ export async function sendErpEditorial(input: {
       throw new EditorialWriteError("PROFILE_CHANGED", "La ficha cambió. Vuelve a guardarla antes de enviarla al ERP.", 409);
     }
     const content = { ...product.digitalProfile, specifications: product.specifications };
+    if (input.automatic && (product.digitalProfile.status !== "PUBLICADA" || !product.isVisible ||
+        !product.syncEnabled || isGenericOffer(product.code, product.name) || product.code !== product.externalCode ||
+        buildEditorialFields(content).name_long !== input.automatic.block)) {
+      throw new EditorialWriteError("PROFILE_CHANGED", "La ficha pendiente cambió.");
+    }
     buildEditorialFields(content);
     await tx.erpEditorialWrite.create({ data: {
       id: input.requestId, productId: input.productId, actorEmail: input.actorEmail,
@@ -66,6 +73,14 @@ export async function sendErpEditorial(input: {
     const body = buildErpEditorialPayload(record, {
       externalId: product.externalId!, code: product.externalCode || product.code,
     }, reservation.content!);
+    if (input.automatic) {
+      if (JSON.stringify(input.automatic.original) !== JSON.stringify(record)) {
+        throw new EditorialWriteError("CHANGED", "El producto cambió en el ERP.");
+      }
+      const addition = planAddition(record, reservation.content!);
+      if (!addition) throw new EditorialWriteError("PRESENT", "La ficha ya está en el ERP.");
+      Object.assign(body, addition);
+    }
     // Save both the original and exact outgoing payload BEFORE any external write.
     await db.erpEditorialWrite.update({ where: { id: input.requestId }, data: {
       status: "SENDING", beforeData: json(record), requestData: json(body), message: "Enviando la ficha al ERP.",
@@ -75,9 +90,16 @@ export async function sendErpEditorial(input: {
     if (!response || typeof response !== "object" || (response as { success?: unknown }).success !== true) {
       throw new EditorialWriteError("UNCONFIRMED_RESPONSE", "El ERP no confirmó el resultado del envío.", 502);
     }
+    if (input.automatic) {
+      const after = extractErpRecord(await client.request(`/items/record/${encodeURIComponent(product.externalId!)}`, { retry: false }));
+      for (const field of ["id","internal_id","name_long","factory_code","sale_unit_price","purchase_unit_price","image_url","description","barcode","category_id","brand_id"]) {
+        const expected = ["name_long","factory_code"].includes(field) ? body[field] : record[field];
+        if (after[field] !== expected) throw new EditorialWriteError("READBACK", "No se pudo verificar la ficha.");
+      }
+    }
     return await db.erpEditorialWrite.update({ where: { id: input.requestId }, data: {
       status: "ACCEPTED",
-      message: "El ERP aceptó el envío. Su API no devuelve el detalle guardado; puedes revisarlo en el ERP.",
+      message: input.automatic ? "Ficha verificada por lectura en el ERP." : "El ERP aceptó el envío. Su API no devuelve el detalle guardado; puedes revisarlo en el ERP.",
     }, select: editorialWriteSelect });
   } catch (error) {
     // A timeout, connection loss or server error after POST may mean it was

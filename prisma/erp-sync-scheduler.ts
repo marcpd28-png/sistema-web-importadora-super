@@ -521,6 +521,14 @@ async function main() {
     }
 
     await runImageRefresh(config, state);
+    if (workerHome && !state.cooldownUntil && process.env.ERP_SHEETS_ENABLED !== "0") {
+      try {
+        const { syncPublishedSheets } = await import("../src/lib/facturador/editorial-queue");
+        await syncPublishedSheets(workerHome);
+      } catch (error) {
+        console.error("[ERP fichas] No se pudo procesar la cola", error instanceof Error ? error.name : "Error");
+      }
+    }
     state.cooldownUntil = state.cooldownUntil && Date.now() < state.cooldownUntil ? state.cooldownUntil : null;
     await saveSchedulerState(state);
   }
