@@ -2,10 +2,29 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
 import { catalogPhotoUrls } from "./telegram-product-image";
-import { photoCodes, savedProductPhotos, salesPhotoFile, salesPhotos } from "./astra-sales-photos";
+import { photoCodes, savedProductPhotos, salesPhotoFile, salesPhotos, selectionCards } from "./astra-sales-photos";
 import type { Answer } from "./astra-chat-cart";
 
 const a = { code: "V10", url: catalogPhotoUrls("V10", { localImageUrl: "/uploads/products/v10.jpg" })[0] };
+test("Cada modelo se envía junto con su precio y foto. Solo la última opción pide elegir",()=>{
+  const choices=["O843","N1213","O1150-BLUE"];
+  const lines=[
+    "1. TABLET TAB 20 WIFI 4+8/64GB BLUE (O843) · S/ 419.00 por unidad. Desde 3 unidades, S/ 389.00 c/u.",
+    "2. SOPORTE DE TABLET MY-7671 (N1213) · S/ 27.00 por unidad. Desde 3 unidades, S/ 22.00 c/u.",
+    "3. TABLET BLACKVIEW LINK MINI KIDS 3GB+32GB BLUE (O1150-BLUE) · S/ 319.00 por unidad. Desde 3 unidades, S/ 289.00 c/u.",
+  ];
+  const answer:Answer={kind:"select",cart:{choices},text:["¿Cuál prefieres?",...lines,"Responde con el número de opción."].join("\n")};
+  const photos=choices.map(code=>({code,url:code+".jpg"}));
+  const cards=selectionCards(answer,[...photos].reverse());
+  assert.deepEqual(cards.map(c=>c.photo),photos);
+  assert.deepEqual(cards.map(c=>c.text),[lines[0],lines[1],lines[2]+"\n¿Cuál prefieres? Responde con el número de opción."]);
+  const partial=selectionCards(answer,[photos[2],photos[0]]);
+  assert.equal(partial[1].photo,undefined);
+  assert.equal(partial[1].text,lines[1]);
+  assert.equal(partial[2].photo?.code,"O1150-BLUE");
+  assert.deepEqual(selectionCards(answer,[]),[]);
+  assert.deepEqual(selectionCards({...answer,kind:"pay"},photos),[]);
+});
 const b = {
   code: "V10-AZUL",
   url: catalogPhotoUrls("V10-AZUL", { localImageUrl: "/uploads/products/v10blue.jpg" })[0],

@@ -1,4 +1,4 @@
-import { salesPhotos } from "./astra-sales-photos";
+import { salesPhotos, selectionCards } from "./astra-sales-photos";
 import { photoIntent } from "./astra-photo-request";
 import { astraGreeting, isGreeting } from "./astra-sales-context";
 import { salesLessons, chooseStep } from "./astra-coaching";
@@ -211,8 +211,13 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     policy.config.matchPhoto &&
     ["ask", "select", "summary"].includes(answer.kind);
   const photos = allowPhotos ? await salesPhotos(answer, raw, prior).catch(() => []) : [];
-  if (photos.length) uploaded = await io.products(channel, photos).catch(() => undefined);
-  if (allowPhotos && intentPhoto === "request" && !uploaded && answer.text.length <= 920) {
+  const options = await Promise.all(selectionCards(answer,photos).map(async card => {
+    const file = card.photo ? await io.products(channel,[card.photo]).catch(()=>undefined) : undefined;
+    return {text:card.text, file};
+  }));
+  const separate = options.some(o=>o.file);
+  if (photos.length && answer.kind !== "select") uploaded = await io.products(channel, photos).catch(() => undefined);
+  if (allowPhotos && intentPhoto === "request" && !uploaded && !separate && answer.text.length <= 920) {
     answer.text += "\nNo pude adjuntar la foto verificada de este modelo.";
   }
   const again = await io.read(chat);
@@ -234,11 +239,14 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   )
     return true;
   if (
-    uploaded?.products &&
-    JSON.stringify(await salesPhotos(answer, raw, prior)) !== JSON.stringify(uploaded.products)
+    (uploaded?.products || separate) &&
+    JSON.stringify(await salesPhotos(answer, raw, prior)) !== JSON.stringify(photos)
   )
     return true;
   const { kind, cart, text } = answer;
+  const parts = separate ? options : [{text,file:uploaded}];
+  const shownThrough = (count:number) => [...new Set([...(prior.shown ?? []),
+    ...parts.slice(0,count).flatMap(p=>p.file?.products?.map(image=>image.url)??[])])].slice(-12);
   const reserved = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${channel + ":" + conversationId}, 31))`;
     if (await tx.astraCheckout.findUnique({ where: { id } })) return false;
@@ -271,9 +279,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
       ...cart,
       ...(allowPhotos
         ? {
-            shown: [
-              ...new Set([...(prior.shown ?? []), ...(uploaded?.products?.map((p) => p.url) ?? [])]),
-            ].slice(-12),
+            shown: shownThrough(parts.length),
             noPhotos: intentPhoto === "avoid" || (!!prior.noPhotos && intentPhoto !== "request"),
           }
         : {}),
@@ -301,13 +307,42 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   });
   if (!reserved) return true;
   let outgoingId: string | undefined;
+  let sent = 0;
   try {
-    outgoingId = await io.post(again, text, id, uploaded);
+    let target = again;
+    let key = id;
+    for (const [index,part] of parts.entries()) {
+      if (index) {
+        let latestThread = await io.read(chat);
+        // Messenger can acknowledge the POST before the outgoing message
+        // appears in history. Only retry the read while the old tail remains.
+        for (const delay of [300,700]) {
+          if (channel!=="MESSENGER" || !latestThread?.enabled || latestThread.lastId !== target.lastId) break;
+          await new Promise(resolve=>setTimeout(resolve,delay));
+          latestThread = await io.read(chat);
+        }
+        if (!latestThread?.canNotify || latestThread.lastId !== outgoingId ||
+          latestThread.previousId !== outgoingId || latestThread.incoming.length ||
+          latestThread.inboxId !== again.inboxId || latestThread.address !== again.address ||
+          (channel==="MESSENGER" && !latestThread.enabled) ||
+          Date.now() - +latest.receivedAt >= 120000 || !(await io.enabled()) ||
+          (await enabledFrom(channel)) !== since || (await currentPolicy(channel)).revision !== policy.revision) break;
+        target = {...latestThread,previousOptionKey:key};
+        key = receiptKey(id,"option",String(index+1));
+      }
+      const posted = await io.post(target,part.text,key,part.file);
+      if (!posted) break;
+      sent++;
+      outgoingId = posted;
+    }
   } finally {
     await prisma.$transaction(async (tx) => {
       await tx.astraCheckout.update({
         where: { id },
-        data: { outgoingId, status: outgoingId ? "accepted" : "unknown" },
+        data: { outgoingId, status: outgoingId ? "accepted" : "unknown",
+          ...(sent && sent < parts.length ? {payload:{
+            ...cart,choices:cart.choices?.slice(0,sent),shown:shownThrough(sent),compare:false,
+          } as unknown as Prisma.InputJsonObject} : {}) },
       });
       const task = { ...chat, id, name: again.name };
       if (kind === "carton") await queueAdvisor(tx, { ...task, kind: "carton" });

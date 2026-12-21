@@ -193,7 +193,9 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
       sent.push(text);
       if (file?.products) visuals.push(file.products.map((p) => p.code));
       else if (file) assert.match(text, /QR|Yape/);
-      return "out" + mid;
+      const out = "out" + mid + "-" + sent.length;
+      ms = {...ms, incoming:[], lastId:out, previousId:out, previousBot:true, previousText:text};
+      return out;
     },
   };
   const step = async (text: string, photo = false) => {
@@ -210,9 +212,10 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     const job = { ...msg, state: "running" };
     await directSales(job, io);
     if (sent.length > n) {
+      const delivered = sent.length;
       assert.equal(await directSales(job, io), true);
-      assert.equal(sent.length, n + 1);
-      ms = { ...ms, previousBot: true, previousId: "out" + mid, previousText: sent.at(-1)! };
+      assert.equal(sent.length, delivered);
+      ms = {...ms,incoming:[msg]};
       return sent.at(-1)!;
     }
     return "";
@@ -220,9 +223,11 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.match(await step("Confirmo"), /producto|modelo/i);
   assert.equal(await db.order.count(), 0);
   assert.match(await step("Quiero 2 ventiladores Opalux"), /Cuál prefieres/);
-  assert.deepEqual(visuals, [["VM120", "VM121"]]);
+  assert.deepEqual(visuals, [["VM120"], ["VM121"]]);
+  assert.match(sent.at(-2)!,/^1\. .*\(VM120\)/);
+  assert.match(sent.at(-1)!,/^2\. .*\(VM121\)/);
   assert.match(await step("1"), /100\.00/);
-  assert.equal(visuals.length, 1);
+  assert.equal(visuals.length, 2);
   assert.match(await step("Agrega una lampara de escritorio"), /150\.00/);
   assert.deepEqual(visuals.at(-1), ["VM122"]);
   assert.match(await step("recojo en tienda"), /Confirmo mi pedido/);
@@ -278,13 +283,13 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     post: (a, b, c, d) => sendSalesAnswer(a, b, c, d, http),
     upload: async () => (process.env.ASTRA_TEST_SHEET_DIR ? uploadSheet("WHATSAPP", http) : { wa: "999" }),
   };
-  async function incoming(text: string, pdf = false) {
+  async function incoming(text: string, pdf = false, customer=sender) {
     const event = decodeYCloudEvent(
       {
         type: "whatsapp.inbound_message.received",
         whatsappInboundMessage: {
           wamid: "wamid.in" + ++mid,
-          from: sender,
+          from: customer,
           to: from,
           type: pdf ? "document" : "text",
           text: { body: text },
@@ -397,4 +402,10 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal(calls.filter((x) => x.image?.id === "999").length, 2);
   assert.match(calls.at(-1)?.image?.caption ?? "", /8.75.*108.75/);
   assert.equal((await salesAttention("WHATSAPP")).open, 0);
+  const before = calls.length;
+  await incoming("Quiero 2 ventiladores Opalux",false,"+51900000003");
+  assert.equal(calls.length,before+2);
+  assert.match(calls[before].image?.caption ?? "",/^1\. .*\(VM12[01]\)/);
+  assert.match(calls[before+1].image?.caption ?? "",/^2\. .*\(VM12[01]\).*\n¿Cuál prefieres/);
+  assert.deepEqual(calls.slice(before).map(c=>c.image?.caption?.match(/VM12[01]/)?.[0]).sort(),["VM120","VM121"]);
 });

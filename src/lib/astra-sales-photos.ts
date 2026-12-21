@@ -75,6 +75,30 @@ export async function salesPhotos(answer: Answer, raw: string, prior: Cart) {
   );
 }
 
+// Preserve the original choice numbers even when one image is unavailable.
+// Never associate an image by its array position.
+export function selectionCards(answer: Answer, photos: ProductPhoto[]) {
+  const codes = answer.cart.choices;
+  if (answer.kind !== "select" || !photos.length || !codes || codes.length < 2 ||
+      new Set(codes).size !== codes.length) return [];
+  const lines = answer.text.split("\n");
+  const items = lines.filter(line => codes.some(code => line.includes("("+code+")")));
+  if (items.length !== codes.length || items.some((line,i) =>
+    !line.includes("("+codes[i]+")") || codes.some((c,j)=>i!==j && line.includes("("+c+")")))) return [];
+  const last = items.length - 1;
+  if (answer.cart.compare) {
+    if (lines.length !== 3 || lines[0] !== items[0] || lines[1] !== items[1]) return [];
+  } else if (lines.length !== codes.length + 2 ||
+    lines[0] !== "¿Cuál prefieres?" || lines.at(-1) !== "Responde con el número de opción." ||
+    items.some((line,i)=>!line.startsWith((i+1)+". "))) return [];
+  return items.map((line,i)=>({
+    code:codes[i],
+    photo:photos.find(p=>p.code===codes[i]),
+    text:(answer.cart.compare ? (i+1)+". " : "") + line +
+      (i===last ? "\n"+(answer.cart.compare ? lines.at(-1) : "¿Cuál prefieres? Responde con el número de opción.") : ""),
+  }));
+}
+
 export function savedProductPhotos(value: unknown): ProductPhoto[] {
   if (!Array.isArray(value) || !value.length || value.length > 5) return [];
   const photos: ProductPhoto[] = [];

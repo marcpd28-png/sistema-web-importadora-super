@@ -13,6 +13,7 @@ import type { Incoming, ProofPart } from "./astra-collection";
 
 export type Destination = { channel: DirectChannel; conversationId: string };
 export type Thread = Destination & {
+  previousOptionKey?: string;
   lastId: string;
   lastCustomer?: Date;
   canNotify: boolean;
@@ -185,6 +186,9 @@ export async function sendSalesAnswer(
 ) {
   const { conversationId, incoming, address } = thread;
   const notification = key.startsWith("shop-status-");
+  const continuation = thread.previousOptionKey;
+  if (continuation && (notification || staffQuote || thread.previousId !== thread.lastId ||
+    !thread.canNotify || thread.incoming.length || (attachment && !attachment.products))) return;
   if (attachment?.products && (notification || staffQuote || !attachment.products.length)) return;
   // Only the authenticated freight action may send a sheet on a human-owned chat.
   if (staffQuote && (!key.startsWith("shop-status-quote-") || !attachment)) return;
@@ -196,7 +200,7 @@ export async function sendSalesAnswer(
     text.length > 1000 ||
     !thread.lastCustomer ||
     !recent(thread.lastCustomer) ||
-    (notification ? !staffQuote && !thread.canNotify : !incoming[0])
+    (notification ? !staffQuote && !thread.canNotify : !continuation && !incoming[0])
   )
     return;
   if (thread.channel === "MESSENGER") {
@@ -220,13 +224,17 @@ export async function sendSalesAnswer(
         id: conversationId,
         channel: "WHATSAPP",
         ...owner,
-        ...(!notification ? { status: "REQUIERE_ASESOR" as const } : {}),
+        ...(!notification ? { status: continuation ? "ESPERANDO_CLIENTE" as const : "REQUIERE_ASESOR" as const } : {}),
         contact: { externalId: address },
       },
       include: { messages: { take: 1, orderBy: [{ createdAt: "desc" }, { id: "desc" }] } },
     });
-    if (!c || c.messages[0]?.id !== thread.lastId || (!notification && c.messages[0].senderType !== "CUSTOMER"))
-      return false;
+    const last = c?.messages[0];
+    if (!last || last.id !== thread.lastId) return false;
+    if (continuation) {
+      if (last.senderType !== "BOT" || record(last.metadata).checkout !== continuation ||
+        !["accepted","sent","delivered","read"].includes(last.status || "")) return false;
+    } else if (!notification && last.senderType !== "CUSTOMER") return false;
     const changed = await tx.conversation.updateMany({
       where: { id: conversationId, ...owner },
       data: { lastMessageAt: new Date() },
