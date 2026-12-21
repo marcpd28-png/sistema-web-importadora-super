@@ -167,7 +167,7 @@ export async function continueNegotiation(
     prior.choices?.length === 1 &&
     !prior.webOrder &&
     !prior.cameraChoice &&
-    /\bcuantas (?:unidades|piezas)\b/.test(words(previousText))
+    (/\bcuantas (?:unidades|piezas)\b/.test(words(previousText)) || (prior.proposedQty===1 && /\bte preparo una unidad de /.test(words(previousText))))
   )
     return planCart(tx, channel, qty[1] + " unidades", number, prior);
   if (prior.cameraChoice) {
@@ -175,7 +175,7 @@ export async function continueNegotiation(
     if (choice) return alternative(tx, channel, number, choice);
     if (yes) return ask(cameraQuestion, prior);
   }
-  if (!yes) return;
+  if (!yes && !(prior.proposedQty && !/[?¿]/.test(raw) && /^(?:si )?(?:preparalo|preparala|me lo llevo|me la llevo|lo quiero|quiero uno|quiero una|dame uno|dame una)$/.test(words(raw)))) return;
   const previous = words(previousText);
   if(!prior.webOrder && /quieres que una asesora (?:lo verifique|revise otras opciones)$/.test(previous))
     return {kind:"technical",text:"Le paso tu consulta a una asesora para que verifique esa característica en este chat.",cart:{}};

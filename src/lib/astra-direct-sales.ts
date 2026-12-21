@@ -184,7 +184,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         answer=await technicalReply(prisma,channel,number,thread.previousText,batch,prior);
       if (!answer && isLast && thread.previousBot && thread.incoming.length===1 &&
         ["ask","select","summary"].includes(previous.kind) &&
-        (affirmative(raw) || prior.cameraChoice || /^s[ií]+[,! ]+\d/i.test(raw.trim()))) {
+        (affirmative(raw) || prior.cameraChoice || prior.proposedQty || /^s[ií]+[,! ]+\d/i.test(raw.trim()))) {
         answer=await continueNegotiation(prisma,channel,raw,number,prior,thread.previousText);
       }
       if (!answer && isLast && thread.previousBot && thread.incoming.length===1 &&

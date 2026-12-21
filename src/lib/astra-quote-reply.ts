@@ -10,6 +10,11 @@ import { photoIntent } from "./astra-photo-request";
 import { salesGuard } from "./astra-eligibility";
 import { buildSellableProductWhere } from "./store-shared";
 import { isAdultAssistantProduct } from "./shop-assistant";
+import {
+  preference,
+  guideSelection,
+  sellingPoint,
+} from "./astra-selling-points";
 
 type Receipt = Cart & {
   followup?: boolean;
@@ -32,6 +37,7 @@ export function replyTopic(raw: string, previous: string) {
   if (raw.length > 100 || /[<>@/$]/.test(raw)) return;
   const q = words(raw).replace(/ (?:por favor|porfa)$/, "");
   const before = words(previous);
+  if (preference(raw)) return "comparison";
   if (
     /^(?:(?:buscaba|busco|lo quiero|la quiero|es|seria|quiero|necesito) )?para (?:(?:mi|un|una) )?(?:nina|nino|hija|hijo|ninas|ninos)$/.test(
       q,
@@ -77,6 +83,36 @@ export async function quoteReply(
   if (!topic || receipt.webOrder || receipt.box || receipt.detailChoice) return;
   const cart = cartFromReceipt(receipt);
   const active = cart.choices ?? [];
+  if (topic === "comparison") {
+    if (!active.length || active.length > 3 || cart.compare) return;
+    const products = await tx.product.findMany({
+      where: {
+        AND: [buildSellableProductWhere(), salesGuard],
+        code: { in: active },
+        unitPrice: { gt: 1 },
+        stockUnits: { gt: 0 },
+      },
+      select: {
+        name: true,
+        code: true,
+        unitPrice: true,
+        stockUnits: true,
+        technicalSpecs: true,
+        category: true,
+        brand: true,
+      },
+    });
+    if (
+      products.length !== active.length ||
+      products.some((p) => isAdultAssistantProduct(p))
+    )
+      return;
+    return guideSelection(
+      active.map((code) => products.find((p) => p.code === code)!),
+      raw,
+      cart,
+    );
+  }
   let codes = active;
   if (!codes.length && receipt.followup && receipt.sourceQuote) {
     const source = await tx.astraCheckout.findFirst({
@@ -222,12 +258,15 @@ export async function quoteReply(
   if (topic === "child") {
     const original = await offer(active[0], "");
     if (!original) return;
+    const point = sellingPoint(items[0]);
     return {
       kind: "ask",
       text:
         "La " +
         (name.includes("tab 20 kids") ? "Tab 20 Kids" : "tablet " + active[0]) +
-        " es un modelo infantil. ¿Qué color prefieres? Puedo revisar azul o rosado.",
+        " es un modelo infantil. " +
+        (point ? point + ". " : "") +
+        "¿Qué color prefieres? Puedo revisar azul o rosado.",
       cart: { ...cart, asking: true },
     };
   }

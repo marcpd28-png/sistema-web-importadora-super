@@ -29,9 +29,11 @@ import { identities } from "./astra-catalog-retrieval";
 import { matchesCatalogProductFamily } from "./catalog-product-family";
 import { contextualModel, fanPosition, quoteFragment, quoteIdentity, variedOptions } from "./astra-quote-context";
 import { verifyOrder, WebOrderConflict } from "./web-order-service";
+import { sellingPoint } from "./astra-selling-points";
 
 export type DirectChannel = "WHATSAPP" | "MESSENGER";
 export type Cart = {
+  sizeInquiry?: boolean;
   proposedQty?: number;
   technicalChoice?: "power"|"connector"|"wattage"|"headset"|"battery";
   batteryValue?:number;
@@ -97,10 +99,13 @@ function priceText(unitCents: number, wholesaleCents?: number, min = 3) {
   );
 }
 
-function optionText(rows: {name:string;code:string;unitPrice:unknown;wholesalePrice:unknown;wholesaleMinQty:number}[]) {
+function optionText(rows: {name:string;code:string;unitPrice:unknown;wholesalePrice:unknown;wholesaleMinQty:number;stockUnits:number;technicalSpecs?:string|null}[]) {
+  const points=rows.map(sellingPoint);
   return "¿Cuál prefieres?\n"+rows.map((p,i)=>
     (i+1)+". "+safeName(p.name)+" ("+p.code+") · "+
-      priceText(Math.round(Number(p.unitPrice)*100),Math.round(Number(p.wholesalePrice)*100),p.wholesaleMinQty)
+      (p.stockUnits<p.wholesaleMinQty ? money(Math.round(Number(p.unitPrice)*100))+" por unidad. "+(p.stockUnits===1?"Queda 1 unidad.":"Quedan "+p.stockUnits+" unidades.") :
+      priceText(Math.round(Number(p.unitPrice)*100),Math.round(Number(p.wholesalePrice)*100),p.wholesaleMinQty))+
+      (points[i]?" "+points[i]+".":"")
   ).join("\n")+"\nResponde con el número de opción.";
 }
 
@@ -169,6 +174,8 @@ export async function planCart(
   const choices = last.choices?.length ? last.choices : offerCodes;
   const remembered = prev ? last : { ...last, ...(choices.length ? { choices } : {}) };
   const original = normalizeRequest(raw);
+  if(last.sizeInquiry && !prev && /^(?:(?:necesito|quiero|uno|de|para|minimo|un|ambiente|sala) )*(?:\d{2,4}|\d{1,3} ?(?:x|por) ?\d{1,3}|\d{1,3} ?(?:cm|metros|centimetros|m2|m|pulgadas))(?: ?(?:cm|metros|centimetros|m2|m|pulgadas|cuadrados))?$/.test(original))
+    return result("ask","No tengo medidas ni cobertura confirmadas para esa consulta. ¿Quieres que una asesora lo verifique?",remembered);
   // An article before a physical requirement isn't an order quantity, even
   // when the number also appears in the name of a catalog item.
   if (!prev && /^(?:(?:si|quiero|busco|necesito|deseo|de|con|una?|la|que tenga) )*(?:salida|potencia|capacidad)(?: de salida| continua| de pico)? (?:de )?\d{1,5}(?: ?(?:wh|w|watts?|vatios?|kw|mah|ah|v|voltios?))?(?: por favor)?$/.test(original))
@@ -681,6 +688,7 @@ export async function planCart(
             wholesalePrice: true,
             wholesaleMinQty: true,
             stockUnits: true,
+            technicalSpecs: true,
           },
         });
     if (more && !matches.length)
@@ -765,7 +773,9 @@ export async function planCart(
     const item = order.items[0],
       stock = rows[0].stockUnits;
     const low = !!item.wholesaleMin && stock < item.wholesaleMin;
-    const price = priceText(item.unitCents!, item.wholesaleCents, item.wholesaleMin);
+    const price = low ? money(item.unitCents!)+" por unidad." : priceText(item.unitCents!, item.wholesaleCents, item.wholesaleMin);
+    const point=sellingPoint(rows[0]);
+    const suggestOne=!!point && !prev && !last.quantity && !last.detailChoice && !/\b(?:mayor|mayorista|descuento|caja|cajon)\b/.test(q);
     return result(
       "ask",
       safeName(item.name) +
@@ -773,9 +783,10 @@ export async function planCart(
         item.code +
         ")\n" +
         price +
-        (low ? " Solo quedan " + stock + " unid." : "") +
-        "\n¿Cuántas unidades deseas?",
-      { choices: [item.code], delivery, deliverySet, ...(destination ? { destination } : {}) },
+        (low ? (stock===1?" Queda 1 unidad.":" Quedan "+stock+" unidades.") : "") +
+        (point?"\n"+point+".":"")+
+        (suggestOne?"\n¿Te preparo una unidad de "+item.code+"?":"\n¿Cuántas unidades deseas?"),
+      { choices: [item.code], ...(suggestOne?{proposedQty:1}:{}), delivery, deliverySet, ...(destination ? { destination } : {}) },
     );
   }
   return result("summary", cartSummary(order, deliverySet), {

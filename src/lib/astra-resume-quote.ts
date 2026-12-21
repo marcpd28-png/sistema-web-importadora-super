@@ -15,6 +15,7 @@ import { normalizeRequest } from "./astra-sales-context";
 import { planCart, type Answer, type Cart } from "./astra-chat-cart";
 import { salesPhotos } from "./astra-sales-photos";
 import { words } from "./astra-policy";
+import { preference } from "./astra-selling-points";
 
 const minute = 60000;
 const day = 1440 * minute;
@@ -114,6 +115,7 @@ async function eligible(
   tx: Prisma.TransactionClient,
   chat: Destination,
   id: string,
+  comparison = false,
 ) {
   const since = new Date(Date.now() - day);
   const latest = await tx.astraCheckout.findFirst({
@@ -152,6 +154,7 @@ async function eligible(
     return false;
   // A new customer answer may be resolved, but cannot trigger another reminder.
   if (
+    (comparison && latest.kind === "select") ||
     (latest.payload as { followup?: boolean })?.followup === true ||
     (latest.kind === "ask" &&
       ["headset", "battery", "power", "wattage"].includes(
@@ -237,7 +240,7 @@ async function compose(
     price.text = "Como me pediste, te recuerdo la cotización.\n" + price.text;
   if (prior.webOrder && codes.length === 1 && codes[0] === code) {
     price.text = price.text.replace(
-      /¿Cuántas unidades deseas\?$/,
+      /(?:¿Cuántas unidades deseas|¿Te preparo una unidad de [\w-]+)\?$/,
       "¿Es el modelo que buscabas?",
     );
     price.cart = prior;
@@ -266,7 +269,18 @@ export async function resumeQuote(
     ["battery", "power", "wattage"].includes(
       (quote.payload as Cart)?.technicalChoice ?? "",
     );
+  const candidate =
+    !review &&
+    quote?.kind === "select" &&
+    (quote.payload as Cart)?.choices?.length;
+  const thread = candidate ? await io.read(chat) : undefined;
+  const comparison = !!(
+    candidate &&
+    thread?.incoming.length === 1 &&
+    preference(thread.incoming[0].text)
+  );
   const replying =
+    comparison ||
     headset ||
     power ||
     (quote?.payload as { followup?: boolean })?.followup === true;
@@ -278,10 +292,10 @@ export async function resumeQuote(
     (quote.kind === "ask" &&
       !replying &&
       !(quote.payload as { quoted?: boolean })?.quoted) ||
-    !(await eligible(prisma, chat, quote.id))
+    !(await eligible(prisma, chat, quote.id, comparison))
   )
     return "excluded";
-  const t = await io.read(chat);
+  const t = candidate ? thread : await io.read(chat);
   if (!available(t)) return "inactive";
   const mark = fingerprint(quote.id, t);
   if (
@@ -382,7 +396,7 @@ export async function resumeQuote(
     return "unresolved";
   const photo =
     (power && !!answer.cart.choices?.length) ||
-    (replying && !technical && topic !== "child") ||
+    (replying && !technical && topic !== "child" && topic !== "comparison") ||
     !!review?.code ||
     (count === 1 &&
       (intent === "photo" || intent === "price" || intent === "reminder"));
@@ -426,7 +440,8 @@ export async function resumeQuote(
   const id = receiptKey(channel, conversationId, messageId);
   const reserved = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${channel + ":" + conversationId}, 31))`;
-    if (!(await eligible(tx, chat, quote.id)) || !inTime()) return false;
+    if (!(await eligible(tx, chat, quote.id, comparison)) || !inTime())
+      return false;
     const changed = await tx.astraDraft.updateMany({
       where: { ...key, state: "ready", receivedAt: draft.receivedAt },
       data: { state: "checkout" },
