@@ -24,6 +24,7 @@ import { getPublicProductName } from "./product-name";
 import { webDeliveryCents, webMoney, orderUnitPrice, storedWebOrder, type WebOrder } from "./web-order";
 import { matchesProductQuery, productQueryTerms } from "./catalog-query";
 import { identities } from "./astra-catalog-retrieval";
+import { matchesCatalogProductFamily } from "./catalog-product-family";
 import { verifyOrder, WebOrderConflict } from "./web-order-service";
 
 export type DirectChannel = "WHATSAPP" | "MESSENGER";
@@ -131,7 +132,16 @@ export async function planCart(
   last: Cart = {},
   offerCodes: string[] = [],
 ): Promise<Answer | undefined> {
-  if (raw.length > 240 || /[@$<>:/]|www\.|[0-9][.,][0-9]/.test(raw)) return;
+  // A customer can paste back one catalog line. Discard the quoted amount
+  // and look up the current price; never interpret it as a quantity.
+  if (raw.length > 240) return;
+  const pasted = /^([^\n@<>$]{3,100}) \(([A-Z0-9_-]{2,36})\) a S\/ \d{1,5}\.\d{2} por unidad\.?$/i.exec(raw.trim());
+  if (pasted && !last.webOrder) {
+    const item = await tx.product.findUnique({where:{code:pasted[2].toUpperCase()},select:{name:true,code:true}});
+    if (!item || normalizeRequest(safeName(item.name)) !== normalizeRequest(pasted[1])) return;
+    raw = "precio de "+item.code;
+  }
+  if (/[@$<>:/]|www\.|[0-9][.,][0-9]/.test(raw)) return;
   const prev = storedWebOrder(last);
   const intentPhoto = photoIntent(raw);
   if (intentPhoto !== "normal") {
@@ -194,13 +204,28 @@ export async function planCart(
   const current = prev?.items.length === 1 ? prev.items[0] : undefined;
   const active = current?.code ?? (choices.length === 1 ? choices[0] : undefined);
   const remembered = prev ? last : { ...last, ...(choices.length ? { choices } : {}) };
+  if (/^(?:me indica(?:s)? |me puede indicar )?a que hora (?:se puede|puedo|podria) (?:pasar|ir|recoger)(?: por| a| en)?(?: la)? tienda$/.test(q)) {
+    const settings = await tx.storeSettings.findUnique({where:{id:1},select:{supportHours:true}});
+    if (settings?.supportHours?.trim()) return result("notice",settings.supportHours.trim()+
+      "\nSi ya hiciste el pedido, comparte el número para revisar el recojo antes de venir.",remembered);
+  }
+  if (!prev && /^(?:tienes? |tienen? |me mandas |quiero )?catalogo(?: con precios)?(?: de)? (?:[a-z ]{4,100})$/.test(q)) {
+    const groups = [...new Set(q.match(/\b(?:tablets?|consolas?|robots?|ventiladores|parlantes|audifonos|camaras|proyectores)\b/g))];
+    if (groups.length>=2 && !/\b(?:no|sin|excepto|pago|pedido|envio)\b/.test(q))
+      return result("notice","Aquí tienes el catálogo con precios "+catalogPortalUrl+
+        "\nTambién puedo cotizar por aquí. ¿Por cuál empezamos, "+groups.join(", ")+"?",remembered);
+  }
+  const youtube = /^(?:y |este |la tablet )?(?:tiene|trae|viene con|soporta|se puede ver) you ?tube( kids)?$/.test(q);
+  if (youtube && !active)
+    return result("ask","¿Qué modelo quieres revisar para YouTube? Dime el código o envíame la foto de la caja.",remembered);
   const specAsk =
     /^(?:y |sus |que |dame |me das |pasame |cuales son |las |todas |la )*(?:caracteristicas|especificaciones(?: tecnicas)?|ficha tecnica)(?: completas?| tiene)?(?: (?:de |del |el |la )*([a-z]{1,6}\d{1,7}[a-z]?))?$/.exec(
       q,
     );
   const feature = specificFeature(q);
   const includes = contentsInquiry(raw);
-  const photoAsk = !specAsk && !feature && !includes ? photoQuestion(q) : undefined;
+  const photoAsk = youtube ? {phrase:q.endsWith("kids") ? "youtube kids" : "youtube",code:undefined,quantity:false} :
+    !specAsk && !feature && !includes ? photoQuestion(q) : undefined;
   const specs = !!specAsk || !!feature || !!photoAsk;
   const requested = specAsk?.[1] ?? feature?.code ?? photoAsk?.code ?? includes?.subject;
   const explicit =
@@ -219,7 +244,7 @@ export async function planCart(
     });
     if (!row || isAdultAssistantProduct(row)) return;
     const card = { ...mapAssistantProduct(row, "S/"), ...productSources(row) };
-    if (specs && !row.technicalSpecs?.trim()) return;
+    if (specs && !row.technicalSpecs?.trim() && !youtube) return;
     // "Tiene base estable" can refer to a property without requesting a box
     // inventory. Keep a confirmed accessory first and never infer inclusion.
     const contents =
@@ -229,6 +254,8 @@ export async function planCart(
     const list = specs
       ? productSpecs(card, feature?.match, photoAsk?.phrase, !!specAsk && /\b(?:todas|completas?)\b/.test(q), photoAsk?.quantity)
       : contents || (property && productSpecs(card, undefined, property.phrase));
+    if (!list && youtube) return result("ask","La ficha de "+target+
+      " no confirma esa función. ¿Te interesa que YouTube venga instalado o que se pueda instalar?",remembered);
     if (!list) return;
     const detail = !contents
       ? safeName(row.name) + " (" + target + ")\n" + list + "."
@@ -353,6 +380,8 @@ export async function planCart(
     if (!active) return result("ask", volumeReply, remembered);
     q = "precio por mayor";
   }
+  if (!prev && !choices.length && /^(?:soporte|funda|protector|estuche|cargador|cable) (?:de|para) (?:tablet|celular|laptop|parlante|microfono)s?$/.test(q))
+    q = "precio de "+q;
   const priceAsk =
     /\b(?:precios?|cuanto (?:esta|vale|cuesta|sale|estan|cuestan)|por mayor|al por mayor|mayorista|descuento|por unidad|al por menor|por menor)\b/.test(
       q,
@@ -503,7 +532,8 @@ export async function planCart(
       ? exact
       : candidates.filter((p) => {
           const name = words(safeName(p.name)).map(unit);
-          return terms.every((t) => name.includes(unit(t))) || matchesProductQuery(p, query);
+          return (terms.every((t) => name.includes(unit(t))) && matchesCatalogProductFamily(p,query)) ||
+            matchesProductQuery(p, query);
         });
     const matches = !matching.length
       ? []

@@ -2,17 +2,32 @@ import { salesLessons } from "@/lib/astra-coaching";
 import { inactiveCodes, reviewPrices } from "@/lib/astra-eligibility";
 import Link from "next/link";
 import { salesChat } from "@/lib/astra-sales-links";
-import { salesAttention } from "@/lib/astra-attention";
+import { salesAttention, salesBacklog } from "@/lib/astra-attention";
 
 export async function SalesAttention({ channel }: { channel: string }) {
-  const [data, lessons] = await Promise.all([salesAttention(channel), salesLessons(channel)]);
+  const [data, lessons, backlog] = await Promise.all([salesAttention(channel), salesLessons(channel),salesBacklog(channel)]);
   return (
     <section style={{ marginBlock: 16 }}>
       <h2>Atención comercial</h2>
+      <aside>
+        <strong>Seguimiento de los últimos 30 días</strong>
+        <p>{backlog.pending} pedidos pendientes · {backlog.freight} con envío por cotizar · {backlog.checks} con aviso o comprobante · {backlog.proofs} comprobantes sin pedido vinculado.</p>
+        <details>
+          <summary style={{cursor:"pointer"}}>{backlog.stages.length} chats con cotización directa sin pedido posterior registrado</summary>
+          <p>Último paso de Superbot hace al menos 30 minutos. Revisa las respuestas posteriores antes de contactar al cliente.</p>
+          <nav>{backlog.stages.map(t=><Link key={t.channel+t.conversationId} href={salesChat(t).href}>
+            {t.kind==="select"?"Elegir modelo":t.kind==="summary"?"Revisar resumen":"Indicar cantidad"} · {salesChat(t).label} ↗
+          </Link>)}</nav>
+        </details>
+        <details>
+          <summary style={{cursor:"pointer"}}>{backlog.review.length} chats con consultas marcadas para revisión</summary>
+          <nav>{backlog.review.map(t=><Link key={t.channel+t.conversationId} href={salesChat(t).href}>{salesChat(t).label} ↗</Link>)}</nav>
+        </details>
+      </aside>
       {data.open > 0 && (
         <aside style={{ marginTop: 12 }}>
           <strong>{data.open} solicitudes por atender</strong>
-          <small>Se muestran primero las más antiguas, hasta 12. Abre cada chat para cotizar.</small>
+          <small>Se muestran primero las más antiguas, hasta 50. Abre cada chat para cotizar.</small>
           <nav>
             {data.tasks.map((t) => (
               <Link key={t.id} href={salesChat(t).href}>
@@ -24,7 +39,7 @@ export async function SalesAttention({ channel }: { channel: string }) {
         </aside>
       )}
       <p>
-        Últimas 24 horas · <strong>{data.quoted}</strong> chats con precios enviados por Astra ·{" "}
+        Últimas 24 horas · <strong>{data.quoted}</strong> chats con precios enviados por Superbot ·{" "}
         <strong>{data.orders}</strong> con pedido posterior · <strong>{data.paid}</strong> con pago confirmado ·{" "}
         <strong>{data.assisted}</strong> con intervención del equipo en el pedido.
       </p>

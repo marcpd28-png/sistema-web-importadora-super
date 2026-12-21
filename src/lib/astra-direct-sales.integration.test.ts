@@ -85,6 +85,10 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     });
   }
   const fixture = [
+    { code: "O843", name: "(O843-BLUE) TABLET TAB 20 WIFI 4+8/64GB BLUE", unitPrice:419, wholesalePrice:389 },
+    { code: "N1213", name: "(N1213) SOPORTE DE TABLET MY-7671", unitPrice:27, wholesalePrice:22 },
+    { code: "O1150-BLUE", name: "TABLET BLACKVIEW LINK MINI KIDS", unitPrice:319, wholesalePrice:289 },
+    { code: "N2544", name: "(N2544) MINI VENTILADOR CON LUZ D-H6801-50W", unitPrice:65, wholesalePrice:60 },
     { code: "SP901", name: "PARLANTE XBR 20W", unitPrice: 90, wholesalePrice: 60 },
     { code: "SP902", name: "PARLANTE XBR 10W", unitPrice: 68, wholesalePrice: 65 },
     { code: "SP903", name: "PARLANTE MINI", unitPrice: 75, wholesalePrice: 49 },
@@ -120,6 +124,16 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     },
   });
   const number = "P-9876543210";
+  const tablets = await planCart(db,"MESSENGER","presio de tablte",number);
+  assert.deepEqual(tablets?.cart.choices?.sort(),["O1150-BLUE","O843"]);
+  assert.deepEqual((await planCart(db,"MESSENGER","precio de soporte de tablet",number))?.cart.choices,["N1213"]);
+  assert.deepEqual((await planCart(db,"MESSENGER","soporte para tablet",number))?.cart.choices,["N1213"]);
+  assert.match((await planCart(db,"MESSENGER","Tienes catálogo con precios de tablet Consolas de juegos y Los robot",number))?.text??"",/tiendavirtualsuper.com\/catalogo/);
+  const quoted = await planCart(db,"MESSENGER","MINI VENTILADOR CON LUZ D-H6801-50W (N2544) a S/ 1.00 por unidad.",number);
+  assert.match(quoted?.text??"",/65\.00/);
+  assert.equal(quoted?.kind,"ask");
+  assert.match((await planCart(db,"MESSENGER","Tiene YouTube",number,{choices:["O843"]}))?.text??"",/no confirma/);
+  assert.match((await planCart(db,"MESSENGER","me indica a que hora se puede pasar por tiends",number))?.text??"",/lunes a sábado/);
   const budget = await planCart(db, "WHATSAPP", "quiero 3 SP901 para recojo", number);
   const cheaper = await planCart(db, "WHATSAPP", "tienes algo mas barato", number, budget?.cart);
   assert.equal(cheaper?.kind, "select");

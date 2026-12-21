@@ -32,6 +32,14 @@ export const salesIO = {
   products: uploadProductPhotos,
   enabled: draftServices.enabled,
 };
+
+// Recover a request split across short messages only when the last bot
+// question explicitly identifies the product. Never reuse payment context.
+export function kidsCameraFollowup(previous:string, messages:string[]) {
+  if (!/^(?:necesitas|buscas|quieres) (?:la |una )?camara (?:con ese mismo diseno|igual|de ese modelo) o te muestro (?:modelos|opciones) similares(?: con precio)?$/.test(words(previous))) return false;
+  const batch = messages.map(normalizeRequest).filter(Boolean).join(" ");
+  return /^(?:(?:muestra|muestrame|ensename)(?: lo (?:q|que) tiene[ns]?)?(?: y)?(?: con)? precios? )?(?:pero )?(?:(?:q|que) sea )?para (?:ninos|ninas)$/.test(batch);
+}
 type Job = Pick<AstraDraft, "channel" | "conversationId" | "messageId" | "receivedAt" | "state">;
 const day = 86400000;
 async function enabledFrom(channel: DirectChannel) {
@@ -142,6 +150,10 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     try {
       const number = "P-" + id.slice(0, 10).toUpperCase();
       const earlier = thread.incoming[1];
+      const camera = recentOffer && thread.previousBot && !prior.webOrder && !prior.choices?.length &&
+        thread.incoming.length<=3 && thread.incoming.every(m=>!m.files.length && +m.receivedAt>=since &&
+          +latest.receivedAt- +m.receivedAt<=120000 && !policy.config.rules.some(r=>(" "+words(m.text)+" ").includes(" "+words(r.phrase)+" "))) &&
+        kidsCameraFollowup(thread.previousText,thread.incoming.map(m=>m.text).reverse());
       const split =
         thread.incoming.length === 2 &&
         !earlier.files.length &&
@@ -152,7 +164,9 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         ) &&
         !/[-+−%/@]|\d[.,]\d/.test(raw) &&
         followQuantity(normalizeRequest(raw));
-      if (
+      if (camera) {
+        answer = await planCart(prisma,channel,"precio de cámara para niños",number);
+      } else if (
         split &&
         !confirming &&
         !/[\d]{7}|(?:pago|pague|abono|confir|cancel|reclam|transfer|envio|^no\b)/i.test(words(earlier.text))

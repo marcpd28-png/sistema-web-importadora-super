@@ -1,8 +1,8 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 export const attributionLabels = {
-  ASTRA_ONLY: "Astra sola",
-  ASTRA_REVIEWED: "Astra con abono revisado",
+  ASTRA_ONLY: "Superbot sin intervención humana",
+  ASTRA_REVIEWED: "Superbot con abono revisado",
   ASSISTED: "Con atención del equipo",
   DIRECT: "Compra directa",
   UNVERIFIED: "Sin atribución verificable",

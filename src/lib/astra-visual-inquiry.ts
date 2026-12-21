@@ -172,6 +172,9 @@ export async function observePhoto(channel: AstraChannel, conversationId: string
 // storage, edition or supplier suffix when comparing current and old cards.
 export function photoFamily(noun: string) {
   const family = words(noun);
+  if (/^(?:tablet|tableta)s?$/.test(family)) return "tablet";
+  if (/^(?:tablet|tableta)s?(?: infantil| para ninos| kids)$/.test(family)) return "tablet kids";
+  if (/^(?:camara infantil|camara para ninos|camara kids)$/.test(family)) return "camara para ninos";
   if(/^(?:foco ventilador|ventilador de techo con luz|ventilador de techo tipo foco|ventilador tipo foco)$/.test(family))return "foco ventilador";
   if (/^(?:consola(?: gamer| de (?:video ?)?juegos?)?|videoconsola)$/.test(family)) return "consola";
   if (/^(?:mini )?robot (?:de escritorio|de compania|inteligente)$/.test(family)) return "robot";
@@ -192,7 +195,14 @@ function photoIdentity(row:Row, model:string) {
     .map(s=>/^[-• ]*modelo\s*:\s*([A-Z0-9 ./-]{3,48})\s*$/i.exec(s)?.[1]).filter((v):v is string=>!!v);
   const compact=(v:string)=>words(v).replace(/ /g,"");
   const matchesSpec=printed.length===1 && /[a-z]/.test(model) && /\d/.test(model) && compact(model).length>=4 && compact(printed[0])===compact(model);
-  return matchesSpec || (" "+name+" ").includes(" "+model+" ");
+  // OCR often joins the segments of a printed model (GP2888 vs GP-2888).
+  // Require an entire mixed letter/number token, never a substring or a
+  // prefix of a different model. Keep the family, capacity and watt checks.
+  const token = compact(model);
+  const printedTokens = getPublicProductName(row.name).match(/[a-z0-9]+(?:[-./][a-z0-9]+)*/gi) ?? [];
+  const joined = /^[a-z0-9]{5,24}$/.test(token) && /[a-z]/.test(token) && /\d{2}/.test(token) &&
+    /[a-z]+\d|\d[a-z]+\d/.test(token) && printedTokens.some(t=>compact(t)===token);
+  return matchesSpec || joined || (" "+name+" ").includes(" "+model+" ");
 }
 export function compatiblePhotoStorage(obs: Observation, title: string) {
   if(obs.watts?.length){
@@ -211,6 +221,8 @@ export function samePhotoFamily(noun: string, title: string) {
       /^(?:producto|aparato|dispositivo|equipo|accesorio|articulo|objeto)$/.test(family)) return false;
   if (/^ (?:sq |pt )?(?:funda|repuesto|soporte|protector|cable|adaptador|correa|base|mando|control|joystick|estuche|memoria|cargador) (?:para |de )?/.test(name) &&
       !name.startsWith(" " + family + " ")) return false;
+  if (family==="tablet kids") return /\btablet\b.*\b(kids|infantil|ninos)\b/.test(name);
+  if (family==="camara para ninos") return /\bcamara\b.*\b(kids|infantil|ninos)\b/.test(name);
   return (family==="ventilador de techo" && /\bfoco ventilador\b/.test(name)) ||
     name.includes(" " + family + " ") ||
     (family === "walkie talkie" && /\btalkie video\b/.test(name)) ||

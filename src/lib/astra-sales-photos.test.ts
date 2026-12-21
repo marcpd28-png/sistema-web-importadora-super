@@ -1,4 +1,13 @@
 import { test } from "node:test";
+import { kidsCameraFollowup } from "./astra-direct-sales";
+
+test("Retoma la cámara infantil en mensajes consecutivos sin arrastrar otro producto",()=>{
+  const last="¿Necesitas la cámara con ese mismo diseño o te muestro modelos similares con precio?";
+  const batch=["Muestra lo q tiene y con precio","Pero q sea para niños","????"];
+  assert.equal(kidsCameraFollowup(last,batch),true);
+  assert.equal(kidsCameraFollowup("¿Qué parlante buscas?",batch),false);
+  assert.equal(kidsCameraFollowup(last,[...batch,"ya pagué"]),false);
+});
 import assert from "node:assert/strict";
 import sharp from "sharp";
 import { catalogPhotoUrls } from "./telegram-product-image";

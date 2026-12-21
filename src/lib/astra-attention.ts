@@ -13,7 +13,7 @@ export async function salesAttention(channel: string, now = new Date()) {
     prisma.astraHandoff.count({ where }),
     prisma.astraHandoff.findMany({
       where,
-      take: 12,
+      take: 50,
       orderBy: { createdAt: "asc" },
       select: {
         id: true,
@@ -57,7 +57,7 @@ export async function salesAttention(channel: string, now = new Date()) {
          AND NOT EXISTS(SELECT FROM "AstraHandoff" h WHERE h.channel=c.channel AND h."conversationId"=c."conversationId" AND h."closedAt" IS NULL)
          AND NOT EXISTS(SELECT FROM "AstraCheckout" a WHERE a.channel=c.channel AND a."conversationId"=c."conversationId" AND a."createdAt">c.latest AND a.kind IN ('stop','carton','pay'))) AS follow
     FROM chats c CROSS JOIN LATERAL (
-      SELECT count(*)>0 AS ordered, count(*) FILTER (WHERE a."confirmedAt" IS NOT NULL AND o.status IN ('PAID','SHIPPED','DELIVERED'))>0 AS paid,
+      SELECT count(*)>0 AS ordered, count(*) FILTER (WHERE a."confirmedAt" IS NOT NULL AND a."settlementKey" IS NOT NULL AND o.status IN ('PAID','SHIPPED','DELIVERED'))>0 AS paid,
         count(*) FILTER (WHERE a."hadAgent")>0 AS assisted
       FROM "AstraSale" a JOIN "Order" o ON a."orderId"=o.id
       WHERE a.channel=c.channel AND a."conversationId"=c."conversationId" AND a."createdAt">=c.start
@@ -78,4 +78,36 @@ export async function salesAttention(channel: string, now = new Date()) {
     waiting: quotes.filter((q) => q.follow).length,
     follow: quotes.filter((q) => q.follow).slice(0, 8),
   };
+}
+
+// Only show internal review links. A stalled quote is not a lost sale, and
+// an incoming payment image does not establish a settled order.
+export async function salesBacklog(channel:string, now=new Date()){
+  const from=new Date(+now-30*86400000);
+  const scope=channel?{channel}:{};
+  const [stages,proofs,review,pending]=await Promise.all([
+    prisma.$queryRaw<{channel:string;conversationId:string;kind:string;createdAt:Date}[]>`
+      WITH latest AS (
+        SELECT DISTINCT ON (channel,"conversationId") channel,"conversationId",kind,"createdAt",status,payload
+        FROM "AstraCheckout" WHERE "createdAt">=${from} AND "createdAt"<=${now}
+          AND (${channel}='' OR channel=${channel})
+        ORDER BY channel,"conversationId","createdAt" DESC,id DESC
+      )
+      SELECT channel,"conversationId",kind,"createdAt" FROM latest c
+      WHERE status='accepted' AND (kind IN ('select','summary') OR (kind='ask' AND payload->>'quoted'='true'))
+        AND "createdAt"<=${new Date(+now-1800000)}
+        AND NOT EXISTS(SELECT FROM "AstraSale" s JOIN "Order" o ON s."orderId"=o.id
+          WHERE s.channel=c.channel AND s."conversationId"=c."conversationId"
+          AND NOT o."isTest" AND (s."createdAt">=c."createdAt" OR o.status='PENDING'))
+        AND NOT EXISTS(SELECT FROM "AstraHandoff" h WHERE h.channel=c.channel AND h."conversationId"=c."conversationId" AND h."closedAt" IS NULL)
+      ORDER BY "createdAt" DESC`,
+    prisma.astraProof.count({where:{...scope,receivedAt:{gte:from},orderId:null}}),
+    prisma.astraDraft.findMany({where:{...scope,receivedAt:{gte:from},state:"review"},
+      distinct:["channel","conversationId"],orderBy:{receivedAt:"desc"},select:{channel:true,conversationId:true}}),
+    prisma.astraSale.findMany({where:{...scope,createdAt:{gte:from},order:{isTest:false,status:"PENDING"}},
+      select:{paymentReportedAt:true,proofs:{select:{id:true},take:1},handoff:{select:{closedAt:true,kind:true}}}}),
+  ]);
+  const checks=pending.filter(p=>p.paymentReportedAt||p.proofs.length);
+  const freight=pending.filter(p=>p.handoff?.kind==="shipping"&&!p.handoff.closedAt);
+  return {stages,proofs,review,pending:pending.length,checks:checks.length,freight:freight.length};
 }

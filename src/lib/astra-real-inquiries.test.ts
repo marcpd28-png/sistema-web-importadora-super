@@ -74,6 +74,16 @@ test("Distingue forma de carro de equipo de auto y conserva la venta al por mayo
   assert.deepEqual(answer("Este producto", "Panel LED Matrix de 44 × 12 cm")?.groups[0].codes, ["AB333"]);
   assert.equal(answer("Cámara infantil y cuánto cuesta el envío a Arequipa"), undefined);
 });
+test("OCR une segmentos del modelo completo pero no confunde accesorios, tamaño ni sufijos",()=>{
+  const obs={category:"other" as const,sku:"",model:"GP2888",noun:"masajeador"};
+  const item=row("N2564","MASAJEADOR MANITO CERVICAL BLANCO GP-2888");
+  assert.deepEqual(photoCandidates(obs,[item]).map(p=>p.code),["N2564"]);
+  assert.deepEqual(photoCandidates(obs,[row("OTHER","MASAJEADOR GP-2888-A")]),[]);
+  assert.deepEqual(photoCandidates(obs,[row("C1","FUNDA PARA MASAJEADOR GP-2888")]),[]);
+  assert.deepEqual(photoCandidates({...obs,watts:[30]},[item]),[]);
+  assert.deepEqual(photoCandidates(obs,[item,{...item,code:"OTRO"}]),[]);
+});
+
 test("Una coincidencia de familia no autoriza sustituir un modelo contradictorio", () => {
   const matches = (category: Parameters<typeof photoCandidates>[0]["category"], sku = "", model = "", noun = "") =>
     photoCandidates({ category, sku, model, noun }, products).map((p) => p.code);
