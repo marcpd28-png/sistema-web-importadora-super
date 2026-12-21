@@ -3,6 +3,85 @@ import assert from "node:assert/strict";
 import { spendingLimit, comparable } from "./astra-sales-followup";
 import { technicalIntent, technicalReply } from "./astra-negotiation";
 import { prisma } from "./prisma";
+import { planCart } from "./astra-chat-cart";
+import { continueNegotiation } from "./astra-affirmative";
+
+test("Las especificaciones de salida no generan carritos ni pagos aunque empiecen con una", async () => {
+  const previous =
+    "1. Estación 3K3200 de 3000 W\n2. Necesito una salida de 3200 W";
+  for (const channel of ["WHATSAPP", "MESSENGER"] as const) {
+    for (const q of [
+      "Una salida de 3200",
+      "3200W",
+      "necesito una salida de 3.200 W",
+      "2",
+      "potencia de salida de 3200 vatios",
+    ]) {
+      const a = await technicalReply(
+        prisma,
+        channel,
+        "P-1234567890",
+        previous,
+        [q],
+        { technicalChoice: "power" },
+      );
+      assert.equal(a?.kind, "ask", q);
+      assert.match(a.text, /3200 Wh/);
+      assert.equal(a.cart.webOrder, undefined);
+    }
+    const unrelated = await planCart(
+      prisma,
+      channel,
+      "Una salida de 3200",
+      "P-1234567890",
+      { asking: true },
+    );
+    assert.equal(unrelated?.kind, "ask");
+    assert.equal(unrelated.cart.webOrder, undefined);
+  }
+});
+test("Responde primero sobre la diadema y protege los cambios de intención", async () => {
+  const parts = [
+    "Mejor dime como es la función del micrófono de diadema",
+    "Yo quiero transmitir desde mi teléfono",
+  ];
+  for (const texts of [parts, [...parts].reverse(), [parts[0]]]) {
+    const a = await technicalReply(
+      prisma,
+      "WHATSAPP",
+      "P-1234567890",
+      "",
+      texts,
+      { technicalChoice: "connector" },
+    );
+    assert.equal(a?.cart.technicalChoice, "headset");
+    assert.match(a.text, /capta tu voz/);
+    assert.equal(a.cart.webOrder, undefined);
+  }
+  assert.equal(
+    await technicalReply(
+      prisma,
+      "WHATSAPP",
+      "P-1234567890",
+      "",
+      [parts[0], "Ya no quiero"],
+      { technicalChoice: "connector" },
+    ),
+    undefined,
+  );
+});
+test("La aceptación de una verificación técnica no es una compra", async () => {
+  const a = await continueNegotiation(
+    prisma,
+    "MESSENGER",
+    "sí",
+    "P-1234567890",
+    {},
+    "¿Quieres que una asesora lo verifique?",
+  );
+  assert.equal(a?.kind, "technical");
+  assert.equal(a.cart.webOrder, undefined);
+});
 
 test("Separa presupuesto de cantidad, pago y precio propuesto", () => {
   assert.equal(spendingLimit("Mi presupuesto es S/ 250.00"), 25000);

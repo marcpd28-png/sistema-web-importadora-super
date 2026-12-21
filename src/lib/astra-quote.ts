@@ -28,7 +28,7 @@ async function ownerOf(tx: Tx, chat: ChatKey, actor: Actor) {
 }
 export async function pendingQuote(chat: ChatKey, actor: Actor) {
   const row = await prisma.astraHandoff.findFirst({
-    where: { ...chat, closedAt: null, OR: [{ kind: "carton" }, { sale: { order: { status: "PENDING" } } }] },
+    where: { ...chat, closedAt: null, OR: [{ kind: {in:["carton","technical"]} }, { sale: { order: { status: "PENDING" } } }] },
     orderBy: { createdAt: "asc" },
     include: {
       sale: { select: { paymentReportedAt: true, order: { select: { orderNumber: true, total: true } } } },
@@ -73,6 +73,7 @@ export async function completeQuote(
     });
     if (!updated.count) throw conflict;
     if (row.kind === "carton" && !row.orderId) return;
+    if (row.kind === "technical" && !row.orderId) return "technical" as const;
     if (!row.orderId || cents === undefined) throw conflict;
     const sale = await tx.astraSale.findFirst({
       where: { ...chat, orderId: row.orderId },
@@ -132,6 +133,7 @@ export async function completeQuote(
     return { order, assignedUserId, shown, reported, orderId: sale.orderId };
   });
   if (!result) return "Solicitud de cajón atendida.";
+  if (result==="technical") return "Consulta técnica atendida.";
   const { order, assignedUserId, reported, orderId } = result;
   const label = "Total con envío " + webMoney(order.totalCents, "S/") + ". ";
   if (reported) return label + "Ya hay un aviso de pago. Verifica el abono sin volver a cobrar.";

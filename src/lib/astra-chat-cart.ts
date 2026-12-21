@@ -33,7 +33,8 @@ import { verifyOrder, WebOrderConflict } from "./web-order-service";
 export type DirectChannel = "WHATSAPP" | "MESSENGER";
 export type Cart = {
   proposedQty?: number;
-  technicalChoice?: "power"|"connector";
+  technicalChoice?: "power"|"connector"|"wattage"|"headset";
+  headsetPort?: "usb c"|"lightning";
   cameraChoice?: boolean;
   detailChoice?: boolean;
   search?: string;
@@ -51,7 +52,7 @@ export type Cart = {
   delivery?: "delivery" | "pickup";
 };
 export type Answer = {
-  kind: "carton" | "select" | "summary" | "pay" | "ask" | "notice" | "stop";
+  kind: "technical" | "carton" | "select" | "summary" | "pay" | "ask" | "notice" | "stop";
   text: string;
   cart: Cart;
 };
@@ -162,6 +163,10 @@ export async function planCart(
   const choices = last.choices?.length ? last.choices : offerCodes;
   const remembered = prev ? last : { ...last, ...(choices.length ? { choices } : {}) };
   const original = normalizeRequest(raw);
+  // An article before a physical requirement isn't an order quantity, even
+  // when the number also appears in the name of a catalog item.
+  if (!prev && /^(?:(?:si|quiero|busco|necesito|deseo|de|con|una?|la|que tenga) )*(?:salida|potencia|capacidad)(?: de salida| continua| de pico)? (?:de )?\d{1,5}(?: ?(?:wh|w|watts?|vatios?|kw|mah|ah|v|voltios?))?(?: por favor)?$/.test(original))
+    return result("ask","¿Para qué equipo necesitas esa especificación? Dime el tipo de producto y la unidad de medida para revisar la ficha.",{asking:true});
   if (/^(?:audio|video|sticker|nota de voz|documento|imagen)$/.test(original)) return;
   if (/^(?:si claro|claro que si|esta|ese|esa|este|esas|esos|asi es|cuanto estas)$/.test(original))
     return choices.length>1 ? result("ask","¿Cuál de los modelos te interesa? Dime el número de opción o el código.",remembered) : undefined;

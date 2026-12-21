@@ -31,7 +31,7 @@ export async function SalesAttention({ channel }: { channel: string }) {
           <nav>
             {data.tasks.map((t) => (
               <Link key={t.id} href={salesChat(t).href}>
-                {t.kind === "carton" ? "Cajón" : "Envío · " + t.sale?.order.orderNumber} · {salesChat(t).label}{" "}
+                {t.kind==="technical" ? "Consulta técnica" : t.kind === "carton" ? "Cajón" : "Envío · " + t.sale?.order.orderNumber} · {salesChat(t).label}{" "}
                 ↗
               </Link>
             ))}

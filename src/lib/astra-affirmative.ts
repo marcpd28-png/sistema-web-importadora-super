@@ -177,6 +177,8 @@ export async function continueNegotiation(
   }
   if (!yes) return;
   const previous = words(previousText);
+  if(!prior.webOrder && /quieres que una asesora (?:lo verifique|revise otras opciones)$/.test(previous))
+    return {kind:"technical",text:"Le paso tu consulta a una asesora para que verifique esa característica en este chat.",cart:{}};
   if(prior.proposedQty && prior.choices?.length===1 && !prior.webOrder &&
       /\bte preparo (?:una unidad|\d+ unidades) de /.test(previous)){
     return planCart(tx,channel,prior.proposedQty+" unidades",number,prior);

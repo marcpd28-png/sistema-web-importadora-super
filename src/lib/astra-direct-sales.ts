@@ -79,7 +79,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   }
   if (
     await prisma.astraHandoff.findFirst({
-      where: { ...chat, closedAt: null, OR: [{ kind: "carton" }, { sale: { order: { status: "PENDING" } } }] },
+      where: { ...chat, closedAt: null, OR: [{ kind: {in:["carton","technical"]} }, { sale: { order: { status: "PENDING" } } }] },
     })
   )
     return true;
@@ -194,7 +194,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
       if (!answer && camera) {
         answer = await planCart(prisma,channel,"precio de cámara para niños",number);
       } else if (
-        !answer && split &&
+        !answer && !prior.technicalChoice && split &&
         !confirming &&
         !/[\d]{7}|(?:pago|pague|abono|confir|cancel|reclam|transfer|envio|^no\b)/i.test(words(earlier.text))
       ) {
@@ -206,7 +206,13 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
           answer = await planCart(prisma, channel, raw, number, item.cart);
         else if (item?.kind === "select") answer = { ...item, cart: { ...item.cart, quantity: split } };
         else return false;
-      } else answer ??= await planCart(prisma, channel, refinement ?? raw, number, prior, offered);
+      } else if(!answer) {
+        answer = await planCart(prisma, channel, refinement ?? raw, number, prior, offered);
+        // A specification or an answer to a numbered technical question is
+        // never consent to put a product in a cart.
+        if (prior.technicalChoice && answer?.kind==="summary" && !prior.webOrder)
+          answer={kind:"ask",text:"¿Qué modelo quieres cotizar? Dime el código o el nombre para verificar la ficha antes de preparar el pedido.",cart:{}};
+      }
     } catch (error) {
       if (!(error instanceof WebOrderConflict)) throw error;
       answer = {
@@ -300,7 +306,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         where: {
           ...chat,
           closedAt: null,
-          OR: [{ kind: "carton" }, { sale: { order: { status: "PENDING" } } }],
+          OR: [{ kind: {in:["carton","technical"]} }, { sale: { order: { status: "PENDING" } } }],
         },
       })
     )
@@ -343,7 +349,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         await tx.astraHandoff.create({ data: { id, ...chat, kind: "shipping", orderId: created.id } });
       return { orderId: created.id };
     }
-    if (kind === "carton") await tx.astraHandoff.create({ data: { id, ...chat, kind: "carton" } });
+    if (kind === "carton" || kind==="technical") await tx.astraHandoff.create({ data: { id, ...chat, kind } });
     return { orderId: null };
   });
   if (!reserved) return true;
@@ -386,11 +392,11 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
           } as unknown as Prisma.InputJsonObject} : {}) },
       });
       const task = { ...chat, id, name: again.name };
-      if (kind === "carton") await queueAdvisor(tx, { ...task, kind: "carton" });
+      if (kind === "carton" || kind==="technical") await queueAdvisor(tx, { ...task, kind });
       if (needsQuote && reserved.orderId)
         await queueAdvisor(tx, { ...task, kind: "shipping", orderId: reserved.orderId });
     });
-    if ((needsQuote || kind === "carton") && channel === "MESSENGER" && io === salesIO)
+    if ((needsQuote || kind === "carton" || kind==="technical") && channel === "MESSENGER" && io === salesIO)
       await disableSocialBot("messenger", conversationId, "super-bot:" + id).catch(() => undefined);
   }
   return true;

@@ -15,6 +15,8 @@ export function technicalIntent(
   texts: string[],
 ): Cart["technicalChoice"] {
   const prior = words(previous);
+  if (/\b3k3200\b/.test(prior) && powerRequirement(texts.join(" ")))
+    return "power";
   if (
     texts.length === 1 &&
     affirmative(texts[0]) &&
@@ -45,6 +47,32 @@ const ask = (
   text: string,
   technicalChoice?: Cart["technicalChoice"],
 ): Answer => ({ kind: "ask", text, cart: { asking: true, technicalChoice } });
+
+export function powerRequirement(text: string) {
+  const q = words(text.replace(/\b3[.,]200\b/g, "3200"));
+  return /^(?:2|la segunda|opcion 2|(?:(?:si|quiero|busco|necesito|deseo|una|la|con|de|que tenga) )*(?:(?:salida|potencia)(?: de salida| continua| de pico)? (?:de )?)?3200(?: ?(?:w|watts?|vatios?))?(?: de salida| continuos?| de pico)?(?: por favor)?)$/.test(
+    q,
+  );
+}
+
+export function headsetQuestion(texts: string[]) {
+  const parts = texts.map(words);
+  return (
+    parts.length > 0 &&
+    parts.length <= 3 &&
+    parts.every(
+      (q) =>
+        /^(?:(?:mejor|dime|me puedes decir|explicame|quiero saber|por favor) )*(?:como es la funcion de[l]?|como funciona|para que sirve|como se usa) (?:el |un )?(?:microfono (?:de |con )?diadema|microfono de la vincha|microfono de los audifonos)(?: para (?:transmitir|cantar))?$/.test(
+          q,
+        ) ||
+        /^(?:yo )?(?:quiero |voy a )?transmitir (?:desde|con|en) (?:mi |un )?(?:telefono|celular)$/.test(
+          q,
+        ),
+    ) &&
+    parts.some((q) => q.includes("microfono"))
+  );
+}
+
 export async function technicalReply(
   tx: Prisma.TransactionClient,
   channel: DirectChannel,
@@ -53,11 +81,110 @@ export async function technicalReply(
   texts: string[],
   cart: Cart,
 ): Promise<Answer | undefined> {
-  if (cart.webOrder || cart.box || !texts.length) return;
+  if (
+    cart.webOrder ||
+    cart.box ||
+    !texts.length ||
+    texts.some((t) => t.length > 240 || /[@$<>:/]|\d{7}/.test(t))
+  )
+    return;
   const step = cart.technicalChoice ?? technicalIntent(previous, texts);
-  if (!step) return;
   const q = words(texts.join(" "));
+  if (
+    headsetQuestion(texts) &&
+    (step === "connector" ||
+      step === "headset" ||
+      (cart.choices?.length === 1 && cart.choices[0] === "BT162"))
+  ) {
+    return ask(
+      "En una diadema con micrófono, el micrófono capta tu voz cerca de la boca y los audífonos te permiten escuchar. Para transmitir, la app debe reconocer el micrófono. No tengo confirmada esa función en tu modelo. ¿Qué teléfono y qué app usas?",
+      "headset",
+    );
+  }
+  if (!step) return;
+  if (step === "headset") {
+    if (/^(?:usb c|tipo c|lightning)$/.test(q)) {
+      const reply = ask(
+        "¿También te sirve un micrófono externo para celular en lugar de una diadema?",
+        "headset",
+      );
+      reply.cart.headsetPort = q === "lightning" ? "lightning" : "usb c";
+      return reply;
+    }
+    if (
+      /^(?:(?:uso|tengo|un|mi|es|el|una) )*(?:iphone|samsung|galaxy|xiaomi|redmi|android|motorola|huawei|oppo|honor|poco)\b/.test(
+        q,
+      ) &&
+      !/\b(?:no|cancelar|asesora?|pago|ya pague|pedido|devolucion)\b/.test(q)
+    )
+      return ask(
+        "¿También te sirve un micrófono externo para celular en lugar de una diadema?",
+        "headset",
+      );
+    const offeredExternal = words(previous).endsWith(
+      "tambien te sirve un microfono externo para celular en lugar de una diadema",
+    );
+    if (
+      (offeredExternal && q === "no") ||
+      /^(?:solo |de |uno de |solo de )?(?:diadema|vincha)$/.test(q)
+    )
+      return ask(
+        "No tengo verificada una diadema compatible con tu teléfono y tu app. ¿Quieres que una asesora lo verifique?",
+      );
+    if (
+      (offeredExternal && affirmative(texts.join(" "))) ||
+      /^(?:(?:si|tambien|me sirve|uno|de|un) )*(?:solapa|microfono externo|externo)(?: para celular)?$/.test(
+        q,
+      )
+    ) {
+      if (cart.headsetPort)
+        return technicalReply(
+          tx,
+          channel,
+          number,
+          previous,
+          [cart.headsetPort],
+          { technicalChoice: "connector" },
+        );
+      return ask(
+        "¿Qué conexión tiene tu teléfono? 1. USB-C · 2. Lightning · 3. Otra",
+        "connector",
+      );
+    }
+    return;
+  }
+  if (step === "wattage") {
+    if (
+      affirmative(texts.join(" ")) ||
+      /^(?:3200|3200 ?w|3200 vatios)$/.test(q)
+    )
+      return ask(
+        "¿Son 3200 W continuos o de pico? Puedes responder «continuos» o «pico».",
+        "wattage",
+      );
+    if (
+      q
+        .split(" ")
+        .every((t) =>
+          /^(?:son|solo|de|es|los|necesito|una|potencia|salida|3200w?|w|vatios|watts|continua|continuos|pico|arranque)$/.test(
+            t,
+          ),
+        ) &&
+      /\b(?:continu[oa]s?|pico|arranque)\b/.test(q)
+    )
+      return ask(
+        /\b(?:pico|arranque)\b/.test(q)
+          ? "Para revisar el pico de arranque necesito también la potencia continua. ¿Qué equipo y modelo vas a conectar?"
+          : "No tengo una estación disponible con salida continua de 3200 W confirmada. ¿Quieres que una asesora revise otras opciones?",
+      );
+    return;
+  }
   const power = step === "power";
+  if (power && powerRequirement(texts.join(" ")))
+    return ask(
+      "La estación 3K3200 figura con 3000 W de salida y 3200 Wh de capacidad. ¿Necesitas 3200 W continuos o solo de pico?",
+      "wattage",
+    );
   if (!cart.technicalChoice || affirmative(texts.join(" ")))
     return power
       ? ask(
@@ -68,9 +195,14 @@ export async function technicalReply(
           "Para transmitir desde tu celular, ¿qué conexión tiene?\n1. USB-C\n2. Lightning (iPhone)\n3. Otra o no sé\nPara usarlo también en computadora hay que verificar la compatibilidad.",
           "connector",
         );
-  if (power && /^(?:2|3200 w|3200 vatios|la segunda)$/.test(q))
+  if (
+    power &&
+    /\b(?:salida|potencia|watts?|vatios?|wh|3200)\b/.test(q) &&
+    !/\b(?:ya|no|asesora?|pedido|pago|cancelar)\b/.test(q)
+  )
     return ask(
-      "La 3K3200 entrega 3000 W. No puedo ofrecerla como equipo de 3200 W. ¿Qué equipo quieres alimentar y qué potencia continua requiere?",
+      "¿Qué potencia de salida necesitas en W? El número del modelo no indica la potencia.",
+      "power",
     );
   if (!power && /^(?:3|otra|no se|la tercera)$/.test(q))
     return ask(

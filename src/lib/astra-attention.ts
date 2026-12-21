@@ -7,7 +7,7 @@ export async function salesAttention(channel: string, now = new Date()) {
   const where = {
     ...(channel ? { channel } : {}),
     closedAt: null,
-    OR: [{ kind: "carton" }, { sale: { order: { status: "PENDING" as const, isTest: false } } }],
+    OR: [{ kind: {in:["carton","technical"]} }, { sale: { order: { status: "PENDING" as const, isTest: false } } }],
   };
   const [open, tasks, quotes, reviews] = await Promise.all([
     prisma.astraHandoff.count({ where }),

@@ -258,6 +258,10 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     }
     return "";
   };
+  await db.astraCheckout.create({data:{id:randomUUID(),channel:"MESSENGER",conversationId:messenger,messageId:"power-in",outgoingId:"power-choice",status:"accepted",kind:"ask",payload:{asking:true,technicalChoice:"power"}}});
+  ms={...ms,previousBot:true,previousId:"power-choice",previousText:"1. Estación 3K3200 de 3000 W\n2. Necesito una salida de 3200 W"};
+  assert.match(await step("Una salida de 3200"),/3000 W de salida/);
+  assert.equal(await db.astraCheckout.count({where:{kind:"summary"}}),0);
   assert.match(await step("Confirmo"), /producto|modelo/i);
   assert.equal(await db.order.count(), 0);
   assert.match(await step("Quiero 2 ventiladores Opalux"), /Cuál prefieres/);

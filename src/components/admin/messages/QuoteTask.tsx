@@ -72,7 +72,7 @@ export function QuoteTask({ channel, conversationId }: { channel: string; conver
           <strong>
             {shipping
               ? task.number + " · Productos " + webMoney(task.subtotal!, "S/")
-              : "Venta por cajón · Cotiza en este chat"}
+              : task.kind==="technical" ? "Consulta técnica · Verifica la función solicitada" : "Venta por cajón · Cotiza en este chat"}
           </strong>
           {shipping && (
             <label>

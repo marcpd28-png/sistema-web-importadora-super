@@ -5,7 +5,7 @@ import { cartonReply } from "./astra-commerce";
 
 type Tx = Prisma.TransactionClient;
 type Request = { id: string; channel: AstraChannel; conversationId: string; name?: string } & (
-  { kind: "carton"; orderId?: undefined } | { kind: "shipping"; orderId: string }
+  { kind: "carton" | "technical"; orderId?: undefined } | { kind: "shipping"; orderId: string }
 );
 
 export const deliveryReply = (number: string, known = false) =>
