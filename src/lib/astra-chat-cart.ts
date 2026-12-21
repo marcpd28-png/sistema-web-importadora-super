@@ -33,7 +33,10 @@ import { verifyOrder, WebOrderConflict } from "./web-order-service";
 export type DirectChannel = "WHATSAPP" | "MESSENGER";
 export type Cart = {
   proposedQty?: number;
-  technicalChoice?: "power"|"connector"|"wattage"|"headset";
+  technicalChoice?: "power"|"connector"|"wattage"|"headset"|"battery";
+  batteryValue?:number;
+  batteryUnit?:"W"|"Wh"|"mAh"|"Ah";
+  batteryForm?:"station"|"loose";
   headsetPort?: "usb c"|"lightning";
   phoneBrand?: string;
   phoneModelKnown?: boolean;

@@ -4,6 +4,7 @@ import {
   technicalReply,
   technicalIntent,
   headsetDetails,
+  batteryDetail,
 } from "./astra-negotiation";
 import { cartFromReceipt, quoteReply, replyTopic } from "./astra-quote-reply";
 import { enabledFrom, salesIO } from "./astra-direct-sales";
@@ -153,7 +154,9 @@ async function eligible(
   if (
     (latest.payload as { followup?: boolean })?.followup === true ||
     (latest.kind === "ask" &&
-      (latest.payload as Cart)?.technicalChoice === "headset")
+      ["headset", "battery", "power", "wattage"].includes(
+        (latest.payload as Cart)?.technicalChoice ?? "",
+      ))
   )
     return true;
   return !(await tx.astraCheckout.findFirst({
@@ -258,8 +261,15 @@ export async function resumeQuote(
   const headset =
     quote?.kind === "ask" &&
     (quote.payload as Cart)?.technicalChoice === "headset";
+  const power =
+    quote?.kind === "ask" &&
+    ["battery", "power", "wattage"].includes(
+      (quote.payload as Cart)?.technicalChoice ?? "",
+    );
   const replying =
-    headset || (quote?.payload as { followup?: boolean })?.followup === true;
+    headset ||
+    power ||
+    (quote?.payload as { followup?: boolean })?.followup === true;
   if (
     !quote ||
     (replying && review) ||
@@ -318,10 +328,11 @@ export async function resumeQuote(
   const prior = quote.payload as Cart;
   const count = prior.choices?.length ?? prior.webOrder?.items.length ?? 0;
   const technical =
-    replying && (headset || technicalIntent(t.previousText, texts));
+    replying && (headset || power || technicalIntent(t.previousText, texts));
   // Only answer a matching new detail, never send a reminder on a technical thread.
   if (headset && !headsetDetails(words(texts.join(" ")), prior))
     return "unresolved";
+  if (power && !batteryDetail(texts, prior)) return "unresolved";
   const topic =
     replying && texts.length === 1
       ? replyTopic(latest.text, t.previousText)
@@ -370,6 +381,7 @@ export async function resumeQuote(
   if (!answer?.text || answer.text.length > 1000 || answer.kind !== "ask")
     return "unresolved";
   const photo =
+    (power && !!answer.cart.choices?.length) ||
     (replying && !technical && topic !== "child") ||
     !!review?.code ||
     (count === 1 &&

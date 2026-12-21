@@ -134,6 +134,48 @@ export function headsetDetails(q: string, cart: Cart): Answer | undefined {
   };
 }
 
+export function batteryDetail(texts: string[], cart: Cart): Cart | undefined {
+  if (
+    !texts.length ||
+    texts.length > 3 ||
+    texts.some((s) => /[<>@:/%$+-]|\d[.,]\d/.test(s))
+  )
+    return;
+  const q = words(texts.join(" "));
+  const opened = cart.technicalChoice === "battery";
+  if (!opened && !/\bbaterias? (?:de )?litio\b/.test(q)) return;
+  const token =
+    /^(?:yo|estoy|buscando|busco|quiero|necesito|es|son|una|la|solo|de|las|seria|para|baterias?|litio|sueltas?|estacion|energia|completa|potencia|salida|capacidad|portatil|recargable|por|favor|[1-9]\d{1,5}(?:mah|ah|watts?|vatios?|wh|w)?|mah|ah|watts?|vatios?|wh|w)$/;
+  if (!q.split(" ").every((word) => token.test(word))) return;
+  if (/\bsueltas?\b/.test(q) && /\b(?:estacion|completa)\b/.test(q)) return;
+  const values = q.match(/\d+/g) ?? [];
+  const units = q.match(/(?:^|[ \d])(?:mah|ah|watts?|vatios?|wh|w)\b/g) ?? [];
+  if (values.length > 1 || units.length > 1) return;
+  const form = /\b(?:suelta|sueltas|solo la bateria)\b/.test(q)
+    ? "loose"
+    : /\b(?:estacion|completa)\b/.test(q)
+      ? "station"
+      : undefined;
+  const unit = units[0]?.replace(/^[ \d]/, "");
+  if ((!opened && !values.length) || (!values.length && !unit && !form)) return;
+  const previous = opened ? cart : {};
+  return {
+    asking: true,
+    technicalChoice: "battery",
+    batteryForm: form ?? previous.batteryForm,
+    batteryValue: values.length ? Number(values[0]) : previous.batteryValue,
+    batteryUnit: unit
+      ? unit === "mah"
+        ? "mAh"
+        : unit === "ah"
+          ? "Ah"
+          : unit === "wh"
+            ? "Wh"
+            : "W"
+      : previous.batteryUnit,
+  };
+}
+
 export async function technicalReply(
   tx: Prisma.TransactionClient,
   channel: DirectChannel,
@@ -151,6 +193,42 @@ export async function technicalReply(
     return;
   const step = cart.technicalChoice ?? technicalIntent(previous, texts);
   const q = words(texts.join(" "));
+  const need = batteryDetail(texts, cart);
+  if (need) {
+    const { batteryValue: value, batteryUnit: unit, batteryForm: form } = need;
+    if (!unit || !form) {
+      const unitQuestion = unit
+        ? ""
+        : "¿La medida de " + value + " está en mAh, Ah, Wh o W?";
+      const formQuestion = form
+        ? ""
+        : "¿Buscas una batería de litio suelta o una estación completa?";
+      return {
+        kind: "ask",
+        text: [unitQuestion, formQuestion].filter(Boolean).join(" "),
+        cart: need,
+      };
+    }
+    if (form === "loose")
+      return ask(
+        "Para una batería suelta de " +
+          value +
+          " " +
+          unit +
+          ", ¿qué equipo y modelo la usa? Si puedes, envía una foto de la etiqueta.",
+      );
+    if (unit === "W" && value === 3000)
+      return technicalReply(tx, channel, number, previous, ["3k3200"], {
+        technicalChoice: "power",
+      });
+    return ask(
+      "No tengo confirmada una estación completa con " +
+        value +
+        " " +
+        unit +
+        ". ¿Quieres que una asesora lo verifique?",
+    );
+  }
   if (
     headsetQuestion(texts) &&
     (step === "connector" ||

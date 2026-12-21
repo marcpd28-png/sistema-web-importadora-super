@@ -3,7 +3,43 @@ import assert from "node:assert/strict";
 import { spendingLimit, comparable } from "./astra-sales-followup";
 import { technicalIntent, technicalReply } from "./astra-negotiation";
 import { prisma } from "./prisma";
-import { headsetDetails } from "./astra-negotiation";
+import { headsetDetails, batteryDetail } from "./astra-negotiation";
+test("Distingue batería suelta, estación, potencia y capacidad sin inferir la unidad", async () => {
+  const prior: import("./astra-chat-cart").Cart = {
+    technicalChoice: "wattage",
+  };
+  const a = await technicalReply(
+    prisma,
+    "WHATSAPP",
+    "P-1234567890",
+    "",
+    ["Yo estoy buscando baterías de litio de 3000"],
+    prior,
+  );
+  assert.equal(a?.cart.batteryValue, 3000);
+  assert.equal(a?.cart.batteryUnit, undefined);
+  assert.match(a!.text, /mAh/);
+  const second = batteryDetail(["3000 mAh"], a!.cart);
+  assert.equal(second?.batteryUnit, "mAh");
+  const b = await technicalReply(
+    prisma,
+    "WHATSAPP",
+    "P-1234567890",
+    "",
+    ["suelta"],
+    second!,
+  );
+  assert.match(b!.text, /3000 mAh/);
+  assert.equal(b!.cart.webOrder, undefined);
+  for (const s of [
+    "ya no quiero",
+    "pago 3000",
+    "3000.50",
+    "cancela 3000",
+    "3000 W y 2000 Wh",
+  ])
+    assert.equal(batteryDetail([s], a!.cart), undefined);
+});
 test("Recoge marca, modelo y app por partes sin asumir el conector", () => {
   const a = headsetDetails("mi telefono es samsung", {});
   assert.match(a!.text, /Samsung/);
