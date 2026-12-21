@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { cartFromReceipt, quoteReply, replyTopic } from "./astra-quote-reply";
 import { enabledFrom, salesIO } from "./astra-direct-sales";
 import { currentPolicy } from "./astra-policy-store";
 import type { Destination, Thread } from "./astra-sales-provider";
@@ -143,6 +144,9 @@ async function eligible(
     })
   )
     return false;
+  // A new customer answer may be resolved, but cannot trigger another reminder.
+  if ((latest.payload as { followup?: boolean })?.followup === true)
+    return true;
   return !(await tx.astraCheckout.findFirst({
     where: {
       ...chat,
@@ -242,11 +246,15 @@ export async function resumeQuote(
     where: chat,
     orderBy: { createdAt: "desc" },
   });
+  const replying =
+    (quote?.payload as { followup?: boolean })?.followup === true;
   if (
     !quote ||
+    (replying && review) ||
     +quote.createdAt < since ||
     !["ask", "select", "summary"].includes(quote.kind) ||
     (quote.kind === "ask" &&
+      !replying &&
       !(quote.payload as { quoted?: boolean })?.quoted) ||
     !(await eligible(prisma, chat, quote.id))
   )
@@ -297,35 +305,62 @@ export async function resumeQuote(
     return "policy";
   const prior = quote.payload as Cart;
   const count = prior.choices?.length ?? prior.webOrder?.items.length ?? 0;
-  const intent = review ? undefined : pendingIntent(texts, count);
+  const topic =
+    replying && texts.length === 1
+      ? replyTopic(latest.text, t.previousText)
+      : undefined;
+  if (
+    replying &&
+    (!topic || (t.previousAt && +latest.receivedAt <= +t.previousAt))
+  )
+    return "unresolved";
+  const intent = review || replying ? undefined : pendingIntent(texts, count);
   const inTime = () =>
     followupWindow(
       Date.now() - +latest.receivedAt,
       new Date(),
       intent === "reminder",
     );
-  if (!inTime() || (!review && !count)) return "window";
-  const answer = await compose(chat, prior, intent, review);
+  if (!inTime() || (!review && !replying && !count)) return "window";
+  const build = () =>
+    replying
+      ? quoteReply(
+          prisma,
+          chat,
+          latest.text,
+          t.previousText,
+          "P-" +
+            receiptKey(channel, conversationId, messageId)
+              .slice(0, 10)
+              .toUpperCase(),
+          prior,
+        )
+      : compose(chat, prior, intent, review);
+  const answer = await build();
   if (!answer?.text || answer.text.length > 1000 || answer.kind !== "ask")
     return "unresolved";
   const photo =
+    (replying && topic !== "child") ||
     !!review?.code ||
     (count === 1 &&
       (intent === "photo" || intent === "price" || intent === "reminder"));
   const images =
     policy.config.images &&
     policy.config.matchPhoto &&
-    (!prior.noPhotos || intent === "photo");
+    (!prior.noPhotos || intent === "photo" || topic === "photos");
   const pictures =
     photo && images ? await salesPhotos(answer, "manda la foto", prior) : [];
-  if (!pictures.length && (review?.code || (intent === "photo" && count === 1)))
+  if (
+    !pictures.length &&
+    (review?.code || topic === "photos" || (intent === "photo" && count === 1))
+  )
     return "missing-photo";
   if (preview) return { text: answer.text, images: pictures.length };
   const upload = pictures.length
     ? await io.products(channel, pictures)
     : undefined;
   if (pictures.length && !upload?.products) return "upload";
-  const check = await compose(chat, prior, intent, review);
+  const check = await build();
   if (
     JSON.stringify(check) !== JSON.stringify(answer) ||
     (pictures.length &&
@@ -356,9 +391,10 @@ export async function resumeQuote(
     });
     if (!changed.count) return false;
     const payload = {
-      ...answer.cart,
-      followup: true,
-      sourceQuote: quote.id,
+      ...cartFromReceipt(answer.cart),
+      ...(replying
+        ? { replyToFollowup: quote.id }
+        : { followup: true, sourceQuote: quote.id }),
       quoted: answer.text.includes("S/"),
       noPhotos: prior.noPhotos && !pictures.length,
       shown: [...(prior.shown ?? []), ...pictures.map((p) => p.url)].slice(-12),
@@ -401,7 +437,6 @@ export async function followupLoop() {
       AND d."receivedAt" BETWEEN ${new Date(now - 90 * minute)} AND ${new Date(now - 10 * minute)}
       AND c.status='accepted' AND c.kind IN ('select','ask','summary')
       AND c."createdAt"<d."receivedAt" AND c."createdAt">${new Date(now - day)}
-      AND c.payload->>'followup' IS DISTINCT FROM 'true'
       AND NOT EXISTS(SELECT 1 FROM "AstraDraft" n WHERE n.channel=d.channel AND n."conversationId"=d."conversationId"
         AND n."receivedAt">d."receivedAt")
     ORDER BY d."receivedAt" DESC LIMIT 40`;

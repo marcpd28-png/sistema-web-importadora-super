@@ -1,5 +1,6 @@
 import { salesPhotos, selectionCards } from "./astra-sales-photos";
 import { quoteFollowup } from "./astra-quote-context";
+import { cartFromReceipt, quoteReply } from "./astra-quote-reply";
 import { affirmative, continueNegotiation } from "./astra-affirmative";
 import { photoIntent } from "./astra-photo-request";
 import { astraGreeting, isGreeting } from "./astra-sales-context";
@@ -103,7 +104,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     +latest.receivedAt - +previous.createdAt <= 60 * 60000 &&
     previous.status === "accepted" &&
     previous.outgoingId === thread.previousId;
-  const prior: Cart = isLast && previous.kind !== "pay" ? (previous.payload as Cart) : {};
+  const prior: Cart = isLast && previous.kind !== "pay" ? cartFromReceipt(previous.payload as Cart) : {};
   if (isLast && previous.kind === "ask") prior.asking = true;
   const offered =
     recentOffer &&
@@ -178,6 +179,10 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         ["ask","select","summary"].includes(previous.kind) &&
         (affirmative(raw) || prior.cameraChoice || /^s[ií]+[,! ]+\d/i.test(raw.trim()))) {
         answer=await continueNegotiation(prisma,channel,raw,number,prior,thread.previousText);
+      }
+      if (!answer && isLast && thread.previousBot && thread.incoming.length===1 &&
+          ["ask","select"].includes(previous.kind)) {
+        answer=await quoteReply(prisma,chat,raw,thread.previousText,number,previous.payload as Cart);
       }
       if (!answer && camera) {
         answer = await planCart(prisma,channel,"precio de cámara para niños",number);
