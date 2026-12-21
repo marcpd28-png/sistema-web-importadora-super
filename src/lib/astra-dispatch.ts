@@ -22,7 +22,7 @@ import { orderContext } from "./astra-web-order";
 import { prepareCatalogUpload, type CatalogUpload } from "./astra-catalog-upload";
 import { photoIntent } from "./astra-photo-request";
 import { matchesCode } from "./astra-gallery-filter";
-import { deliveryPhotos, verifiedGallery } from "./astra-product-delivery";
+import { deliveryPhotos, galleryCaptions, verifiedGallery } from "./astra-product-delivery";
 import { clarification, delayedDelivery, serviceInquiry, quotationQuery } from "./astra-inquiry-routing";
 import { currentPolicy } from "./astra-policy-store";
 import { words, type Policy, type Evidence } from "./astra-policy";
@@ -459,10 +459,12 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
         : "";
     const outgoing = text.length + notice.length <= 1000 ? text + notice : text;
     const referral = catalogReferral(outgoing);
+    const captions = !referral && uploads.length===photos.length
+      ? galleryCaptions(outgoing,photos.map(p=>p.code)) : undefined;
     const reply = await io.post(
       conversationId,
       inbox.inboxId,
-      referral?.body ?? outgoing,
+      captions?.[0] ?? referral?.body ?? outgoing,
       id,
       uploads[0],
     );
@@ -497,7 +499,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
           since.getTime()
       )
         return;
-      const more = await io.post(conversationId, inbox.inboxId, "", id + "-" + i, uploads[i]);
+      const more = await io.post(conversationId, inbox.inboxId, captions?.[i] ?? "", id + "-" + i, uploads[i]);
       if (!more?.id || more.sendError) return;
       lastSent = more.id;
       await io.author("messenger", conversationId, lastSent, "Astra");

@@ -1,5 +1,19 @@
 import { test } from "node:test";
 import { kidsCameraFollowup } from "./astra-direct-sales";
+import { galleryCaptions } from "./astra-product-delivery";
+import assert from "node:assert/strict";
+import sharp from "sharp";
+
+test("Messenger conserva la pregunta final con la última imagen de la galería",()=>{
+  const body="Opciones disponibles\nTablet azul (O843) a S/ 419.00.\nTablet rosa (O1150-PINK) a S/ 319.00.\n¿Cuál te interesa?";
+  const captions=galleryCaptions(body,["O843","O1150-PINK"]);
+  assert.equal(captions?.length,2);
+  assert.equal(captions?.join("\n"),body);
+  assert.ok(captions?.[1].startsWith("Tablet rosa"));
+  assert.equal(galleryCaptions(body,["O1150-PINK","O843"]),undefined);
+  assert.equal(galleryCaptions(body,["O843","N1213"]),undefined);
+  assert.equal(galleryCaptions("(O843) o (O1150-PINK)",["O843","O1150-PINK"]),undefined);
+});
 
 test("Retoma la cámara infantil en mensajes consecutivos sin arrastrar otro producto",()=>{
   const last="¿Necesitas la cámara con ese mismo diseño o te muestro modelos similares con precio?";
@@ -8,8 +22,6 @@ test("Retoma la cámara infantil en mensajes consecutivos sin arrastrar otro pro
   assert.equal(kidsCameraFollowup("¿Qué parlante buscas?",batch),false);
   assert.equal(kidsCameraFollowup(last,[...batch,"ya pagué"]),false);
 });
-import assert from "node:assert/strict";
-import sharp from "sharp";
 import { catalogPhotoUrls } from "./telegram-product-image";
 import { photoCodes, savedProductPhotos, salesPhotoFile, salesPhotos, selectionCards } from "./astra-sales-photos";
 import type { Answer } from "./astra-chat-cart";

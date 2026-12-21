@@ -13,6 +13,19 @@ import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 
 export type ProductPhoto = { code: string; url: string };
 
+// Split only unambiguous runs of product lines. The first and last cards
+// retain the introduction and closing question respectively.
+export function galleryCaptions(body:string, codes:string[]) {
+  if (codes.length<2 || codes.length>5 || new Set(codes).size!==codes.length) return;
+  const lines=body.split("\n");
+  const positions=codes.map(code=>lines.findIndex(line=>line.includes("("+code+")")));
+  if (positions.some((pos,i)=>pos<0 || pos!==positions[0]+i ||
+    body.split("("+codes[i]+")").length!==2)) return;
+  if (lines.some((line,i)=> (i<positions[0] || i>positions[positions.length-1]) &&
+      /\([A-Z]+\d[\w-]*\)|S\/\s*\d/i.test(line))) return;
+  return positions.map((pos,i)=>lines.slice(i===0?0:pos,i===codes.length-1?lines.length:pos+1).join("\n"));
+}
+
 // A search result is not itself permission to quote. Re-run the full
 // literal query, then intersect with the product identities in this draft.
 export async function verifiedGallery(raw: string, ev: Evidence, p: Policy) {
