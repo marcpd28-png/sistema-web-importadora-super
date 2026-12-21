@@ -790,10 +790,10 @@ export function FichaEditorWorkspace({ product, status, photoTranscripts = [] }:
                   <p style={{ fontSize: "13px", color: "#64748b" }}>Agrega especificaciones del producto. El orden establecido aquí será el mismo que verá el cliente.</p>
 
                   {photoTranscripts.map((photo, i) => (
-                    <details key={photo.url} style={{ background: "#f1f6fc", borderRadius: 10, padding: "12px 16px", color: "#1e3a5f" }}>
+                    <details key={photo.url ?? photo.hash} style={{ background: "#f1f6fc", borderRadius: 10, padding: "12px 16px", color: "#1e3a5f" }}>
                       <summary style={{ cursor: "pointer", fontWeight: 650 }}>Foto {i + 1} · {photo.heading ? "Texto de Características" : "Texto detectado sin encabezado"}{!photo.current && " · Foto anterior"}</summary>
                       <p>Lectura automática para cotejar con la imagen. Puede contener errores. Superbot usa los campos publicados de la ficha.</p>
-                      {photo.current && <a href={photo.url} target="_blank" rel="noopener noreferrer">Abrir imagen original</a>}
+                      {photo.current && photo.url && <a href={photo.url} target="_blank" rel="noopener noreferrer">Abrir imagen original</a>}
                       {photo.note && <p style={{color: "#854d0e"}}>{photo.note}</p>}
                       <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{photo.text || "Sin texto legible en esta imagen."}</p>
                       {photo.alternatives.length > 0 && <details>

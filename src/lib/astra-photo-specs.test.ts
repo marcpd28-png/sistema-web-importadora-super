@@ -90,3 +90,34 @@ test("El editor identifica la fuente actual y separa una foto sustituida", async
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("La pregunta de seguimiento por el mando usa el contenido confirmado del modelo activo", async () => {
+  const row = {
+    id: "n2545",
+    code: "N2545",
+    name: "Foco ventilador 48 W",
+    stockUnits: 4,
+    unitPrice: 40,
+    wholesaleMinQty: 3,
+    wholesalePrice: 30,
+    documents: [],
+    digitalProfile: { status: "PUBLICADA" },
+    specifications: [
+      { name: "Incluye", value: "Un foco ventilador Opalux de 48 W y un control remoto" },
+      { name: "Característica 1", value: "Control remoto multifunción" },
+    ],
+    technicalSpecs:
+      "- **Incluye:** Un foco ventilador Opalux de 48 W y un control remoto\n- **Característica 1:** Control remoto multifunción",
+  };
+  const tx = { product: { findFirst: async () => row } } as unknown as Prisma.TransactionClient;
+  for (const channel of ["WHATSAPP", "MESSENGER"] as const) {
+    const answer = await planCart(tx, channel, "¿Tiene control remoto?", "P-1234567890", {
+      choices: ["N2545"],
+    });
+    assert.match(answer?.text ?? "", /N2545.*incluye.*control remoto/);
+    assert.equal(
+      await planCart(tx, channel, "¿Tiene micrófono?", "P-1234567890", { choices: ["N2545"] }),
+      undefined,
+    );
+  }
+});

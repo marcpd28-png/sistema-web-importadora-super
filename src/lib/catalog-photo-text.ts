@@ -12,7 +12,10 @@ const transcript = z.object({
   code: z.string(),
   photos: z.array(
     z.object({
-      url: z.string().regex(/^\/uploads\/products\/[\w.-]+\.(webp|png|jpe?g)$/i),
+      url: z
+        .string()
+        .regex(/^\/uploads\/products\/[\w.-]+\.(webp|png|jpe?g)$/i)
+        .nullable(),
       hash: z.string().regex(/^[0-9a-f]{64}$/),
       heading: z.boolean(),
       text: z.string(),
@@ -46,7 +49,7 @@ export async function getPhotoTranscripts(
     return await Promise.all(
       source.photos.map(async (photo) => {
         let current = false;
-        if (urls.has(photo.url)) {
+        if (photo.url && urls.has(photo.url)) {
           try {
             current =
               createHash("sha256")

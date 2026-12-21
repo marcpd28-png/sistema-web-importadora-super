@@ -211,7 +211,7 @@ export async function planCart(
     target &&
     !last.compare &&
     !last.choices?.slice(1).length &&
-    (specs || (includes && (!includes.subject || explicit) && !includes.possession && !includes.quantity))
+    (specs || (includes && (!includes.subject || explicit) && !includes.quantity))
   ) {
     const row = await tx.product.findFirst({
       where: { ...filter(), code: target, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
