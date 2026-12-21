@@ -18,6 +18,7 @@ import { mirrorProductImageToLocal } from "@/lib/product-image-storage";
 import { refreshProductVisualImageIndex } from "@/lib/product-visual-image-index";
 import { isBlockedPublicProductCode } from "@/lib/public-product-blocklist";
 import { prisma } from "@/lib/prisma";
+import { importSheet, incomingFields } from "./editorial-inbound";
 import { slugify } from "@/lib/utils";
 
 const WRITE_BATCH_SIZE = 500;
@@ -619,6 +620,7 @@ export async function syncFacturadorProducts(options: FacturadorSyncOptions = {}
     const seenExternalKeys = new Set<string>();
     const seenCodes = new Set<string>();
     const syncedExternalIds = new Set<string>();
+    const sheets: Record<string, unknown>[] = [];
     const visualIndexCodes = new Set<string>();
 
     for (const item of products) {
@@ -656,6 +658,8 @@ export async function syncFacturadorProducts(options: FacturadorSyncOptions = {}
       seenExternalKeys.add(externalKey);
       seenCodes.add(mapped.product.code);
       syncedExternalIds.add(mapped.product.externalId);
+      if (incomingFields(item) && String(item.id) === mapped.product.externalId &&
+          item.internal_id === mapped.product.code) sheets.push(item);
 
       preparedProducts.push({
         ...mapped.product,
@@ -944,6 +948,17 @@ export async function syncFacturadorProducts(options: FacturadorSyncOptions = {}
         skippedCount: summary.skipped.length,
         errorCount,
       });
+    }
+
+    // Editorial changes may leave the stock/price hash unchanged.
+    for (const [index,sheet] of sheets.entries()) {
+      if (index % 100 === 0) await ensureSyncNotCancelled(syncLog.id);
+      try {
+        const status = await importSheet(client.source, sheet);
+        if (status.startsWith("REVISAR")) console.warn("[ERP fichas]", sheet.id, status);
+      } catch {
+        console.warn("[ERP fichas] Reintentar en la siguiente lectura", sheet.id);
+      }
     }
 
     if (

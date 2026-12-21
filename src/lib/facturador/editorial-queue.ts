@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { writeFile, rename } from "node:fs/promises";
+import { writeFile, rename, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { prisma } from "../prisma";
 import { buildSellableProductWhere } from "../store-shared";
 import { FacturadorClient, getFacturadorConfig } from "./client";
 import { buildEditorialFields, extractErpRecord } from "./editorial-payload";
-import { isGenericOffer, planAddition, readableFields } from "./editorial-merge";
-import { sendErpEditorial } from "./editorial-write";
+import { isGenericOffer } from "./editorial-merge";
+import { importSheet } from "./editorial-inbound";
 
 const actor = "fichas@superbot.invalid";
 const digest = (s: string) => createHash("sha256").update(s).digest("hex").slice(0,32);
@@ -53,28 +53,21 @@ export async function syncPublishedSheets(home: string) {
     await rename(file+".tmp",file);
     console.log("[ERP fichas]",reason,totals);
   }
-  if (rows.some(r=>r.erpEditorialWrites.some(w=>w.actorEmail===actor &&
-    ["PREPARING","SENDING","UNCERTAIN"].includes(w.status)))) return persist("COMPROBAR_ENVIO");
-  // Rotate the batch even when the remote already has the first sheets.
-  const eligible=queue.filter(q=>q.status==="PENDIENTE");
-  const cursor=eligible.length ? Math.floor(Date.now()/60000)*5 % eligible.length : 0;
-  let remaining=5;
-  for (const row of [...eligible.slice(cursor),...eligible.slice(0,cursor)]) {
-    if (row.status!=="PENDIENTE" || !row.key || !row.externalId) continue;
-    if (remaining--<=0) break;
+  // Keep the private export for the editor. Poll in a stable rotation, read-only.
+  const cursorFile = join(home,"fichas-cursor.txt");
+  const last = await readFile(cursorFile,"utf8").catch(()=>"");
+  const eligible = queue.filter(q => q.externalId && /^\d+$/.test(q.externalId));
+  const start = eligible.findIndex(q=>q.code===last)+1;
+  for (const row of [...eligible.slice(start),...eligible.slice(0,start)].slice(0,5)) {
     try {
       const original=extractErpRecord(await client.request("/items/record/"+row.externalId,{retry:false}));
-      if (!readableFields(original)) return persist("ERP_SIN_CAMPOS_DE_LECTURA");
+      await writeFile(cursorFile,row.code,{mode:0o600});
       if (original.internal_id!==row.code || String(original.id)!==row.externalId) {
         row.status="REVISAR_VINCULO";continue;
       }
-      try {
-        if (!planAddition(original,row.content)) { row.status="YA_EXISTE";continue; }
-      } catch { row.status="REVISAR_CONTENIDO";continue; }
-      const result=await sendErpEditorial({productId:row.id,requestId:row.key,actorEmail:actor,
-        expectedProfileUpdatedAt:row.updated,automatic:{original,block:row.block}},{client});
-      row.status=result.status==="ACCEPTED"?"VERIFICADA":"REVISAR_ENVIO";
-      if (row.status!=="VERIFICADA") return persist("COMPROBAR_ENVIO");
+      if (!Object.hasOwn(original,"name_long") && !Object.hasOwn(original,"factory_code"))
+        return persist("ERP_SIN_CAMPOS_DE_LECTURA");
+      row.status=await importSheet(client.source,original);
     } catch { return persist("CONSULTA_PENDIENTE"); }
   }
   return persist("CICLO_TERMINADO");

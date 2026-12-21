@@ -37,7 +37,8 @@ test("ERP completes a queued sync before changing releases", {
     }
     const data = pageCount === 1
       ? [{ id: 88, internal_id: "CURRENT", description: "Actual", stock: 55, sale_unit_price: 17 }]
-      : [{ id: 89, internal_id: "NEW", description: "Nuevo", stock: 3, sale_unit_price: 25 }];
+      : [{ id: 89, internal_id: "NEW", description: "Nuevo", stock: 3, sale_unit_price: 25,
+          name_long: "<p>Color: Azul</p>", factory_code: "Peso: 50 g" }];
     res.end(JSON.stringify({ meta: { last_page: 2 }, data }));
   });
   api.listen(0, "127.0.0.1");
@@ -86,6 +87,12 @@ test("ERP completes a queued sync before changing releases", {
   assert.equal(log.fetchedCount, 2);
   assert.equal(log.createdCount, 1);
   assert.equal(log.updatedCount, 1);
+  const fresh = await prisma.product.findUniqueOrThrow({
+    where:{code:"NEW"}, include:{specifications:true,digitalProfile:true},
+  });
+  assert.equal(fresh.technicalSpecs,"- **Color:** Azul\n- **Peso:** 50 g");
+  assert.equal(fresh.specifications.length,2);
+  assert.equal(fresh.digitalProfile?.status,"PUBLICADA");
   assert.equal((await prisma.product.findUniqueOrThrow({ where: { code: "CURRENT" } })).stockUnits, 55);
   assert.equal((await prisma.product.findUniqueOrThrow({ where: { code: "HISTORICAL" } })).stockUnits, 1);
   await t.test("late ERP events leave the archived SKU intact and current stock still updates", async () => {
