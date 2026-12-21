@@ -1,4 +1,4 @@
-import { productSpecs, specificFeature } from "./astra-product-specs";
+import { productSpecs, photoQuestion, specificFeature } from "./astra-product-specs";
 import { photoIntent, photoSubject } from "./astra-photo-request";
 import { verifiedContents, contentsInquiry, contentsEvidence } from "./astra-contents";
 import { ASSISTANT_PRODUCT_SELECT, mapAssistantProduct, isAdultAssistantProduct } from "./shop-assistant";
@@ -195,13 +195,14 @@ export async function planCart(
   const active = current?.code ?? (choices.length === 1 ? choices[0] : undefined);
   const remembered = prev ? last : { ...last, ...(choices.length ? { choices } : {}) };
   const specAsk =
-    /^(?:y |sus |que |dame |me das |pasame |cuales son |las )*(?:caracteristicas|especificaciones(?: tecnicas)?|ficha tecnica)(?: tiene)?(?: (?:de |del |el |la )*([a-z]{1,6}\d{1,7}[a-z]?))?$/.exec(
+    /^(?:y |sus |que |dame |me das |pasame |cuales son |las |todas |la )*(?:caracteristicas|especificaciones(?: tecnicas)?|ficha tecnica)(?: completas?| tiene)?(?: (?:de |del |el |la )*([a-z]{1,6}\d{1,7}[a-z]?))?$/.exec(
       q,
     );
   const feature = specificFeature(q);
-  const specs = !!specAsk || !!feature;
   const includes = contentsInquiry(raw);
-  const requested = specAsk?.[1] ?? feature?.code ?? includes?.subject;
+  const photoAsk = !specAsk && !feature && !includes ? photoQuestion(q) : undefined;
+  const specs = !!specAsk || !!feature || !!photoAsk;
+  const requested = specAsk?.[1] ?? feature?.code ?? photoAsk?.code ?? includes?.subject;
   const explicit =
     requested && /^[a-z]{1,6}\d{1,7}[a-z]?$/.test(requested) ? requested.toUpperCase() : undefined;
   if (explicit && active && explicit !== active) return;
@@ -218,7 +219,10 @@ export async function planCart(
     });
     if (!row || isAdultAssistantProduct(row)) return;
     const card = { ...mapAssistantProduct(row, "S/"), ...productSources(row) };
-    const list = specs ? productSpecs(card, feature?.match) : verifiedContents(card);
+    if (specs && !row.technicalSpecs?.trim()) return;
+    const list = specs
+      ? productSpecs(card, feature?.match, photoAsk?.phrase, !!specAsk && /\b(?:todas|completas?)\b/.test(q))
+      : verifiedContents(card);
     if (!list || (!specs && (!includes || contentsEvidence(card, includes).partial))) return;
     const detail = specs
       ? safeName(row.name) + " (" + target + ")\n" + list + "."
@@ -256,7 +260,8 @@ export async function planCart(
     );
   }
   if (objection(q)) {
-    if (prev && !current) return result("ask", "¿De qué producto del pedido quieres revisar el precio?", last);
+    if (prev && !current)
+      return result("ask", "¿De qué producto del pedido quieres revisar el precio?", last);
     if (!active)
       return result(
         "ask",
@@ -330,7 +335,9 @@ export async function planCart(
     return result(
       prev ? "summary" : "notice",
       shippingTerms +
-        (prev ? "\n" + cartSummary(prev, !!last.deliverySet) : " ¿Qué producto y cuántas unidades necesitas?"),
+        (prev
+          ? "\n" + cartSummary(prev, !!last.deliverySet)
+          : " ¿Qué producto y cuántas unidades necesitas?"),
       last,
     );
   if (/\b(?:incluye|trae|contiene|accesorios|fotos?|imagenes?|cajas?|cajones?|cajon)\b/.test(q)) return;
@@ -381,7 +388,11 @@ export async function planCart(
         ]
       : "";
   if (picking && choices.length > 1 && !selected)
-    return result("ask", "Elige una de las opciones disponibles, del 1 al " + choices.length + ".", remembered);
+    return result(
+      "ask",
+      "Elige una de las opciones disponibles, del 1 al " + choices.length + ".",
+      remembered,
+    );
   const turnText = (city ? q.slice(0, region?.index ?? 0) : q)
     .replace(/(?: (?:con|para|por))? (?:envio|delivery|recojo(?: en tienda)?)$/, "")
     .trim();

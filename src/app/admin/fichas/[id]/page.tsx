@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { getPhotoTranscripts } from "@/lib/catalog-photo-text";
 import { prisma } from "@/lib/prisma";
 import { FichaEditorWorkspace } from "@/components/admin/ficha-editor-workspace";
 import { editorialWriteSelect } from "@/lib/facturador/editorial-write";
@@ -26,6 +27,7 @@ export default async function FichaEditorPage({
     where: { id: productId },
     include: {
       digitalProfile: true,
+      media: {where: {type: "IMAGE"},select: {url: true}},
       erpEditorialWrites: { orderBy: { createdAt: "desc" }, take: 5, select: editorialWriteSelect },
       specifications: { orderBy: { sortOrder: "asc" } },
       variants: { orderBy: { sortOrder: "asc" } },
@@ -68,6 +70,7 @@ export default async function FichaEditorPage({
   return (
     <FichaEditorWorkspace
       product={product}
+      photoTranscripts={await getPhotoTranscripts(product)}
       status={status}
     />
   );

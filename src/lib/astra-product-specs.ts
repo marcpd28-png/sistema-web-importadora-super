@@ -34,9 +34,27 @@ export function specificFeature(q: string) {
   return { code: ask[2], match: fields[ask[1]] ?? new RegExp("^" + ask[1] + "$") };
 }
 
+// A short, affirmative feature question must match a whole phrase in one
+// published line. Do not infer accessories, quantities, negatives or availability.
+export function photoQuestion(q: string) {
+  const ask =
+    /^(?:y )?(?:(?:el )?([a-z]{1,6}\d{1,7}[a-z]?) )?(?:tiene|es|cuenta con|se puede|permite|soporta|tiene la funcion de) (?:un |una |el |la )?([a-z ]{4,56}?)(?: (?:el |del )([a-z]{1,6}\d{1,7}[a-z]?))?$/.exec(
+      q,
+    );
+  if (
+    !ask ||
+    (ask[1] && ask[3]) ||
+    /\b(?:o|y|mas|menos|sin|no|otro|otra|solo|incluye|viene|trae|precio|pedido|hay|venta|unidad|stock|comprar|pago|envio|disponible|garantia|accesorios|repuesto|regalo|gratis|contra|aparte)\b/.test(
+      ask[2],
+    )
+  )
+    return;
+  return { phrase: ask[2], code: ask[1] || ask[3] };
+}
+
 // Only use published fields found identically in the technical sheet.
 // Do not infer included accessories from individual features.
-export function productSpecs(card: ShopAssistantProductCard, match?: RegExp) {
+export function productSpecs(card: ShopAssistantProductCard, match?: RegExp, phrase?: string, all = false) {
   if (!card.specsPublished || !card.technicalSpecs) return;
   const safe = new Set(verifiedDetails(card));
   const facts: { text: string; priority: number }[] = [];
@@ -47,7 +65,8 @@ export function productSpecs(card: ShopAssistantProductCard, match?: RegExp) {
       )
     )
       continue;
-    if (!/^[\p{L}\d ()/.,%+°-]{2,50}$/u.test(name) || !/^[\p{L}\d ().,:+%°×/-]{1,84}$/u.test(value)) continue;
+    if (!/^[\p{L}\d ()/.,%+°-]{2,50}$/u.test(name) || !/^[\p{L}\d ().,:+%°×/"-]{1,100}$/u.test(value))
+      continue;
     if (
       !safe.has(name + " · " + value) ||
       singleField(card.technicalSpecs, name.trim().toLowerCase()) !== value.trim().toLowerCase()
@@ -57,8 +76,17 @@ export function productSpecs(card: ShopAssistantProductCard, match?: RegExp) {
       continue;
     const field = words(name),
       description = words(value);
-    if (match && !match.test(field)) continue;
-    const fact = description.startsWith(field + " ") || description === field ? value : name + " " + value;
+    const photo = /^caracteristica \d+$/.test(field);
+    if (match && !match.test(field) && !(photo && match.test(words(value.split(":")[0])))) continue;
+    if (
+      phrase &&
+      (!photo ||
+        !(" " + description + " ").includes(" " + phrase + " ") ||
+        /\b(?:sin|no|solo|excepto|requiere|opcional|aparte|necesita|incluye|adicional)\b/.test(description))
+    )
+      continue;
+    const fact =
+      photo || description.startsWith(field + " ") || description === field ? value : name + " " + value;
     const priority =
       /^(?:potencia|flujo luminoso|temperatura de color|diametro|velocidades?|resolucion|capacidad|version bluetooth|frecuencia inalambrica|autonomia|juegos preinstalados)\b/.test(
         field,
@@ -69,7 +97,8 @@ export function productSpecs(card: ShopAssistantProductCard, match?: RegExp) {
           : 1;
     if (!facts.some((line) => words(line.text) === words(fact))) facts.push({ text: fact, priority });
   }
-  if (!facts.length) return;
+  if (!facts.length || (phrase && facts.length !== 1)) return;
+  if (all) return facts.map((line) => line.text).join("\n");
   return facts
     .sort((a, b) => b.priority - a.priority)
     .slice(0, 4)
