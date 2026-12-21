@@ -220,11 +220,17 @@ export async function planCart(
     if (!row || isAdultAssistantProduct(row)) return;
     const card = { ...mapAssistantProduct(row, "S/"), ...productSources(row) };
     if (specs && !row.technicalSpecs?.trim()) return;
+    // "Tiene base estable" can refer to a property without requesting a box
+    // inventory. Keep a confirmed accessory first and never infer inclusion.
+    const contents =
+      !specs && includes && !contentsEvidence(card, includes).partial ? verifiedContents(card) : undefined;
+    const property =
+      !contents && includes?.possession && row.technicalSpecs?.trim() ? photoQuestion(q) : undefined;
     const list = specs
       ? productSpecs(card, feature?.match, photoAsk?.phrase, !!specAsk && /\b(?:todas|completas?)\b/.test(q))
-      : verifiedContents(card);
-    if (!list || (!specs && (!includes || contentsEvidence(card, includes).partial))) return;
-    const detail = specs
+      : contents || (property && productSpecs(card, undefined, property.phrase));
+    if (!list) return;
+    const detail = !contents
       ? safeName(row.name) + " (" + target + ")\n" + list + "."
       : "Este modelo (" + target + ") incluye " + list + ".";
     if (prev) {

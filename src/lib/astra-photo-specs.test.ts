@@ -91,6 +91,30 @@ test("El editor identifica la fuente actual y separa una foto sustituida", async
   }
 });
 
+test("Una propiedad impresa puede responder a tiene, pero no demuestra un accesorio en caja", async () => {
+  const p = {
+    id: "n417",
+    code: "N417",
+    name: "Lámpara",
+    stockUnits: 5,
+    unitPrice: 15,
+    wholesaleMinQty: 3,
+    wholesalePrice: 12,
+    documents: [],
+    digitalProfile: { status: "PUBLICADA" },
+    specifications: [{ name: "Característica 1", value: "Base estable y resistente" }],
+    technicalSpecs: "- **Característica 1:** Base estable y resistente",
+  };
+  const tx = { product: { findFirst: async () => p } } as unknown as Prisma.TransactionClient;
+  for (const channel of ["MESSENGER", "WHATSAPP"] as const) {
+    const ask = (q: string) => planCart(tx, channel, q, "P-1234567890", { choices: ["N417"] });
+    assert.match((await ask("¿Tiene base estable?"))?.text ?? "", /Base estable y resistente/);
+    assert.doesNotMatch((await ask("¿Tiene base?"))?.text ?? "", /incluye/);
+    assert.equal(await ask("¿Incluye base?"), undefined);
+    assert.equal(await ask("¿Tiene base giratoria?"), undefined);
+  }
+});
+
 test("La pregunta de seguimiento por el mando usa el contenido confirmado del modelo activo", async () => {
   const row = {
     id: "n2545",
