@@ -1,6 +1,10 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { technicalReply, technicalIntent } from "./astra-negotiation";
+import {
+  technicalReply,
+  technicalIntent,
+  headsetDetails,
+} from "./astra-negotiation";
 import { cartFromReceipt, quoteReply, replyTopic } from "./astra-quote-reply";
 import { enabledFrom, salesIO } from "./astra-direct-sales";
 import { currentPolicy } from "./astra-policy-store";
@@ -146,7 +150,11 @@ async function eligible(
   )
     return false;
   // A new customer answer may be resolved, but cannot trigger another reminder.
-  if ((latest.payload as { followup?: boolean })?.followup === true)
+  if (
+    (latest.payload as { followup?: boolean })?.followup === true ||
+    (latest.kind === "ask" &&
+      (latest.payload as Cart)?.technicalChoice === "headset")
+  )
     return true;
   return !(await tx.astraCheckout.findFirst({
     where: {
@@ -247,8 +255,11 @@ export async function resumeQuote(
     where: chat,
     orderBy: { createdAt: "desc" },
   });
+  const headset =
+    quote?.kind === "ask" &&
+    (quote.payload as Cart)?.technicalChoice === "headset";
   const replying =
-    (quote?.payload as { followup?: boolean })?.followup === true;
+    headset || (quote?.payload as { followup?: boolean })?.followup === true;
   if (
     !quote ||
     (replying && review) ||
@@ -306,7 +317,11 @@ export async function resumeQuote(
     return "policy";
   const prior = quote.payload as Cart;
   const count = prior.choices?.length ?? prior.webOrder?.items.length ?? 0;
-  const technical = replying && technicalIntent(t.previousText, texts);
+  const technical =
+    replying && (headset || technicalIntent(t.previousText, texts));
+  // Only answer a matching new detail, never send a reminder on a technical thread.
+  if (headset && !headsetDetails(words(texts.join(" ")), prior))
+    return "unresolved";
   const topic =
     replying && texts.length === 1
       ? replyTopic(latest.text, t.previousText)

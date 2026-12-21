@@ -73,6 +73,67 @@ export function headsetQuestion(texts: string[]) {
   );
 }
 
+const brands: Record<string, string> = {
+  samsung: "Samsung",
+  iphone: "iPhone",
+  xiaomi: "Xiaomi",
+  redmi: "Redmi",
+  motorola: "Motorola",
+  huawei: "Huawei",
+  oppo: "Oppo",
+  honor: "Honor",
+  poco: "Poco",
+  realme: "Realme",
+};
+const externalQuestion =
+  "¿También te sirve un micrófono externo para celular en lugar de una diadema?";
+export function headsetDetails(q: string, cart: Cart): Answer | undefined {
+  if (
+    q.length > 145 ||
+    /\b(?:no|cancelar|asesora?|pago|pague|pedido|devolucion|gracias|precio|reclamo|costo|comprar|quiero dejar)\b/.test(
+      q,
+    )
+  )
+    return;
+  const brand = q.match(
+    /\b(samsung|iphone|xiaomi|redmi|motorola|huawei|oppo|honor|poco|realme)\b/,
+  )?.[1];
+  const app =
+    /\b(?:tik tok|tiktok|facebook|instagram|youtube|twitch|zoom|whatsapp|streamlabs|kick)\b/.test(
+      q,
+    );
+  const model =
+    !!(brand || cart.phoneBrand || /\bgalaxy\b/.test(q)) &&
+    /\b(?:[a-z]{1,3}\d{1,3}|\d{2,3})[a-z]{0,2}\b/.test(q);
+  if (!brand && !app && !model) return;
+  // Keep only a catalogued brand and progress flags, never the raw customer text.
+  const phoneBrand = brand ? brands[brand] : cart.phoneBrand;
+  const phoneModelKnown =
+    model ||
+    !!(cart.phoneModelKnown && (!brand || phoneBrand === cart.phoneBrand));
+  const streamingAppKnown = app || !!cart.streamingAppKnown;
+  const prompt = phoneModelKnown
+    ? streamingAppKnown
+      ? externalQuestion
+      : "¿Qué aplicación usas para transmitir desde el celular?"
+    : "¿Qué modelo exacto de " +
+      (phoneBrand || "celular") +
+      " tienes" +
+      (streamingAppKnown ? "?" : " y en qué aplicación transmites?");
+  return {
+    kind: "ask",
+    text: prompt,
+    cart: {
+      asking: true,
+      technicalChoice: "headset",
+      phoneBrand,
+      phoneModelKnown,
+      streamingAppKnown,
+      headsetPort: cart.headsetPort,
+    },
+  };
+}
+
 export async function technicalReply(
   tx: Prisma.TransactionClient,
   channel: DirectChannel,
@@ -103,6 +164,8 @@ export async function technicalReply(
   }
   if (!step) return;
   if (step === "headset") {
+    const details = headsetDetails(q, cart);
+    if (details) return details;
     if (/^(?:usb c|tipo c|lightning)$/.test(q)) {
       const reply = ask(
         "¿También te sirve un micrófono externo para celular en lugar de una diadema?",
@@ -111,16 +174,6 @@ export async function technicalReply(
       reply.cart.headsetPort = q === "lightning" ? "lightning" : "usb c";
       return reply;
     }
-    if (
-      /^(?:(?:uso|tengo|un|mi|es|el|una) )*(?:iphone|samsung|galaxy|xiaomi|redmi|android|motorola|huawei|oppo|honor|poco)\b/.test(
-        q,
-      ) &&
-      !/\b(?:no|cancelar|asesora?|pago|ya pague|pedido|devolucion)\b/.test(q)
-    )
-      return ask(
-        "¿También te sirve un micrófono externo para celular en lugar de una diadema?",
-        "headset",
-      );
     const offeredExternal = words(previous).endsWith(
       "tambien te sirve un microfono externo para celular en lugar de una diadema",
     );

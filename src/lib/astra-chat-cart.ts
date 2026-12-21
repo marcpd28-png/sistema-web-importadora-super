@@ -35,6 +35,9 @@ export type Cart = {
   proposedQty?: number;
   technicalChoice?: "power"|"connector"|"wattage"|"headset";
   headsetPort?: "usb c"|"lightning";
+  phoneBrand?: string;
+  phoneModelKnown?: boolean;
+  streamingAppKnown?: boolean;
   cameraChoice?: boolean;
   detailChoice?: boolean;
   search?: string;

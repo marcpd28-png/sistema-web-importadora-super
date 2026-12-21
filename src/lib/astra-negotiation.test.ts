@@ -3,6 +3,21 @@ import assert from "node:assert/strict";
 import { spendingLimit, comparable } from "./astra-sales-followup";
 import { technicalIntent, technicalReply } from "./astra-negotiation";
 import { prisma } from "./prisma";
+import { headsetDetails } from "./astra-negotiation";
+test("Recoge marca, modelo y app por partes sin asumir el conector", () => {
+  const a = headsetDetails("mi telefono es samsung", {});
+  assert.match(a!.text, /Samsung/);
+  assert.match(a!.text, /aplicación/);
+  const b = headsetDetails("galaxy a54", a!.cart);
+  assert.match(b!.text, /aplicación/);
+  assert.doesNotMatch(b!.text, /modelo/);
+  const c = headsetDetails("por facebook", b!.cart);
+  assert.match(c!.text, /micrófono externo/);
+  assert.equal(c!.cart.headsetPort, undefined);
+  assert.equal(c!.cart.webOrder, undefined);
+  assert.equal(headsetDetails("no quiero samsung", {}), undefined);
+  assert.equal(headsetDetails("1", a!.cart), undefined);
+});
 import { planCart } from "./astra-chat-cart";
 import { continueNegotiation } from "./astra-affirmative";
 
