@@ -1,0 +1,81 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spendingLimit, comparable } from "./astra-sales-followup";
+import { technicalIntent, technicalReply } from "./astra-negotiation";
+import { prisma } from "./prisma";
+
+test("Separa presupuesto de cantidad, pago y precio propuesto", () => {
+  assert.equal(spendingLimit("Mi presupuesto es S/ 250.00"), 25000);
+  assert.equal(spendingLimit("Solo tengo 180 soles"), 18000);
+  for (const s of [
+    "200",
+    "3 unidades",
+    "ya pagué 250",
+    "hasta 3 unidades",
+    "tengo hasta 999999999",
+    "solo tengo -20",
+    "hasta 3%",
+    "hasta 1,200",
+  ])
+    assert.equal(spendingLimit(s), undefined, s);
+  assert.equal(
+    comparable("SMART WATCH NEGRO", "CORREA SMART WATCH NEGRO"),
+    false,
+  );
+  assert.equal(comparable("SMART WATCH NEGRO", "SMARTWATCH BLACK"), true);
+  assert.equal(comparable("TABLET KIDS", "TABLET TAB 20"), false);
+  assert.equal(
+    comparable("ENFRIADOR DE AIRE", "ENFRIADOR DE AIRE PARA CELULAR"),
+    false,
+  );
+});
+test("La potencia del equipo no se deduce del nombre del modelo", async () => {
+  const previous =
+    "¿Buscas una estación modelo 3K3200 o necesitas una salida de 3200 W?";
+  const a = await technicalReply(
+    prisma,
+    "WHATSAPP",
+    "P-1234567890",
+    previous,
+    ["Si"],
+    {},
+  );
+  assert.equal(a?.cart.technicalChoice, "power");
+  assert.equal(a?.cart.webOrder, undefined);
+  const b = await technicalReply(
+    prisma,
+    "WHATSAPP",
+    "P-1234567890",
+    a!.text,
+    ["2"],
+    a!.cart,
+  );
+  assert.match(b?.text ?? "", /3000 W/);
+  assert.equal(b?.cart.webOrder, undefined);
+  assert.equal(technicalIntent(previous, ["No gracias"]), undefined);
+});
+test("Mensajes separados sobre transmisiones conservan el teléfono sin prometer compatibilidad con PC", async () => {
+  const previous = "¿Vas a transmitir desde un celular o una computadora?";
+  const texts = [
+    "Desde un teléfono",
+    "Voy a transmitir",
+    "Pero mas adelante voy a poner desde una computadora tambn",
+  ];
+  for (const c of ["WHATSAPP", "MESSENGER"] as const) {
+    const a = await technicalReply(
+      prisma,
+      c,
+      "P-1234567890",
+      previous,
+      texts,
+      {},
+    );
+    assert.equal(a?.cart.technicalChoice, "connector");
+    assert.match(a!.text, /USB-C/);
+    assert.equal(a?.cart.webOrder, undefined);
+    assert.equal(
+      technicalIntent(previous, ["Desde un teléfono", "Ya no quiero"]),
+      undefined,
+    );
+  }
+});

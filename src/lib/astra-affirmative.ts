@@ -177,6 +177,10 @@ export async function continueNegotiation(
   }
   if (!yes) return;
   const previous = words(previousText);
+  if(prior.proposedQty && prior.choices?.length===1 && !prior.webOrder &&
+      /\bte preparo (?:una unidad|\d+ unidades) de /.test(previous)){
+    return planCart(tx,channel,prior.proposedQty+" unidades",number,prior);
+  }
   if (
     !prior.webOrder &&
     /grabar en un lugar sin conexion o ver la camara a distancia$/.test(

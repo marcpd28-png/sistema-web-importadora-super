@@ -12,6 +12,7 @@ import { readSalesThread, sendSalesAnswer, uploadSheet, type Thread } from "./as
 import { collectProof } from "./astra-collection";
 import { salesChat, proofLink } from "./astra-sales-links";
 import { planCart } from "./astra-chat-cart";
+import { continueNegotiation } from "./astra-affirmative";
 
 const url = new URL(process.env.DATABASE_URL || "https://invalid");
 const local =
@@ -125,6 +126,24 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   });
   const number = "P-9876543210";
   const tablets = await planCart(db,"MESSENGER","presio de tablte",number);
+  for(const channel of ["WHATSAPP","MESSENGER"] as const){
+    const prior={choices:["SP901"],asking:true};
+    const affordable=await planCart(db,channel,"solo tengo S/ 70",number,prior);
+    assert.equal(affordable?.kind,"ask");
+    assert.deepEqual(affordable.cart.choices,["SP902"]);
+    assert.equal(affordable.cart.webOrder,undefined);
+    const accepted=await continueNegotiation(db,channel,"sí",number,affordable.cart,affordable.text);
+    assert.equal(accepted?.kind,"summary");
+    assert.equal(accepted.cart.webOrder?.items[0].code,"SP902");
+    assert.equal(accepted.cart.webOrder?.items[0].quantity,1);
+    const shipment=await planCart(db,channel,"3 unidades con envío a Lima",number,prior);
+    assert.equal(shipment?.kind,"summary");
+    assert.equal(shipment.cart.webOrder?.items[0].quantity,3);
+    assert.equal(shipment.cart.webOrder?.items[0].priceCents,6000);
+    assert.equal(shipment.cart.webOrder?.delivery,"delivery");
+    assert.equal(shipment.cart.webOrder?.shippingPending,true);
+    assert.match(shipment.cart.webOrder?.note??"",/Lima/);
+  }
   for (const channel of ["WHATSAPP","MESSENGER"] as const) {
     const inquiry = await planCart(db,channel,"Consulta por soporte de tablet",number);
     assert.deepEqual(inquiry?.cart.choices,["N1213"]);

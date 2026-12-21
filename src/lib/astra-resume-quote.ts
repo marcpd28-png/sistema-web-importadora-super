@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { technicalReply, technicalIntent } from "./astra-negotiation";
 import { cartFromReceipt, quoteReply, replyTopic } from "./astra-quote-reply";
 import { enabledFrom, salesIO } from "./astra-direct-sales";
 import { currentPolicy } from "./astra-policy-store";
@@ -305,13 +306,15 @@ export async function resumeQuote(
     return "policy";
   const prior = quote.payload as Cart;
   const count = prior.choices?.length ?? prior.webOrder?.items.length ?? 0;
+  const technical = replying && technicalIntent(t.previousText, texts);
   const topic =
     replying && texts.length === 1
       ? replyTopic(latest.text, t.previousText)
       : undefined;
   if (
     replying &&
-    (!topic || (t.previousAt && +latest.receivedAt <= +t.previousAt))
+    ((!topic && !technical) ||
+      (t.previousAt && +latest.receivedAt <= +t.previousAt))
   )
     return "unresolved";
   const intent = review || replying ? undefined : pendingIntent(texts, count);
@@ -323,24 +326,36 @@ export async function resumeQuote(
     );
   if (!inTime() || (!review && !replying && !count)) return "window";
   const build = () =>
-    replying
-      ? quoteReply(
+    technical
+      ? technicalReply(
           prisma,
-          chat,
-          latest.text,
-          t.previousText,
+          channel,
           "P-" +
             receiptKey(channel, conversationId, messageId)
               .slice(0, 10)
               .toUpperCase(),
+          t.previousText,
+          texts,
           prior,
         )
-      : compose(chat, prior, intent, review);
+      : replying
+        ? quoteReply(
+            prisma,
+            chat,
+            latest.text,
+            t.previousText,
+            "P-" +
+              receiptKey(channel, conversationId, messageId)
+                .slice(0, 10)
+                .toUpperCase(),
+            prior,
+          )
+        : compose(chat, prior, intent, review);
   const answer = await build();
   if (!answer?.text || answer.text.length > 1000 || answer.kind !== "ask")
     return "unresolved";
   const photo =
-    (replying && topic !== "child") ||
+    (replying && !technical && topic !== "child") ||
     !!review?.code ||
     (count === 1 &&
       (intent === "photo" || intent === "price" || intent === "reminder"));

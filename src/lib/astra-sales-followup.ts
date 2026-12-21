@@ -84,6 +84,13 @@ const eligible = {
 const mounting = (name: string) =>
   words(name).match(/\b(foco|torre|pedestal|pared|techo|mesa|portatil|cuello|mano|piso)\b/)?.[1];
 export function comparable(a: string, b: string) {
+  const wearable = (s:string)=>/\b(?:smart ?watch|reloj inteligente)\b/.test(words(s));
+  const cooler = (s:string)=>/\benfriador de aire\b/.test(words(s));
+  const kids = (s:string)=>/\b(?:kids|infantil|ninos)\b/.test(words(s));
+  if (kids(a)!==kids(b) || cooler(a)!==cooler(b) || wearable(a)!==wearable(b)) return false;
+  if(wearable(a))return !/\b(?:cable|mica|correa|repuesto|cargador|funda|protector|soporte|combo|kit)\b/.test(words(a+" "+b)) &&
+    (!/\b(?:negro|black)\b/.test(words(a)) || /\b(?:negro|black)\b/.test(words(b)));
+  if(cooler(a)) return !/\b(?:celular|telefono|laptop|auto|carro|repuesto|filtro|soporte|cable)\b/.test(words(a+" "+b));
   const family = (text: string) =>
     /\bfoco ventilador\b/.test(words(text)) ? "fan" : catalogFamilyKey(text, "name");
   const key = family(a);
@@ -103,6 +110,24 @@ export function comparable(a: string, b: string) {
   return true;
 }
 type Tx = Prisma.TransactionClient;
+export function spendingLimit(raw:string){
+  const m=/^(?:(?:mi )?presupuesto(?: es)?(?: de)?|solo tengo|tengo hasta|puedo pagar hasta|maximo|hasta)\s+(?:s\/\.?\s*)?([1-9]\d{0,4})(?:[.,](\d{2}))?(?: soles)?[!?.]?$/i.exec(raw.normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim());
+  return m ? Number(m[1])*100+Number(m[2]??0) : undefined;
+}
+
+export async function withinBudget(tx:Tx,code:string,qty:number,limit:number){
+  const current=await tx.product.findFirst({where:{...eligible,code},select:fields});
+  if(!current||!safe(current)||qty<1||!Number.isInteger(qty))return;
+  const fits=(row:Row)=>row.stockUnits>=qty && effective(row,qty)*qty<=limit;
+  const candidates=fits(current)?[current]:current.category?await tx.product.findMany({
+    where:{...eligible,category:current.category,stockUnits:{gte:qty}},select:fields,orderBy:{unitPrice:"asc"},take:500
+  }):[];
+  const row=candidates.find(p=>safe(p)&&fits(p)&&(p.code===current.code||comparable(current.name,p.name)));
+  if(!row)return;
+  const price=effective(row,qty);
+  return {code:row.code,text:(row.code===code?"Entra en tu presupuesto. ":"Una alternativa dentro de tu presupuesto es ")+label(row)+
+    "\n"+qty+" × "+money(price)+" = "+money(price*qty)+". Envío por cotizar.\n¿Te preparo "+(qty===1?"una unidad":qty+" unidades")+" de este modelo?"};
+}
 export async function budgetOption(tx: Tx, code: string, qty: number) {
   const p = await tx.product.findFirst({ where: { ...eligible, code }, select: fields });
   if (!p || !safe(p) || qty > p.stockUnits) return;

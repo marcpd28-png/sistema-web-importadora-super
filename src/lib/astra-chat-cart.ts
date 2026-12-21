@@ -11,6 +11,8 @@ import {
   hesitation,
   addOnQuestion,
   budgetOption,
+  spendingLimit,
+  withinBudget,
   memoryOption,
 } from "./astra-sales-followup";
 import { deliveryDestination } from "./astra-brief-offer";
@@ -30,6 +32,8 @@ import { verifyOrder, WebOrderConflict } from "./web-order-service";
 
 export type DirectChannel = "WHATSAPP" | "MESSENGER";
 export type Cart = {
+  proposedQty?: number;
+  technicalChoice?: "power"|"connector";
   cameraChoice?: boolean;
   detailChoice?: boolean;
   search?: string;
@@ -152,7 +156,8 @@ export async function planCart(
     if (!item || normalizeRequest(safeName(item.name)) !== normalizeRequest(pasted[1])) return;
     raw = "precio de "+item.code;
   }
-  if (/[@$<>:/]|www\.|[0-9][.,][0-9]/.test(raw)) return;
+  const limit=spendingLimit(raw);
+  if (!limit && /[@$<>:/]|www\.|[0-9][.,][0-9]/.test(raw)) return;
   const prev = storedWebOrder(last);
   const choices = last.choices?.length ? last.choices : offerCodes;
   const remembered = prev ? last : { ...last, ...(choices.length ? { choices } : {}) };
@@ -256,6 +261,29 @@ export async function planCart(
   if (/(?:^|\s)[−+-]\s*\d|\d\s*[-−+%]\s*(?:\d|$)/.test(raw)) return;
   const current = prev?.items.length === 1 ? prev.items[0] : undefined;
   const active = current?.code ?? (choices.length === 1 ? choices[0] : undefined);
+  if(limit){
+    if(!active || (prev&&!current) || last.box || last.detailChoice || current?.mode==="box")
+      return result("ask","¿Qué modelo y cuántas unidades necesitas con ese presupuesto?",remembered);
+    const count=current?.quantity??last.quantity??1;
+    const deal=await withinBudget(tx,active,count,limit);
+    if(!deal)return result("ask","No encontré una opción comparable para esa cantidad dentro de "+money(limit)+". ¿Qué característica podrías cambiar?",remembered);
+    return result("ask",deal.text,{choices:[deal.code],proposedQty:count,quantity:count,delivery:last.delivery,deliverySet:last.deliverySet,destination:last.destination});
+  }
+  if(active && !prev && !last.detailChoice){
+    const bulk=/^(?:y )?si (?:me )?llevo ([1-9]\d{0,3})(?: unidades)? (?:a cuanto (?:sale|salen|queda|quedan)|cuanto (?:sale|salen|cuesta|cuestan)|cuanto seria)$/.exec(q);
+    if(bulk) q=bulk[1]+" unidades";
+    const combined=/^(?:(?:si |quiero |me llevo |dame |necesito ))*([1-9]\d{0,3}|uno|una|dos|tres|cuatro|cinco)(?: unidades?| piezas?)? (?:y |con |para )?(?:envio|delivery) (?:a |para )?([a-z]+(?: [a-z]+){0,3})$/.exec(q);
+    if(combined){
+      const place=deliveryDestination(combined[2]);
+      if(place)return planCart(tx,channel,combined[1]+" unidades",number,{...remembered,delivery:"delivery",deliverySet:true,destination:place});
+      if(/^provincias?$/.test(combined[2]))return result("ask","¿A qué ciudad lo enviamos? Una asesora cotizará el envío antes del pago.",{...remembered,delivery:"delivery",deliverySet:true,quantity:Number(combined[1])||followQuantity(combined[1])});
+    }
+    if(/^(?:lo quiero |quiero |envio )?para provincia$/.test(q))q="envio a provincia";
+    if(last.delivery==="delivery" && !last.destination && deliveryDestination(q)){
+      if(last.quantity)return planCart(tx,channel,last.quantity+" unidades",number,{...remembered,destination:deliveryDestination(q),deliverySet:true});
+      return result("ask","¿Cuántas unidades de "+active+" necesitas para "+deliveryDestination(q)+"?",{...remembered,destination:deliveryDestination(q),deliverySet:true});
+    }
+  }
   if (active && /^(?:funciona con internet para que pueda grabar|sirven? para cantar y hacer transmision|(?:quiero mas informacion porque )?veo se aplica hielo|se (?:le )?(?:aplica|pone) hielo)$/.test(q)) {
     const item = await tx.product.findFirst({where:{...filter(),code:active,stockUnits:{gt:0},unitPrice:{gt:1}},select:{...ASSISTANT_PRODUCT_SELECT,...publishedFields}});
     if (!item || isAdultAssistantProduct(item)) return;
@@ -396,6 +424,8 @@ export async function planCart(
       const fresh = await verifyOrder(tx, prev, prev.number);
       return result("summary", cartSummary(fresh, !!last.deliverySet), { ...last, webOrder: fresh });
     }
+    if(choices.length===1 && !last.detailChoice && !last.box && !last.quantity)
+      return result("ask","¿Te preparo una unidad de "+choices[0]+"? Si deseas otra cantidad, dime cuántas.",{...remembered,proposedQty:1});
     if (choices.length)
       return result(
         "ask",

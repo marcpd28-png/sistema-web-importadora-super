@@ -1,6 +1,7 @@
 import { salesPhotos, selectionCards } from "./astra-sales-photos";
 import { quoteFollowup } from "./astra-quote-context";
 import { cartFromReceipt, quoteReply } from "./astra-quote-reply";
+import { technicalReply } from "./astra-negotiation";
 import { affirmative, continueNegotiation } from "./astra-affirmative";
 import { photoIntent } from "./astra-photo-request";
 import { astraGreeting, isGreeting } from "./astra-sales-context";
@@ -101,7 +102,11 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     +latest.receivedAt - +thread.previousAt <= 15 * 60000;
   const isLast =
     !!previous &&
-    +latest.receivedAt - +previous.createdAt <= 60 * 60000 &&
+    +latest.receivedAt >= +previous.createdAt &&
+    (+latest.receivedAt - +previous.createdAt <= 60 * 60000 ||
+      (thread.previousBot && !thread.hadAgent && +previous.createdAt>=since &&
+       ["ask","select"].includes(previous.kind) && !(previous.payload as Cart)?.webOrder &&
+       !(previous.payload as Cart)?.box && !orderConfirmation(raw))) &&
     previous.status === "accepted" &&
     previous.outgoingId === thread.previousId;
   const prior: Cart = isLast && previous.kind !== "pay" ? cartFromReceipt(previous.payload as Cart) : {};
@@ -175,7 +180,9 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         ) &&
         !/[-+−%/@]|\d[.,]\d/.test(raw) &&
         followQuantity(normalizeRequest(raw));
-      if (isLast && thread.previousBot && thread.incoming.length===1 &&
+      if(isLast && thread.previousBot && previous.kind==="ask" && batch.length)
+        answer=await technicalReply(prisma,channel,number,thread.previousText,batch,prior);
+      if (!answer && isLast && thread.previousBot && thread.incoming.length===1 &&
         ["ask","select","summary"].includes(previous.kind) &&
         (affirmative(raw) || prior.cameraChoice || /^s[ií]+[,! ]+\d/i.test(raw.trim()))) {
         answer=await continueNegotiation(prisma,channel,raw,number,prior,thread.previousText);
@@ -187,7 +194,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
       if (!answer && camera) {
         answer = await planCart(prisma,channel,"precio de cámara para niños",number);
       } else if (
-        split &&
+        !answer && split &&
         !confirming &&
         !/[\d]{7}|(?:pago|pague|abono|confir|cancel|reclam|transfer|envio|^no\b)/i.test(words(earlier.text))
       ) {
