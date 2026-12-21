@@ -43,7 +43,7 @@ export function kidsCameraFollowup(previous:string, messages:string[]) {
 }
 type Job = Pick<AstraDraft, "channel" | "conversationId" | "messageId" | "receivedAt" | "state">;
 const day = 86400000;
-async function enabledFrom(channel: DirectChannel) {
+export async function enabledFrom(channel: DirectChannel) {
   const keys = channel === "MESSENGER" ? [salesKey(channel), channel] : [salesKey(channel)];
   const rows = await prisma.astraDeliveryChannel.findMany({ where: { channel: { in: keys } } });
   return rows.length === keys.length && rows.every((row) => row.enabledFrom)

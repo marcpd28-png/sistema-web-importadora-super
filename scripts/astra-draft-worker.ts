@@ -1,4 +1,5 @@
 import { dispatchLoop } from "../src/lib/astra-dispatch";
+import { followupLoop } from "../src/lib/astra-resume-quote";
 import { directSales, notifySales } from "../src/lib/astra-direct-sales";
 import { prisma } from "../src/lib/prisma";
 import { claimDraft, draftLifetime, queueDrafts, runDraft, type DraftTarget } from "../src/lib/astra-review";
@@ -107,6 +108,7 @@ async function main() {
     loop("segments-messenger", () => syncSocialSegments("messenger"), 15000),
     loop("segments-tiktok", () => syncSocialSegments("tiktok"), 15000),
     loop("sales", () => notifySales(), 5000),
+    loop("quote-followup", followupLoop, 120000),
     loop("verified", dispatchLoop, 2000),
     loop("expiry", () => prisma.astraDraft.deleteMany({
       where: { receivedAt: { lte: new Date(Date.now() - draftLifetime) } },
