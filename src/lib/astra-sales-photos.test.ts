@@ -52,3 +52,27 @@ test("Una foto conserva el archivo del catálogo y la comparación numera los mo
   await assert.rejects(salesPhotoFile([{ ...b, url: a.url }], read));
   assert.deepEqual(reads, [a.code, b.code, a.code]);
 });
+
+test("La etiqueta y la galería conservan el código exacto del ERP aunque tenga espacios o barras", () => {
+  for (const code of [
+    "N1262 - SQ",
+    "(CE103-BLUE)",
+    "O40)",
+    "Kaperh 220",
+    "(CB-S1C)CB190",
+    "O526- WHITE",
+    "O938-GRIS/BLANCO",
+    "48/12/20TY99",
+    "N1177}",
+  ]) {
+    const ref = { code, url: catalogPhotoUrls(code, { localImageUrl: "/uploads/products/ficha.webp" })[0] };
+    assert.deepEqual(photoCodes({ kind: "ask", text: "Modelo (" + code + ")", cart: { choices: [code] } }), [
+      code,
+    ]);
+    assert.deepEqual(savedProductPhotos([ref]), [ref]);
+    assert.deepEqual(savedProductPhotos([{ ...ref, code: code + "1" }]), []);
+  }
+  for (const code of ["N1/../file", "N1</text>", "N2&texto", "N3\n", "N4//x", "(x)@x", ""]) {
+    assert.deepEqual(photoCodes({ kind: "ask", text: "(" + code + ")", cart: { choices: [code] } }), []);
+  }
+});

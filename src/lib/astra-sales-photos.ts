@@ -10,6 +10,18 @@ import { photoIntent } from "./astra-photo-request";
 import type { Answer, Cart } from "./astra-chat-cart";
 import type { ProductPhoto } from "./astra-product-delivery";
 
+// Preserve the ERP identifier exactly, including spaces, parentheses and slash
+// variants. The gallery encodes it as hex. It is never a local file path.
+function printableCode(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[a-z0-9(][a-z0-9()_. /}-]{0,63}$/i.test(value) &&
+    /[a-z0-9]/i.test(value) &&
+    value.trim() === value &&
+    !/\.{2}|\/{2}|[\r\n]/.test(value)
+  );
+}
+
 export function photoCodes(answer: Answer) {
   if (!["ask", "select", "summary"].includes(answer.kind)) return [];
   const { choices, webOrder, extra } = answer.cart;
@@ -17,8 +29,7 @@ export function photoCodes(answer: Answer) {
   return [
     ...new Set(
       references.filter(
-        (code): code is string =>
-          !!code && /^[a-z0-9][a-z0-9_.-]{0,63}$/i.test(code) && answer.text.includes("(" + code + ")"),
+        (code): code is string => printableCode(code) && answer.text.includes("(" + code + ")"),
       ),
     ),
   ].slice(0, 5);
@@ -68,13 +79,7 @@ export function savedProductPhotos(value: unknown): ProductPhoto[] {
   if (!Array.isArray(value) || !value.length || value.length > 5) return [];
   const photos: ProductPhoto[] = [];
   for (const p of value) {
-    if (
-      !p ||
-      typeof p.code !== "string" ||
-      !/^[a-z0-9][a-z0-9_.-]{0,63}$/i.test(p.code) ||
-      typeof p.url !== "string" ||
-      catalogPhotoCode(p.url) !== p.code
-    )
+    if (!p || !printableCode(p.code) || typeof p.url !== "string" || catalogPhotoCode(p.url) !== p.code)
       return [];
     photos.push({ code: p.code, url: p.url });
   }
