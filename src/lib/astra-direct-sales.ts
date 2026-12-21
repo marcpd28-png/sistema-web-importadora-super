@@ -1,4 +1,5 @@
 import { salesPhotos, selectionCards } from "./astra-sales-photos";
+import { quoteFollowup } from "./astra-quote-context";
 import { photoIntent } from "./astra-photo-request";
 import { astraGreeting, isGreeting } from "./astra-sales-context";
 import { salesLessons, chooseStep } from "./astra-coaching";
@@ -87,7 +88,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     policy.config.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " "))
   )
     return !!answer;
-  if (!answer && (!raw || latest.files.length || raw === "Sticker")) return false;
+  if (!answer && (!raw || latest.files.length || /^(?:Sticker|Audio|Video|Imagen|Documento|Nota de voz)$/i.test(raw.trim()))) return false;
   const previous = await prisma.astraCheckout.findFirst({
     where: { ...chat, createdAt: { gte: new Date(Date.now() - day) } },
     orderBy: { createdAt: "desc" },
@@ -111,6 +112,11 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     /S\//.test(thread.previousText)
       ? [...new Set([...thread.previousText.matchAll(/\(([A-Z0-9_-]{2,36})\)/g)].map((m) => m[1]))]
       : [];
+  if (recentOffer && thread.previousBot && !isLast && !offered.length &&
+      /^¿Qué modelo deseas consultar entre [A-Z0-9_, -]+\?$/.test(thread.previousText)) {
+    const listed=thread.previousText.match(/\b[A-Z]{1,6}\d{2,7}(?:-[A-Z0-9]+)?\b/g)??[];
+    if (listed.length>=2 && listed.length<=5) offered.push(...listed);
+  }
   if (
     !answer &&
     channel === "WHATSAPP" &&
@@ -150,10 +156,13 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     try {
       const number = "P-" + id.slice(0, 10).toUpperCase();
       const earlier = thread.incoming[1];
+      const batch = thread.incoming.length<=3 && thread.incoming.every(m=>!m.files.length && +m.receivedAt>=since &&
+        +latest.receivedAt- +m.receivedAt<=120000 && !policy.config.rules.some(r=>(" "+words(m.text)+" ").includes(" "+words(r.phrase)+" ")))
+        ? thread.incoming.map(m=>m.text).reverse() : [];
       const camera = recentOffer && thread.previousBot && !prior.webOrder && !prior.choices?.length &&
-        thread.incoming.length<=3 && thread.incoming.every(m=>!m.files.length && +m.receivedAt>=since &&
-          +latest.receivedAt- +m.receivedAt<=120000 && !policy.config.rules.some(r=>(" "+words(m.text)+" ").includes(" "+words(r.phrase)+" "))) &&
-        kidsCameraFollowup(thread.previousText,thread.incoming.map(m=>m.text).reverse());
+        kidsCameraFollowup(thread.previousText,batch);
+      const refinement = !prior.webOrder && (prior.choices?.length || offered.length) && batch.length>1
+        ? quoteFollowup(batch) : undefined;
       const split =
         thread.incoming.length === 2 &&
         !earlier.files.length &&
@@ -179,7 +188,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
           answer = await planCart(prisma, channel, raw, number, item.cart);
         else if (item?.kind === "select") answer = { ...item, cart: { ...item.cart, quantity: split } };
         else return false;
-      } else answer = await planCart(prisma, channel, raw, number, prior, offered);
+      } else answer = await planCart(prisma, channel, refinement ?? raw, number, prior, offered);
     } catch (error) {
       if (!(error instanceof WebOrderConflict)) throw error;
       answer = {

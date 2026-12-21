@@ -1,0 +1,78 @@
+import { normalizeRequest } from "./astra-sales-context";
+import { getPublicProductName } from "./product-name";
+
+type Item = {name:string;code:string;technicalSpecs?:string|null};
+const title=(p:Item)=>normalizeRequest(getPublicProductName(p.name));
+const fan=/\b(?:ventilador(?:es)?|fans?)\b/;
+const mount=/\b(pedestal|pie|mesa|piso|pared|techo|foco|mano)\b/;
+const device=/\b(?:celulares?|celular|smartphones?|laptops?|notebooks?|carros?|autos?|computadora|pc|cpu|sombrero|gorra)\b/;
+
+// Text inside a specification may describe a different product (a cooler
+// with ice or a screwdriver included with a tablet, for example).
+export function quoteIdentity(p:Item,query:string) {
+  if (!fan.test(query) && !/\b(?:maquinas?|destornillador(?:es)?|baterias?|robots?)\b/.test(query)) return true;
+  const name=title(p);
+  if (fan.test(query) && !device.test(query)) {
+    if(device.test(name)||!fan.test(name)) return false;
+  }
+  if (/\bmaquinas? (?:para (?:hacer )?|de )?hielo\b/.test(query))
+    return /\bmaquinas? (?:para (?:hacer )?|de )?hielo\b/.test(name);
+  if (/\bdestornillador(?:es)?\b/.test(query)) return /\b(?:destornillador|desarmador)(?:es)?\b/.test(name);
+  if (/^baterias?$/.test(query)) return /^(?:sq |pla )?baterias?\b/.test(name);
+  if (/\brobots?\b/.test(query)&&! /\bcamaras?\b/.test(query) && /\bcamara robot\b/.test(name)) return false;
+  return true;
+}
+
+export function fanPosition(item:Item) {
+  const text=title(item)+" "+normalizeRequest(item.technicalSpecs||"");
+  return {floor:/\bpiso\b/.test(text),table:/\bmesa\b/.test(text),stand:/\b(pedestal|parante|de pie)\b/.test(text)};
+}
+
+// For broad questions, show different types before near-identical variants.
+export function variedOptions<T extends Item>(ordered:T[],query:string) {
+  if (query==="ventilador piso mesa") {
+    const floor=ordered.find(p=>fanPosition(p).floor);
+    const table=ordered.find(p=>p!==floor&&fanPosition(p).table);
+    return [...new Set([...(floor?[floor]:[]),...(table?[table]:[]),...ordered])].slice(0,3);
+  }
+  if (!fan.test(query)||mount.test(query)||device.test(query)) return ordered.slice(0,3);
+  const groups=[/\b(?:pie|pedestal)\b/,/\b(?:mesa|piso)\b/,/\b(?:techo|foco|pared)\b/];
+  const selected=new Set<T>();
+  for(const re of groups) {
+    const item=ordered.find(p=>!selected.has(p)&&re.test(title(p)));
+    if(item) selected.add(item);
+  }
+  return [...new Set([...selected,...ordered])].slice(0,3);
+}
+
+export function quoteFragment(q:string) {
+  return /^(?:(?:un|una|en|el|la|quiero|quisiera|deseo|de|con|modelo|color|para|mas|tiene|tendra|que|viene) )*(?:blanc[oa]|negr[oa]|azul|rosad[oa]|roj[oa]|portatil|grande|pequen[oa]|aspas(?: abiertas)?|\d{1,2} pulgadas|inalambric[oa])$/.test(q);
+}
+
+export function contextualModel(q:string,offered:Item[]) {
+  if (!offered.length) return;
+  const all=(pattern:RegExp)=>offered.every(p=>pattern.test(title(p)));
+  if (all(/\b(?:tablet|blackview link)\b/)) {
+    if (/^(?:tienes? (?:la |el )?|precio (?:de )?)?(?:tablet )?blackview (?:tab )?20 ?kids$/.test(q))
+      return "precio de tablet blackview tab 20 kids";
+    const code=/^0(\d{3,4}) (blue|pink|grey|gray|black)$/.exec(q);
+    if(code && offered.some(p=>p.code.toLowerCase()==="o"+code[1]+"-"+code[2]))
+      return "precio de o"+code[1]+" "+code[2];
+  }
+  if (all(/\bjbl\b/) && /^(?:no )?(?:tienes? |tienen |precio (?:de )?)?(?:el )?xtreme [1-9]$/.test(q))
+    return "precio de parlante jbl "+q.slice(q.indexOf("xtreme"));
+  if (all(fan) && /^(?:quiero |tienen |busco )?(?:un |los )?(?:ventilador(?:es)? )?(?:mas )?(?:grandes? )?(?:de )?(?:piso (?:o|y) mesa|mesa (?:o|y) piso)$/.test(q))
+    return "precio de ventilador piso mesa";
+  if (all(fan) && /^(?:ventilador )?(?:mas grande )?(?:de )?16 o 18(?: pulgadas)? con (?:parante|pedestal)$/.test(q))
+    return "precio de ventilador pedestal 16 18";
+}
+
+export function quoteFollowup(texts:string[]) {
+  const parts=texts.map(normalizeRequest).filter(Boolean);
+  if(!parts.length || parts.length>2) return;
+  if (/^(?:dije |quiero )?cargador portatil$/.test(parts[0]) && parts[1]==="para celular")
+    return "precio de cargador portatil para celular";
+  if (parts.length===2 && !/^(?:me puedes? cotizar|precio|cuanto cuesta|cual es|por favor)$/.test(parts[1])) return;
+  if (/^(?:(?:no )?tienes? (?:la |el )?)?(?:(?:tablet )?blackview (?:tab )?20 ?kids|xtreme [1-9])$/.test(parts[0]) ||
+      /^(?:son los unicos|otro modelo|otras opciones)$/.test(parts[0])) return parts[0];
+}

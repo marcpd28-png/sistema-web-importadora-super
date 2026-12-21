@@ -10,6 +10,7 @@ const again = /\b(?:otra vez|de nuevo|nuevamente|otra oportunidad|otra ves|una v
 // photos are not consent to send the gallery again.
 export function photoIntent(value: string): PhotoIntent {
   const text = words(customerSpelling(value));
+  if (/^(?:me puedes? )?(?:ensenar|mostrar)(?:me)? (?:la |una )?foto del producto(?: tal vez me este confundiendo)?$/.test(text)) return "request";
   if (/\b(?:solo (?:el )?texto|sin (?:mas )?(?:fotos?|imagenes|imagen)|no (?:me )?(?:re)?(?:mandes|envies|muestres|pases|quiero|necesito)(?: mas)?(?: las?| esas?| ninguna)? (?:fotos?|imagenes|imagen)|no (?:las?|me las?) (?:reenvies|mandes|envies))\b/.test(text)) return "avoid";
   if (/\b(?:pague|comprobante|pedido|reclamo|devolucion|voucher|transferi|garantia)\b/.test(text)) return "normal";
   if (/\b(camaras? de fotos?|portarretratos?|album de fotos?|marcos? de fotos?)\b/.test(text) &&

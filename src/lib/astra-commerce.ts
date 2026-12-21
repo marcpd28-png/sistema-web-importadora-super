@@ -12,6 +12,7 @@ const protectedRequest =
 export function cartonRequest(raw: string) {
   const q = normalizeRequest(raw);
   if (protectedRequest.test(q) || /https?:|@|\d{8}/i.test(raw)) return false;
+  if (/^(?:y )?cuantas? (?:unidades|piezas) (?:vienen?|entran?|trae|hay) (?:en )?(?:un |el |por )?cajon(?: y (?:el |su )?precio)?$/.test(q)) return true;
   if (
     /\b(?:cajas?|cajones?|cajon) (?:de |para )?(?:herramientas|dinero|registradora|musical|peruano|plastico|organizadora|almacenamiento|sonido|seguridad|luz|enchufe|carton|repuesto|color|verde|roja|azul|negra|blanca|fuerte|sorpresa)\b/.test(
       q,

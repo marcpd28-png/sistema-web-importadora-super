@@ -25,10 +25,13 @@ import { webDeliveryCents, webMoney, orderUnitPrice, storedWebOrder, type WebOrd
 import { matchesProductQuery, productQueryTerms } from "./catalog-query";
 import { identities } from "./astra-catalog-retrieval";
 import { matchesCatalogProductFamily } from "./catalog-product-family";
+import { contextualModel, fanPosition, quoteFragment, quoteIdentity, variedOptions } from "./astra-quote-context";
 import { verifyOrder, WebOrderConflict } from "./web-order-service";
 
 export type DirectChannel = "WHATSAPP" | "MESSENGER";
 export type Cart = {
+  detailChoice?: boolean;
+  search?: string;
   asking?: boolean;
   shown?: string[];
   noPhotos?: boolean;
@@ -80,6 +83,13 @@ function priceText(unitCents: number, wholesaleCents?: number, min = 3) {
       ? "Desde " + min + " unidades, " + money(wholesaleCents) + " c/u."
       : "Sin otra tarifa mayorista publicada.")
   );
+}
+
+function optionText(rows: {name:string;code:string;unitPrice:unknown;wholesalePrice:unknown;wholesaleMinQty:number}[]) {
+  return "¿Cuál prefieres?\n"+rows.map((p,i)=>
+    (i+1)+". "+safeName(p.name)+" ("+p.code+") · "+
+      priceText(Math.round(Number(p.unitPrice)*100),Math.round(Number(p.wholesalePrice)*100),p.wholesaleMinQty)
+  ).join("\n")+"\nResponde con el número de opción.";
 }
 
 export function cartSummary(order: WebOrder, deliverySet: boolean) {
@@ -143,11 +153,28 @@ export async function planCart(
   }
   if (/[@$<>:/]|www\.|[0-9][.,][0-9]/.test(raw)) return;
   const prev = storedWebOrder(last);
+  const choices = last.choices?.length ? last.choices : offerCodes;
+  const remembered = prev ? last : { ...last, ...(choices.length ? { choices } : {}) };
+  const original = normalizeRequest(raw);
+  if (/^(?:audio|video|sticker|nota de voz|documento|imagen)$/.test(original)) return;
+  if (/^(?:si claro|claro que si|esta|ese|esa|este|esas|esos|asi es|cuanto estas)$/.test(original))
+    return choices.length>1 ? result("ask","¿Cuál de los modelos te interesa? Dime el número de opción o el código.",remembered) : undefined;
+  if (/^(?:entiendo |ok |listo )?(?:muchas )?gracias(?: por la informacion)?[.! ]*$/i.test(raw.trim()))
+    return result("notice","¡De nada! Si deseas retomar la compra, dime el modelo.",remembered);
+  if (/^(?:me puede[s]? |puede[s]? )?(?:ensenar|mostrar|mandar|enviar)(?:me)? (?:la |una )?foto del producto(?: tal vez me este confundiendo)?$/.test(original) &&
+      (prev?.items.length===1 || choices.length===1)) raw="manda la foto";
   const intentPhoto = photoIntent(raw);
   if (intentPhoto !== "normal") {
     const subject = photoSubject(raw);
     if (intentPhoto === "avoid" && !subject) return;
-    if (intentPhoto === "request" && !subject && !prev && (last.choices?.length ?? offerCodes.length) !== 1)
+    if (intentPhoto==="request" && choices.length>1 && !prev &&
+      /^(?:(?:me )?(?:puedes?|podrias?) )?(?:mostrar|enviar|mandar|mandame|enviame|muestrame|quiero ver)? ?(?:las )?(?:fotos|imagenes)(?: de (?:cada uno|los modelos|esos modelos|todos|las opciones))?$/.test(original)){
+      const rows=await tx.product.findMany({where:{AND:[filter(),{code:{in:choices},stockUnits:{gt:0},unitPrice:{gt:1}}]}});
+      const sorted=choices.map(c=>rows.find(p=>p.code===c));
+      if (sorted.some(p=>!p||isAdultAssistantProduct(p))) return;
+      return result("select",optionText(sorted.map(p=>p!)),{...remembered,compare:false});
+    }
+    if (intentPhoto === "request" && !subject && !prev && choices.length !== 1)
       return;
     raw =
       intentPhoto === "avoid"
@@ -161,6 +188,29 @@ export async function planCart(
   let q = normalizeRequest(raw)
     .replace(/^(?:hola |buenos dias |buenas tardes )/, "")
     .replace(/ por favor$/, "");
+  const more = !prev && !!last.search && choices.length>1 &&
+    /^(?:y )?(?:otro modelo|otros modelos|otras opciones|son los unicos|hay otros|tienes otros modelos)$/.test(q);
+  if (more) q="precio de "+last.search;
+  if (!prev && !more && choices.length && /\b(?:xtreme|blackview|0\d{3,4}|piso|mesa|parante|pedestal)\b/.test(q)) {
+    const items=(await identities()).filter(item=>choices.includes(item.code));
+    if(items.length===choices.length) q=contextualModel(q,items)??q;
+    if (/^0\d{3,4} (blue|pink|grey|gray|black)$/.test(q))
+      return result("ask","¿Me confirmas el código del modelo? No coincide con las opciones que te mostré.",remembered);
+  }
+  if (quoteFragment(q) || q==="para celular") {
+    if (choices.length && /^(?:quiero |quisiera )?(?:de )?7 pulgadas$/.test(q)) {
+      const priorItems=(await identities()).filter(p=>choices.includes(p.code));
+      if (priorItems.length===choices.length && priorItems.every(p=>/\b(?:tablet|blackview link)\b/.test(normalizeRequest(p.name))))
+        return planCart(tx,channel,"precio de tablet de 7 pulgadas",number,{},[]);
+    }
+    if (/\baspas\b/.test(q) && choices.length)
+      return result("ask",q.includes("abiertas") ? "No tengo confirmado el tipo de aspas. ¿Lo buscas para techo, pared o pedestal?" :
+        "¿Buscas aspas abiertas o protegidas? Dime también si lo quieres para techo, pared o pedestal.",remembered);
+    const detail=q.match(/\b\d{1,2} pulgadas$/)?.[0];
+    return result("ask",detail ? "¿Buscas una tablet de "+detail+" u otro producto? Dime el tipo para revisar la medida." :
+      choices.length ? "¿Para cuál de las opciones buscas esa variante? Dime el código o número." :
+      "¿De qué producto buscas esa variante? Así reviso los modelos disponibles.",remembered);
+  }
   if (prev && /^(?:cancelar|cancela|olvida|anula)(?: (?:el |mi )?pedido)?$/.test(q))
     return result("stop", "Dejé sin efecto el resumen. No se generó el pedido.");
   const confirm = orderConfirmation(raw);
@@ -182,7 +232,10 @@ export async function planCart(
       "stop",
       "De acuerdo. Cuando quieras retomarlo, dime qué producto buscas y reviso el precio y el stock.",
     );
-  if (cartonRequest(raw)) return result("carton", cartonReply);
+  if (cartonRequest(raw)) {
+    const cartonCode=prev?.items.length===1?prev.items[0].code:choices.length===1?choices[0]:undefined;
+    return result("carton",cartonCode ? "Una asesora te confirmará las unidades y el precio por cajón de "+cartonCode+". ¿Cuántos cajones necesitas?" : cartonReply,remembered);
+  }
   if (
     !q ||
     /\d{8}|\b(?:no|nunca|devolucion|reembolso|reclamo|asesor|asesora|pague|abono|pago|comprobante|cancele|cancelar|transferi|ya compre|garantia|falla|boleta|factura)\b/.test(
@@ -200,10 +253,26 @@ export async function planCart(
   )
     return result("stop", reviewNotice);
   if (/(?:^|\s)[−+-]\s*\d|\d\s*[-−+%]\s*(?:\d|$)/.test(raw)) return;
-  const choices = last.choices?.length ? last.choices : offerCodes;
   const current = prev?.items.length === 1 ? prev.items[0] : undefined;
   const active = current?.code ?? (choices.length === 1 ? choices[0] : undefined);
-  const remembered = prev ? last : { ...last, ...(choices.length ? { choices } : {}) };
+  if (active && /^(?:funciona con internet para que pueda grabar|sirven? para cantar y hacer transmision|(?:quiero mas informacion porque )?veo se aplica hielo|se (?:le )?(?:aplica|pone) hielo)$/.test(q)) {
+    const item = await tx.product.findFirst({where:{...filter(),code:active,stockUnits:{gt:0},unitPrice:{gt:1}},select:{...ASSISTANT_PRODUCT_SELECT,...publishedFields}});
+    if (!item || isAdultAssistantProduct(item)) return;
+    const card={...mapAssistantProduct(item,"S/"),...productSources(item)};
+    const ice=q.includes("hielo"), recording=q.includes("grabar");
+    const detail=productSpecs(card,ice?/^(?:funcion|enfriamiento)$/:recording?/^(?:grabacion|conectividad)$/:/^(?:microfono|audio)$/);
+    const missing=ice?"si admite hielo":recording?"si necesita internet para grabar":"si sirve para cantar y transmitir en vivo";
+    return result("ask",active+(detail?" · "+detail:"")+". No puedo confirmar "+missing+
+      ". ¿Quieres que revise otro modelo que indique esa función?",remembered);
+  }
+  if (choices.length>1 && !prev && /^(?:y )?(?:sus |las |que )?(?:caracteristicas|especificaciones(?: tecnicas)?)(?: tienen)?$/.test(q))
+    return result("ask","¿De cuál quieres las características? "+choices.map((c,i)=>(i+1)+". "+c).join(" · "),{...remembered,detailChoice:true});
+  const detailIndex=last.detailChoice && /^(?:la |el |opcion )?[123]$/.test(q) ? Number(q.at(-1))-1 : -1;
+  if (detailIndex>=0 && choices[detailIndex] && !prev) {
+    const chosen={...remembered,detailChoice:false,choices:[choices[detailIndex]],compare:false};
+    return await planCart(tx,channel,"características",number,chosen) ??
+      result("ask","No tengo características verificadas de "+choices[detailIndex]+". ¿Qué dato necesitas confirmar?",chosen);
+  }
   if (/^(?:me indica(?:s)? |me puede indicar )?a que hora (?:se puede|puedo|podria) (?:pasar|ir|recoger)(?: por| a| en)?(?: la)? tienda$/.test(q)) {
     const settings = await tx.storeSettings.findUnique({where:{id:1},select:{supportHours:true}});
     if (settings?.supportHours?.trim()) return result("notice",settings.supportHours.trim()+
@@ -362,6 +431,8 @@ export async function planCart(
       last,
     );
   }
+  if ((prev||active) && /^(?:envio|delivery) (?:a |para )?provincias?$/.test(q))
+    return result("ask","¿A qué ciudad o distrito lo enviamos? Una asesora cotizará el envío antes del pago.",{...remembered,delivery:"delivery",deliverySet:true});
   const region = /(?:^| )(?:(?:envio|delivery) )?(?:a|al|para el|para) ([a-z]+(?: [a-z]+){0,3})$/.exec(q);
   const city = region
     ? deliveryDestination(region[1])
@@ -538,7 +609,16 @@ export async function planCart(
     const matching = exact.length
       ? exact
       : candidates.filter((p) => {
+          if (more && choices.includes(p.code)) return false;
+          if (!quoteIdentity(p,query)) return false;
           const name = words(safeName(p.name)).map(unit);
+          if(query==="ventilador piso mesa") return fanPosition(p).floor||fanPosition(p).table;
+          if(query==="ventilador pedestal 16 18") return fanPosition(p).stand &&
+            /(?:^|[^\d.,])(?:16|18)\s*(?:"|”|pulgadas?\b)/i.test(p.name+" "+(p.technicalSpecs??""));
+          if(query==="tablet de 7 pulgadas") return matchesCatalogProductFamily(p,"tablet") &&
+            /(?:^|[^\d.,])7\s*(?:"|”|pulgadas?\b)/i.test(p.name+" "+(p.technicalSpecs??""));
+          if (/\bmaquinas? (?:para (?:hacer )?|de )?hielo\b/.test(query) && !/\d/.test(query) &&
+              /^(?:maquinas?|para|hacer|de|hielo|informacion|sobre|la|que|tiene| )+$/.test(query)) return true;
           return (terms.every((t) => name.includes(unit(t))) && matchesCatalogProductFamily(p,query)) ||
             matchesProductQuery(p, query);
         });
@@ -560,34 +640,18 @@ export async function planCart(
             stockUnits: true,
           },
         });
+    if (more && !matches.length)
+      return result("ask","No encontré otro modelo disponible con esos requisitos. ¿Qué característica podría variar o qué presupuesto tienes?",remembered);
     if (matches.length === 1) code = matches[0].code;
     else if (matches.length > 1) {
-      const options = matches
-        .sort((a, b) => b.stockUnits - a.stockUnits || a.code.localeCompare(b.code))
-        .slice(0, 3);
+      const options = variedOptions(matches
+        .sort((a, b) => b.stockUnits - a.stockUnits || a.code.localeCompare(b.code)),query);
       return result(
         "select",
-        "¿Cuál prefieres?\n" +
-          options
-            .map(
-              (p, i) =>
-                i +
-                1 +
-                ". " +
-                safeName(p.name) +
-                " (" +
-                p.code +
-                ") · " +
-                priceText(
-                  Math.round(Number(p.unitPrice) * 100),
-                  Math.round(Number(p.wholesalePrice) * 100),
-                  p.wholesaleMinQty,
-                ),
-            )
-            .join("\n") +
-          "\nResponde con el número de opción.",
+        optionText(options),
         {
           choices: options.map((o) => o.code),
+          ...(!exact.length && /^(?:(?:focos? )?ventilador(?:es)?(?: (?:de )?(?:pared|techo|mesa|piso|pedestal|pie|opalux))?|robots?|tablets?|parlantes?|aires? acondicionados?|camaras?|audifonos?)$/.test(query) ? {search:query} : {}),
           quantity: qty ?? 1,
           box,
           delivery,
@@ -654,7 +718,7 @@ export async function planCart(
   );
   const note = delivery === "delivery" && destination ? "Destino solicitado · " + destination : "";
   const order = await verifyOrder(tx, { items, delivery, note, totalCents }, number);
-  if (priceAsk && !qty && !selected && !newItem && !lineChange && order.items.length === 1) {
+  if ((priceAsk || /\b(?:informacion|(?:quiero|quisiera) saber|consulta por)\b/.test(q)) && !qty && !selected && !newItem && !lineChange && order.items.length === 1) {
     const item = order.items[0],
       stock = rows[0].stockUnits;
     const low = !!item.wholesaleMin && stock < item.wholesaleMin;
