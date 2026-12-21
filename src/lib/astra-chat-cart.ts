@@ -1,3 +1,4 @@
+import { productSpecs } from "./astra-product-specs";
 import { photoIntent, photoSubject } from "./astra-photo-request";
 import { verifiedContents, contentsInquiry, contentsEvidence } from "./astra-contents";
 import { ASSISTANT_PRODUCT_SELECT, mapAssistantProduct, isAdultAssistantProduct } from "./shop-assistant";
@@ -193,17 +194,31 @@ export async function planCart(
   const current = prev?.items.length === 1 ? prev.items[0] : undefined;
   const active = current?.code ?? (choices.length === 1 ? choices[0] : undefined);
   const remembered = prev ? last : { ...last, ...(choices.length ? { choices } : {}) };
-  const includes = active && !last.compare && !last.choices?.slice(1).length ? contentsInquiry(raw) : undefined;
-  if (active && includes && !includes.subject && !includes.possession && !includes.quantity) {
+  const specAsk =
+    /^(?:y |sus |que |dame |me das |pasame |cuales son |las )*(?:caracteristicas|especificaciones(?: tecnicas)?|ficha tecnica)(?: tiene)?(?: (?:de |del |el |la )*([a-z]{1,6}\d{1,7}[a-z]?))?$/.exec(
+      q,
+    );
+  const includes = contentsInquiry(raw);
+  const requested = specAsk?.[1] ?? includes?.subject;
+  const explicit =
+    requested && /^[a-z]{1,6}\d{1,7}[a-z]?$/.test(requested) ? requested.toUpperCase() : undefined;
+  if (explicit && active && explicit !== active) return;
+  const target = explicit ?? active;
+  if (
+    target &&
+    !last.compare &&
+    !last.choices?.slice(1).length &&
+    (specAsk || (includes && (!includes.subject || explicit) && !includes.possession && !includes.quantity))
+  ) {
     const row = await tx.product.findFirst({
-      where: { ...filter(), code: active, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
+      where: { ...filter(), code: target, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
       select: { ...ASSISTANT_PRODUCT_SELECT, ...publishedFields },
     });
     if (!row || isAdultAssistantProduct(row)) return;
     const card = { ...mapAssistantProduct(row, "S/"), ...productSources(row) };
-    const list = verifiedContents(card);
-    if (!list || contentsEvidence(card, includes).partial) return;
-    const detail = safeName(row.name) + " (" + active + ") incluye " + list + ".";
+    const list = specAsk ? productSpecs(card) : verifiedContents(card);
+    if (!list || (!specAsk && (!includes || contentsEvidence(card, includes).partial))) return;
+    const detail = safeName(row.name) + " (" + target + ")" + (specAsk ? "\n" : " incluye ") + list + ".";
     if (prev) {
       const fresh = await verifyOrder(tx, prev, prev.number);
       return result("summary", detail + "\n" + cartSummary(fresh, !!last.deliverySet), {
@@ -211,7 +226,7 @@ export async function planCart(
         webOrder: fresh,
       });
     }
-    return result("ask", detail + " ¿Cuántas unidades deseas?", remembered);
+    return result("ask", detail + "\n¿Cuántas unidades deseas?", { ...remembered, choices: [target] });
   }
   if (
     last.extra &&

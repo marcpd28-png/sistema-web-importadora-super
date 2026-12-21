@@ -1,3 +1,5 @@
+import { photoView } from "./catalog-photo-views";
+import { renderPhotoView } from "./catalog-photo-renderer";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
@@ -111,7 +113,8 @@ export function createCatalogJpegResponder(
     const fileName = getVerifiedLocalProductImageFileNameFromProduct(product);
     if (!fileName) return notFound();
 
-    const filePath = path.resolve(imageRoot, fileName);
+    const view = photoView(fileName);
+    const filePath = path.resolve(imageRoot, view?.source ?? fileName);
     if (!filePath.startsWith(`${imageRoot}${path.sep}`)) return notFound();
 
     try {
@@ -120,7 +123,7 @@ export function createCatalogJpegResponder(
         return notFound();
       }
 
-      const etag = `W/\"${metadata.size.toString(16)}-${Math.trunc(metadata.mtimeMs).toString(16)}\"`;
+      const etag = `W/\"${view ? view.alias + "-" : ""}${metadata.size.toString(16)}-${Math.trunc(metadata.mtimeMs).toString(16)}\"`;
       if (request.headers.get("if-none-match") === etag) {
         return new Response(null, {
           status: 304,
@@ -128,7 +131,8 @@ export function createCatalogJpegResponder(
         });
       }
 
-      const jpeg = await renderTelegramJpeg(await getFile(filePath));
+      const source = await getFile(filePath);
+      const jpeg = (await renderPhotoView(fileName, source)) ?? await renderTelegramJpeg(source);
       if (!jpeg.length || jpeg.length > MAX_OUTPUT_IMAGE_BYTES) return notFound();
 
       return new Response(jpeg, {

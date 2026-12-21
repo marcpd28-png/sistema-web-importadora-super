@@ -1,3 +1,4 @@
+import { photoViewUrl } from "./catalog-photo-views";
 export const GENERIC_PRODUCT_PHOTO_MARKERS = [
   "imagen-no-disponible",
   "no-image",
@@ -35,7 +36,7 @@ export function getPreferredProductImageUrl(product: ProductMediaSource) {
   const localImageUrl = product.localImageUrl ?? "";
 
   if (isRealProductPhotoUrl(localImageUrl)) {
-    return localImageUrl.trim();
+    return photoViewUrl(localImageUrl.trim());
   }
 
   const mediaUrl = product.media?.find((item) => {
@@ -43,13 +44,13 @@ export function getPreferredProductImageUrl(product: ProductMediaSource) {
   })?.url;
 
   if (mediaUrl) {
-    return mediaUrl.trim();
+    return photoViewUrl(mediaUrl.trim());
   }
 
   const imageUrl = product.imageUrl ?? "";
 
   if (isRealProductPhotoUrl(imageUrl)) {
-    return imageUrl.trim();
+    return photoViewUrl(imageUrl.trim());
   }
 
   return null;

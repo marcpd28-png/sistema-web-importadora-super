@@ -1,3 +1,4 @@
+import { photoView } from "./catalog-photo-views";
 import { isGenericProductMediaUrl } from "@/lib/product-media";
 
 /**
@@ -35,7 +36,11 @@ export function catalogPhotoUrls(code: string, product: TelegramProductImageSour
   const files = [product.localImageUrl, ...(product.media ?? []).filter(m => m.type === "IMAGE").map(m => m.url)]
     .map(getVerifiedLocalProductImageFileName).filter((file): file is string => !!file);
   const prefix = galleryPath + encodedCode(code) + "/";
-  return [...new Set(files)].map(file => prefix + file);
+  return [...new Set(files)].flatMap(file => {
+    const view = photoView(file);
+    if (view && view.code !== code) return [];
+    return [prefix + (view?.alias ?? file)];
+  });
 }
 
 export function catalogPhotoCode(url?: string | null) {

@@ -57,5 +57,13 @@ export function reviewedArtwork(item: { code: string; name: string; localImageUr
   const record = reviewed[item.code];
   if (!record || !item.localImageUrl?.endsWith("/erp-" + item.code.toLowerCase() + "-" + record.image + ".webp"))
     return;
-  if (record.model.test(words(item.name))) return record;
+  const name = words(item.name);
+  if (!record.model.test(name)) return;
+  // The price panels are omitted by the reviewed photo renderer. Resolve only
+  // the confirmed ERP presentation. Any other bundle remains under review.
+  if (item.code === "N88" && /\b20000 juegos modelo m8 color verde lite gamepad m8\b/.test(name))
+    return { ...record, conflict: false, note: "Game Stick M8 Lite con dos mandos inalámbricos y conexión HDMI. La presentación verde anuncia 20 000 juegos." };
+  if (item.code === "N452" && /^(?:n452 )?tripode aro de luz de 36cm rgb mj36(?: cod mj36)?$/.test(name))
+    return { ...record, conflict: false, note: "El pack MJ36 incluye el aro de luz RGB de 36 cm y el trípode. El celular y la cámara son ilustrativos." };
+  return record;
 }

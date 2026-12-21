@@ -1,3 +1,4 @@
+import { isPhotoViewUrl, photoViewUrl } from "./catalog-photo-views";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
@@ -60,8 +61,8 @@ export async function productGalleryItems(product: GallerySource, identity = loc
   const photos = new Set<string>();
   const videos = new Map<string, GalleryItem>();
   function addPhoto(value: string | null) {
-    const src = publicMedia(value);
-    if (src && !isGenericProductMediaUrl(src)) photos.add(src);
+    const src = value && isPhotoViewUrl(value) ? value : publicMedia(value);
+    if (src && !isGenericProductMediaUrl(src)) photos.add(photoViewUrl(src));
   }
   function youtube(id: string, provider: string) {
     if (/^[\w-]{11}$/.test(id) && ["YOUTUBE", "YOUTUBE_SHORTS"].includes(provider)) {

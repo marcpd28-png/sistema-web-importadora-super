@@ -1,3 +1,4 @@
+import { isPhotoViewUrl } from "./catalog-photo-views";
 import {salesGuard} from "./astra-eligibility";
 import { requestedBoomboxGeneration, isJblBoomboxVariant } from "./jbl-boombox";
 import { buildProductTypeClarification, hasPendingProductTypeClarification, narrowProductsToKnownUse, productContextMatchesMessage, resolveProductSearchContext } from "./product-clarification";
@@ -301,7 +302,7 @@ function getAssistantProductImage(product: AssistantProductRecord) {
       }),
       // Channel adapters can choose the original public photograph when their
       // provider cannot consume an optimized local WebP copy.
-      outboundImageUrl: [product.sourceImageUrl, realImageMedia?.url, product.imageUrl]
+      outboundImageUrl: isPhotoViewUrl(preferredUrl) ? null : [product.sourceImageUrl, realImageMedia?.url, product.imageUrl]
         .map((url) => url?.trim() ?? "")
         .find((url) => url && !isGenericProductPhotoUrl(url) && /^https?:\/\//i.test(url)) ?? null,
       imageAlt: realImageMedia?.altText ?? product.name,

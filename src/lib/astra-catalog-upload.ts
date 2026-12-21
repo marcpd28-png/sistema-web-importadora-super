@@ -1,5 +1,7 @@
+import { photoView } from "./catalog-photo-views";
+import { renderPhotoView } from "./catalog-photo-renderer";
 import path from "node:path";
-import { realpath } from "node:fs/promises";
+import { realpath, readFile } from "node:fs/promises";
 import sharp from "sharp";
 import { prisma } from "./prisma";
 import { catalogPhotoCode, catalogPhotoUrls, getVerifiedLocalProductImageFileName } from "./telegram-product-image";
@@ -31,9 +33,11 @@ export async function catalogFile(code: string, url: string) {
   if (!name || name !== getVerifiedLocalProductImageFileName("/uploads/products/" + name))
     throw Error("Archivo inválido");
   const root = await realpath(path.resolve("public/uploads/products"));
-  const file = await realpath(path.join(root, name));
+  const view = photoView(name);
+  const file = await realpath(path.join(root, view?.source ?? name));
   if (path.dirname(file) !== root) throw Error("Archivo fuera del catálogo");
-  const bytes = await sharp(file, { limitInputPixels: 32_000_000, failOn: "error" })
+  const preview = view ? await renderPhotoView(name, await readFile(file)) : undefined;
+  const bytes = preview ?? await sharp(file, { limitInputPixels: 32_000_000, failOn: "error" })
     .rotate()
     .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
     .jpeg({ quality: 92 })
