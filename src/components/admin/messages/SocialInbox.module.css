@@ -108,3 +108,4 @@
   padding:4px !important;
  }
 }
+.queueActions { display: flex; align-items: center; gap: 4px; }

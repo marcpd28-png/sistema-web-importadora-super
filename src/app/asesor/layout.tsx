@@ -1,6 +1,6 @@
 import { UnreadCountsProvider } from "@/components/admin/messages/use-unread-counts";
 import type { Metadata, Viewport } from "next";
-import { BadgeCheck } from "lucide-react";
+import { BadgeCheck, ChevronDown } from "lucide-react";
 import { requireAdvisor } from "@/lib/auth";
 import { BrandLogo } from "@/components/brand/brand-logo";
 import { ForcePasswordChange } from "@/components/admin/force-password-change";
@@ -9,6 +9,7 @@ import { SidebarToggle } from "@/components/admin/sidebar-toggle";
 import { DarkModeToggle } from "@/components/admin/dark-mode-toggle";
 import { LogoutButton } from "@/components/admin/logout-button";
 import { AdvisorNav } from "@/components/advisor/advisor-nav";
+import { SalesReport } from "@/components/admin/messages/SalesReport";
 
 import { AdvisorViewport } from "@/components/advisor/advisor-viewport";
 import "./advisor-mobile.css";
@@ -44,10 +45,17 @@ export default async function AdvisorLayout({ children }: Readonly<{ children: R
               <div className="admin-sidebar-utilities"><DarkModeToggle /><LogoutButton /></div>
             </div>
           </div>
-          <div className="admin-profile-card">
-            <span className="admin-profile-badge"><BadgeCheck size={18} /></span>
-            <div className="admin-profile-body"><div className="stack-xs"><p className="eyebrow">Atención comercial</p><h2>{session.name}</h2></div></div>
-          </div>
+          <details className="advisor-profile">
+            <summary aria-label={`Perfil de ${session.name}`} title="Mi perfil">
+              <span className="admin-profile-badge"><BadgeCheck size={18} aria-hidden="true" /></span>
+              <span className="advisor-profile-name">
+                <span className="eyebrow">Atención comercial</span>
+                <strong>{session.name}</strong>
+              </span>
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <SalesReport />
+          </details>
           <AdvisorNav />
         </AdminSidebar>
         <section className="admin-content" id="advisor-main-content" tabIndex={-1}>{children}</section>

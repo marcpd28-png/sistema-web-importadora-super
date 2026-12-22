@@ -960,7 +960,7 @@ export function MessagesWorkspace({
                   && lastTurn.direction === "INBOUND" && lastTurn.senderType === "CUSTOMER"
                   && lastTurn.status !== "deleted"
                   && (viewer.isMessagingOwner || activeConversation.assignedUserId === viewer.id)
-                  ? { channel: whatsapp ? "WHATSAPP" : "WEB", conversationId: activeConversation.id, messageId: lastTurn.id } : undefined}
+                  ? { channel: whatsapp ? "WHATSAPP" : "WEB", conversationId: activeConversation.id, messageId: lastTurn.id, advisor: !viewer.isMessagingOwner } : undefined}
                 attachmentsEnabled={!webChat}
                 maxLength={whatsapp || webChat ? 4096 : undefined}
                 disabled={assignmentBusy || whatsappExpired}

@@ -9,7 +9,7 @@ import { deliverSuggestion, type ModelList, type SendPart } from "@/lib/astra-su
 import type { DraftTarget } from "@/lib/astra-review";
 
 interface Props {
-  astraDraft?: DraftTarget;
+  astraDraft?: DraftTarget & { advisor?: boolean };
   initialDraft?: string;
   onDraftChange?: (text: string) => void;
   initialAttachment?: File | null;

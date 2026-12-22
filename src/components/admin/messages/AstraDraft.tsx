@@ -12,7 +12,8 @@ type Result = { text?: string; revision?: number; evidence?: Evidence; pending?:
 
 type DraftRequest = { action: "read" | "retry" | "regenerate"; previous?: string };
 
-export function AstraDraft({ channel, conversationId, messageId, composing = false, onUse, onReview, onSend }: DraftTarget & {
+export function AstraDraft({ channel, conversationId, messageId, advisor = false, composing = false, onUse, onReview, onSend }: DraftTarget & {
+  advisor?: boolean;
   composing?: boolean;
   onUse?: (text: string, photo?: File | string) => void;
   onReview?: (list: ModelList) => void;
@@ -195,8 +196,8 @@ export function AstraDraft({ channel, conversationId, messageId, composing = fal
         value.evidence.products[0]?.stock !== 0 && !showPhoto && <small>Sin foto disponible o desactivada en las reglas.</small>}
       {(checking || warning) && <div role="status">{checking ? "Verificando precio y stock…" : warning}</div>}
       {value.text && value.evidence && <details className={styles.why}>
-        <summary>Por qué se sugiere · {value.evidence.reason}
-          {!match && !models && value.evidence.products.some(p => p.photo) ? " · Ver fotos" : ""}
+        <summary>Por qué se sugiere{!advisor && <> · {value.evidence.reason}
+          {!match && !models && value.evidence.products.some(p => p.photo) ? " · Ver fotos" : ""}</>}
         </summary>
         <AstraEvidence evidence={value.evidence} revision={value.revision} />
       </details>}

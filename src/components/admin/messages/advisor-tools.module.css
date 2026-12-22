@@ -16,8 +16,29 @@
   justify-content: flex-end;
   border-bottom: 1px solid #dce3fa;
 }
+.profileSales {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  width: 100%;
+  margin-top: 8px;
+  border-radius: 10px;
+  background: var(--brand-tint);
+  border: 1px solid var(--line);
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.profileSales:hover { border-color: var(--brand-primary); }
+@media (min-width: 921px) {
+  :global(body.admin-sidebar-collapsed) .profileSales span { display: none; }
+}
 .bar button,
 .board button,
+.salesClose,
 .dialog a {
   display: inline-flex;
   align-items: center;
@@ -64,6 +85,16 @@
 .dialog::backdrop {
   background: #10194d70;
 }
+.personalSales {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px 16px;
+  background: #f5f7ff;
+  border-radius: 12px;
+  padding: 14px;
+  margin: 14px 0;
+}
+.personalSales dd { margin: 0; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
 .dialog input:not([type="checkbox"]),
 .dialog textarea {
   display: block;

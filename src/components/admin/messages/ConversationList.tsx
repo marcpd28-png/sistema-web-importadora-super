@@ -1,6 +1,8 @@
 import { useId, useState, type UIEvent } from "react";
 import type { Conversation, ConversationState, Channel } from "@/types/messages";
 import { ConversationItem } from "./ConversationItem";
+import { TransferMenu } from "./TransferMenu";
+import { AdvisorFilters } from "./AdvisorFilters";
 import { ReplyAdvisorFilters, ReplyFilter, replyCount } from "./ReplyWait";
 import type { ReplyCounts } from "@/lib/inbox-wait";
 import wait from "./ReplyWait.module.css";
@@ -93,6 +95,7 @@ export function ConversationList({
   total,
 }: Props) {
   const activeFilter = getActiveFilter(filters);
+  const advisor = !canViewAdvisorInbox;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [bulkAdvisorId, setBulkAdvisorId] = useState("");
@@ -142,6 +145,7 @@ export function ConversationList({
           <button className="icon-btn" disabled={loading} onClick={onRefresh} title="Actualizar" type="button">
             <RotateCw className={loading ? "spin" : undefined} size={18} />
           </button>
+          {advisor && canBulkTransfer && !selectionMode && <TransferMenu onSelect={() => setSelectionMode(true)} />}
         </div>
 
         <section className="messages-filter-dock" aria-label="Vistas de conversaciones">
@@ -153,7 +157,9 @@ export function ConversationList({
                 Chat Web {filters.channel === "WEB" && <X size={13} aria-hidden="true" />}
               </button>
             ) : <span className="messages-filter-dock-title">{filters.channel === "WEB" ? "Chat Web" : filters.channel === "WHATSAPP" ? "WhatsApp oficial" : "Vistas"}</span>}
-            <button
+            {advisor ? (
+              <AdvisorFilters filters={filters} count={extraFilterCount} onChange={onFiltersChange} />
+            ) : <button
               aria-controls={filtersId}
               aria-expanded={filtersOpen}
               className={`messages-filter-btn messages-extra-filters ${extraFilterCount ? "active" : ""}`}
@@ -162,7 +168,7 @@ export function ConversationList({
             >
               <SlidersHorizontal aria-hidden="true" size={14} />
               Filtros{extraFilterCount ? ` (${extraFilterCount})` : ""}
-            </button>
+            </button>}
           </div>
           <div className="messages-filters messages-view-tabs" role="group" aria-label="Vista de conversaciones">
             {FILTERS.map((filter) => (
@@ -206,7 +212,7 @@ export function ConversationList({
           </label>
         ) : null}
 
-        {canBulkTransfer ? (
+        {canBulkTransfer && (!advisor || selectionMode) ? (
           <div className="messages-bulk-transfer">
             {!selectionMode ? (
               <button className="messages-filter-btn messages-selection-toggle" onClick={() => setSelectionMode(true)} type="button">
@@ -231,7 +237,7 @@ export function ConversationList({
         ) : null}
 
         {filters.unanswered && <span className={wait.orderNote} role="status">Mayor tiempo de espera primero</span>}
-        <div className="messages-advanced-filters" id={filtersId} hidden={!filtersOpen}>
+        {!advisor && <div className="messages-advanced-filters" id={filtersId} hidden={!filtersOpen}>
           <div className="messages-filter-grid">
             <div className="messages-field">
               <Phone size={15} />
@@ -276,7 +282,7 @@ export function ConversationList({
               />
             </label>
           </div>
-        </div>
+        </div>}
       </div>
 
       <div className="messages-list" onScroll={handleScroll}>

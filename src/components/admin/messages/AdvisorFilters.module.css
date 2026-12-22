@@ -1,0 +1,26 @@
+.dialog {
+  margin: auto;
+  width: min(384px, calc(100vw - 28px));
+  max-height: 90dvh;
+  padding: 18px;
+  background: var(--surface-bg);
+  color: var(--foreground);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+}
+.dialog::backdrop { background: #10194d70; }
+.dialog form { display: grid; gap: 14px; }
+.dialog :is(header, footer) { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dialog label { display: grid; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; }
+.dialog input {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: var(--bg-alt);
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  color: inherit;
+  font-size: 16px;
+}
+.dialog footer button { min-height: 44px; }

@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Bell, ChartColumn, MessagesSquare, QrCode, X } from "lucide-react";
-import { buyingIntent, soles } from "@/lib/advisor-quote";
+import { Bell, MessagesSquare, QrCode, X } from "lucide-react";
+import { SalesReport } from "./SalesReport";
+import { buyingIntent } from "@/lib/advisor-quote";
 import s from "./advisor-tools.module.css";
 
 const url = "/api/admin/conversations/tools";
@@ -13,13 +14,6 @@ type Entry = {
   channel: string;
   conversationId: string;
 };
-type Stats = {
-  name: string;
-  paid: number;
-  total: number;
-  review: number;
-  pending: number;
-};
 type Chat = {
   channel: "WHATSAPP" | "MESSENGER" | "WEB";
   conversationId: string;
@@ -30,12 +24,11 @@ type Chat = {
   uploadEndpoint?: string;
   send: (text: string, media?: string, type?: string) => Promise<void>;
 };
-type Mode = "template" | "payment" | "reminder" | "sales";
+type Mode = "template" | "payment" | "reminder";
 const titles = {
   template: "Respuestas rápidas",
   payment: "QR y cuentas",
   reminder: "Seguimientos",
-  sales: "Ventas por asesora",
 };
 async function api(body: object) {
   const result = await fetch(url, {
@@ -75,7 +68,6 @@ export function AdvisorTools({
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<Mode>("template");
   const [items, setItems] = useState<Entry[]>([]);
-  const [stats, setStats] = useState<Stats[]>([]);
   const [due, setDue] = useState(0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -132,13 +124,11 @@ export function AdvisorTools({
   async function load(next: Mode) {
     const res = await fetch(url + "?mode=" + next, { cache: "no-store" });
     if (!res.ok) throw Error("No se pudieron cargar los datos.");
-    if (next === "sales") setStats(await res.json());
-    else setItems(await res.json());
+    setItems(await res.json());
   }
   function open(next: Mode) {
     setMode(next);
     setItems([]);
-    setStats([]);
     setConfirmed(false);
     setBody("");
     setId("");
@@ -223,10 +213,7 @@ export function AdvisorTools({
             <Bell size={15} /> Seguimientos{" "}
             {due > 0 && <b aria-live="polite">{due} vencidos</b>}
           </button>
-          <button type="button" onClick={() => open("sales")}>
-            <ChartColumn size={15} />{" "}
-            {admin ? "Ventas por asesora" : "Mis ventas"}
-          </button>
+          {admin && <SalesReport admin />}
         </>
       )}
       <dialog
@@ -251,47 +238,6 @@ export function AdvisorTools({
           <p>
             Chat de <strong>{chat.customer}</strong>
           </p>
-        )}
-        {mode === "sales" && (
-          <>
-            <p>
-              Últimos 30 días · Pedidos de chat asignados al registrarse desde
-              la activación. Las ventas incluyen únicamente abonos verificados
-              con atención del equipo.
-            </p>
-            <div className={s.scroll}>
-              <table>
-                <thead>
-                  <tr>
-                    {[
-                      "Asesora",
-                      "Pendientes",
-                      "Por verificar",
-                      "Ventas",
-                      "Importe",
-                    ].map((t) => (
-                      <th key={t}>{t}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {stats.map((r, i) => (
-                    <tr key={i}>
-                      <td>{r.name}</td>
-                      <td>{r.pending}</td>
-                      <td>{r.review}</td>
-                      <td>{r.paid}</td>
-                      <td>{soles(r.total)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p>
-              Los pendientes se agrupan por fecha de pedido y las ventas por
-              fecha de verificación.
-            </p>
-          </>
         )}
         {mode === "payment" && chat && (
           <>

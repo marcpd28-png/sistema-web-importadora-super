@@ -6,6 +6,27 @@
 .advisor-shell .chat-input-wrapper:focus-within { outline: 2px solid var(--brand-primary); outline-offset: 1px; }
 .advisor-shell .chat-input-textarea:focus-visible { outline: none; box-shadow: none; }
 
+.advisor-profile { width: 100%; min-width: 0; }
+.advisor-profile summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 12px;
+}
+.advisor-profile summary::-webkit-details-marker { display: none; }
+.advisor-profile summary:focus-visible { outline: 3px solid var(--brand-primary); outline-offset: 2px; }
+.advisor-profile[open] summary > svg { transform: rotate(180deg); }
+.advisor-profile-name { flex: 1; min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
+.advisor-profile-name .eyebrow { font-size: 10px; }
+.advisor-profile .admin-profile-badge { flex-shrink: 0; }
+@media (min-width: 921px) {
+  body.admin-sidebar-collapsed .advisor-profile summary { justify-content: center; }
+  body.admin-sidebar-collapsed .advisor-profile :is(.advisor-profile-name, summary > svg) { display: none; }
+}
+
 @media (max-width: 920px) {
   .advisor-shell > .admin-sidebar { padding-top: calc(8px + env(safe-area-inset-top)) !important; }
   .advisor-shell .admin-mobile-dock { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }

@@ -13,6 +13,7 @@ import { ChatTimeline } from "./ChatTimeline";
 import { HISTORY_WINDOW_SIZE } from "@/lib/history-window";
 import {QuoteTask} from "./QuoteTask";
 import { MessageInput } from "./MessageInput";
+import { TransferMenu } from "./TransferMenu";
 import {AdvisorCatalog} from "./AdvisorCatalog";
 import {MessengerCustomerPanel} from "./MessengerCustomerPanel";
 import {AdvisorTools} from "./AdvisorTools";
@@ -590,6 +591,15 @@ export function SocialInbox({
     return result.mediaFileId as string;
     } finally { setUploading(false); }
   }
+  function toggleSelection() {
+    setSelecting(!selecting);
+    setChecked([]);
+    setNotice("");
+    setTargetId("");
+    selectedId.current = null;
+    setSelected(null);
+    setMessages([]);
+  }
   const customerPanel=channel==="messenger"&&selected&&activeRow&&(
     <MessengerCustomerPanel key={selected.id} chat={activeRow}>
       <AdvisorCatalog customer={selected.name}
@@ -611,7 +621,12 @@ export function SocialInbox({
         <div className="messages-sidebar-header">
           <div className={styles.toolbar}>
             <strong>{canManageBot ? "Conversaciones" : "Mi cola"}</strong>
-            <button className="icon-btn" aria-label="Actualizar conversaciones" onClick={() => void refresh()}><RefreshCw size={17} /></button>
+            <div className={styles.queueActions}>
+              <button className="icon-btn" aria-label="Actualizar conversaciones" onClick={() => void refresh()}><RefreshCw size={17} /></button>
+              {channel === "messenger" && !canManageBot && !selecting && (
+                <TransferMenu disabled={transferring || sending || uploading} onSelect={toggleSelection} />
+              )}
+            </div>
           </div>
           <div className="messages-filters messages-view-tabs" role="group" aria-label="Vista de conversaciones">
             <button aria-pressed={view === "inbox"} className={`messages-filter-btn messages-view-tab ${view === "inbox" ? "active" : ""}`} onClick={() => selectView("inbox")} type="button">Todos</button>
@@ -621,7 +636,7 @@ export function SocialInbox({
           </div>
           <input className="messages-search" aria-label="Buscar conversaciones" placeholder="Buscar cliente…" value={search} onChange={e => { setChecked([]); setSearch(e.target.value); }} />
         </div>
-        {channel === "messenger" && <div className="messages-bulk-transfer">
+        {channel === "messenger" && (canManageBot || selecting || notice || view === "unanswered") && <div className="messages-bulk-transfer">
           {canManageBot && view === "unanswered" && <ReplyAdvisorFilters
             advisors={[{ id: "", name: "Todas" }, ...advisors]} counts={replyCounts}
             disabled={transferring} selected={sourceId} onSelect={id => selectView(view, id)} />}
@@ -630,9 +645,9 @@ export function SocialInbox({
             <option value="">Todas las bandejas</option>
             {advisors.map(a => <option key={a.id} value={a.id}>{a.name} · {replyCount(replyCounts, a.id)} por responder</option>)}
           </select>}
-          {(!canManageBot || sourceId) && <button className="messages-filter-btn" type="button" disabled={transferring || sending || uploading} onClick={() => {
-            setSelecting(!selecting); setChecked([]); setNotice(""); selectedId.current = null; setSelected(null); setMessages([]);
-          }}>{selecting ? "Cancelar selección" : "Seleccionar y transferir"}</button>}
+          {(selecting || (canManageBot && sourceId)) && <button className="messages-filter-btn" type="button" disabled={transferring || sending || uploading} onClick={toggleSelection}>
+            {selecting ? "Cancelar selección" : "Seleccionar y transferir"}
+          </button>}
           {selecting && <div className="messages-bulk-transfer-actions">
             <select aria-label="Asesor destinatario" value={targetId} disabled={transferring} onChange={e => setTargetId(e.target.value)}>
               <option value="">Transferir a…</option>
@@ -741,7 +756,7 @@ export function SocialInbox({
           <MessageInput key={`composer:${selected.id}`}
             astraDraft={channel === "messenger" && !messageLoading && lastTurn?.messageType === "incoming"
               && !lastTurn.deletedAt
-              ? { channel: "MESSENGER", conversationId: selected.id, messageId: lastTurn.id } : undefined}
+              ? { channel: "MESSENGER", conversationId: selected.id, messageId: lastTurn.id, advisor: !canManageBot } : undefined}
             initialDraft={drafts.get(`${channel}:${selected.id}`).text} initialAttachment={drafts.get(`${channel}:${selected.id}`).attachment} onDraftChange={text => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), text })} onAttachmentChange={attachment => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), attachment })} disabled={sending || uploading || uncertain || reactivatingBot} onSendMessage={send} onUploadFile={upload} onDraftActivity={canManageBot ? handleDraftActivity : undefined} releaseDraftOnSend={channel !== "tiktok"} maxFileSizeMB={5} maxLength={1000} attachmentsEnabled={channel === "messenger"} accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" />
           <div className={styles.help}>{channel === "messenger" ? "Adjunta imágenes, PDF, documentos, videos o audio (hasta 5 MB). Tú revisas y envías cada respuesta." : "Mientras un asesor escribe, el bot espera unos segundos antes de responder."}</div>
         </>}
