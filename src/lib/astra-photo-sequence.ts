@@ -92,7 +92,7 @@ export async function renderSequence(ev:Evidence,policy:Policy,load=currentOptio
     if(part.position!==(plan.selected??i+1) || c.id!==ev.products[i].id || c.code!==ev.products[i].code ||
       !(c.stockUnits>0 && c.unitPriceValue>1) || c.artwork?.conflict || /[\r\n]|https?:|www\./i.test(c.name))return;
     const name=c.name.replace(/^\([^)]+\)\s*/,"").trim();
-    if(part.topic && (!policy.interpretNames || !Object.hasOwn(questions,part.topic) || !alternativeText(part.topic,c)))return;
+    if(part.topic && (!policy.interpretNames || policy.training?.behavior?.alternatives==="ask" || !Object.hasOwn(questions,part.topic) || !alternativeText(part.topic,c)))return;
     const label=sheetFor(part.topic||"")?.note || (part.topic==="gimbal"?"Alternativa al Q09":part.topic?"Alternativa, modelo por confirmar":"Ficha del catálogo");
     const min=c.wholesaleMinQty;
     const bulk=min>=3 && c.stockUnits>=min && c.wholesalePrice && Number(c.wholesalePriceValue)>1 &&

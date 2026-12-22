@@ -6,6 +6,7 @@ import { salesReport } from "@/lib/astra-sales-report";
 import { salesChat } from "@/lib/astra-sales-links";
 import { planCart, type Cart } from "@/lib/astra-chat-cart";
 import { WebOrderConflict } from "@/lib/web-order-service";
+import {verifiedRule} from "@/lib/astra-training";
 import { savePolicy } from "@/lib/astra-policy-store";
 import { createSuperBotRateLimiter } from "@/lib/super-bot-security";
 import { photoDelivery } from "@/lib/astra-photo-delivery";
@@ -62,6 +63,8 @@ export async function POST(request: Request) {
       return json({items});
     }
     const {config}=data;
+    if(config.rules.some(r=>r.automatic&&!verifiedRule({...config,enabled:true},r.phrase)))
+      return json({error:"La frase automática debe ser una consulta comercial válida y tener prioridad."},400);
     if (data.action === "save") {
       const codes=Array.from(new Set(config.training?.campaigns.filter(c=>c.enabled).flatMap(c=>c.codes)));
       if(codes.length){
@@ -90,7 +93,7 @@ export async function POST(request: Request) {
           const answer=await planCart(prisma,channel,input,"SIMULACION",cart,[],config);
           cart=answer?.cart??{};
           if(index===inputs.length-1 && answer && !["pay","stop"].includes(answer.kind) &&
-            (answer.cart.choices?.length || answer.cart.webOrder || answer.kind==="carton")){
+            (answer.cart.choices?.length || answer.cart.webOrder || answer.kind==="carton" || answer.kind==="notice")){
             return json({text:answer.text,evidence:{writer:"Simulador local",reason:"Carrito · "+answer.kind,products:[],history:recentMessages.length}});
           }
         }

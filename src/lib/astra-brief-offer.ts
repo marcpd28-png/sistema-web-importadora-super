@@ -14,7 +14,7 @@ import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 import { catalogPortalUrl } from "./web-assistant-shortcuts";
 import { photoOptionLead, type PhotoOption } from "./astra-photo-options";
 import { matchesPreference, type Preference } from "./astra-customer-preferences";
-import { cartonReply } from "./astra-commerce";
+import { cartonPrompt } from "./astra-commerce";
 
 // Parse only the whole inquiry. Never discard an unrecognized brand, model,
 // service question, quantity, budget or condition to get a broader match.
@@ -428,7 +428,7 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
   if (offer.carton) {
     const c = cards[0];
     if (cards.length !== 1 || c.code !== offer.query || !(c.stockUnits > 0 && c.unitPriceValue > 1)) return;
-    return cartonReply;
+    return cartonPrompt(policy);
   }
   if (offer.photoOption) {
     const card = cards[0];

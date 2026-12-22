@@ -189,9 +189,15 @@ export function currentBatch(
 
 // Never forward a generated draft verbatim. Only deterministic templates or
 // offers re-rendered from the live inventory can enter the delivery queue.
+import {behavior,matchRule,verifiedRule} from "./astra-training";
 export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = Date.now()) {
-  if (!p.enabled || p.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " ")))
-    return;
+  if(!p.enabled)return;
+  const own=matchRule(p,raw);
+  if(own){
+    if(ev.medium||ev.products.length||ev.resolution||ev.bundle||protectedInquiry(raw)||
+      ev.reason!=="Pregunta automática · "+own.phrase||ev.writer!=="Texto fijo")return;
+    return verifiedRule(p,raw);
+  }
   if(ev.products.some(x=>inactiveCodes.includes(x.code.toUpperCase()))) return;
   if(ev.sequence){
     if(ev.medium!=="image" || ev.photoGuide || ev.mediaQuote || ev.resolution || raw!=="serie de imagenes")return;
@@ -201,7 +207,7 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
     if(!p.images || ev.medium!=="image" || ev.products.length>1 || ev.mediaQuote || ev.resolution ||
       !Object.hasOwn(questions,ev.photoGuide.topic) || raw!=="consulta de foto "+ev.photoGuide.topic)return;
     if(ev.products.length){
-      if(!p.interpretNames || ev.recognized!==false)return;
+      if(!p.interpretNames || behavior(p).alternatives==="ask" || ev.recognized!==false)return;
       const [item]=await currentOptions(ev.products);
       return item && alternativeText(ev.photoGuide.topic,item);
     }

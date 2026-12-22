@@ -147,7 +147,7 @@ export function quoteMatch(product: ShopAssistantProductCard, evidence: Evidence
   const price = product.unitPrice + " por unidad" + (wholesale
     ? " · Desde " + min + " unidades, " + product.wholesalePrice + " c/u"
     : stock === 1 ? " · Queda 1 unidad" : " · " + stock + " unidades disponibles");
-  const summary = details(product).next().value;
+  const summary = policy.training?.behavior?.detail===false?undefined:details(product).next().value;
   const label = title.length > 110 ? title.slice(0, 90).trimEnd() + "… (" + product.code + ")" : title;
   const body = summary && label.length + summary.length + price.length + question.length <= 270
     ? [label, summary, price].join("\n")

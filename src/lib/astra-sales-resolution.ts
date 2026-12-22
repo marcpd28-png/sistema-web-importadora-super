@@ -1352,6 +1352,7 @@ export async function resolveSales(
   if (contents && cards.length === 1 && !plan.groups.some(g => g.unavailable)) {
     if (cards[0].id !== items[0].id || cards[0].name !== items[0].name) return;
     plan.contents = contentsEvidence(cards[0], contents);
+    if(/\b(?:precios?|precio[sx]|cuanto|cuesta|vale|costo|costos|cotiz\w*)\b/.test(words(raw)))plan.contents.priceRequested=true;
   }
   const evidence: Evidence = {
     writer: "Datos verificados de la tienda",

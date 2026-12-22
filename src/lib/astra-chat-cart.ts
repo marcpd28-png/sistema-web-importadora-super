@@ -18,7 +18,7 @@ import {
   memoryOption,
 } from "./astra-sales-followup";
 import { deliveryDestination } from "./astra-brief-offer";
-import { cartonRequest, cartonReply, shippingQuestion, shippingTerms, volumeReply } from "./astra-commerce";
+import { cartonRequest, cartonPrompt, destinationPrompt, shippingQuestion, shippingTerms, wholesalePrompt } from "./astra-commerce";
 import { catalogRequest, searchLink } from "./astra-catalog-search";
 import { catalogPortalUrl } from "./web-assistant-shortcuts";
 import type { Prisma } from "@prisma/client";
@@ -35,7 +35,7 @@ import { sellingPoint } from "./astra-selling-points";
 
 export type DirectChannel = "WHATSAPP" | "MESSENGER";
 import type {Policy} from "./astra-policy";
-import {priority,closingQuestion} from "./astra-training";
+import {priority,closingQuestion,behavior} from "./astra-training";
 export type Cart = {
   sizeInquiry?: boolean;
   proposedQty?: number;
@@ -103,8 +103,8 @@ function priceText(unitCents: number, wholesaleCents?: number, min = 3) {
   );
 }
 
-function optionText(rows: {name:string;code:string;unitPrice:unknown;wholesalePrice:unknown;wholesaleMinQty:number;stockUnits:number;technicalSpecs?:string|null}[]) {
-  const points=rows.map(sellingPoint);
+function optionText(rows: {name:string;code:string;unitPrice:unknown;wholesalePrice:unknown;wholesaleMinQty:number;stockUnits:number;technicalSpecs?:string|null}[],policy?:Policy) {
+  const points=behavior(policy).detail?rows.map(sellingPoint):[];
   return "¿Cuál prefieres?\n"+rows.map((p,i)=>
     (i+1)+". "+safeName(p.name)+" ("+p.code+") · "+
       (p.stockUnits<p.wholesaleMinQty ? money(Math.round(Number(p.unitPrice)*100))+" por unidad. "+(p.stockUnits===1?"Queda 1 unidad.":"Quedan "+p.stockUnits+" unidades.") :
@@ -183,6 +183,9 @@ export async function planCart(
   if (!prev && choices.length>1 && /^(?:quiero |prefiero |me interesa )?(?:ese|esa|el otro|la otra|el anterior|la anterior)$/.test(original))
     return result("ask","¿Cuál de estos modelos? "+choices.map((code,i)=>(i+1)+". "+code).join(" · ")+". Dime el número de opción.",remembered);
   const handling=policy?.training?.objection;
+  const controls=behavior(policy);
+  const cartonReply=cartonPrompt(policy);
+  const volumeReply=wholesalePrompt(policy);
   if (fixed) {
     const current = prev?.items.length===1 ? prev.items[0] : undefined;
     const code = prev ? current?.code : choices.length===1 ? choices[0] : undefined;
@@ -199,7 +202,7 @@ export async function planCart(
     const tier = min>=3 && min<=item.stockUnits && effective(item,min)<effective(item,1);
     const note = tier && qty<min ? " Desde "+min+" unidades del mismo modelo, "+money(effective(item,min))+" c/u." :
       tier && qty>=min ? " Ya incluye el precio mayorista." : "";
-    const fact = sellingPoint(item);
+    const fact = controls.detail && sellingPoint(item);
     const text = policy+code+" · "+qty+" × "+money(price)+" = "+money(price*qty)+"."+note+(fact?"\n"+fact+".":"");
     if (prev) return result("ask",text+"\nTu pedido sigue igual. Para revisar el resumen, escribe «lo quiero».",last);
     if(handling && handling!=="auto" && /^(?:(?:pero|y|es|esta|muy|me parece|bien|un poco|demasiado) )*(?:car[oa]s?|carisim[oa]s?|kar[oa])$/.test(original)){
@@ -236,7 +239,7 @@ export async function planCart(
       const rows=await tx.product.findMany({where:{AND:[filter(),{code:{in:choices},stockUnits:{gt:0},unitPrice:{gt:1}}]}});
       const sorted=choices.map(c=>rows.find(p=>p.code===c));
       if (sorted.some(p=>!p||isAdultAssistantProduct(p))) return;
-      return result("select",optionText(sorted.map(p=>p!)),{...remembered,compare:false});
+      return result("select",optionText(sorted.map(p=>p!),policy),{...remembered,compare:false});
     }
     if (intentPhoto === "request" && !subject && !prev && choices.length !== 1)
       return;
@@ -333,12 +336,12 @@ export async function planCart(
     const combined=/^(?:(?:si |quiero |me llevo |dame |necesito ))*([1-9]\d{0,3}|uno|una|dos|tres|cuatro|cinco)(?: unidades?| piezas?)? (?:y |con |para )?(?:envio|delivery) (?:a |para )?([a-z]+(?: [a-z]+){0,3})$/.exec(q);
     if(combined){
       const place=deliveryDestination(combined[2]);
-      if(place)return planCart(tx,channel,combined[1]+" unidades",number,{...remembered,delivery:"delivery",deliverySet:true,destination:place});
+      if(place)return planCart(tx,channel,combined[1]+" unidades",number,{...remembered,delivery:"delivery",deliverySet:true,destination:place},[],policy);
       if(/^provincias?$/.test(combined[2]))return result("ask","¿A qué ciudad lo enviamos? Una asesora cotizará el envío antes del pago.",{...remembered,delivery:"delivery",deliverySet:true,quantity:Number(combined[1])||followQuantity(combined[1])});
     }
     if(/^(?:lo quiero |quiero |envio )?para provincia$/.test(q))q="envio a provincia";
     if(last.delivery==="delivery" && !last.destination && deliveryDestination(q)){
-      if(last.quantity)return planCart(tx,channel,last.quantity+" unidades",number,{...remembered,destination:deliveryDestination(q),deliverySet:true});
+      if(last.quantity)return planCart(tx,channel,last.quantity+" unidades",number,{...remembered,destination:deliveryDestination(q),deliverySet:true},[],policy);
       return result("ask","¿Cuántas unidades de "+active+" necesitas para "+deliveryDestination(q)+"?",{...remembered,destination:deliveryDestination(q),deliverySet:true});
     }
   }
@@ -357,7 +360,7 @@ export async function planCart(
   const detailIndex=last.detailChoice && /^(?:la |el |opcion )?[123]$/.test(q) ? Number(q.at(-1))-1 : -1;
   if (detailIndex>=0 && choices[detailIndex] && !prev) {
     const chosen={...remembered,detailChoice:false,choices:[choices[detailIndex]],compare:false};
-    return await planCart(tx,channel,"características",number,chosen) ??
+    return await planCart(tx,channel,"características",number,chosen,[],policy) ??
       result("ask","No tengo características verificadas de "+choices[detailIndex]+". ¿Qué dato necesitas confirmar?",chosen);
   }
   if (/^(?:me indica(?:s)? |me puede indicar )?a que hora (?:se puede|puedo|podria) (?:pasar|ir|recoger)(?: por| a| en)?(?: la)? tienda$/.test(q)) {
@@ -521,7 +524,7 @@ export async function planCart(
     );
   }
   if ((prev||active) && /^(?:envio|delivery) (?:a |para )?provincias?$/.test(q))
-    return result("ask","¿A qué ciudad o distrito lo enviamos? Una asesora cotizará el envío antes del pago.",{...remembered,delivery:"delivery",deliverySet:true});
+    return result("ask",(controls.destination==="classic"?"¿A qué ciudad o distrito lo enviamos?":destinationPrompt(policy))+" Una asesora cotizará el envío antes del pago.",{...remembered,delivery:"delivery",deliverySet:true});
   const region = /(?:^| )(?:(?:envio|delivery) )?(?:a|al|para el|para) ([a-z]+(?: [a-z]+){0,3})$/.exec(q);
   const city = region
     ? deliveryDestination(region[1])
@@ -537,7 +540,7 @@ export async function planCart(
       shippingTerms +
         (prev
           ? "\n" + cartSummary(prev, !!last.deliverySet)
-          : " ¿Qué producto y cuántas unidades necesitas?"),
+          : controls.destination==="classic" || city ? " ¿Qué producto y cuántas unidades necesitas?" : " "+destinationPrompt(policy)),
       last,
     );
   if (/\b(?:incluye|trae|contiene|accesorios|fotos?|imagenes?|cajas?|cajones?|cajon)\b/.test(q)) return;
@@ -737,10 +740,10 @@ export async function planCart(
     else if (matches.length > 1) {
       const sorted=matches.sort((a,b)=>b.stockUnits-a.stockUnits || a.code.localeCompare(b.code));
       const ranked=exact.length?sorted:priority(sorted,query,policy);
-      const options = ranked===sorted?variedOptions(sorted,query):ranked.slice(0,3);
+      const options = (ranked===sorted?variedOptions(sorted,query):ranked).slice(0,controls.cartLimit);
       return result(
         "select",
-        optionText(options),
+        optionText(options,policy),
         {
           choices: options.map((o) => o.code),
           ...(!exact.length && /^(?:(?:focos? )?ventilador(?:es)?(?: (?:de )?(?:pared|techo|mesa|piso|pedestal|pie|opalux))?|robots?|tablets?|parlantes?|aires? acondicionados?|camaras?|audifonos?)$/.test(query) ? {search:query} : {}),
@@ -815,8 +818,9 @@ export async function planCart(
       stock = rows[0].stockUnits;
     const low = !!item.wholesaleMin && stock < item.wholesaleMin;
     const price = low ? money(item.unitCents!)+" por unidad." : priceText(item.unitCents!, item.wholesaleCents, item.wholesaleMin);
-    const point=sellingPoint(rows[0]);
-    const suggestOne=!!point && !prev && !last.quantity && !last.detailChoice && !/\b(?:mayor|mayorista|descuento|caja|cajon)\b/.test(q);
+    const fact=sellingPoint(rows[0]);
+    const point=controls.detail && fact;
+    const suggestOne=!!fact && !prev && !last.quantity && !last.detailChoice && !/\b(?:mayor|mayorista|descuento|caja|cajon)\b/.test(q);
     return result(
       "ask",
       safeName(item.name) +

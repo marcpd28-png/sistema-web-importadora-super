@@ -1,4 +1,6 @@
 import type { Prisma } from "@prisma/client";
+import {behavior} from "./astra-training";
+import type {Policy} from "./astra-policy";
 import { prisma } from "./prisma";
 import {
   technicalReply,
@@ -22,12 +24,14 @@ const day = 1440 * minute;
 const reminder =
   /^(?:por favor )?(?:recuerdame|avisame|escribeme) (?:la cotizacion |el precio )?(?:en una hora|en 1 hora)(?: por favor)?$/;
 
-export function followupWindow(elapsed: number, now: Date, requested = false) {
+export function followupWindow(elapsed: number, now: Date, requested = false, policy?:Policy) {
   const hour = (now.getUTCHours() + 19) % 24; // Lima
+  const settings=behavior(policy);
   return (
+    settings.followup!=="off" && (requested || settings.followup==="standard") &&
     hour >= 9 &&
     hour < 20 &&
-    elapsed >= (requested ? 60 : 10) * minute &&
+    elapsed >= (requested ? 60 : settings.minutes) * minute &&
     elapsed < (requested ? 90 : 1435) * minute
   );
 }
@@ -176,6 +180,7 @@ async function compose(
   prior: Cart,
   intent: string | undefined,
   review?: Review,
+  policy?:Policy,
 ): Promise<Answer | undefined> {
   const codes = prior.choices ?? prior.webOrder?.items.map((p) => p.code) ?? [];
   if (review?.prompt) return { kind: "ask", text: review.prompt, cart: {} };
@@ -209,6 +214,7 @@ async function compose(
     chat.channel,
     "precio de " + code.replaceAll("-", " "),
     number,
+    {},[],policy,
   );
   if (
     price?.kind !== "ask" ||
@@ -226,6 +232,7 @@ async function compose(
       "características",
       number,
       { choices: [code] },
+      [],policy,
     );
     if (
       !details ||
@@ -363,6 +370,7 @@ export async function resumeQuote(
       Date.now() - +latest.receivedAt,
       new Date(),
       intent === "reminder",
+      replying || review ? undefined : policy.config,
     );
   if (!inTime() || (!review && !replying && !count)) return "window";
   const build = () =>
@@ -390,7 +398,7 @@ export async function resumeQuote(
                 .toUpperCase(),
             prior,
           )
-        : compose(chat, prior, intent, review);
+        : compose(chat, prior, intent, review,policy.config);
   const answer = await build();
   if (!answer?.text || answer.text.length > 1000 || answer.kind !== "ask")
     return "unresolved";
@@ -401,6 +409,7 @@ export async function resumeQuote(
     (count === 1 &&
       (intent === "photo" || intent === "price" || intent === "reminder"));
   const images =
+    (replying || review || intent==="photo" || behavior(policy.config).attachReminder) &&
     policy.config.images &&
     policy.config.matchPhoto &&
     (!prior.noPhotos || intent === "photo" || topic === "photos");

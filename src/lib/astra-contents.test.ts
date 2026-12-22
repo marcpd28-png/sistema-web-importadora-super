@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { channels, defaults, type AstraChannel } from "./astra-policy";
+import { channels, defaults,baseBehavior,initialTraining, type AstraChannel } from "./astra-policy";
 import { contentsInquiry } from "./astra-contents";
 import { productSources } from "./astra-fact-sheet";
 import { refreshResolution, resolveSales } from "./astra-sales-resolution";
@@ -309,6 +309,15 @@ test("Tablets infantiles, ventilador con humidificador y aire de pared conservan
     /portátil.*pared.*\n.*F103.*\n¿Te sirve/);
 });
 
+test("Contenido breve conserva el precio cuando el cliente lo solicita",async()=>{
+  const policy={...defaults,training:{...initialTraining,behavior:{...baseBehavior,contents:"only" as const}}};
+  for(const channel of channels){
+    const single=await answer("¿Qué accesorios incluye P1084?",[],channel);
+    const multiple=await answer("Precio del Tecplus OP501 y qué incluye",[],channel);
+    assert.equal((await refreshResolution(single!.evidence,policy,async()=>[card(speaker)]))?.text,"Incluye un micrófono.");
+    assert.match((await refreshResolution(multiple!.evidence,policy,async()=>[card(speaker)]))!.text,/S\/ 90/);
+  }
+});
 for (const channel of channels) test(channel + " separa el producto de lo que viene en la caja", async () => {
   for (const text of ["¿Tiene micrófono el TecPlus OP-501?", "¿El parlante OP501 incluye micrófono?",
     "¿Qué accesorios incluye P1084?", "Hola, qué viene en la caja del TecPlus OP-501", "OP-501 viene con micro?",

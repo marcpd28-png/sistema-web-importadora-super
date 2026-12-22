@@ -30,6 +30,7 @@ export type Services = { findFacts: typeof reviewFacts; compose: typeof composeL
 export const protectedTurn = (text: string) => text.startsWith("el cliente compartio ") ||
   /\b(pague|pago|pagos|pedido|pedidos|comprobante|voucher|transferi|deposito|devolucion|reembolso|reclamo|anulacion|cancelar|cancelacion|estafa)\b/.test(text);
 
+import {matchRule,verifiedRule} from "./astra-training";
 function template(text: string, reason: string): Decision {
   return { facts: { text }, reason, fixed: true };
 }
@@ -51,7 +52,9 @@ export async function decide(context: Context, config: Policy, find: Services["f
   // Check for a second candidate even if the owner limits the preview to one.
   const input = { message, recentMessages, productContextCode, contextCategorySlug, maxProductCards: Math.max(2, config.products) };
   if (!protectedTurn(normalized)) {
-    const match = config.rules.find(r => (" " + normalized + " ").includes(" " + words(r.phrase) + " "));
+    const match = matchRule(config,message);
+    const automatic=verifiedRule(config,message);
+    if(automatic && match)return template(automatic,"Pregunta automática · "+match.phrase);
     if (match) return template(match.reply, "Regla propia · " + match.phrase);
     const choice = config.history ? previousOption(message, recentMessages.slice(-config.history)) : undefined;
     if (choice !== undefined) {

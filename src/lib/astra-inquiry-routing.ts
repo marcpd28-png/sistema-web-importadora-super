@@ -1,4 +1,5 @@
-import {cartonRequest,cartonReply,shippingQuestion,shippingTerms,volumeReply} from "./astra-commerce";
+import {cartonRequest,cartonPrompt,shippingQuestion,shippingTerms,wholesalePrompt,destinationPrompt} from "./astra-commerce";
+import {behavior} from "./astra-training";
 import { normalizeRequest, protectedInquiry } from "./astra-sales-context";
 import { asksWallet, walletReply } from "./astra-wallet";
 import { whatsappContact } from "./super-bot";
@@ -36,12 +37,12 @@ export function shoppingInquiry(raw: string, policy?: Policy) {
   if (!/[@<>$]|https?:|[+−-]\s*\d|\d[.,]\d/.test(raw)) {
     if (/^(?:(?:quiero|quisiera|deseo|necesito|para|como(?: puedo)?) )?(?:hacer|realizar) (?:un |mi )?pedido$/.test(q))
       return "¿Qué producto y cuántas unidades te interesan? Con una descripción o foto puedo verificar el precio para tu pedido.";
-    if (cartonRequest(q)) return cartonReply;
-    if (/^(?:desde |a partir de |de )?(?:cuantas? (?:unidades |piezas )?(?:es |aplica |para )?(?:el )?(?:precio )?(?:por mayor|mayorista)|(?:a partir de )?que cantidad (?:es |aplica )?(?:el )?(?:por mayor|mayorista))$/.test(q)) return volumeReply;
+    if (cartonRequest(q)) return cartonPrompt(policy);
+    if (/^(?:desde |a partir de |de )?(?:cuantas? (?:unidades |piezas )?(?:es |aplica |para )?(?:el )?(?:precio )?(?:por mayor|mayorista)|(?:a partir de )?que cantidad (?:es |aplica )?(?:el )?(?:por mayor|mayorista))$/.test(q)) return wholesalePrompt(policy);
     if (provinceInquiry(q)) {
       const shipping = policy?.shipping || "Sí, hacemos envíos a provincias de todo el Perú. " + shippingTerms;
       return shipping + (q.endsWith(" unidad") ? "\n¿Qué producto deseas y en qué ciudad recibirías esa unidad?" :
-        "\n¿En qué ciudad lo recibirías?");
+        "\n"+destinationPrompt(policy));
     }
     if (shippingQuestion(q) && !/^(?:envio|delivery|envio a domicilio)$/.test(q)) return (policy?.shipping || shippingTerms) + " ¿Qué producto deseas y en qué distrito o ciudad lo recibirías?";
     if (/^(?:si )?(?:tienen|tienes|venden|hay) (?:el |la )?play$/.test(q))
@@ -148,6 +149,10 @@ export function clarification(raw: string, ev: Evidence, p: Policy) {
     q.split(" ").length < 6
   )
     return "¡Hola! ¿Sobre qué producto o servicio necesitas información? Puedes enviarme el nombre, código o una foto.";
+  const mode=behavior(p).clarification;
+  if(mode==="review")return;
+  if(mode==="photo")return "¿Puedes enviarme una foto o el modelo para identificar el producto?";
+  if(mode==="usage")return "¿Qué producto buscas y para qué lo necesitas?";
   return p.tone === "formal" ? "Con gusto le ayudo. ¿Podría contarme un poco más sobre su consulta?" :
     "¡Con gusto te ayudo! ¿Me cuentas un poquito más sobre lo que necesitas?";
 }

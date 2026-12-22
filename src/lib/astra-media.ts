@@ -104,7 +104,7 @@ export async function localPhotoDraft(channel:AstraChannel, conversationId:strin
       return quoteMatch(item,{...evidence,reason:"Ficha revisada y modelo verificado",mediaQuote:{code,attachmentId}},policy);
     }
     const photoGuide={topic:reviewed,attachmentId};
-    const text=item && policy.interpretNames && alternativeText(reviewed,item);
+    const text=item && policy.interpretNames && policy.training?.behavior?.alternatives!=="ask" && alternativeText(reviewed,item);
     if(item && text){
       const draft=quoteMatch(item,{...evidence,reason:"Alternativa revisada del catálogo",photoGuide},policy);
       return {...draft,text,evidence:{...draft.evidence,recognized:false}};
@@ -133,7 +133,7 @@ export async function localPhotoDraft(channel:AstraChannel, conversationId:strin
   if(!topic || label.code)return;
   const item=await currentProduct(alternativeCodes[topic]);
   const text=item && alternativeText(topic,item);
-  if(item && text && policy.interpretNames){
+  if(item && text && policy.interpretNames && policy.training?.behavior?.alternatives!=="ask"){
     const draft=quoteMatch(item,{...evidence,reason:"Alternativa del catálogo, modelo de la foto sin confirmar",photoGuide:{topic,attachmentId}},policy);
     return {...draft,text,evidence:{...draft.evidence,recognized:false}};
   }

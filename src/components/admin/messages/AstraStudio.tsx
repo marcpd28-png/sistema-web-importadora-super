@@ -11,11 +11,13 @@ import { suggestionItems } from "@/lib/astra-suggestion";
 import { CatalogPhotoReply } from "@/components/catalog/CatalogPhotoReply";
 import s from "./AstraStudio.module.css";
 import {Strategy,Campaigns,RuleIndex,Performance} from "./TrainingTools";
-import {UserRound,ShoppingBag,Megaphone,BookOpen,GraduationCap,ChartColumn,Library,History,Images,RotateCcw} from "lucide-react";
+import {UserRound,ShoppingBag,Megaphone,BookOpen,GraduationCap,ChartColumn,Library,History,Images,RotateCcw,SlidersHorizontal} from "lucide-react";
+import {BehaviorSettings} from "./BehaviorSettings";
+import {automaticReplies,verifiedRule} from "@/lib/astra-training";
 
 const icons = { MESSENGER: MessagesSquare, WEB: Globe, WHATSAPP: MessageCircle };
-const tabs = ["Personalidad","Estrategia","Campañas","Conocimiento","Entrenamiento","Fotos y videos","Reglas y pruebas","Rendimiento","Versiones"] as const;
-const tabIcons=[UserRound,ShoppingBag,Megaphone,BookOpen,GraduationCap,Images,Library,ChartColumn,History];
+const tabs = ["Personalidad","Reglas del canal","Estrategia","Campañas","Conocimiento","Entrenamiento","Fotos y videos","Reglas y pruebas","Rendimiento","Versiones"] as const;
+const tabIcons=[UserRound,SlidersHorizontal,ShoppingBag,Megaphone,BookOpen,GraduationCap,Images,Library,ChartColumn,History];
 type Tab=typeof tabs[number];
 const templates = [
   ["greeting", "Saludo inicial", "¡Hola! ¿En qué te puedo ayudar hoy?"],
@@ -94,14 +96,26 @@ function Rules({ channel, p, update,tab }: {
       {channel==="MESSENGER" && <a className={s.jump} href="/admin/mensajes/correcciones" target="_blank" rel="noreferrer">Revisar correcciones reales de Messenger ↗</a>}
       <div className={s.split}/>
       <h2>Respuestas por frase</h2>
-      <p>Se aplica la primera frase que coincida con palabras completas, sin distinguir tildes ni mayúsculas. No se aplica a consultas protegidas de pago, pedidos o devoluciones.</p>
+      <p>La primera coincidencia tiene prioridad. El texto libre se propone a la asesora. Si eliges una pregunta automática, solo se envía ante la frase completa y con los permisos del canal.</p>
       {p.rules.map((rule, i) => <div className={s.rule} key={i}>
         <div className={s.row}><b>Regla {i + 1}</b>
           <button aria-label={"Quitar regla " + (i + 1)} type="button" onClick={() => update({ rules: p.rules.filter((_, k) => k !== i) })}><Trash2 size={15} /> Quitar</button></div>
         <label>Si el mensaje incluye<input maxLength={80} placeholder="Por ejemplo, venta por mayor" value={rule.phrase}
           onChange={e => update({ rules: p.rules.map((r, k) => k === i ? { ...r, phrase: e.target.value } : r) })} /></label>
-        <label>Sugerir este texto<textarea maxLength={280} rows={2} value={rule.reply} placeholder="¿Qué producto y cuántas unidades necesitas?"
+        <label>Cuando coincida la frase completa<select value={rule.automatic??""} onChange={e=>{
+          const automatic=(e.target.value||undefined) as typeof rule.automatic;
+          update({rules:p.rules.map((r,k)=>k===i?{...r,automatic,reply:r.reply||(automatic?automaticReplies[automatic]:"")}:r)});
+        }}>
+          <option value="">Solo sugerir a la asesora</option>
+          <option value="product">Preguntar por producto o foto</option>
+          <option value="budget">Preguntar por presupuesto</option>
+          <option value="usage">Preguntar por el uso</option>
+          <option value="units">Preguntar por modelo y cantidad</option>
+        </select></label>
+        {rule.automatic&&<div className={s.guard}>{automaticReplies[rule.automatic]}<p>Usa una consulta comercial completa, como «qué ofertas tienen». Los mensajes protegidos se excluyen.</p></div>}
+        <label>{rule.automatic?"Sugerencia si coincide solo una parte":"Sugerir este texto"}<textarea maxLength={280} rows={2} value={rule.reply} placeholder="¿Qué producto y cuántas unidades necesitas?"
           onChange={e => update({ rules: p.rules.map((r, k) => k === i ? { ...r, reply: e.target.value } : r) })} /></label>
+        {i>0&&<button type="button" onClick={()=>update({rules:[rule,...p.rules.filter((_,k)=>i!==k)]})}>Dar primera prioridad</button>}
       </div>)}
       <button className={s.secondary} disabled={p.rules.length >= 20} type="button" onClick={() => update({ rules: [...p.rules, { phrase: "", reply: "" }] })}>
         <Plus size={15} /> Añadir regla</button>
@@ -129,6 +143,8 @@ async function request(data: object) {
 const same = (a: Policy, b: Policy) => JSON.stringify(a) === JSON.stringify(b);
 const inputError = (p: Policy) => {
   if (p.rules.some(r => r.phrase.trim().length < 2 || !r.reply.trim())) return "Completa la frase y la respuesta de cada regla.";
+  const blocked=p.rules.findIndex(r=>r.automatic&&!verifiedRule({...p,enabled:true},r.phrase));
+  if(blocked>=0)return "Entrenamiento · Revisa la regla "+(blocked+1)+". Usa una frase comercial de dos o más palabras sin cifras, ni información de pagos, o dale prioridad sobre otra regla que coincida.";
   if(p.training?.campaigns.some(c=>!c.name.trim()||!c.codes.length||!c.start||!c.end||c.start>c.end))return "En Campañas completa el nombre, el periodo y al menos un producto por campaña.";
   const valid = policySchema.safeParse(p);
   return valid.success ? "" : valid.error.issues[0].message;
@@ -144,12 +160,15 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
   const [message, setMessage] = useState("");
   const [previous, setPrevious] = useState("");
   const [answer, setAnswer] = useState<TestResult>();
+  const [baseline,setBaseline]=useState("");
   const previewItems = answer ? suggestionItems(answer.evidence, answer.text) : [];
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState<"test" | "save">();
+  const [busy, setBusy] = useState<"test" | "save" | "compare">();
   const p = forms[channel];
   const active = saved[channel][0];
+  const delivery=source.delivery?.[channel];
+  const running=active.config.enabled&&source.available;
   const dirty = !same(p, active.config);
   const unsaved = channels.some(c => !same(forms[c], saved[c][0].config));
   useEffect(() => {
@@ -158,7 +177,7 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [unsaved]);
-  function clear() { setError(""); setNotice(""); setAnswer(undefined); }
+  function clear() { setError(""); setNotice(""); setAnswer(undefined);setBaseline(""); }
   function nextTurn(value:string){
     if(answer)setDialog([...dialog,{role:"user" as const,text:asked},{role:"assistant" as const,text:answer.text.slice(0,600)}].slice(-12));
     clear();setMessage(value);
@@ -167,7 +186,7 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
     clear();
     setForms({ ...forms, [channel]: { ...p, ...change } });
   }
-  async function submit(action: "test" | "save") {
+  async function submit(action: "test" | "save" | "compare") {
     clear();
     const issue = inputError(p);
     if (issue) { setError(issue); return; }
@@ -180,7 +199,12 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
         setNotice("Guardado en " + channelNames[channel] + " · Versión " + version.revision);
       } else {
         const history = [...(previous.trim() ? [{ role: "user", text: previous }] : []),...dialog].slice(-12);
-        setAnswer(await request({ action, channel, config: p, message, history }));
+        const simulate=(config:Policy)=>request({action:"test",channel,config,message,history});
+        if(action==="compare"){
+          const [before,after]=await Promise.all([simulate(active.config).catch(e=>({text:"Sin respuesta · "+e.message})),simulate(p)]);
+          setBaseline(before.text);
+          setAnswer(after);
+        }else setAnswer(await simulate(p));
         setAsked(message);
         setMessage("");
       }
@@ -214,7 +238,7 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
       {!source.available && <p className={s.error}>Motor de sugerencias en pausa o sin configurar. Revisa Configuración.</p>}
       <div className={s.layout}>
       <nav className={s.rail} aria-label="Secciones de entrenamiento">
-        <div className={s.channelStatus}>{p.enabled&&source.available?"● Habilitado":"○ En pausa"} · {channelNames[channel]}</div>
+        <div className={s.channelStatus}>{running?"● Habilitado":"○ En pausa"} · {channelNames[channel]}</div>
         <select className={s.sectionPicker} aria-label="Sección de entrenamiento" disabled={!!busy} value={tab} onChange={e=>setTab(e.target.value as Tab)}>{tabs.map(t=><option key={t}>{t}</option>)}</select>
         {tabs.map((t,i)=>{const Icon=tabIcons[i];return <button type="button" key={t} disabled={!!busy} onClick={()=>setTab(t)} aria-pressed={tab===t}><Icon size={16}/>{t}</button>;})}
         {tab!=="Fotos y videos"&&<a href="#astra-prueba">Ir al simulador ↓</a>}
@@ -222,6 +246,16 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
       <div className={s.workspace}>
       {tab === "Fotos y videos" ? <AstraVisualLibrary channel={channel} /> : <fieldset className={s.grid} disabled={!!busy}>
         <div className={s.stack} key={channel+tab}>
+          {delivery&&<div className={s.liveState} role="status">
+            <strong>{channelNames[channel]} · Versión {active.revision}</strong>
+            <span>Respuestas verificadas · {running&&delivery.verified?"habilitadas":"en pausa"}</span>
+            {delivery.cart!==undefined&&<span>Carrito por chat · {running&&delivery.cart?"habilitado":"en pausa"}</span>}
+            {dirty&&<b>Tus cambios aún no se aplican a los clientes.</b>}
+          </div>}
+          {tab==="Reglas del canal"&&<BehaviorSettings channel={channel} p={p} active={active.config} update={update} example={text=>{
+            clear();setDialog([]);setPrevious("");setAsked("");setMessage(text);
+            document.getElementById("astra-prueba")?.scrollIntoView({block:"nearest"});
+          }}/>}
           {tab==="Estrategia"&&<Strategy channel={channel} p={p} update={update}/>}
           {tab==="Campañas"&&<Campaigns channel={channel} p={p} update={update}/>}
           {tab==="Rendimiento"&&<Performance channel={channel}/>}
@@ -251,11 +285,16 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
             <textarea aria-label="Mensaje anterior del cliente" rows={2} maxLength={600} value={previous}
               onChange={e => { clear(); setPrevious(e.target.value); }} />
           </details>}
+          {dirty&&<><button type="button" className={s.add} disabled={!message.trim()||!source.available||!p.enabled||!!busy} onClick={()=>void submit("compare")}>{busy==="compare"?"Comparando…":"Comparar con la versión guardada"}</button><p>Usa dos pruebas con la misma consulta. La redacción puede variar.</p></>}
           <button type="button" className={s.main} disabled={!message.trim() || !source.available || !p.enabled || !!busy} onClick={() => void submit("test")}>
             <Sparkles size={16} />{busy === "test" ? "Preparando…" : "Probar respuesta"}</button>
           {!p.enabled && <p>Las sugerencias están pausadas en este canal.</p>}
-          <div aria-live="polite">{answer && <><div className={s.customer}>{asked}</div><div className={s.result}>
-            <strong><Check size={16} /> Borrador de prueba</strong>
+          <div aria-live="polite">{answer && <><div className={s.customer}>{asked}</div>
+          {baseline&&<div className={s.bot}><strong>Versión guardada · {active.revision}</strong><div>{baseline}</div></div>}
+          <div className={s.result}>
+            <strong><Check size={16} /> {baseline?"Con tus cambios":"Borrador de prueba"}</strong>
+            {baseline===answer.text&&<p>Este ejemplo produce el mismo texto en ambas versiones.</p>}
+            {answer.evidence.reason.startsWith("Regla propia ·")&&<p>Solo sugerencia para la asesora.</p>}
             {previewItems.length > 1 ? <ModelCards products={previewItems} /> : previewItems[0]?.photo
               ? <CatalogPhotoReply text={previewItems[0].caption ?? answer.text} photo={previewItems[0].photo} compact />
               : <div>{answer.text}</div>}

@@ -10,7 +10,7 @@ import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 import type { Turn } from "./whatsapp-draft";
 
 type Inquiry = { subject: string; part: string; quantity?: number; possession: boolean };
-export type Contents = { digest: string; quantity?: number; partial: boolean; feature?: "control" | "micrófono" };
+export type Contents = { digest: string; quantity?: number; priceRequested?:boolean; partial: boolean; feature?: "control" | "micrófono" };
 
 const otherIntent = /\b(?:comprar|compro|busco|venden?|tienen|tienes|necesito comprar|por separado|aparte|adicional(?:es)?|extra|repuestos?|solo el|solo la|compatible|compatibilidad|sirve|soporta|conectar|envios?|entrega|delivery|flete|garantia|igv|instalacion|mayorista|por mayor|por caja|caja cerrada|cajon|fotos?|imagenes?|cotizacion|cuotas|descuento|regalo|promocion|catalogo|reclamos?)\b/;
 const component = /\b(?:accesorios?|mandos?|controles?|control|microfonos?|micros?|mic|cables?|cargador(?:es)?|adaptador(?:es)?|fuentes?|pilas?|baterias?|estuches?|fundas?|maletin|bolsas?|juegos?|joysticks?|audifonos?|auriculares?|parlantes?|tr[ií]podes?|soportes?|receptor(?:es)?|bases?|teclados?|mouse|pad|tarjeta de memoria|memoria sd|panel(?:es)?|vasos?|tapas?|boquillas?|puntas?|correas?|almohadas?|manual(?:es)?|repuestos?|herramientas?)\b/;
@@ -298,5 +298,6 @@ export function contentsText(proof: Contents, card: Card, policy: Policy) {
       ? "¿Desea que verifiquemos el contenido antes de la compra?"
       : "¿Quieres que verifiquemos el contenido antes de tu compra?");
   }
+  if(policy.training?.behavior?.contents==="only" && !proof.quantity && !proof.priceRequested)return "Incluye "+list+".";
   return "Incluye " + list + ".\n" + offer;
 }

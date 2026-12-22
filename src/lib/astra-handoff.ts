@@ -1,7 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import { nextQueueAdvisor } from "./advisor-rotation";
 import type { AstraChannel } from "./astra-policy";
-import { cartonReply } from "./astra-commerce";
+import { cartonPrompt } from "./astra-commerce";
+import {policySchema} from "./astra-policy";
 
 type Tx = Prisma.TransactionClient;
 type Request = { id: string; channel: AstraChannel; conversationId: string; name?: string } & (
@@ -103,7 +104,7 @@ export async function webHandoff(
       messageType: "TEXT",
       status: "sent",
       metadata: { astra: true },
-      content: order ? deliveryReply(order.number) : cartonReply,
+      content: order ? deliveryReply(order.number) : cartonPrompt(policySchema.safeParse(policy?.config).data),
     },
   });
 }

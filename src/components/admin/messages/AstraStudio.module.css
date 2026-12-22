@@ -148,6 +148,19 @@
 .rail button svg,.jump svg {flex:none}
 .workspace .lab .main {width:100%}
 .shell select.sectionPicker {display:none}
+.groupRules {border-top:1px solid var(--line-color);margin-top:16px;padding-top:14px}
+.groupRules summary {font-size:15px;min-height:36px;color:var(--ink);font-weight:650}
+.ruleItem {padding:0 0 12px}
+.ruleItem + .ruleItem {border-top:1px solid var(--line-color)}
+.ruleItem label {margin-top:10px}
+.shell button.tryRule {color:var(--accent);font-weight:600;padding:4px 0}
+.was {font-size:12px;background:#fff6db;color:#734c0d;padding:6px 9px;border-radius:8px;margin:6px 0;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.was button {color:inherit;font-size:12px;min-height:30px}
+.lab .add {margin-bottom:8px}
+.lab .main {margin-top:8px}
+.liveState {display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:12px;line-height:1.55;padding:12px 15px;background:white;border:1px solid var(--line-color);border-radius:13px}
+.liveState strong {color:var(--accent);width:100%}
+.liveState b {color:#83520a;width:100%}
 @container (max-width:1050px) {
   .layout {grid-template-columns:minmax(0,1fr);gap:12px}
   .rail {position:static;display:flex;flex-wrap:wrap;gap:3px;max-height:none}

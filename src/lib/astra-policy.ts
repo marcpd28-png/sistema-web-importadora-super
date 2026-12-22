@@ -15,7 +15,24 @@ const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{
   const d=new Date(v+"T00:00:00Z");
   return Number.isFinite(+d)&&d.toISOString().slice(0,10)===v;
 },"Revisa la fecha.");
+export const behaviorSchema=z.object({
+  wholesale:z.enum(["classic","quantity","code"]),
+  carton:z.enum(["classic","short","formal"]),
+  destination:z.enum(["classic","district","agency"]),
+  contents:z.enum(["classic","only"]),
+  detail:z.boolean(),
+  cartLimit:z.union([z.literal(2),z.literal(3)]),
+  coaching:z.boolean(),
+  alternatives:z.enum(["offer","ask"]),
+  followup:z.enum(["standard","requested","off"]),
+  minutes:z.union([z.literal(10),z.literal(20),z.literal(30),z.literal(60)]),
+  attachReminder:z.boolean(),
+  clarification:z.enum(["standard","photo","usage","review"]),
+}).strict();
+export type Behavior=z.infer<typeof behaviorSchema>;
+export const baseBehavior:Behavior={wholesale:"classic",carton:"classic",destination:"classic",contents:"classic",detail:true,cartLimit:3,coaching:true,alternatives:"offer",followup:"standard",minutes:10,attachReminder:true,clarification:"standard"};
 export const trainingSchema=z.object({
+  behavior:behaviorSchema.optional(),
   closing:z.enum(["auto","quantity","interest"]),
   objection:z.enum(["auto","compare","budget","published"]),
   campaigns:z.array(z.object({
@@ -44,6 +61,7 @@ export const policySchema = z.object({
   shipping: answer,
   location: answer,
   rules: z.array(z.object({
+    automatic:z.enum(["product","budget","usage","units"]).optional(),
     phrase: z.string().trim().min(2).max(80).refine(s => words(s).length >= 2, "Escribe una frase válida."),
     reply: answer.refine(s => !!s.length, "Falta el borrador de una regla."),
   }).strict()).max(20),
@@ -62,6 +80,7 @@ export type StudioData = {
     model: string; effort: string; tokens: number; timeout: number; available: boolean;
     products: number; sellable: number; categories: number; sync: string | null; hours: string;
     accepted: number; pending: number; legacyCards: number;
+    delivery?:Record<AstraChannel,{verified:boolean;cart?:boolean}>;
   };
 };
 export type ShoppingMemory = {

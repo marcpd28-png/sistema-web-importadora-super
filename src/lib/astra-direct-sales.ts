@@ -235,7 +235,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   if (!answer) return false;
   // Only a verified question can change. Never learn prices, links, transfer
   // instructions or confirmations from a previous conversation.
-  if (channel === "WHATSAPP" && !prior.webOrder && !prior.choices?.length && !offered.length) {
+  if (channel === "WHATSAPP" && policy.config.training?.behavior?.coaching!==false && !prior.webOrder && !prior.choices?.length && !offered.length) {
     if (answer.kind === "notice" && answer.text.startsWith("Aquí tienes el catálogo ")) {
       const prompt = chooseStep(await salesLessons(channel), "catalogo", ["modelo", "cantidad"]);
       if (prompt) answer.text = answer.text.split("\n")[0] + "\n" + prompt;

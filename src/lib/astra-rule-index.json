@@ -208,6 +208,22 @@
     "a confirmed family alias can expand beyond the candidate limit but cannot discard an explicit constraint"
   ],
   [
+    "Decisiones y revisión · integración",
+    "Guardar, releer, contestar y recuperar una versión afecta solo al canal seleccionado"
+  ],
+  [
+    "Decisiones y revisión",
+    "Una regla heredada sigue privada y solo se automatiza una pregunta cerrada con coincidencia exacta"
+  ],
+  [
+    "Decisiones y revisión",
+    "La venta y el envío verificado aplican preguntas del canal y conservan los límites de venta"
+  ],
+  [
+    "Decisiones y revisión",
+    "El seguimiento configurable no adelanta recordatorios ni amplía horarios"
+  ],
+  [
     "Pagos, entrega y posventa",
     "Corrige consultas breves conservando referencias, marcas y cifras"
   ],
@@ -250,6 +266,10 @@
   [
     "Productos y catálogo",
     "Tablets infantiles, ventilador con humidificador y aire de pared conservan los requisitos del cliente"
+  ],
+  [
+    "Productos y catálogo",
+    "Contenido breve conserva el precio cuando el cliente lo solicita"
   ],
   [
     "Productos y catálogo",

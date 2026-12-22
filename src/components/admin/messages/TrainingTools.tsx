@@ -3,6 +3,7 @@ import {useState,useEffect} from "react";
 import {Plus,Search,Trash2,LockKeyhole,ArrowUpRight} from "lucide-react";
 import {words,initialTraining,type Policy,type Training,type AstraChannel} from "@/lib/astra-policy";
 import {limaDay} from "@/lib/astra-training";
+import {automaticReplies} from "@/lib/astra-training";
 import s from "./AstraStudio.module.css";
 import inventory from "@/lib/astra-rule-index.json";
 
@@ -122,12 +123,12 @@ export function RuleIndex({p,channel}:{p:Policy;channel:AstraChannel}){
     ["Atención del equipo","Posventa · registrar el caso, verificar la compra y solicitar revisión técnica. No aprobar el cambio automáticamente."],
     ["Conversación","Revisar el contexto antes de interpretar un sí, una cantidad o un número de opción. Omitir mensajes fallidos y eliminados."],
     ["Conversación","Las sugerencias, el envío automático y los seguimientos tienen controles independientes. Una respuesta de prueba no garantiza el envío."],
-    ...p.rules.map(x=>["Mis respuestas",x.phrase+" → "+x.reply])
+    ...p.rules.map(x=>[x.automatic?"Preguntas automáticas":"Sugerencias privadas",x.phrase+" → "+(x.automatic?automaticReplies[x.automatic]:x.reply)])
   ];
   const items=[...rules,...inventory];
   const filtered=items.filter(([g,title])=>(!group||group===g)&&words(q).split(" ").every(t=>words(g+" "+title).includes(t)));
   return <section className={s.card}><h2><Search size={17}/> Buscar reglas y pruebas</h2>
-    <p>Los ajustes incluyen tus cambios sin guardar. Las condiciones de seguridad se mantienen al cambiar de canal.</p>
+    <p>Los ajustes incluyen tus cambios sin guardar. Para editarlos abre «Reglas del canal» o «Entrenamiento». Las condiciones de seguridad se mantienen al cambiar de canal.</p>
     <label>Buscar por tema<input type="search" value={q} placeholder="Ej. Yape, envío, ventilador" onChange={e=>setQ(e.target.value)}/></label>
     <label>Grupo<select value={group} onChange={e=>setGroup(e.target.value)}><option value="">Todos los grupos</option>{Array.from(new Set(items.map(x=>x[0]))).sort().map(x=><option key={x}>{x}</option>)}</select></label>
     <h3>Reglas y ajustes · {filtered.filter(x=>rules.includes(x)).length}</h3>
