@@ -45,6 +45,13 @@ export async function downloadIncoming({ channel, conversationId, source }: Medi
     if (!file || socialAttachmentKind(file) !== kind) throw new Error("Adjunto no disponible");
     return readBounded(await fetchAttachment(file, null, signal));
   }
+  if (channel==="WEB" && kind==="audio" && id===source.id) {
+    const voice=id.match(/^shop:(voice-[a-f0-9]{64}):0$/)?.[1];
+    if (!voice || !await prisma.chatMessage.findFirst({where:{conversationId,id,direction:"INBOUND",senderType:"CUSTOMER",messageType:"AUDIO",NOT:{status:"deleted"},conversation:{channel:"WEB"}},select:{id:true}}))
+      throw new Error("Nota no disponible");
+    const {voiceResponse}=await import("./web-voice");
+    return readBounded(await voiceResponse(voice,new Request("http://localhost/voice")));
+  }
   if (channel==="WEB" && kind==="image" && id===source.id) {
     const photo=/^shop:(photo-[a-f0-9]{64}):0$/.exec(id);
     if (!photo || !await prisma.chatMessage.findFirst({where:{conversationId,id,direction:"INBOUND",senderType:"CUSTOMER",messageType:"IMAGE",conversation:{channel:"WEB"}},select:{id:true}}))
@@ -98,11 +105,14 @@ export function audioKind(bytes: Buffer) {
   return null;
 }
 
-async function convertVoice(bytes: Buffer, format: "aac" | "amr") {
+export async function convertVoice(bytes: Buffer, format: NonNullable<ReturnType<typeof audioKind>>, pcm = false) {
+  if (!bytes.length || bytes.length > mediaMax) throw new Error("Audio demasiado grande");
+  const demux = format === "m4a" ? "mov" : format === "webm" ? "matroska" : format;
+  const output = pcm ? ["-c:a","pcm_s16le","-f","wav"] : ["-c:a","libmp3lame","-b:a","64k","-f","mp3"];
   return new Promise<Buffer>((resolve, reject) => {
     const process = spawn(ffmpeg || "ffmpeg", ["-nostdin", "-loglevel", "error", "-protocol_whitelist", "pipe",
-      "-threads", "1", "-f", format, "-i", "pipe:0", "-map", "0:a:0", "-map_metadata", "-1",
-      "-vn", "-ac", "1", "-ar", "16000", "-c:a", "libmp3lame", "-b:a", "48k", "-f", "mp3", "pipe:1"],
+      "-threads", "1", "-f", demux, "-i", "pipe:0", "-map", "0:a:0", "-map_metadata", "-1",
+      "-vn", "-ac", "1", "-ar", "16000", ...output, "pipe:1"],
     { timeout: 12_000, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
     const parts: Buffer[] = [];
     let size = 0;
@@ -121,7 +131,7 @@ async function convertVoice(bytes: Buffer, format: "aac" | "amr") {
   });
 }
 
-export async function transcribe(bytes: Buffer, http = fetch, key = process.env.OPENAI_API_KEY?.trim()) {
+async function providerTranscript(bytes: Buffer, http = fetch, key = process.env.OPENAI_API_KEY?.trim()) {
   let kind = audioKind(bytes);
   if (!key || !kind || bytes.length > mediaMax) throw new Error("Audio no disponible");
   if (kind === "aac" || kind === "amr") {
@@ -137,8 +147,56 @@ export async function transcribe(bytes: Buffer, http = fetch, key = process.env.
     method: "POST", body: form, headers: { Authorization: "Bearer " + key },
     signal: AbortSignal.timeout(35_000), redirect: "error", cache: "no-store",
   });
-  if (!response.ok) throw new Error("Transcripción no disponible");
+  if (!response.ok) {
+    if (response.status === 429) providerCooldown = Date.now()+300_000;
+    throw new Error("Transcripción no disponible");
+  }
   const result: unknown = (await response.json())?.text;
   if (typeof result !== "string" || !result.trim() || result.length > 600) throw new Error("Audio ambiguo");
   return cleanText(result);
+}
+
+let providerCooldown = 0;
+let busy = false;
+export async function localTranscript(bytes:Buffer) {
+  const format=audioKind(bytes);
+  if (!format || busy || process.platform !== "linux") throw new Error("Voz local no disponible");
+  busy=true;
+  try {
+    const wav=await convertVoice(bytes,format,true);
+    if (wav.length>32000*90 || wav.length<3200) throw new Error("Duración no admitida");
+    // ffmpeg cannot seek on stdout and leaves both WAV sizes at 0xffffffff.
+    const data=wav.indexOf("data",12);
+    if (data<12 || data+8>=wav.length) throw new Error("Audio incompleto");
+    wav.writeUInt32LE(wav.length-8,4);
+    wav.writeUInt32LE(wav.length-data-8,data+4);
+    const root="/opt/importadora-voice/";
+    const text=await new Promise<string>((resolve,reject)=>{
+      // A non-dash basename enables the stdout callback even when stdin is a pipe.
+      // No file output flags are set, so recordings and transcripts stay in memory.
+      const model=wav.length>32000*15?"base.bin":"small.bin";
+      const child=spawn(root+"whisper-cli",["-m",root+model,"-l","es","-t","2","-nt","-np","-of","voice","-bs","1","-f","-"],
+        {timeout:35000,stdio:["pipe","pipe","ignore"]});
+      let out="";
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data",part=>{out+=part;if(out.length>4096)child.kill()});
+      child.on("error",reject);
+      child.stdin.on("error",reject);
+      child.on("close",code=>code===0 ? resolve(out.trim()) : reject(new Error("No se pudo leer la voz")));
+      child.stdin.end(wav);
+    });
+    if (!text || text.length>600 || /(.{10,})\1\1/i.test(text) ||
+        /^\s*[\[(]|gracias por ver el video|subt[ií]tulos/i.test(text)) throw new Error("Audio ambiguo");
+    return cleanText(text);
+  } finally {busy=false}
+}
+
+export async function transcribe(bytes:Buffer,http=fetch,key=process.env.OPENAI_API_KEY?.trim()){
+  if (!audioKind(bytes) || bytes.length>mediaMax) throw new Error("Audio no disponible");
+  if (http!==fetch) return providerTranscript(bytes,http,key);
+  if(key && Date.now()>=providerCooldown) {
+    try {return await providerTranscript(bytes,http,key)}
+    catch(error){if(error instanceof Error && error.message==="Audio ambiguo")throw error}
+  }
+  return localTranscript(bytes);
 }

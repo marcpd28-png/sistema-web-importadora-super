@@ -1,5 +1,7 @@
 import { publishedFields, productSources } from "./astra-fact-sheet";
 import { photoIntent } from "./astra-photo-request";
+import {readProductLabel,corroboratedName,photoQuestion} from "./astra-local-photo";
+import {quoteMatch} from "./astra-product-quote";
 import { prepareBundle } from "./astra-bundle";
 import { catalogTitle, resolveCatalog } from "./astra-catalog-retrieval";
 import { catalogPhotoUrls } from "./telegram-product-image";
@@ -39,10 +41,12 @@ export function selectMedia(latest: Turn, previous: Turn[], policy: Policy, chan
   if (!turn.media || turn.senderType !== "CUSTOMER" || turn.direction !== "INBOUND" ||
     ["deleted", "failed"].includes(turn.status ?? "") || (turn.media.kind === "audio" && !policy.voice) ||
     (turn.media.kind === "image" && !policy.images)) return;
-  if (channel==="WEB" && (turn.media.kind!=="image" || turn.media.id!==turn.id || !/^shop:photo-[a-f0-9]{64}:0$/.test(turn.id))) return;
+  if (channel==="WEB" && (turn.media.id!==turn.id || !webAttachment(turn.media))) return;
   return { ...turn, media: turn.media };
 }
 
+const webAttachment=(media:TurnMedia)=>media.kind==="audio" ? /^shop:voice-[a-f0-9]{64}:0$/.test(media.id) :
+  media.kind==="image" && /^shop:photo-[a-f0-9]{64}:0$/.test(media.id);
 const digitWords: Record<string, string> = {
   cero: "0", uno: "1", dos: "2", tres: "3", cuatro: "4", cinco: "5", seis: "6", siete: "7", ocho: "8", nueve: "9",
 };
@@ -85,7 +89,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   const formal = policy.tone === "formal";
   const evidence: Evidence = {
     medium: kind === "multiple" ? undefined : kind,
-    writer: voice ? "gpt-transcribe · Catálogo" : liveSuperBotModel() + " · Catálogo",
+    writer: voice ? "Nota de voz · Catálogo" : liveSuperBotModel() + " · Catálogo",
     history: recentMessages.length, products: [], reason: voice ? "Producto identificado en el audio" : "Producto identificado en la foto",
   };
   const ask = (reason: string, text?: string) => ({
@@ -93,13 +97,13 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
       : "¿Me indicas el código o modelo del producto para confirmar el precio y el stock?"),
     evidence: { ...evidence, writer: "Solicitud de aclaración", reason },
   });
-  if ((channel==="WEB" && (kind!=="image" || !/^shop:photo-[a-f0-9]{64}:0$/.test(source.id))) || !policy.enabled || (voice ? !policy.voice : !policy.images)) {
+  if ((channel==="WEB" && (source.media.id!==source.id || !webAttachment(source.media))) || !policy.enabled || (voice ? !policy.voice : !policy.images)) {
     return { status: 422 as const, error: "El análisis está en pausa." };
   }
   if (kind === "multiple") return ask("Varios adjuntos en un mensaje", "¿Qué producto de los archivos te interesa consultar primero?");
   const caption = input.caption.startsWith("El cliente compartió ") ? "" : input.caption;
   const accompanying = source.id === input.messageId ? caption : [caption, input.message].filter(t => !t.startsWith("El cliente compartió ")).join(" ");
-  const sensitive = (s: string) => /\b(pague|pagado|comprobante|voucher|transferi|reembolso|devolucion|ya deposite|yapee|reclamo|cancelar)\b/.test(words(s));
+  const sensitive = (s: string) => /\b(pague|pagado|comprobante|voucher|transferi|reembolso|devolucion|ya deposite|yapee|reclamo|cancelar|ya pagamos|ya hice el pago|ya hice la transferencia|ya te yapee|plinee|plinie|ya abone)\b/.test(words(s));
   // Do not analyse receipts. Other verifiable questions in the same text
   // can still be handled through the normal channel policy.
   async function operation(text: string) {
@@ -127,7 +131,24 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
       if (match.reason === "multiple_objects") return ask("Varios productos en la captura", formal
         ? "¿Qué producto de la imagen le interesa? Puede indicarme el color o la posición, o enviarme un recorte."
         : "¿Qué producto de la imagen te interesa? Puedes indicarme el color o la posición, o enviarme un recorte.");
-      if (match.status === "unavailable") return ask("Análisis visual no disponible");
+      if (media===mediaServices && (match.status==="unavailable" || match.status==="unmatched")) {
+        const label=await readProductLabel(bytes).catch(()=>undefined);
+        if(label?.code){
+          const item=await media.lookup(label.code);
+          if(item && item.code===label.code && item.unitPriceValue>1 && item.stockUnits>0 &&
+             !item.artwork?.conflict && corroboratedName(item.name,label.text)) {
+            const verified={...evidence,writer:"Lectura local de la ficha",reason:"Código impreso y nombre verificados en catálogo"};
+            if(source.id===input.messageId && !input.pending?.length &&
+                (!question || /^(?:precio|cuanto cuesta|cuanto esta|precio por favor|tienen stock|tienen este)$/.test(words(question))))
+              return quoteMatch(item,{...verified,mediaQuote:{code:item.code,attachmentId:source.media.id}},policy);
+            if (!question || !/\d/.test(question))
+              return answerForProduct(item,verified,policy,{message:question,recentMessages},deps);
+          }
+        }
+        const clarification=label && photoQuestion(label.text);
+        if(clarification) return ask("Categoría visible en la captura, modelo por verificar",clarification);
+      }
+      if (match.status === "unavailable") return ask("Análisis visual no disponible","¿Me envías una foto más cercana donde se lea el modelo o me dices qué producto buscas?");
       return ask("Foto sin coincidencia única", formal
         ? "¿Podría enviar una foto más cercana del producto o una captura donde se vea el modelo?"
         : "¿Me envías una foto más cercana del producto o una captura donde se vea el modelo?");
@@ -154,6 +175,12 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
   }
   const message = [transcript, accompanying].filter(Boolean).join(" ").slice(0, 600);
   if (sensitive(transcript)) return operation(message);
+  const spoken=/^(?:hola |buenos dias |buenas tardes |buenas noches )?(?:precio|cuanto cuesta|cuanto esta|cuanto vale|tienen stock)(?: de| del)?(?: el)? (?:codigo |modelo )?([a-z]{1,3}\d{3,6})(?: por favor)?$/.exec(words(transcript));
+  if(spoken && source.id===input.messageId && !input.pending?.length && !accompanying){
+    const card=await media.lookup(spoken[1].toUpperCase());
+    if(card && card.code===spoken[1].toUpperCase() && card.stockUnits>0 && card.unitPriceValue>1)
+      return quoteMatch(card,{...evidence,photoIntent:photoIntent(message),mediaQuote:{code:card.code,attachmentId:source.media.id}},policy);
+  }
   if (source.id === input.messageId) evidence.photoIntent = photoIntent(message);
   const combined = await prepareBundle({ ...input, message },policy,deps,async (query,code) => {
     if (!code) return deps.findFacts({message:query,recentMessages,maxProductCards:2});

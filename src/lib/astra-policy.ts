@@ -69,6 +69,7 @@ export type Evidence = {
   shopping?: ShoppingMemory;
   turnDigest?: string;
   medium?: "image" | "audio";
+  mediaQuote?: {code:string;attachmentId:string};
   recognized?: boolean;
   quotedPhotos?: boolean;
   comparison?: boolean;

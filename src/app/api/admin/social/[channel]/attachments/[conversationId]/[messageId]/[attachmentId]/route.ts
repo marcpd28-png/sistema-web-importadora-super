@@ -3,10 +3,12 @@ import { findSocialAttachment } from "@/lib/social-inbox-history";
 import { inboxPreviewResponse } from "@/lib/inbox-preview-response";
 import { requireSocialQueueAccess } from "@/lib/social-advisor-queue";
 import { fetchAttachment } from "@/lib/social-attachment-download";
+import { playVoice } from "@/lib/advisor-voice";
 import { NextRequest, NextResponse } from "next/server";
 import { getMessageCenterSession } from "@/lib/auth";
 import {
   parseSocialChannel,
+  socialAttachmentKind,
   SocialInboxError,
   type SocialAttachment,
 } from "@/lib/social-inbox";
@@ -83,6 +85,12 @@ async function serve(request: NextRequest, context: Context, headOnly: boolean) 
         });
     }
 
+    if (socialAttachmentKind(file)==="audio" && request.nextUrl.searchParams.get("play")==="mp3") {
+      return await playVoice(await fetchAttachment(file,null),request,async()=>{
+        await requireSocialQueueAccess(session,channel,conversationId);
+        return true;
+      },headOnly);
+    }
     const upstream = await fetchAttachment(file, requestedRange(request));
     if (!upstream.ok) {
       await upstream.body?.cancel().catch(() => {});

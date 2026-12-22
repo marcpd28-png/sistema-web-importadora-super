@@ -1,4 +1,5 @@
 import { memo, useState } from "react";
+import { VoicePlayer } from "./VoicePlayer";
 import { ChatThumbnail } from "./SocialImageAttachment";
 import { chatAuthor } from "@/lib/message-author";
 import { MessageAuthor } from "./MessageAuthor";
@@ -33,7 +34,7 @@ function MediaAttachment({ message, onOpen }: { message: ChatMessage; onOpen: ()
   const label = message.messageType === "VIDEO" ? "Video" : message.messageType === "AUDIO" ? "Audio" : "Documento";
   if (!src) return <span className="message-media-unavailable">{label} recibido. Archivo no disponible.</span>;
   if (message.messageType === "VIDEO") return <div className="message-media-attachment"><video controls preload="none" src={src}>Tu navegador no permite reproducir este video.</video><button className="message-media-open" onClick={onOpen} type="button"><Expand size={14} /> Ver video</button>{message.content && !/^video recibido$/i.test(message.content.trim()) ? <span>{message.content}</span> : null}</div>;
-  if (message.messageType === "AUDIO") return <div className="message-media-attachment"><audio controls preload="none" src={src}>Tu navegador no permite reproducir este audio.</audio><button className="message-media-open" onClick={onOpen} type="button"><Expand size={14} /> Abrir audio</button></div>;
+  if (message.messageType === "AUDIO") return <VoicePlayer key={src} src={src}/>;
   return <DocumentAttachment key={src} src={src} originalUrl={message.mediaUrl || src} caption={message.content} metadata={message.metadata} />;
 }
 

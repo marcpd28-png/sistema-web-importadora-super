@@ -141,7 +141,9 @@ export async function reviewThread(target: DraftTarget, history = 0,
         (channel==="WHATSAPP" && m.direction==="OUTBOUND" && m.id.startsWith("waout:") && meta?.astra===true && !meta.paymentSheet))
         ? {astraReply:true}:{}), outgoingPhoto: m.direction === "OUTBOUND" && !!label,
       content: label ? imageCaption || describeAttachment(label) : caption,
-      media: (channel === "WHATSAPP" || (channel==="WEB" && m.messageType==="IMAGE" && /^shop:photo-[a-f0-9]{64}:0$/.test(m.id))) && m.direction === "INBOUND" && m.status !== "deleted" &&
+      media: (channel === "WHATSAPP" || (channel==="WEB" &&
+        ((m.messageType==="IMAGE" && /^shop:photo-[a-f0-9]{64}:0$/.test(m.id)) ||
+         (m.messageType==="AUDIO" && /^shop:voice-[a-f0-9]{64}:0$/.test(m.id))))) && m.direction === "INBOUND" && m.status !== "deleted" &&
         (m.messageType === "IMAGE" || m.messageType === "AUDIO") && caption !== "Sticker"
         ? { kind: m.messageType === "IMAGE" ? "image" as const : "audio" as const, id: m.id } : undefined,
       webCodes,

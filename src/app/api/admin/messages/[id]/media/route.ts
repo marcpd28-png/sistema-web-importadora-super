@@ -8,6 +8,7 @@ import { inboxPreviewResponse } from "@/lib/inbox-preview-response";
 import { ycloudMediaKind } from "@/lib/ycloud-media";
 import { savedProductPhotos,salesPhotoFile } from "@/lib/astra-sales-photos";
 import { voiceResponse, webPhoto } from "@/lib/web-voice";
+import { playVoice } from "@/lib/advisor-voice";
 
 export const runtime = "nodejs";
 
@@ -82,7 +83,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
         fetch(message.mediaUrl!, { headers, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15_000) }),
         canStillRead);
     }
-    const range = request.headers.get("range");
+    const playable = message.messageType==="AUDIO" && request.nextUrl.searchParams.get("play")==="mp3";
+    const range = playable ? null : request.headers.get("range");
     if (range && /^bytes=\d*-\d*$/.test(range)) headers.set("Range", range);
     const response = await fetch(message.mediaUrl!, {
       headers,
@@ -94,6 +96,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       await response.body?.cancel();
       return NextResponse.json({ error: "YCloud no pudo entregar el archivo" }, { status: 502 });
     }
+    if (playable) return await playVoice(response,request,canStillRead,request.method==="HEAD");
     const mime = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() || "";
     const allowed = /^(image\/(png|jpeg|gif|webp)|video\/(mp4|3gpp|webm)|audio\/(mpeg|mp4|ogg|aac|amr|webm|wav)|application\/pdf)$/;
     const output = new Headers({

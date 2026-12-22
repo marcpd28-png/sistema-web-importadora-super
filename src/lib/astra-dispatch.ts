@@ -84,11 +84,19 @@ export function currentBatch(
     last.direction !== "INBOUND" ||
     last.status === "deleted" ||
     last.status === "failed" ||
-    (last.media && !ev.resolution?.visual) ||
+    (last.media && !ev.resolution?.visual && !ev.mediaQuote) ||
     !(now - last.createdAt.getTime() >= 5000 && now - last.createdAt.getTime() < ageLimit)
   )
     return;
   const pending = unanswered(turns!.slice(1), history, last);
+  if (ev.mediaQuote) {
+    const previous=turns![1];
+    if (job.channel==="WEB" || !last.media || last.media.kind!==ev.medium ||
+      last.media.id!==ev.mediaQuote.attachmentId || pending.length || last.createdAt<enabledFrom ||
+      (previous?.direction==="INBOUND" && +last.createdAt- +previous.createdAt<ageLimit) ||
+      inquiryDigest(turns!,history,ev)!==ev.batchDigest || protectedInquiry(plainCustomer(last))) return;
+    return "precio "+ev.mediaQuote.code;
+  }
   if (ev.resolution?.type === "webOrder") {
     if (job.channel !== "WEB" || last.createdAt < enabledFrom || !ev.resolution.order ||
         inquiryDigest(turns!, history, ev) !== ev.batchDigest) return;
@@ -167,6 +175,16 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
   if (!p.enabled || p.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " ")))
     return;
   if(ev.products.some(x=>inactiveCodes.includes(x.code.toUpperCase()))) return;
+  if(ev.mediaQuote){
+    const {code}=ev.mediaQuote;
+    if(!ev.recognized || ev.products.length!==1 || ev.products[0].code!==code || !ev.products[0].id ||
+       raw!=="precio "+code || !/^[A-Z]{1,3}\d{3,6}$/.test(code) ||
+       !(ev.medium==="audio"?p.voice:ev.medium==="image" && p.images))return;
+    const [card]=await currentOptions(ev.products);
+    if(!card || card.id!==ev.products[0].id || card.code!==code || card.stockUnits<1 ||
+       !(card.unitPriceValue>1) || /[\r\n]|https?:|www\./i.test(card.name))return;
+    return quoteMatch(card,{medium:ev.medium,products:[],writer:ev.writer,history:0,reason:ev.reason},p).text;
+  }
   const info = !ev.medium && serviceInquiry(raw, p);
   if (info) return info;
   if (ev.resolution) {

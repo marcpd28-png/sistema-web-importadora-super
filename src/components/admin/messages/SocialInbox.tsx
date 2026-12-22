@@ -2,6 +2,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { VoicePlayer } from "./VoicePlayer";
 import { TagButton, CoachButton } from "./InboxBotActions";
 import { messengerTurn, socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
 import { mergeMessengerPreview, mergeSocialHistory, precedingQuestions } from "@/lib/inbox-history-client";
@@ -803,7 +804,7 @@ function SocialAttachment({ file, recent }: { file: NonNullable<SocialMessage["a
   if (!file.url) return <span>El proveedor no entregó un enlace descargable para este adjunto.</span>;
   const type = socialAttachmentKind(file);
   if (type === "image") return <SocialImageAttachment key={file.url} url={file.url} name={file.name} recent={recent} className={styles.image} />;
-  if (type === "audio") return <audio className={styles.media} controls preload="none" src={file.url} />;
+  if (type === "audio") return <VoicePlayer key={file.url} src={file.url}/>;
   if (type === "video") return <video className={styles.media} controls preload="none" src={file.url} />;
   return <DocumentAttachment src={file.url} originalUrl={file.url} metadata={{ filename: file.name }} />;
 }

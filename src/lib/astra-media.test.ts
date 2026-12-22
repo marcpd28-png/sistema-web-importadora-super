@@ -151,6 +151,13 @@ test("discard a delayed match if the message was removed or the next turn belong
   assert.ok(!("text" in result));
 });
 
+test("Solo la consulta breve con código exacto habilita la cotización por voz",async()=>{
+  const exact=await prepareMediaDraft(ctx,defaults,deps,{...services,transcribe:async()=>"Precio del código ene uno cuatro tres cuatro"});
+  assert.equal((exact.evidence as import("./astra-policy").Evidence).mediaQuote?.code,"N1434");
+  const payment=await prepareMediaDraft(ctx,defaults,deps,{...services,transcribe:async()=>"Ya pagué por el código N1434"});
+  assert.equal((payment.evidence as import("./astra-policy").Evidence).mediaQuote,undefined);
+});
+
 test("only an explicit current voice request can restore previously sent photos", async () => {
   for (const [transcript, expected] of [["Reenvíame la foto del N1434", "request"], ["Precio del N1434", "normal"]]) {
     const output = await prepareMediaDraft(ctx, defaults, deps, { ...services, transcribe: async () => transcript });
