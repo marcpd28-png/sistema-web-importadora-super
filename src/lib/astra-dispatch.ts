@@ -1,4 +1,5 @@
 import {inactiveCodes} from "./astra-eligibility";
+import {publicationId} from "./astra-publication";
 import { createHash } from "node:crypto";
 import type { AstraDraft } from "@prisma/client";
 import { prisma } from "./prisma";
@@ -43,6 +44,41 @@ import { locationQuestion,hoursQuestion } from "./astra-commerce";
 import { catalogReferral } from "./astra-sale-order";
 
 type Key = Pick<AstraDraft, "channel" | "conversationId" | "messageId">;
+
+// An unrecognized image or public post is evidence of neither a model nor
+// a payment. Only ask for a label, never quote a draft or follow the URL.
+export function missingReference(key:Key,turns:Turn[]|null,since:Date,ev:Evidence,p:Policy,now=Date.now()){
+  const last=turns?.[0];
+  if(key.channel!=="MESSENGER" || !turns || !last || last.id!==key.messageId || !validCustomer(last) ||
+    !p.enabled || !p.images || !p.matchPhoto || !p.history || !p.interpretNames || p.training?.behavior?.clarification==="review" ||
+    last.media || last.createdAt<since || now- +last.createdAt<5000 || now- +last.createdAt>=ageLimit ||
+    ev.products.length || ev.sequence || ev.resolution || ev.photoGuide || ev.mediaQuote ||
+    supportThread(turns) || inquiryDigest(turns,p.history,ev)!==ev.batchDigest ||
+    p.rules.some(r=>(" "+words(last.content)+" ").includes(" "+words(r.phrase)+" ")))return;
+  const recent=turns.slice(1,8).filter(t=>+last.createdAt- +t.createdAt<windowMs);
+  if(recent.some(t=>protectedInquiry(plainCustomer(t)) || t.senderType==="AGENT" && !t.astraReply))return;
+  if(!ev.medium && ev.reason==="Verificación de catálogo" && !ev.bundle?.expires){
+    const link=last.content.trim().match(/^([\s\S]{0,120}?)\s*(https:\/\/[^\s<>]+)$/);
+    if(!link || !publicationId(link[2]) || recent[0]?.direction==="INBOUND")return;
+    const q=normalizeRequest(link[1]);
+    if(/^(?:cual es el precio|precio|cuanto cuesta|cuanto esta)$/.test(q))return reelQuestion;
+    if(/^(?:queria saber cual era el )?precio del robot mascota emo con ia$/.test(q))
+      return "¿Buscas el robot EMO1 u otra versión del video? Confírmame el modelo para cotizarte el correcto.";
+    return;
+  }
+  if(ev.medium!=="image" || ev.reason!=="Análisis visual no disponible" || ev.writer!=="Solicitud de aclaración")return;
+  const q=normalizeRequest(last.content);
+  if(!/^(?:precio(?: de ello| de esto| de esos dos modelos)?|tienen en stock|tienen stock|cuanto cuesta|esta disponible)$/.test(q))return;
+  let count=0;
+  for(const t of recent){
+    if(t.direction!=="INBOUND")break;
+    if(!validCustomer(t)||t.media?.kind!=="image"||!t.media.id||plainCustomer(t).trim()||
+      t.createdAt<since || +last.createdAt- +t.createdAt>=ageLimit || ++count>3)return;
+  }
+  if(!count || count>p.history)return;
+  return count===1 ? "¿Qué marca o código aparece en la etiqueta de la foto? Con ese dato te confirmo precio y stock." :
+    "Recibí varias fotos. ¿Me indicas el modelo de cada una en el mismo orden? Así te cotizo cada producto por separado.";
+}
 const keyOf = ({ channel, conversationId, messageId }: Key) => ({ channel, conversationId, messageId });
 const ageLimit = 120_000;
 export const autoChannel = (channel: string): channel is "WEB" | "MESSENGER" | "WHATSAPP" =>
@@ -376,20 +412,26 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     if (!policy.config.enabled || policy.revision !== job.policyRevision || !(await io.enabled())) return;
     const check = async () =>
       currentBatch(key, await io.read(target, policy.config.history), since, ev, policy.config.history,Date.now(),salesSince ?? undefined);
-    const raw = await check();
-    if (!raw) return;
-    const answer = await verifiedText(ev, policy.config, raw);
-    const text = answer || clarification(raw, ev, policy.config);
+    const raw = (await check()) ?? "";
+    const askReference=async()=>missingReference(key,await io.read(target,policy.config.history),since,ev,policy.config);
+    const prompt=!raw && channel==="MESSENGER" && ["Análisis visual no disponible","Verificación de catálogo"].includes(ev.reason)
+      ? await askReference() : undefined;
+    if(!raw && !prompt)return;
+    if(prompt && (await prisma.astraHandoff.findFirst({where:{channel,conversationId,closedAt:null}}) ||
+      await prisma.astraSale.findFirst({where:{channel,conversationId,order:{status:"PENDING"}}})))return;
+    const answer = raw ? await verifiedText(ev, policy.config, raw) : undefined;
+    const text = prompt || answer || (raw && clarification(raw, ev, policy.config));
     if (!text || text.length > 1000) {
       if (job.attempts < 2) status = "deferred";
       return;
     }
     if (!(await io.enabled())) return;
-    const photos = answer ? await deliveryPhotos(ev, policy.config, raw, answer) : [];
+    const photos = answer && raw ? await deliveryPhotos(ev, policy.config, raw, answer) : [];
     if(ev.sequence && (!answer || photos.length!==ev.products.length ||
         photos.some((photo,i)=>photo.code!==ev.products[i].code) ||
         (photos.length>1 && !galleryCaptions(answer,photos.map(p=>p.code)))))return;
     const id = "astra-" + createHash("sha256").update(JSON.stringify(key)).digest("hex");
+    if (!raw && channel!=="MESSENGER")return;
     if (channel === "WHATSAPP") {
       if (!answer || ev.resolution?.visual || /\b(?:yape|abono|pago|operacion|cuenta bancaria|deposit[eoa]|cajon|reclamos?)\b/.test(words(raw))) return;
       status = await whatsappDelivery(conversationId, messageId, job.receivedAt, since, answer, photos,
@@ -497,7 +539,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     }
     if (
       (await io.policy(channel)).revision !== policy.revision ||
-      !(await check()) ||
+      (prompt ? await askReference()!==prompt : !(await check())) ||
       (photos.length &&
         ((await verifiedText(ev, policy.config, raw)) !== text ||
           JSON.stringify(await deliveryPhotos(ev, policy.config, raw, text)) !== JSON.stringify(photos)))

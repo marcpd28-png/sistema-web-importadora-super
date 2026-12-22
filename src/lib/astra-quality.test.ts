@@ -1,4 +1,8 @@
 import { quoteSubject, modelClarification, bulkHeadset } from "./astra-sales-context";
+import {missingReference} from "./astra-dispatch";
+import {defaults,type Evidence} from "./astra-policy";
+import {inquiryDigest} from "./astra-sales-context";
+import type {Turn} from "./whatsapp-draft";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { assess, waitForReply, type QualityTurn } from "./astra-quality";
@@ -53,6 +57,23 @@ test("Recupera consultas reales sin convertir una corrección de modelo en una c
   assert.equal(bulkHeadset("Necesito una cotización por 18 auriculares P9 y 3 tablets"),undefined);
   assert.equal(check("Somos exportadores de productos de iluminación de China. Contamos con precios bajos","","",3600000),null);
   assert.equal(check("Cotización COTW-123 registrada en el ERP","","",3600000),null);
+});
+test("Solo pide aclaración sobre fotos y publicaciones si la consulta sigue vigente",()=>{
+  const key={channel:"MESSENGER",conversationId:"1",messageId:"last"};
+  const at=new Date();
+  const last:Turn={id:"last",senderType:"CUSTOMER",direction:"INBOUND",messageType:"TEXT",content:"Precio de ello por favor",createdAt:at,status:"sent"};
+  const image:Turn={...last,id:"photo",content:"",media:{kind:"image",id:"one"}};
+  const ev:Evidence={products:[],medium:"image",writer:"Solicitud de aclaración",reason:"Análisis visual no disponible",history:12};
+  const run=(turns:Turn[],e=ev)=>missingReference(key,turns,new Date(0),{...e,batchDigest:inquiryDigest(turns,defaults.history,e)},defaults,+at+8000);
+  assert.match(run([last,image])!,/etiqueta/);
+  assert.match(run([last,image,{...image,id:"photo2"}])!,/varias fotos/);
+  assert.equal(run([{...last,content:"ya pagué"},image]),undefined);
+  assert.equal(run([last,{...image,content:"comprobante"}]),undefined);
+  assert.equal(run([last,image,{...last,id:"old",content:"ya pague"}]),undefined);
+  assert.equal(run([last]),undefined);
+  const link={...ev,reason:"Verificación de catálogo",medium:undefined};
+  assert.match(run([{...last,content:"Hola, cuál es el precio?\nhttps://vt.tiktok.com/abc123/"}],link)!,/captura/);
+  assert.equal(run([{...last,content:"Precio https://example.com/abc123/"}],link),undefined);
 });
 test("Keeps an explicit code and a single prior quote in context", () => {
   assert.equal(check("sí", "¿Qué producto buscas?", "N2564 S/ 77"), "context");
