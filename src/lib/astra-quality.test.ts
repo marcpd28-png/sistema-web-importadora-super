@@ -72,6 +72,10 @@ test("Solo pide aclaración sobre fotos y publicaciones si la consulta sigue vig
   assert.equal(run([last,image,{...last,id:"old",content:"ya pague"}]),undefined);
   assert.equal(run([last]),undefined);
   const link={...ev,reason:"Verificación de catálogo",medium:undefined};
+  const post={...last,content:"Precio https://vt.tiktok.com/abc123/"};
+  const bundle={lines:[],topics:[],notices:[],bulk:false,complete:false,expires:+at+60000};
+  assert.match(run([post],{...link,bundle})!,/captura/);
+  assert.equal(run([post],{...link,bundle:{...bundle,expires:+at}}),undefined);
   assert.match(run([{...last,content:"Hola, cuál es el precio?\nhttps://vt.tiktok.com/abc123/"}],link)!,/captura/);
   assert.equal(run([{...last,content:"Precio https://example.com/abc123/"}],link),undefined);
 });

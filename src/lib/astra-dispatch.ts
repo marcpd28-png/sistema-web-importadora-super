@@ -57,7 +57,8 @@ export function missingReference(key:Key,turns:Turn[]|null,since:Date,ev:Evidenc
     p.rules.some(r=>(" "+words(last.content)+" ").includes(" "+words(r.phrase)+" ")))return;
   const recent=turns.slice(1,8).filter(t=>+last.createdAt- +t.createdAt<windowMs);
   if(recent.some(t=>protectedInquiry(plainCustomer(t)) || t.senderType==="AGENT" && !t.astraReply))return;
-  if(!ev.medium && ev.reason==="Verificación de catálogo" && !ev.bundle?.expires){
+  if(!ev.medium && ev.reason==="Verificación de catálogo" && (ev.bundle?.expires??Infinity)>now &&
+    !ev.bundle?.lines.length && !ev.bundle?.topics.length){
     const link=last.content.trim().match(/^([\s\S]{0,120}?)\s*(https:\/\/[^\s<>]+)$/);
     if(!link || !publicationId(link[2]) || recent[0]?.direction==="INBOUND")return;
     const q=normalizeRequest(link[1]);

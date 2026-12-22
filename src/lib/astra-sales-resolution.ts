@@ -712,8 +712,16 @@ export async function resolveSales(
   const sourceText = batch.map(plainCustomer).join(" ").trim();
   if (policy.rules.some((r) => (" " + words(sourceText) + " ").includes(" " + words(r.phrase) + " "))) return;
   const formal = channel !== "WHATSAPP" ? quotationQuery(sourceText) : undefined;
-  const canonical=policy.interpretNames && batch.length===1 && !batch[0].media && !batch[0].productContextCode
+  let canonical=policy.interpretNames && batch.length===1 && !batch[0].media && !batch[0].productContextCode
     ? (quoteSubject(sourceText) ?? (bulkHeadset(sourceText) ? "precio de auriculares p9" : undefined)) : undefined;
+  if(!formal && canonical==="precio de scooter navee kids"){
+    const candidates=(await io.identities()).filter(p=>{
+      const name=words(p.name);
+      return /\bscooter\b/.test(name) && /\bnavee kids\b/.test(name) &&
+        !/\b(repuesto|funda|cargador|soporte|rueda|bateria|casco|para scooter)\b/.test(name);
+    });
+    if(candidates.length===1)canonical="precio de "+candidates[0].code;
+  }
   const raw = formal ?? canonical ?? sourceText;
   const serviceQuery=normalizeRequest(raw);
   const standalone=!batch.some(t=>t.media||t.productContextCode) && !protectedInquiry(raw);
