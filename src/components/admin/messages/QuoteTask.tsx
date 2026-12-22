@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { webMoney } from "@/lib/web-order";
 
-type Task = { id: string; kind: string; number?: string; reported?: boolean; subtotal?: number };
+type Task = { id: string; kind: string; destination?:string; number?: string; reported?: boolean; subtotal?: number };
 const url = "/api/admin/astra-quote";
 export function QuoteTask({ channel, conversationId }: { channel: string; conversationId: string }) {
   const [task, setTask] = useState<Task | null>(null);
@@ -32,7 +32,8 @@ export function QuoteTask({ channel, conversationId }: { channel: string; conver
     };
   }, [channel, conversationId]);
   if (!task && !message) return null;
-  const shipping = task?.kind === "shipping";
+  const change=task?.kind==="pickup_shipping";
+  const shipping = task?.kind === "shipping"||change;
   async function save() {
     if (busy || !task || (shipping && cents === undefined)) return;
     setBusy(true);
@@ -45,6 +46,7 @@ export function QuoteTask({ channel, conversationId }: { channel: string; conver
       const data = await res.json();
       setMessage(data.message || data.error);
       if (res.ok) {
+        if(change)window.dispatchEvent(new Event("advisor-reminder"));
         setTask(null);
         setAmount("");
       }
@@ -70,7 +72,7 @@ export function QuoteTask({ channel, conversationId }: { channel: string; conver
       {task && (
         <>
           <strong>
-            {shipping
+            {change ? "Marcó recojo y pidió envío · "+task.destination+" · "+(task.number||"Confirma qué pedido corresponde")+(task.reported?" · Pago reportado, no volver a cobrar":"") :shipping
               ? task.number + " · Productos " + webMoney(task.subtotal!, "S/")
               : task.kind==="technical" ? "Consulta técnica · Verifica la función solicitada" : "Venta por cajón · Cotiza en este chat"}
           </strong>
@@ -88,7 +90,7 @@ export function QuoteTask({ channel, conversationId }: { channel: string; conver
               />
             </label>
           )}
-          {shipping && cents !== undefined && <strong>Total {webMoney(task.subtotal! + cents, "S/")}</strong>}
+          {shipping && !change && cents !== undefined && <strong>Total {webMoney(task.subtotal! + cents, "S/")}</strong>}
           <button
             type="button"
             className="btn btn-primary"
@@ -97,7 +99,7 @@ export function QuoteTask({ channel, conversationId }: { channel: string; conver
           >
             {busy
               ? "Guardando…"
-              : !shipping
+              : change?"Registrar flete aparte": !shipping
                 ? "Marcar atendido"
                 : task.reported
                   ? "Registrar envío sin cobrar"

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Search, Check, Send, ShoppingBag, X } from "lucide-react";
+import { Search, Check, Send, ShoppingBag, X, ZoomIn } from "lucide-react";
 import styles from "./advisor-catalog.module.css";
 import { advisorQuote } from "@/lib/advisor-quote";
 
@@ -86,9 +86,45 @@ export function AdvisorCatalog({
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
-  const [rows, setRows] = useState<Product[]>([]);
   const [ready, setReady] = useState(false);
   const [selected, setSelected] = useState<Picked[]>([]);
+  const [found, setFound] = useState<{
+    q: string;
+    codes: Set<string>;
+    failed?: boolean;
+  }>();
+  const search = query.trim();
+  const searching = ready && search.length >= 2 && found?.q !== search;
+  useEffect(() => {
+    if (!ready || search.length < 2) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(endpoint + "?q=" + encodeURIComponent(search), {
+          signal: ctrl.signal,
+          cache: "no-store",
+        });
+        if (!res.ok) throw Error();
+        const codes: string[] = await res.json();
+        if (!ctrl.signal.aborted)
+          setFound({ q: search, codes: new Set(codes) });
+      } catch {
+        if (!ctrl.signal.aborted)
+          setFound({ q: search, codes: new Set(), failed: true });
+      }
+    }, 280);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [ready, search]);
+  const lightbox = useRef<HTMLDialogElement>(null);
+  const [photo, setPhoto] = useState<Picked>();
+  const [large, setLarge] = useState(false);
+  const marked =
+    !!photo &&
+    selected.some((x) => x.p.code === photo.p.code && x.url === photo.url);
+  const [rows, setRows] = useState<Product[]>([]);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [limit, setLimit] = useState(12);
@@ -137,11 +173,25 @@ export function AdvisorCatalog({
       Number(p.stock > 0) +
       4 *
         Number(normalize(p.code).replaceAll(" ", "") === q.replaceAll(" ", ""));
+    const rank = new Map(
+      found?.q === search
+        ? Array.from(found.codes, (code, i) => [code, i] as const)
+        : [],
+    );
     return index
-      .filter((x) => tokens.every((t) => x.key.includes(t)))
+      .filter((x) =>
+        found?.q === search && found.codes.size
+          ? found.codes.has(x.p.code) ||
+            normalize(x.p.code).replaceAll(" ", "") === q.replaceAll(" ", "")
+          : tokens.every((t) => x.key.includes(t)),
+      )
       .map((x) => x.p)
-      .sort((a, b) => score(b) - score(a));
-  }, [query, index]);
+      .sort(
+        (a, b) =>
+          score(b) - score(a) ||
+          (rank.get(a.code) ?? 0) - (rank.get(b.code) ?? 0),
+      );
+  }, [query, index, found, search]);
   function toggle(p: Product, url: string) {
     setStatus("");
     setSelected((old) =>
@@ -249,9 +299,11 @@ export function AdvisorCatalog({
         <strong>Productos</strong>
         {ready && !preview && (
           <small>
-            {matches.length === 1
-              ? "1 resultado"
-              : matches.length + " resultados"}
+            {searching
+              ? "Buscando…"
+              : matches.length === 1
+                ? "1 resultado"
+                : matches.length + " resultados"}
           </small>
         )}
         {compact && (
@@ -270,6 +322,7 @@ export function AdvisorCatalog({
           <Search size={16} />
           <input
             type="search"
+            maxLength={100}
             placeholder="Modelo, código o nombre"
             aria-label="Buscar productos"
             value={query}
@@ -365,7 +418,10 @@ export function AdvisorCatalog({
         ) : (
           ready && (
             <>
-              {!matches.length && (
+              {found?.q === search && found.failed && (
+                <small>Búsqueda parcial. Revisa la conexión.</small>
+              )}
+              {!searching && !matches.length && (
                 <small>Sin coincidencias. Prueba con parte del modelo.</small>
               )}
               {matches.slice(0, limit).map((p) => (
@@ -391,24 +447,42 @@ export function AdvisorCatalog({
                         (x) => x.p.code === p.code && x.url === url,
                       );
                       return (
-                        <button
-                          type="button"
-                          key={url}
-                          aria-label={
-                            "Seleccionar " + p.code + " foto " + (i + 1)
-                          }
-                          aria-pressed={picked}
-                          disabled={
-                            disabled ||
-                            p.stock < 1 ||
-                            p.price <= 1 ||
-                            (!picked && selected.length >= 10)
-                          }
-                          onClick={() => toggle(p, url)}
-                        >
-                          {url ? <Photo url={url} /> : "Solo texto"}
-                          {picked && <Check size={16} />}
-                        </button>
+                        <div key={url} className={styles.thumb}>
+                          <button
+                            type="button"
+                            aria-label={
+                              "Seleccionar " + p.code + " foto " + (i + 1)
+                            }
+                            aria-pressed={picked}
+                            disabled={
+                              disabled ||
+                              p.stock < 1 ||
+                              p.price <= 1 ||
+                              (!picked && selected.length >= 10)
+                            }
+                            onClick={() => toggle(p, url)}
+                          >
+                            {url ? <Photo url={url} /> : "Solo texto"}
+                            {picked && <Check size={16} />}
+                          </button>
+                          {url && (
+                            <button
+                              type="button"
+                              className={styles.zoom}
+                              title="Ampliar foto"
+                              aria-label={
+                                "Ampliar " + p.code + " foto " + (i + 1)
+                              }
+                              onClick={() => {
+                                setPhoto({ p, url });
+                                setLarge(false);
+                                lightbox.current?.showModal();
+                              }}
+                            >
+                              <ZoomIn size={17} />
+                            </button>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
@@ -461,6 +535,64 @@ export function AdvisorCatalog({
         </div>
       )}
       <div role="status">{status}</div>
+      <dialog
+        className={styles.lightbox}
+        aria-label="Foto ampliada"
+        ref={lightbox}
+        onClose={() => setPhoto(undefined)}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) e.currentTarget.close();
+        }}
+      >
+        {photo && (
+          <div className={styles.viewer}>
+            <div className={styles.head}>
+              <strong>{photo.p.code}</strong>
+              <button
+                type="button"
+                aria-label="Cerrar foto"
+                onClick={() => lightbox.current?.close()}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <strong>{photo.p.name}</strong>
+            <div className={styles.full}>
+              <button
+                type="button"
+                aria-label={large ? "Ajustar foto" : "Acercar foto"}
+                aria-pressed={large}
+                onClick={() => setLarge(!large)}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img alt={photo.p.name} src={photo.url} />
+              </button>
+            </div>
+            <div className={styles.head}>
+              <button type="button" onClick={() => setLarge(!large)}>
+                {large ? "Ajustar" : "Acercar"}
+              </button>
+              <button
+                className={styles.primary}
+                type="button"
+                disabled={
+                  disabled ||
+                  busy ||
+                  photo.p.stock < 1 ||
+                  photo.p.price <= 1 ||
+                  (!marked && selected.length >= 10)
+                }
+                onClick={() => {
+                  toggle(photo.p, photo.url);
+                  lightbox.current?.close();
+                }}
+              >
+                {marked ? "Quitar selección" : "Seleccionar foto"}
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
     </section>
   );
   return compact ? (

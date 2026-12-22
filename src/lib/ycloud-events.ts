@@ -4,6 +4,7 @@ import { prisma } from "./prisma";
 import { ycloudMediaKind } from "./ycloud-media";
 import { classifyTurn } from "./bot-studio/segments";
 import { collectProof } from "./astra-collection";
+import { flagPickup } from "./astra-pickup-shipping";
 
 export type RecordValue = Record<string, unknown>;
 export function record(value: unknown): RecordValue {
@@ -210,6 +211,8 @@ export async function saveYCloudEvent(event: YCloudEvent, historical = false) {
         },
       });
     }
+    if (event.inbound && !historical && newer && event.customerText)
+      await flagPickup(tx,{channel:"WHATSAPP",conversationId:conversation.id},event.customerText,event.timestamp);
     return { duplicate: false };
   });
 }

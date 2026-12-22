@@ -5,7 +5,8 @@ import { cartonReply } from "./astra-commerce";
 
 type Tx = Prisma.TransactionClient;
 type Request = { id: string; channel: AstraChannel; conversationId: string; name?: string } & (
-  { kind: "carton" | "technical"; orderId?: undefined } | { kind: "shipping"; orderId: string }
+  { kind: "carton" | "technical"; orderId?: undefined } | { kind: "shipping"; orderId: string } |
+  { kind:"pickup_shipping";orderId?:string;destination:string }
 );
 
 export const deliveryReply = (number: string, known = false) =>
@@ -44,7 +45,7 @@ export async function queueAdvisor(tx: Tx, request: Request) {
   const advisorId = owner || nextQueueAdvisor(advisors, previous?.advisorId ?? null)?.id || null;
   await tx.astraHandoff.upsert({
     where: { id },
-    create: { id, channel, conversationId, kind, orderId, advisorId },
+    create: { id, channel, conversationId, kind, orderId, advisorId, ...(request.kind==="pickup_shipping"?{destination:request.destination}:{}) },
     update: { advisorId },
   });
   if (channel === "MESSENGER") {

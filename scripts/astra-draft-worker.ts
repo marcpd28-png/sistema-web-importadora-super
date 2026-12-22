@@ -2,6 +2,7 @@ import { dispatchLoop } from "../src/lib/astra-dispatch";
 import { followupLoop } from "../src/lib/astra-resume-quote";
 import { directSales, notifySales } from "../src/lib/astra-direct-sales";
 import { prisma } from "../src/lib/prisma";
+import {flagPickup,pickupDestination} from "../src/lib/astra-pickup-shipping";
 import { claimDraft, draftLifetime, queueDrafts, runDraft, type DraftTarget } from "../src/lib/astra-review";
 import { socialRequest, type SocialPage } from "../src/lib/social-inbox";
 import type { QueueSource } from "../src/lib/social-advisor-queue";
@@ -39,6 +40,11 @@ async function messengerQueue(since: Date) {
     const params = new URLSearchParams({ channel: "messenger", botCategory: "all", perPage: "50" });
     if (cursor) params.set("cursor", cursor);
     const page: SocialPage<QueueSource> = await socialRequest("/conversations?" + params);
+    for(const c of page.data){
+      const incoming=c.messages?.find(m=>m.messageType==="incoming"&&!m.deletedAt&&m.text&&Date.parse(m.createdAt)>=+since&&
+        c.contactInboxes.some(i=>i.channel==="messenger"&&i.id===m.contactInboxId)&&pickupDestination(m.text));
+      if(incoming?.text)await prisma.$transaction(tx=>flagPickup(tx,{channel:"MESSENGER",conversationId:c.id},incoming.text!,new Date(incoming.createdAt)));
+    }
     await queueDrafts(page.data.flatMap(c => {
       const message = c.messages?.find(m => c.contactInboxes.some(inbox =>
         inbox.channel === "messenger" && inbox.id === m.contactInboxId));

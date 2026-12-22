@@ -1,4 +1,5 @@
 import "server-only";
+import {flagPickup} from "./astra-pickup-shipping";
 
 import {cartonRequest} from "./astra-commerce";
 import {webHandoff} from "./astra-handoff";
@@ -40,6 +41,8 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
     if (id) await tx.conversation.update({
       where: { id }, data: { status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR", botEnabled: auto },
     });
+    if(id&&!contact&&await flagPickup(tx,{channel:"WEB",conversationId:id},row.userMessage,row.createdAt))
+      return {answered:false,queued:true,createdAt:row.createdAt};
     if(id && !contact && cartonRequest(row.userMessage)) await webHandoff(tx,id,row.id,auto);
     else if (id && auto) await confirmFromChat(tx, id, row.userMessage, row.createdAt);
     return { answered: false, queued: !state?.assignedUserId, createdAt: row.createdAt };

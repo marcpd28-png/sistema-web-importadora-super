@@ -1,12 +1,47 @@
 import { getMessageCenterSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { buildSellableProductWhere } from "@/lib/store-shared";
+import {
+  buildSellableProductWhere,
+  buildProductSearchWhere,
+  getProductSearchTokenGroups,
+} from "@/lib/store-shared";
 import { getPublicProductName } from "@/lib/product-name";
 
 export async function GET(request: Request) {
   if (!(await getMessageCenterSession()))
     return new Response(null, { status: 403 });
   const codes = new URL(request.url).searchParams.getAll("code");
+  const q = new URL(request.url).searchParams.get("q")?.trim();
+  if (q) {
+    if (q.length > 100 || q.split(/\s+/).length > 12 || codes.length)
+      return new Response(null, { status: 400 });
+    const filter = buildProductSearchWhere(q);
+    const hits = filter
+      ? await prisma.product.findMany({
+          where: { AND: [buildSellableProductWhere(), filter] },
+          select: { code: true, name: true, brand: true },
+          orderBy: { code: "asc" },
+        })
+      : [];
+    const groups = getProductSearchTokenGroups(q);
+    const ranked = hits
+      .map((p) => {
+        const label = [p.name, p.brand]
+          .join(" ")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase();
+        return {
+          code: p.code,
+          score: groups.filter((g) => g.some((t) => label.includes(t))).length,
+        };
+      })
+      .sort((a, b) => b.score - a.score);
+    return Response.json(
+      ranked.map((p) => p.code),
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
   if (codes.length > 10) return new Response(null, { status: 400 });
   const rows = await prisma.product.findMany({
     where: {

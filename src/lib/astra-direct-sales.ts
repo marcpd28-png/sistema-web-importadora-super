@@ -79,7 +79,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   }
   if (
     await prisma.astraHandoff.findFirst({
-      where: { ...chat, closedAt: null, OR: [{ kind: {in:["carton","technical"]} }, { sale: { order: { status: "PENDING" } } }] },
+      where: { ...chat, closedAt: null, OR: [{ kind: {in:["carton","technical"]} }, {kind:"pickup_shipping",OR:[{orderId:null},{sale:{order:{status:"PAID"}}}]}, { sale: { order: { status: "PENDING" } } }] },
     })
   )
     return true;
@@ -306,7 +306,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         where: {
           ...chat,
           closedAt: null,
-          OR: [{ kind: {in:["carton","technical"]} }, { sale: { order: { status: "PENDING" } } }],
+          OR: [{ kind: {in:["carton","technical"]} }, {kind:"pickup_shipping",OR:[{orderId:null},{sale:{order:{status:"PAID"}}}]}, { sale: { order: { status: "PENDING" } } }],
         },
       })
     )

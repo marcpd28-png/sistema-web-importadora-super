@@ -171,6 +171,7 @@ export default async function Sales({
                             : "—"}
                       </td>
                       <td>{currency.format(Number(row.total))}
+                        {sale.handoff?.kind==="pickup_shipping"&&<small>{sale.handoff.closedAt?"Flete cotizado aparte · S/ "+((sale.handoff.shippingCents??0)/100).toFixed(2):"Marcó recojo · Cotizar envío"}</small>}
                         {sale.handoff?.kind==="shipping" && !sale.handoff.closedAt && row.status==="PENDING" && <small>Solo productos · Falta cotizar envío</small>}</td>
                       <td>
                         {row.status === "CANCELED" ? (

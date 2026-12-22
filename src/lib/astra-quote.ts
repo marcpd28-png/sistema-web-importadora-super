@@ -28,7 +28,7 @@ async function ownerOf(tx: Tx, chat: ChatKey, actor: Actor) {
 }
 export async function pendingQuote(chat: ChatKey, actor: Actor) {
   const row = await prisma.astraHandoff.findFirst({
-    where: { ...chat, closedAt: null, OR: [{ kind: {in:["carton","technical"]} }, { sale: { order: { status: "PENDING" } } }] },
+    where: { ...chat, closedAt: null, OR: [{ kind: {in:["carton","technical"]} }, {kind:"pickup_shipping",OR:[{orderId:null},{sale:{order:{status:"PAID"}}}]}, { sale: { order: { status: "PENDING" } } }] },
     orderBy: { createdAt: "asc" },
     include: {
       sale: { select: { paymentReportedAt: true, order: { select: { orderNumber: true, total: true } } } },
@@ -39,6 +39,7 @@ export async function pendingQuote(chat: ChatKey, actor: Actor) {
   return {
     id: row.id,
     kind: row.kind,
+    destination: row.destination,
     number: row.sale?.order.orderNumber,
     reported: !!row.sale?.paymentReportedAt,
     subtotal: row.sale ? Math.round(Number(row.sale.order.total) * 100) : undefined,
@@ -62,7 +63,7 @@ export async function completeQuote(
     if (channel === "WEB") await lockWebChat(tx, conversationId);
     const assignedUserId = await ownerOf(tx, chat, actor);
     if (
-      row.kind === "shipping"
+      row.kind === "shipping" || row.kind==="pickup_shipping"
         ? !Number.isSafeInteger(cents) || cents! < 0 || cents! > 9999999
         : cents !== undefined
     )
@@ -72,6 +73,11 @@ export async function completeQuote(
       data: { shippingCents: cents, closedAt, quotedBy: actor.userId },
     });
     if (!updated.count) throw conflict;
+    if(row.kind==="pickup_shipping"){
+      if(row.orderId&&!await tx.astraSale.findFirst({where:{...chat,orderId:row.orderId,order:{isTest:false,deliveryType:"PICKUP",status:{in:["PENDING","PAID"]}}}}))throw conflict;
+      await tx.advisorTool.deleteMany({where:{id:row.id,kind:"reminder",...chat}});
+      return "pickup_shipping" as const;
+    }
     if (row.kind === "carton" && !row.orderId) return;
     if (row.kind === "technical" && !row.orderId) return "technical" as const;
     if (!row.orderId || cents === undefined) throw conflict;
@@ -133,6 +139,7 @@ export async function completeQuote(
     return { order, assignedUserId, shown, reported, orderId: sale.orderId };
   });
   if (!result) return "Solicitud de cajón atendida.";
+  if (result==="pickup_shipping") return "Flete registrado por separado · "+webMoney(cents!,"S/")+". Sin cambios en el pedido ni cobros. Comunícalo al cliente en este chat.";
   if (result==="technical") return "Consulta técnica atendida.";
   const { order, assignedUserId, reported, orderId } = result;
   const label = "Total con envío " + webMoney(order.totalCents, "S/") + ". ";

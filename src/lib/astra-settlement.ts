@@ -94,8 +94,9 @@ export async function confirmSale(tx: Tx, order: LinkedOrder, details: z.infer<t
     settlementKey, attribution, confirmedAt, hadAgent: assisted, paymentSource: source,
   } });
   await tx.order.update({ where: { id: order.id }, data: { status: "PAID", paymentMethod: details.method } });
+  const change=order.deliveryType==="PICKUP"&&await tx.astraHandoff.findFirst({where:{channel:sale.channel,conversationId:sale.conversationId,kind:"pickup_shipping",OR:[{orderId:sale.orderId},{orderId:null,closedAt:null}]}});
   await updateReceipt(tx, sale, "Pago confirmado por " + webMoney(cents, "S/") + " para tu pedido " +
-    order.orderNumber + ". " + (order.deliveryType === "PICKUP" ? "Falta coordinar el recojo." : "Falta coordinar la entrega."), "paid");
+    order.orderNumber + ". " + (change?"Coordina el envío y su costo con la asesora.":order.deliveryType === "PICKUP" ? "Falta coordinar el recojo." : "Falta coordinar la entrega."), "paid");
 }
 
 export async function updateReceipt(tx: Tx, sale: { orderId: string; conversationId: string; channel:string }, content: string, action: "paid" | "cancel") {

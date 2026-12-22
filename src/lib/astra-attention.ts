@@ -7,7 +7,7 @@ export async function salesAttention(channel: string, now = new Date()) {
   const where = {
     ...(channel ? { channel } : {}),
     closedAt: null,
-    OR: [{ kind: {in:["carton","technical"]} }, { sale: { order: { status: "PENDING" as const, isTest: false } } }],
+    OR: [{ kind: {in:["carton","technical"]} }, {kind:"pickup_shipping",OR:[{orderId:null},{sale:{order:{status:"PAID" as const,isTest:false}}}]}, { sale: { order: { status: "PENDING" as const, isTest: false } } }],
   };
   const [open, tasks, quotes, reviews] = await Promise.all([
     prisma.astraHandoff.count({ where }),
@@ -20,6 +20,7 @@ export async function salesAttention(channel: string, now = new Date()) {
         channel: true,
         conversationId: true,
         kind: true,
+        destination:true,
         createdAt: true,
         sale: { select: { order: { select: { orderNumber: true } } } },
       },
@@ -108,6 +109,6 @@ export async function salesBacklog(channel:string, now=new Date()){
       select:{paymentReportedAt:true,proofs:{select:{id:true},take:1},handoff:{select:{closedAt:true,kind:true}}}}),
   ]);
   const checks=pending.filter(p=>p.paymentReportedAt||p.proofs.length);
-  const freight=pending.filter(p=>p.handoff?.kind==="shipping"&&!p.handoff.closedAt);
+  const freight=pending.filter(p=>p.handoff&&["shipping","pickup_shipping"].includes(p.handoff.kind)&&!p.handoff.closedAt);
   return {stages,proofs,review,pending:pending.length,checks:checks.length,freight:freight.length};
 }

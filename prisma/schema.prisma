@@ -992,6 +992,7 @@ model Order {
 // A conversation can have several receipts, but a payment belongs to exactly one.
 // Retain the accounting record even if the chat is removed later.
 model AstraHandoff {
+  destination String?
   id String @id
   channel String
   conversationId String
