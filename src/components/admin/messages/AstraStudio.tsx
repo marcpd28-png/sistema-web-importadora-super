@@ -33,7 +33,7 @@ function Rules({ channel, p, update }: {
   return <>
     <section className={s.card}>
       <div className={s.row}>
-        <div><h2>Astra en este canal</h2><p>{channel==="WHATSAPP"?"Solo sugerencias privadas. El envío requiere aprobación.":"Controla las sugerencias y permite pausar las respuestas verificadas. Las conversaciones en atención humana quedan excluidas."}</p></div>
+        <div><h2>Astra en este canal</h2><p>Controla las sugerencias y permite pausar las respuestas verificadas. Si el envío automático está habilitado, Superbot puede responder sin aprobación. Las conversaciones en atención humana quedan excluidas.</p></div>
         <button type="button" role="switch" aria-label="Sugerencias automáticas" aria-checked={p.enabled}
           className={s.toggle} onClick={() => update({ enabled: !p.enabled })}><i /></button>
       </div>
@@ -62,7 +62,7 @@ function Rules({ channel, p, update }: {
         Analizar imágenes recibidas</label>
       <label className={s.check}><input type="checkbox" checked={p.voice} onChange={e => update({ voice: e.target.checked })} />
         Transcribir y analizar audios</label>
-      <p>Estos análisis usan la API de OpenAI y pueden generar cargos.</p>
+      <p>Superbot compara las fotos localmente cuando es posible. Los análisis que usan la API de OpenAI pueden generar cargos.</p>
     </section>}
     <section className={s.card}>
       <h2>Productos y catálogos</h2>

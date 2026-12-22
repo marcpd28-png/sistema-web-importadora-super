@@ -7,6 +7,28 @@ import {currentBatch} from "./astra-dispatch";
 import {inquiryDigest} from "./astra-sales-context";
 import {galleryCaptions} from "./astra-product-delivery";
 import {operationalPhoto,protectedPhoto} from "./astra-photo-guide";
+import {matchesSheet,reviewedSheet,sheets} from "./astra-reviewed-sheets";
+import {alternativeText,type PhotoTopic} from "./astra-photo-guide";
+import {isAlbumPrompt} from "./astra-photo-sequence";
+
+test("Referencias revisadas distinguen sustitutos, fichas y consultas sin precio",async()=>{
+  assert.equal(reviewedSheet(Buffer.from("foto de otro artículo")),undefined);
+  const hints=Object.keys(sheets).map((key,i)=>({position:i+1,topic:key as PhotoTopic}));
+  const prompt=albumPrompt(24,hints);
+  assert.ok(isAlbumPrompt(prompt));
+  assert.ok(prompt.includes("base del envase"));
+  const ev:Evidence={medium:"image",history:0,reason:"",writer:"",products:[],
+    sequence:{count:24,selected:17,hints:[{position:17,topic:"buds"}],parts:[]}};
+  assert.match((await renderSequence(ev,defaults))!,/Foto 17 .*funda/);
+  const c={id:"1",name:"Adaptador USB WIFI LK-600M",code:"N1573",stockUnits:2,unitPrice:"S/ 25",unitPriceValue:25} as Card;
+  assert.match(alternativeText("wifi",c)!,/Bluetooth sin confirmar/);
+  assert.equal(alternativeText("wifi",{...c,stockUnits:0}),undefined);
+  assert.equal(alternativeText("wifi",{...c,name:"otro adaptador"}),undefined);
+  assert.equal(alternativeText("buds",c),undefined);
+  const exact={...c,code:"N1368",name:"SQ SOPORTE CON PARLANTE COD WYS-2301BT"};
+  assert.ok(matchesSheet("speaker",exact));
+  assert.equal(alternativeText("speaker",exact),undefined);
+});
 
 test("Una ficha de cable USB con transferencia de datos no invalida las demás fotos",()=>{
   assert.equal(operationalPhoto("Cable USB con transferencia de datos y carga"),false);

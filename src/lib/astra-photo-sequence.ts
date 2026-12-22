@@ -2,6 +2,7 @@ import type {Turn} from "./whatsapp-draft";
 import {words,type AstraChannel,type Evidence,type Policy} from "./astra-policy";
 import {alternativeText,questions,simplePhoto,supportThread,type PhotoTopic} from "./astra-photo-guide";
 import {localPhotoDraft} from "./astra-media";
+import {sheetField,sheetFor} from "./astra-reviewed-sheets";
 import {currentOptions} from "./astra-catalog-retrieval";
 import {validCustomer} from "./astra-conversation";
 import {protectedInquiry} from "./astra-sales-context";
@@ -24,14 +25,16 @@ export function quotedPosition(text:string,count:number){
   return "opcion "+(position===-1?count:position)+(match[2]?" "+match[2]+" unidades":"");
 }
 export const photoPrices=(raw:string)=>/^(?:precio|precios|sus precios|precio de cada uno|precio de cada una|precios de todos|cuanto cuestan|cuanto estan|cuanto salen|cotizame|cotizame todos)(?: por favor| porfa)?$/.test(words(raw));
-const labels={watch:"reloj",gimbal:"estabilizador",tablet:"tablet"};
+const labels={...sheetField("label"),watch:"reloj",gimbal:"estabilizador",tablet:"tablet"};
 export const albumPrompt=(count:number,hints:Part[]=[])=>{
-  const names=hints.filter(h=>h.topic && Object.hasOwn(labels,h.topic)).slice(0,6)
+  const names=hints.filter(h=>h.topic && Object.hasOwn(labels,h.topic)).slice(0,albumLimit)
     .map(h=>"foto "+h.position+" ("+labels[h.topic!]+")");
+  while(names.join(", ").length>880)names.pop();
   return "Recibí "+count+" fotos. "+(names.length?"Distingo "+names.join(", ")+". ":"")+
     "¿Cuál cotizamos primero? Dime el número de foto, del 1 al "+count+".";
 };
-export const isAlbumPrompt=(s:string)=>/^Recibí (\d+) fotos\. (?:Distingo foto \d+ \((?:reloj|estabilizador|tablet)\)(?:, foto \d+ \((?:reloj|estabilizador|tablet)\)){0,5}\. )?¿Cuál cotizamos primero\? Dime el número de foto, del 1 al \1\.$/.test(s);
+export const isAlbumPrompt=(s:string)=>s.length<=1000 &&
+  /^Recibí (\d+) fotos\. (?:Distingo foto \d+ \([\p{L}\d ]{1,40}\)(?:, foto \d+ \([\p{L}\d ]{1,40}\)){0,29}\. )?¿Cuál cotizamos primero\? Dime el número de foto, del 1 al \1\.$/u.test(s);
 
 export function photoSeries(turns:Turn[]){
   const latest=turns[0];
@@ -74,6 +77,9 @@ export function photoSeries(turns:Turn[]){
 export async function renderSequence(ev:Evidence,policy:Policy,load=currentOptions){
   const plan=ev.sequence;
   if(!plan || !policy.images || plan.count<2 || plan.count>albumLimit || plan.parts.length!==ev.products.length)return;
+  const guidance=plan.hints?.find(h=>h.position===plan.selected)?.topic;
+  if(!plan.parts.length && plan.selected && guidance && Object.hasOwn(questions,guidance))
+    return "Foto "+plan.selected+" · "+questions[guidance];
   if(!plan.parts.length)return plan.selected
     ? "No pude confirmar el modelo de la foto "+plan.selected+". ¿Puedes enviar un acercamiento del código o la caja?"
     : albumPrompt(plan.count,plan.hints);
@@ -87,7 +93,7 @@ export async function renderSequence(ev:Evidence,policy:Policy,load=currentOptio
       !(c.stockUnits>0 && c.unitPriceValue>1) || c.artwork?.conflict || /[\r\n]|https?:|www\./i.test(c.name))return;
     const name=c.name.replace(/^\([^)]+\)\s*/,"").trim();
     if(part.topic && (!policy.interpretNames || !Object.hasOwn(questions,part.topic) || !alternativeText(part.topic,c)))return;
-    const label=part.topic==="gimbal"?"Alternativa al Q09":part.topic?"Alternativa, modelo por confirmar":"Ficha del catálogo";
+    const label=sheetFor(part.topic||"")?.note || (part.topic==="gimbal"?"Alternativa al Q09":part.topic?"Alternativa, modelo por confirmar":"Ficha del catálogo");
     const min=c.wholesaleMinQty;
     const bulk=min>=3 && c.stockUnits>=min && c.wholesalePrice && Number(c.wholesalePriceValue)>1 &&
       Number(c.wholesalePriceValue)<c.unitPriceValue ? " Desde "+min+", "+c.wholesalePrice+" c/u." : "";
@@ -126,6 +132,8 @@ export async function sequenceDraft(channel:AstraChannel,conversationId:string,t
       if(result && result.status!==200)return review;
       const ev:Evidence|undefined=result?.evidence;
       if(ev?.photoGuide)hints.push({position,topic:ev.photoGuide.topic});
+      if(ev?.mediaQuote?.code==="N1368")hints.push({position,topic:"speaker"});
+      if(ev?.mediaQuote?.code==="O970")hints.push({position,topic:"blackview"});
       if(!ev || ev.products.length!==1 || !(ev.photoGuide || ev.mediaQuote) ||
          evidence.products.some(p=>p.code===ev.products[0].code))continue;
       plan.parts.push({position,topic:ev.photoGuide?.topic});

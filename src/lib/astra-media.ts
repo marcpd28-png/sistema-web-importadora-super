@@ -2,6 +2,7 @@ import { publishedFields, productSources } from "./astra-fact-sheet";
 import { photoIntent } from "./astra-photo-request";
 import {readProductLabel,corroboratedName,photoQuestion} from "./astra-local-photo";
 import {quoteMatch} from "./astra-product-quote";
+import {matchesSheet,reviewedSheet,sheetFor} from "./astra-reviewed-sheets";
 import { prepareBundle } from "./astra-bundle";
 import { catalogTitle, resolveCatalog } from "./astra-catalog-retrieval";
 import { catalogPhotoUrls } from "./telegram-product-image";
@@ -93,6 +94,23 @@ export async function localPhotoDraft(channel:AstraChannel, conversationId:strin
   const bytes=await downloadIncoming({channel,conversationId,source:{id:latest.id,media:latest.media}}).catch(()=>null);
   if(!bytes)return;
   if(reaction(bytes))return {status:409 as const,error:"Reacción sin consulta de producto."};
+  const reviewed=reviewedSheet(bytes);
+  const evidence:Evidence={medium:"image",history:0,products:[],writer:"Catálogo local",reason:"Categoría de la imagen por confirmar"};
+  const attachmentId=latest.media.id;
+  if(reviewed){
+    const code=alternativeCodes[reviewed];
+    const item=code?await currentProduct(code):null;
+    if(item && sheetFor(reviewed)?.note==="exact" && matchesSheet(reviewed,item)){
+      return quoteMatch(item,{...evidence,reason:"Ficha revisada y modelo verificado",mediaQuote:{code,attachmentId}},policy);
+    }
+    const photoGuide={topic:reviewed,attachmentId};
+    const text=item && policy.interpretNames && alternativeText(reviewed,item);
+    if(item && text){
+      const draft=quoteMatch(item,{...evidence,reason:"Alternativa revisada del catálogo",photoGuide},policy);
+      return {...draft,text,evidence:{...draft.evidence,recognized:false}};
+    }
+    return {status:200 as const,text:questions[reviewed],evidence:{...evidence,photoGuide}};
+  }
   const [label,ranked]=await Promise.all([
     readProductLabel(bytes).catch(()=>null),
     sheetIndex().then(rows=>compareSheets(bytes,rows)).catch(()=>[]),
@@ -101,8 +119,6 @@ export async function localPhotoDraft(channel:AstraChannel, conversationId:strin
   if(label && operationalPhoto(label.text))
     return {status:422 as const,error:"Adjunto operativo. Verificar antes de cotizar."};
   if(!label || protectedPhoto(label.text,!!candidate))return;
-  const evidence:Evidence={medium:"image",history:0,products:[],writer:"Catálogo local",reason:"Categoría de la imagen por confirmar"};
-  const attachmentId=latest.media.id;
   if(candidate){
     const code=candidate.code;
     if(label.code && label.code!==code)return {status:422 as const,error:"El código y la imagen indican modelos distintos."};

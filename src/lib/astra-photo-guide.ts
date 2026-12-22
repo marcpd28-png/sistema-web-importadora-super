@@ -1,10 +1,12 @@
 import {createHash} from "node:crypto";
 import {words} from "./astra-policy";
+import {matchesSheet,sheetField,sheetFor} from "./astra-reviewed-sheets";
 import type {Turn} from "./whatsapp-draft";
 import {plainCustomer,protectedInquiry} from "./astra-sales-context";
 import type {ShopAssistantProductCard as Card} from "./shop-assistant-types";
 
 export const questions={
+  ...sheetField("question"),
   tablet:"¿Buscas una tablet infantil con Android como la de la foto? Dime tu presupuesto y te muestro opciones disponibles.",
   watch:"¿Buscas un reloj inteligente con llamadas como el de la foto? ¿Lo prefieres con pantalla redonda o cuadrada?",
   gimbal:"Veo un estabilizador Q09. No tengo confirmado ese modelo. ¿Te muestro alternativas para grabar con el celular?",
@@ -12,7 +14,7 @@ export const questions={
 export type PhotoTopic=keyof typeof questions;
 
 // Reviewed substitutes only. Recheck the live card before drafting and again at delivery.
-export const alternativeCodes={tablet:"O1135-PINK",watch:"N1445",gimbal:"N2321"};
+export const alternativeCodes={...sheetField("code"),tablet:"O1135-PINK",watch:"N1445",gimbal:"N2321"};
 export function alternativeText(topic:PhotoTopic,item:Card){
   if(!item.id || item.code!==alternativeCodes[topic] || item.artwork?.conflict ||
     !(item.stockUnits>0 && item.unitPriceValue>1) || /[\r\n]|https?:|www\./i.test(item.name))return;
@@ -21,17 +23,20 @@ export function alternativeText(topic:PhotoTopic,item:Card){
   if(topic==="tablet" && !/\bblackview link lite kids\b/.test(name))return;
   if(topic==="gimbal" && (!/\bgimbal\b/.test(name) || !/\bq625\b/.test(name)))return;
   if(topic==="watch" && (!/\bsmartwatch pro w13\b/.test(name) || !/\bllamadas desde el reloj\b/.test(spec)))return;
-  const intro={
+  const sheet=sheetFor(topic);
+  if(sheet && (sheet.note==="exact" || !matchesSheet(topic,item)))return;
+  const intro=sheet?.note || ({
     tablet:"No distingo el modelo exacto. Una opción infantil es",
     watch:"No distingo el modelo exacto. Una opción con llamadas es",
     gimbal:"No tengo confirmado el Q09 de la foto. Como alternativa tengo",
-  }[topic];
+  } as Partial<Record<PhotoTopic,string>>)[topic];
+  if(!intro)return;
   const title=item.name.replace(/^\([^)]+\)\s*/,"");
   const min=item.wholesaleMinQty;
   const bulk=min>=3 && min<=item.stockUnits && item.wholesalePrice &&
     Number(item.wholesalePriceValue)>1 && Number(item.wholesalePriceValue)<item.unitPriceValue
     ? " Desde "+min+" unidades, "+item.wholesalePrice+" c/u." : "";
-  return intro+" "+title+" ("+item.code+") a "+item.unitPrice+" por unidad."+bulk+"\n¿Te preparo una unidad de este modelo?";
+  return intro+(sheet?" · ":" ")+title+" ("+item.code+") a "+item.unitPrice+" por unidad."+bulk+"\n¿Te preparo una unidad de este modelo?";
 }
 
 export function reaction(bytes:Buffer){
