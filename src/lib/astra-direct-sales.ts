@@ -8,7 +8,7 @@ import { photoIntent } from "./astra-photo-request";
 import { astraGreeting, isGreeting } from "./astra-sales-context";
 import { salesLessons, chooseStep } from "./astra-coaching";
 import { followQuantity } from "./astra-sales-followup";
-import { normalizeRequest } from "./astra-sales-context";
+import { normalizeRequest, quoteSubject, modelClarification, tradeOffer, protectedInquiry } from "./astra-sales-context";
 import { queueAdvisor, deliveryReply } from "./astra-handoff";
 import { disableSocialBot } from "./social-inbox";
 import type { AstraDraft, Prisma } from "@prisma/client";
@@ -87,6 +87,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   if (!thread.enabled || Date.now() - +latest.receivedAt >= 120000 || !(await io.enabled())) return !!answer;
   const policy = await currentPolicy(channel);
   const raw = latest.text;
+  if(!answer && tradeOffer(raw))return true;
   if (
     !policy.config.enabled ||
     policy.config.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " "))
@@ -177,7 +178,28 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
       const contextual = isLast && thread.previousBot && !prior.webOrder && !prior.box &&
         !prior.technicalChoice && !prior.detailChoice && ["ask","select"].includes(previous.kind)
         ? replyInContext(thread.previousText,batch,prior.choices?.length ?? 0,prior.compare) : undefined;
-      if (contextual) answer = await planCart(prisma,channel,contextual,number,prior,[],policy.config);
+      if(!prior.webOrder && !prior.box && !prior.choices?.length && !offered.length &&
+        policy.config.interpretNames && policy.config.history>0 && !confirming){
+        const previousText=thread.previousRequest;
+        const repeat=recentOffer && thread.previousBot && batch.length===1 && previousText &&
+          !policy.config.rules.some(r=>(" "+words(previousText)+" ").includes(" "+words(r.phrase)+" ")) &&
+          /^(?:ya te dije|ya le dije|ya te lo dije)$/.test(words(raw));
+        const recovered=repeat ? quoteSubject(previousText!) :
+          batch.length===2 ? quoteSubject(batch.join(" ")) : undefined;
+        if(recovered)answer=await planCart(prisma,channel,recovered,number,{},[],policy.config);
+        if(!answer && repeat && policy.config.training?.behavior?.clarification!=="review")
+          answer={kind:"ask",cart:{},text:"Disculpa, no pude identificar el modelo con certeza. ¿Me compartes una foto de la etiqueta para verificarlo?"};
+        if(!answer && channel==="MESSENGER" && thread.incoming.length===2 && earlier.files.length===1 &&
+          earlier.files[0].kind==="IMAGE" && !earlier.text && +earlier.receivedAt>=since &&
+          +latest.receivedAt- +earlier.receivedAt<120000 && !protectedInquiry(raw) &&
+          policy.config.training?.behavior?.clarification!=="review"){
+          const ask=modelClarification(raw);
+          if(ask)answer={kind:"ask",cart:{},text:ask};
+          else if(/^(?:este|esta) es (?:el|la) que quiero pedir$/.test(words(raw)))
+            answer={kind:"ask",cart:{},text:"Para preparar tu pedido, ¿qué modelo o código aparece en la foto y cuántas unidades deseas?"};
+        }
+      }
+      if (!answer && contextual) answer = await planCart(prisma,channel,contextual,number,prior,[],policy.config);
       const split =
         thread.incoming.length === 2 &&
         !earlier.files.length &&
@@ -291,6 +313,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
       (msg, i) => msg.messageId !== thread.incoming[i].messageId || msg.text !== thread.incoming[i].text,
     ) ||
     again.previousId !== thread.previousId ||
+    again.previousRequest !== thread.previousRequest ||
     Date.now() - +latest.receivedAt >= 120000 ||
     (await currentPolicy(channel)).revision !== policy.revision ||
     (await enabledFrom(channel)) !== since ||

@@ -1,4 +1,5 @@
 import { words } from "./astra-policy";
+import {tradeOffer} from "./astra-sales-context";
 
 export type QualityTurn = {
   id: string;
@@ -76,6 +77,7 @@ export function assess(
   const input = turns[i];
   if (!input || input.role !== "customer") return null;
   const q = words(input.content);
+  if(tradeOffer(input.content) || /^cotizacion cotw \d+ registrada en el erp$/.test(q))return null;
   const after = turns.slice(i + 1);
   const previous = turns
     .slice(0, i)

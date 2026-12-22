@@ -167,6 +167,15 @@ async function inspect(batch: AstraQuality[], now: number) {
           )
         : null;
     const alert = typeof result === "string" ? null : result;
+    if(alert?.category==="sale"){
+      const pending=await prisma.astraHandoff.findFirst({
+        where:{channel,conversationId,closedAt:null,kind:{in:["carton","shipping","pickup_shipping"]}},
+        orderBy:{createdAt:"desc"},select:{kind:true},
+      });
+      if(pending)alert.reason=pending.kind==="carton"
+        ? "Cotización por cajón pendiente de una asesora. Revisa la cantidad y el modelo solicitados."
+        : "Envío pendiente de cotización por una asesora. Comprueba el destino y el costo antes del cobro.";
+    }
     await prisma.astraQuality.updateMany({
       where: { id: row.id, dueAt: row.dueAt },
       data: {

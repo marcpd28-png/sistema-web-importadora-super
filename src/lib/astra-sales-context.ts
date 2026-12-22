@@ -6,6 +6,41 @@ import { catalogInstructions,catalogPortalUrl } from "./web-assistant-shortcuts"
 import { catalogRequest, catalogSpelling, productSpelling } from "./astra-catalog-search";
 
 export const windowMs = 15 * 60_000;
+
+// Recover a product reference as a fresh price inquiry only. Never infer
+// order consent or carry amounts, phone numbers or links into the cart.
+export function quoteSubject(raw:string) {
+  if(raw.length>180 || protectedInquiry(raw) || /[<>$@:/]/.test(raw))return;
+  const q=normalizeRequest(raw)
+    .replace(/^(?:quisiera saber |queria saber |me (?:da|dice) |meda |tiene[n]? )?(?:cual (?:es|era) )?(?:el |los )?precios? (?:de |del )?(?:la |el |los )?/,"");
+  if(/^(?:table|tablets?)$/.test(q))return "precio de tablet";
+  if(/^(?:en su |el |un )?scooter (?:electrico )?navee? kids$/.test(q))return "precio de scooter navee kids";
+  if(/^(?:robot (?:mascota )?)?emo(?: con ia)?$/.test(q))return "precio de robot emo";
+  if(/^(?:robot )?eilik$/.test(q))return "precio de robot eilik";
+  if(/^(?:quiero )?(?:el producto |robot )?e[bv]o se(?: 1 producto| quiero solamente un producto)?$/.test(q))return "precio de ebo se";
+}
+
+export function modelClarification(raw:string) {
+  if(raw.length>140 || protectedInquiry(raw) || /[<>$@:/]/.test(raw))return;
+  const q=normalizeRequest(raw).replace(/^(?:el )?precio (?:de |del )?(?:los )?/,"");
+  if(/^(?:lentes|gafas|visor) de realidad virtual$/.test(q))
+    return "Para cotizar los lentes de realidad virtual, ¿los necesitas para celular o buscas un visor independiente?";
+  if(/^robot (?:asistente )?aspirador(?:a)?(?: (?:trajeados|trapeador|trapeadora))?(?: inteligente)?(?: 3 en 1)?$/.test(q))
+    return "Buscas un robot aspirador. ¿Tienes la marca o una foto de la etiqueta? Así verifico el modelo y el precio.";
+}
+
+export function tradeOffer(raw:string) {
+  return /\bsomos (?:una empresa de )?(?:exportadores|fabricantes|proveedores) de\b/.test(words(raw)) &&
+    /\b(?:contamos con|ofrecemos|desde china|de china)\b/.test(words(raw));
+}
+
+// Only retain the product and units for the private draft. Dispatch
+// still checks the original message for tax identifiers and payment data.
+export function bulkHeadset(raw:string) {
+  if(raw.length>320 || /[@<>$:\/]/.test(raw))return;
+  const match=/^(?:(?:buenas tardes|buenos dias|hola) )?(?:lo saluda [a-z ]{3,65} de [a-z ]{2,45} )?(?:necesito|solicito|quisiera) una cotizacion (?:por|para|de) ([1-9]\d{0,2}) (?:auriculares|audifonos) p9(?: nuestro ruc es \d{11})?$/.exec(words(raw));
+  if(match)return Number(match[1]);
+}
 export const modelQuestion = "¿Me compartes la marca o una foto más cercana? Así puedo ayudarte a ubicar el modelo.";
 export const astraGreeting = "¡Hola! Soy Superbot de Importaciones Super. ¿Qué producto buscas?";
 export const reelQuestion = "¿Me envías otra captura del video donde se vea de cerca el producto o su caja? Así puedo confirmar el modelo.";

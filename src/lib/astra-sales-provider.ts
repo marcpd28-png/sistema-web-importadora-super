@@ -25,6 +25,7 @@ export type Thread = Destination & {
   incoming: Incoming[];
   previousId: string;
   previousText: string;
+  previousRequest?: string;
   previousAt?: Date;
   previousBot: boolean;
 };
@@ -46,6 +47,7 @@ export async function readSalesThread({ channel, conversationId }: Destination):
           b.id.localeCompare(a.id, "en", { numeric: true }),
       );
     const prev = rows.find((m) => m.messageType === "outgoing");
+    const before=prev && rows[rows.indexOf(prev)+1];
     for (const m of rows) {
       if (m.messageType !== "incoming" || !recent(new Date(m.createdAt))) break;
       const files: ProofPart[] = [];
@@ -83,6 +85,7 @@ export async function readSalesThread({ channel, conversationId }: Destination):
       previousId: prev?.id ?? "",
       previousBot: prev?.authorName === "Astra",
       previousText: prev?.text || "",
+      previousRequest:before?.messageType==="incoming" && !before.attachments?.length && Date.now()-Date.parse(before.createdAt)<900000 ? before.text?.trim():undefined,
       previousAt: prev ? new Date(prev.createdAt) : undefined,
       hadAgent: rows.some(
         (m) => m.messageType === "outgoing" && m.authorName !== "Astra" && recent(new Date(m.createdAt)),
@@ -96,6 +99,7 @@ export async function readSalesThread({ channel, conversationId }: Destination):
   const address = chat?.contact.externalId;
   if (!chat || !address || (!phone(address) && !/^[A-Z]{2}\.(?:ENT\.)?[\w-]{1,105}$/.test(address))) return;
   const prev = chat.messages.find((m) => m.direction === "OUTBOUND");
+  const before=prev && chat.messages[chat.messages.indexOf(prev)+1];
   for (const m of chat.messages) {
     if (
       m.senderType !== "CUSTOMER" ||
@@ -134,6 +138,7 @@ export async function readSalesThread({ channel, conversationId }: Destination):
     hadAgent: chat.messages.some((m) => m.senderType === "AGENT" && recent(m.createdAt)),
     previousId: prev?.id || "",
     previousText: prev?.content || "",
+    previousRequest:before?.senderType==="CUSTOMER" && before.messageType==="TEXT" && !["deleted","failed"].includes(before.status||"") && Date.now()- +before.createdAt<900000 ? before.content.trim():undefined,
     previousAt: prev?.createdAt,
     previousBot: prev?.senderType === "BOT",
   };

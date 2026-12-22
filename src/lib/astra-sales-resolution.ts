@@ -689,6 +689,7 @@ function followsDispatch(turns: Turn[], batch: Turn[], raw: string, history: num
 
 import {pricePrompt,locationQuestion,hoursQuestion} from "./astra-commerce";
 import {priority,closingQuestion} from "./astra-training";
+import {quoteSubject,bulkHeadset} from "./astra-sales-context";
 export async function resolveSales(
   channel: AstraChannel,
   conversationId: string,
@@ -711,7 +712,9 @@ export async function resolveSales(
   const sourceText = batch.map(plainCustomer).join(" ").trim();
   if (policy.rules.some((r) => (" " + words(sourceText) + " ").includes(" " + words(r.phrase) + " "))) return;
   const formal = channel !== "WHATSAPP" ? quotationQuery(sourceText) : undefined;
-  const raw = formal ?? sourceText;
+  const canonical=policy.interpretNames && batch.length===1 && !batch[0].media && !batch[0].productContextCode
+    ? (quoteSubject(sourceText) ?? (bulkHeadset(sourceText) ? "precio de auriculares p9" : undefined)) : undefined;
+  const raw = formal ?? canonical ?? sourceText;
   const serviceQuery=normalizeRequest(raw);
   const standalone=!batch.some(t=>t.media||t.productContextCode) && !protectedInquiry(raw);
   if(standalone && (locationQuestion(serviceQuery)||hoursQuestion(serviceQuery))){

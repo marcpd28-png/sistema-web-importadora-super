@@ -26,7 +26,12 @@ export const formalQuote =
 // Closed informational templates. Do not use a broad match on "pedido" or
 // "reclamo" to respond to a payment, dispute or a request for an adviser.
 
+import {modelClarification} from "./astra-sales-context";
 export function shoppingInquiry(raw: string, policy?: Policy) {
+  if(policy?.interpretNames!==false && policy?.training?.behavior?.clarification!=="review"){
+    const ask=modelClarification(raw);
+    if(ask)return ask;
+  }
   const q = normalizeRequest(raw);
   if (asksWallet(raw, q)) return walletReply(undefined,selected(policy,"wallet"));
   if (policy?.catalog !== "advisor" && /^(?:si )?confirmo (?:mi |el )?pedido$/.test(q))

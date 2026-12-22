@@ -29,6 +29,7 @@ import { getPublicProductName } from "./product-name";
 import { webDeliveryCents, webMoney, orderUnitPrice, storedWebOrder, type WebOrder } from "./web-order";
 import { matchesProductQuery, productQueryTerms } from "./catalog-query";
 import { identities } from "./astra-catalog-retrieval";
+import { quoteSubject, modelClarification } from "./astra-sales-context";
 import { matchesCatalogProductFamily } from "./catalog-product-family";
 import { contextualModel, fanPosition, quoteFragment, quoteIdentity, variedOptions } from "./astra-quote-context";
 import { verifyOrder, WebOrderConflict } from "./web-order-service";
@@ -168,6 +169,13 @@ export async function planCart(
   // A customer can paste back one catalog line. Discard the quoted amount
   // and look up the current price; never interpret it as a quantity.
   if (raw.length > 240) return;
+  if(!last.webOrder && !last.box && policy?.interpretNames!==false){
+    const ask=modelClarification(raw);
+    if(ask && policy?.training?.behavior?.clarification!=="review")
+      return result("ask",ask,{});
+    const subject=quoteSubject(raw);
+    if(subject)raw=subject;
+  }
   const pasted = /^([^\n@<>$]{3,100}) \(([A-Z0-9_-]{2,36})\) a S\/ \d{1,5}\.\d{2} por unidad\.?$/i.exec(raw.trim());
   if (pasted && !last.webOrder) {
     const item = await tx.product.findUnique({where:{code:pasted[2].toUpperCase()},select:{name:true,code:true}});
@@ -776,6 +784,7 @@ export async function planCart(
       return result("ask", "¿De qué producto quieres cambiar la cantidad? Indícame el código.", last);
     if (qty) code = prev.items[0].code;
   } else if (!code) {
+    if (!prev && !choices.length && q==="precio de robot eilik")return;
     if (!intent || (!sales && !newItem && !choices.length && !prev)) return;
     if (terms.length && channel === "MESSENGER" && !prev && !newItem && !last.asking) return;
     return result(
