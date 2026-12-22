@@ -1,3 +1,4 @@
+import { qualityLoop } from "../src/lib/astra-quality-worker";
 import { dispatchLoop } from "../src/lib/astra-dispatch";
 import { followupLoop } from "../src/lib/astra-resume-quote";
 import { directSales, notifySales } from "../src/lib/astra-direct-sales";
@@ -113,6 +114,7 @@ async function main() {
     loop("messenger", () => discover("messenger"), 6000),
     loop("segments-messenger", () => syncSocialSegments("messenger"), 15000),
     loop("segments-tiktok", () => syncSocialSegments("tiktok"), 15000),
+    loop("quality", qualityLoop, 12000),
     loop("sales", () => notifySales(), 5000),
     loop("receipt-method", async()=> (await import("../src/lib/astra-receipt-ocr")).inspectReceipt(), 12000),
     loop("quote-followup", followupLoop, 120000),

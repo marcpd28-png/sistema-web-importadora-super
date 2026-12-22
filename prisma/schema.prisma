@@ -1338,6 +1338,24 @@ model AstraDraft {
   @@index([receivedAt])
 }
 
+model AstraQuality {
+  id String @id @default(cuid())
+  channel String
+  conversationId String
+  messageId String
+  receivedAt DateTime
+  dueAt DateTime?
+  checkedAt DateTime?
+  category String?
+  reason String?
+  outcome String?
+  reviewedAt DateTime?
+
+  @@unique([channel, conversationId, messageId])
+  @@index([dueAt])
+  @@index([receivedAt])
+}
+
 model AstraDraftCursor {
   channel String @id
   since   DateTime @default(now())
