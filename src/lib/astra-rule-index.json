@@ -1,0 +1,1698 @@
+[
+  [
+    "Conversación",
+    "Distingue una respuesta afirmativa de un pedido, pregunta o rechazo"
+  ],
+  [
+    "Conversación",
+    "La pregunta doble de la cámara no elige una función ni una cantidad"
+  ],
+  [
+    "Conversación",
+    "Conserva las opciones, cantidades y solicitudes de ficha técnica"
+  ],
+  [
+    "Pagos, entrega y posventa · integración",
+    "posventa valida al comprador, separa chats, admite un reintento y no autoriza el cambio"
+  ],
+  [
+    "Productos y catálogo",
+    "Los tres modelos conserva la lista, el orden y la solicitud por cajón, incluso tras una aclaración"
+  ],
+  [
+    "Productos y catálogo",
+    "Messenger conserva la oferta con foto y distingue productos relacionados de montaje confirmado"
+  ],
+  [
+    "Productos y catálogo",
+    "Web excluye la galería anterior y respeta el precio y la variante"
+  ],
+  [
+    "Productos y catálogo",
+    "No salta de tema, no atraviesa atención humana ni activa WhatsApp"
+  ],
+  [
+    "Productos y catálogo",
+    "Revalida las opciones, los precios y el contexto de la conversación al despachar"
+  ],
+  [
+    "Productos y catálogo",
+    "Web respeta medidas y presupuesto aunque una respuesta histórica haya cambiado el producto"
+  ],
+  [
+    "Productos y catálogo",
+    "Una consulta en dos mensajes funciona sin pedir un código. Conserva el pie de foto de Astra"
+  ],
+  [
+    "Productos y catálogo",
+    "El historial restaurado evita repetir productos después de varias páginas"
+  ],
+  [
+    "Productos y catálogo",
+    "Las consultas incompletas conservan la cotización y piden una sola aclaración sin numerar productos"
+  ],
+  [
+    "Productos y catálogo",
+    "Al abrir un borrador anterior no reaparecen avisos numerados ni se pierde la información útil"
+  ],
+  [
+    "Productos y catálogo",
+    "match individual attributes to the requested SKU and separate receipt, discount and payment questions"
+  ],
+  [
+    "Productos y catálogo",
+    "late greetings, location variants and requests to return a defective purchase retain the pending task"
+  ],
+  [
+    "Productos y catálogo",
+    "a request for models and shipping lists verified alternatives without adding them up"
+  ],
+  [
+    "Productos y catálogo",
+    "a late catalog request, a dozen and a second question about contact details stay in context"
+  ],
+  [
+    "Productos y catálogo",
+    "an alternative screen size must still satisfy the customer's price ceiling"
+  ],
+  [
+    "Productos y catálogo",
+    "the storefront title stays intact and can never match unrelated cards or ambiguous catalog rows"
+  ],
+  [
+    "Productos y catálogo",
+    "channel referrals, a typo in a greeting and the price question are not separate products"
+  ],
+  [
+    "Productos y catálogo",
+    "ambiguous packaging and promotion references ask for the missing evidence before interpreting a category"
+  ],
+  [
+    "Productos y catálogo",
+    "summary requested after an adviser response re-reads both products without copying historical amounts"
+  ],
+  [
+    "Productos y catálogo",
+    "unknown codes, model changes and unavailable technical fields cannot silently turn into a quote for another product"
+  ],
+  [
+    "Productos y catálogo",
+    "do not resurrect answered, deleted or disabled history. Discard a batch edited while drafting"
+  ],
+  [
+    "Productos y catálogo",
+    "Messenger pagination keeps an adviser reply between customer turns"
+  ],
+  [
+    "Productos y catálogo",
+    "the free text writer cannot insert ungrounded amounts, swaps, payment or delivery promises"
+  ],
+  [
+    "Productos y catálogo",
+    "multi-part voice notes and captions use the same checked quantities and policy as text"
+  ],
+  [
+    "Decisiones y revisión",
+    "Posventa separa el caso, producto, comprobante y falla sin autorizar un cambio"
+  ],
+  [
+    "Productos y catálogo",
+    "popular names find the companion family without confusing a vacuum or pet feeder"
+  ],
+  [
+    "Productos y catálogo",
+    "Eilik is a specific model, not another robot. Re-read availability before quoting it"
+  ],
+  [
+    "Productos y catálogo",
+    "category reasoning can only suggest an existing high-confidence category"
+  ],
+  [
+    "Productos y catálogo",
+    "Corrige el tipo de producto sin alterar marca, montaje, potencia ni SKU"
+  ],
+  [
+    "Productos y catálogo",
+    "Informa sobre Yape y Plin sin confundir avisos de pago con intención de pagar"
+  ],
+  [
+    "Productos y catálogo",
+    "Da el siguiente paso para pedidos nuevos y envíos, sin confirmar pagos ni intervenir en reclamos"
+  ],
+  [
+    "Productos y catálogo",
+    "El tamaño del parlante y su marca se cruzan sin mezclar accesorios ni micrófonos"
+  ],
+  [
+    "Productos y catálogo",
+    "Conserva las condiciones y no usa un número como una potencia aproximada"
+  ],
+  [
+    "Productos y catálogo",
+    "El saludo no crea una segunda cotización y se conserva BS en los modelos"
+  ],
+  [
+    "Productos y catálogo",
+    "Conserva los dos colores de un código con barra"
+  ],
+  [
+    "Productos y catálogo",
+    "Un código completo tiene prioridad sobre palabras comunes, colores y códigos sin puntuación"
+  ],
+  [
+    "Productos y catálogo",
+    "Una medida no anula restricciones ni preguntas pendientes"
+  ],
+  [
+    "Productos y catálogo",
+    "El montaje verificado permite encontrar un ventilador aunque no esté en el título"
+  ],
+  [
+    "Productos y catálogo",
+    "El control remoto y el montaje se verifican juntos incluso si cambia la ficha"
+  ],
+  [
+    "Productos y catálogo",
+    "Responde con el campo exacto de la ficha y descarta valores contradictorios"
+  ],
+  [
+    "Productos y catálogo",
+    "Una pregunta técnica breve exige una sola ficha publicada y un campo comprobable al enviar"
+  ],
+  [
+    "Productos y catálogo",
+    "a use case can recover products across unrelated families, including a missing ERP category"
+  ],
+  [
+    "Productos y catálogo",
+    "a code that has no stock can offer a same-use alternative, never its hidden price"
+  ],
+  [
+    "Productos y catálogo",
+    "a precise model number is not excluded and a candidate cannot be substituted by a different SKU"
+  ],
+  [
+    "Productos y catálogo",
+    "abstain on invented or repeated indices, ambiguous uses, unsupported prices or a fresh stock change"
+  ],
+  [
+    "Productos y catálogo",
+    "no semantic lookup for protected turns, verified products, disabled settings or adviser handoff"
+  ],
+  [
+    "Productos y catálogo",
+    "a large catalog never sends more than 36 candidates and retains direct identifiers"
+  ],
+  [
+    "Productos y catálogo",
+    "a confirmed family alias can expand beyond the candidate limit but cannot discard an explicit constraint"
+  ],
+  [
+    "Pagos, entrega y posventa",
+    "Corrige consultas breves conservando referencias, marcas y cifras"
+  ],
+  [
+    "Pagos, entrega y posventa",
+    "Deriva ventas por cajón sin confundirlas con características, contenidos o reclamos"
+  ],
+  [
+    "Pagos, entrega y posventa",
+    "Consulta de flete o cobertura sin confundir un pedido nuevo ni una demora"
+  ],
+  [
+    "Pagos, entrega y posventa",
+    "Se cobra la tarifa publicada por modelo desde tres, sin inventar rebajas"
+  ],
+  [
+    "Productos y catálogo",
+    "Las vistas de producto dan opciones con precio, confirmación y continuidad de compra"
+  ],
+  [
+    "Productos y catálogo",
+    "No cotiza medidas en conflicto, alternativas rechazadas ni una categoría sin rasgos suficientes"
+  ],
+  [
+    "Productos y catálogo",
+    "La etiqueta completa, el modelo y la familia deben coincidir, aunque haya un código parecido"
+  ],
+  [
+    "Productos y catálogo",
+    "Un anuncio antiguo de consola no oculta la ficha vigente ni cambia la capacidad de memoria"
+  ],
+  [
+    "Productos y catálogo",
+    "No mezcla ofertas tras una intervención, un cambio de tema o una tercera referencia"
+  ],
+  [
+    "Productos y catálogo",
+    "Destino, recordatorio y precio por cajón conservan el SKU y consultan las existencias"
+  ],
+  [
+    "Productos y catálogo",
+    "Tablets infantiles, ventilador con humidificador y aire de pared conservan los requisitos del cliente"
+  ],
+  [
+    "Productos y catálogo",
+    "admite retráctil y abreviaturas sin intercambiar generaciones ni accesorios"
+  ],
+  [
+    "Productos y catálogo",
+    "ofrece los modelos que comparten un nombre y conserva la pregunta por la caja al elegir"
+  ],
+  [
+    "Productos y catálogo",
+    "acepta el tipo de producto verificado y la marca con modelo, sin usar accesorios como identidad"
+  ],
+  [
+    "Productos y catálogo",
+    "reconoce nombres de uso común sin confundir el producto con una pieza compatible"
+  ],
+  [
+    "Productos y catálogo",
+    "una función del equipo no basta para confirmar un accesorio"
+  ],
+  [
+    "Productos y catálogo",
+    "reconoce fichas publicadas sin resumen comercial y descarta las retiradas o contradictorias"
+  ],
+  [
+    "Productos y catálogo",
+    "conserva prefijos de código y distingue registros antiguos ocultos"
+  ],
+  [
+    "Productos y catálogo",
+    "distingue un modelo propio de una pieza de un combo y del sufijo de otro modelo"
+  ],
+  [
+    "Productos y catálogo",
+    "un modelo usado como código antiguo no oculta el SKU vigente de la misma consola"
+  ],
+  [
+    "Productos y catálogo",
+    "resuelve cortadora de césped sin ofrecer discos ni cambiar el modelo"
+  ],
+  [
+    "Productos y catálogo",
+    "conserva códigos importados con paréntesis desde la ficha hasta la entrega y rechaza colisiones"
+  ],
+  [
+    "Productos y catálogo",
+    "un código literal vigente conserva su oferta si el registro con paréntesis está retirado y sin existencias"
+  ],
+  [
+    "Productos y catálogo",
+    "tras dos opciones, responde qué trae la elegida sin mezclar sus accesorios"
+  ],
+  [
+    "Productos y catálogo",
+    "si dos variantes comparten modelo respeta el color antes de cotizar"
+  ],
+  [
+    "Productos y catálogo",
+    "una consulta corta conserva un modelo inequívoco y permite cerrar por cantidad"
+  ],
+  [
+    "Productos y catálogo",
+    "no deduce contenido del título, una compatibilidad, una instrucción ni un posible extra"
+  ],
+  [
+    "Productos y catálogo",
+    "revalida la ficha, el modelo y el contexto antes de enviar"
+  ],
+  [
+    "Pedidos y seguimiento · integración",
+    "Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas"
+  ],
+  [
+    "Decisiones y revisión · integración",
+    "Messenger conserva la captura del Reel al preguntar el precio y comprueba el inventario al enviar"
+  ],
+  [
+    "Decisiones y revisión · integración",
+    "Astra distingue la entrega web, Messenger y la aprobación exclusiva de WhatsApp"
+  ],
+  [
+    "Decisiones y revisión · integración",
+    "La foto web es privada, idempotente y solo se consulta desde la conversación original"
+  ],
+  [
+    "Decisiones y revisión · integración",
+    "Recuperación limitada al último pendiente, jamás a WhatsApp o a entregas inciertas"
+  ],
+  [
+    "Decisiones y revisión · integración",
+    "Adjunta la foto al precio mayorista, vuelve a verificar el chat y evita duplicados"
+  ],
+  [
+    "Precios y negociación",
+    "La contraoferta no cambia el precio ni la cantidad"
+  ],
+  [
+    "Precios y negociación",
+    "El precio mayorista depende de cantidad, stock y tarifa publicada"
+  ],
+  [
+    "Precios y negociación",
+    "No interpretar otras consultas como negociación"
+  ],
+  [
+    "Fotos y audios",
+    "every channel prepares the full verified gallery and honors an explicit model, generation and color"
+  ],
+  [
+    "Fotos y audios",
+    "non-shopping questions and missing details do not trigger a gallery"
+  ],
+  [
+    "Fotos y audios",
+    "multiple local photos remain tied to the same SKU, excluding URLs, generic media and traversals"
+  ],
+  [
+    "Fotos y audios",
+    "all sales channels draft a priced overview and every view without compatible accessories or inactive stock"
+  ],
+  [
+    "Fotos y audios",
+    "use and colour can narrow a previous request, or the buyer can change departments"
+  ],
+  [
+    "Fotos y audios",
+    "new departments come from the catalogue and an accessory never establishes device identity"
+  ],
+  [
+    "Fotos y audios",
+    "a one-sol catalogue price stays visible for review without advertising it as a category minimum"
+  ],
+  [
+    "Fotos y audios",
+    "a hundred outbound images never replace the buyer's preferences, channel boundaries or approval"
+  ],
+  [
+    "Fotos y audios",
+    "budgets use live prices, never an expired quote, and disabled or missing history cannot borrow a topic"
+  ],
+  [
+    "Fotos y audios",
+    "room size is distinct from product dimensions and the next budget remains in scope"
+  ],
+  [
+    "Decisiones y revisión",
+    "las referencias revisadas exigen una sola coincidencia y no reactivan promociones vencidas"
+  ],
+  [
+    "Decisiones y revisión",
+    "conserva la cantidad solicitada una vez recibida la etiqueta"
+  ],
+  [
+    "Decisiones y revisión",
+    "el perfil privado y los documentos sin verificar quedan fuera de la ficha"
+  ],
+  [
+    "Fotos y audios",
+    "the worker retains a scoped media id, never a signed download URL or a filename"
+  ],
+  [
+    "Fotos y audios",
+    "a general voice request can compare models without treating an ambiguous photo as an identification"
+  ],
+  [
+    "Fotos y audios",
+    "previous versions of the settings receive separate switches for voice, vision and the proposed photo"
+  ],
+  [
+    "Fotos y audios",
+    "spoken SKU digits normalize without silently swapping similar letters or numbers"
+  ],
+  [
+    "Fotos y audios",
+    "a caption or a short consecutive price question keeps the previous photo scoped and private"
+  ],
+  [
+    "Fotos y audios",
+    "a matched photo or voice gets only current store data and a local catalog JPEG, never the incoming file"
+  ],
+  [
+    "Fotos y audios",
+    "ambiguous, hidden and unreadable matches never quote an invented price, attach a file or confirm a payment"
+  ],
+  [
+    "Fotos y audios",
+    "media validation limits bytes and sends only a normalized file to transcription"
+  ],
+  [
+    "Fotos y audios",
+    "discard a delayed match if the message was removed or the next turn belongs to an agent"
+  ],
+  [
+    "Fotos y audios",
+    "Solo la consulta breve con código exacto habilita la cotización por voz"
+  ],
+  [
+    "Fotos y audios",
+    "only an explicit current voice request can restore previously sent photos"
+  ],
+  [
+    "Precios y negociación",
+    "Distingue batería suelta, estación, potencia y capacidad sin inferir la unidad"
+  ],
+  [
+    "Precios y negociación",
+    "Recoge marca, modelo y app por partes sin asumir el conector"
+  ],
+  [
+    "Precios y negociación",
+    "Las especificaciones de salida no generan carritos ni pagos aunque empiecen con una"
+  ],
+  [
+    "Precios y negociación",
+    "Responde primero sobre la diadema y protege los cambios de intención"
+  ],
+  [
+    "Precios y negociación",
+    "La aceptación de una verificación técnica no es una compra"
+  ],
+  [
+    "Precios y negociación",
+    "Separa presupuesto de cantidad, pago y precio propuesto"
+  ],
+  [
+    "Precios y negociación",
+    "La potencia del equipo no se deduce del nombre del modelo"
+  ],
+  [
+    "Precios y negociación",
+    "Mensajes separados sobre transmisiones conservan el teléfono sin prometer compatibilidad con PC"
+  ],
+  [
+    "Pagos, entrega y posventa · integración",
+    "Solo la confirmación del cliente entrega una ficha privada y el aviso de abono la retira"
+  ],
+  [
+    "Fotos y audios",
+    "only pending photos count, including extra views and products with no photo"
+  ],
+  [
+    "Fotos y audios",
+    "public categories, exact product filters, budgets and private text"
+  ],
+  [
+    "Fotos y audios",
+    "a single product with more than ten views links to its catalog code"
+  ],
+  [
+    "Fotos y audios",
+    "wrapped inventory titles contribute photos without interpreting a second line as a message"
+  ],
+  [
+    "Fotos y audios",
+    "Referencias revisadas distinguen sustitutos, fichas y consultas sin precio"
+  ],
+  [
+    "Fotos y audios",
+    "Una ficha de cable USB con transferencia de datos no invalida las demás fotos"
+  ],
+  [
+    "Fotos y audios",
+    "Tres respuestas conservan el orden y el precio de cada imagen aunque la primera tarde"
+  ],
+  [
+    "Fotos y audios",
+    "Una serie de 24 conserva posiciones, incluso si hay imágenes sin coincidencia"
+  ],
+  [
+    "Fotos y audios",
+    "Messenger con varios adjuntos, límites de conversación y números de foto"
+  ],
+  [
+    "Fotos y audios",
+    "Consultas breves conservan la característica impresa y exigen una cantidad explícita"
+  ],
+  [
+    "Fotos y audios",
+    "Texto de la foto en campos publicados, con seguimiento y ficha completa"
+  ],
+  [
+    "Fotos y audios",
+    "El editor identifica la fuente actual y separa una foto sustituida"
+  ],
+  [
+    "Fotos y audios",
+    "Una propiedad impresa puede responder a tiene, pero no demuestra un accesorio en caja"
+  ],
+  [
+    "Fotos y audios",
+    "La pregunta de seguimiento por el mando usa el contenido confirmado del modelo activo"
+  ],
+  [
+    "Pagos, entrega y posventa",
+    "Detecta cambio de recojo a provincia con mensajes reales y abreviados"
+  ],
+  [
+    "Pagos, entrega y posventa",
+    "Separa pedidos ambiguos, no cambia total ni cobro, ni avisa dos veces"
+  ],
+  [
+    "Centro de entrenamiento",
+    "owner settings cannot enable transport, inject a channel, exceed limits or supply a static price"
+  ],
+  [
+    "Centro de entrenamiento",
+    "a whole phrase uses the owner's first answer and bypasses generation, with no order or payment overrides"
+  ],
+  [
+    "Centro de entrenamiento",
+    "only explicit catalog requests can append the official portal"
+  ],
+  [
+    "Centro de entrenamiento",
+    "the prompt and verified product list obey channel rules, limiting photos to unique local references"
+  ],
+  [
+    "Centro de entrenamiento",
+    "greeting and shipping use configured text, and a payment stays protected"
+  ],
+  [
+    "Centro de entrenamiento",
+    "a paused channel never generates and history zero excludes prior turns"
+  ],
+  [
+    "Fotos y audios",
+    "phone screenshot retrieves a private Facebook scene, without any implied product code"
+  ],
+  [
+    "Fotos y audios",
+    "El reproductor pequeño conserva la escena con márgenes, controles y una barra lateral"
+  ],
+  [
+    "Fotos y audios",
+    "Un índice regenerado con otra toma en el mismo número no identifica al robot"
+  ],
+  [
+    "Fotos y audios",
+    "Conserva la memoria impresa aunque el lector la separe del nombre del modelo"
+  ],
+  [
+    "Fotos y audios",
+    "Una captura sin SKU usa tomas del mismo Reel y exige comparar con una ficha del catálogo"
+  ],
+  [
+    "Fotos y audios",
+    "Una toma o el título del video no bastan para afirmar un modelo"
+  ],
+  [
+    "Fotos y audios",
+    "Una comparación visual exige una referencia de la misma familia, vigente y sin ambigüedad"
+  ],
+  [
+    "Fotos y audios",
+    "similar scenes from different posts, absent photos and obsolete indexes provide no clue"
+  ],
+  [
+    "Fotos y audios",
+    "quantity, wholesale minimum and live stock are recomputed when displaying a saved suggestion"
+  ],
+  [
+    "Fotos y audios",
+    "a technical question may only select a verified line and cannot preserve removed specifications"
+  ],
+  [
+    "Fotos y audios",
+    "store shipping rules override media templates without changing the photo"
+  ],
+  [
+    "Fotos y audios",
+    "two approved TikTok accounts are distinct, owner bound, single use and read only"
+  ],
+  [
+    "Productos y catálogo",
+    "Resuelve nombres en distinto orden y adjunta imágenes sin petición explícita"
+  ],
+  [
+    "Productos y catálogo",
+    "Una cantidad partida retoma una oferta reciente y conserva los dos mensajes para la validación"
+  ],
+  [
+    "Productos y catálogo",
+    "WhatsApp prepara las fotos por nombre y recupera borradores sin foto sin activar envíos"
+  ],
+  [
+    "Productos y catálogo",
+    "La petición de fotos se limita a las referencias de la última respuesta"
+  ],
+  [
+    "Productos y catálogo",
+    "Un error en la palabra Charge no cambia el número del modelo"
+  ],
+  [
+    "Productos y catálogo",
+    "La foto sale de la referencia vigente, incluso si el borrador no trae imagen"
+  ],
+  [
+    "Productos y catálogo",
+    "La foto de una respuesta redactada requiere el código citado y la ficha vigente"
+  ],
+  [
+    "Productos y catálogo",
+    "Web toma el modelo seleccionado, sin adivinarlo ni aceptar un código inexistente"
+  ],
+  [
+    "Productos y catálogo",
+    "Los contactos verificados son distintos de reclamar una operación"
+  ],
+  [
+    "Productos y catálogo",
+    "La consulta comercial no expone datos de facturación ni admite operaciones"
+  ],
+  [
+    "Productos y catálogo",
+    "Orienta la falla posterior a la compra sin ofrecer una venta ni aprobar cambios"
+  ],
+  [
+    "Productos y catálogo",
+    "Una captura tras solicitar la referencia del envío conserva el contexto y no va al reconocimiento de productos"
+  ],
+  [
+    "Productos y catálogo",
+    "Enviar el catálogo no implica cotizar un reparto"
+  ],
+  [
+    "Productos y catálogo",
+    "Tabletas grandes conserva las medidas en mensajes separados, sin confundir memoria con pulgadas"
+  ],
+  [
+    "Productos y catálogo",
+    "each verified option gets its own local photo, distinguishing measurement and price with one closing question"
+  ],
+  [
+    "Productos y catálogo",
+    "a comparison never hides a clarification or quotes a replacement for an unavailable product"
+  ],
+  [
+    "Productos y catálogo",
+    "a named product gets one short photo caption in all three private inboxes"
+  ],
+  [
+    "Productos y catálogo",
+    "the caption and JPEG use one WhatsApp message, with current tiers and only local catalog photos"
+  ],
+  [
+    "Productos y catálogo",
+    "web chat rejects arbitrary images before entering the conversation transaction"
+  ],
+  [
+    "Productos y catálogo",
+    "avoid a repeated pitch and keep unrelated prices out of the caption"
+  ],
+  [
+    "Productos y catálogo",
+    "keep independent replies, clarifications, operational questions and product follow-ups intact"
+  ],
+  [
+    "Productos y catálogo · integración",
+    "La ficha reconocida llega completa en los tres canales sin pedir el código otra vez"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "No ofrece accesorios ni cámaras por una coincidencia secundaria"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Acota los mensajes separados a consultas del modelo y respeta cambios de intención"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Los detalles después de cotizar conservan las opciones sin crear pedidos"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Una respuesta al seguimiento conserva la opción, no la atribución ni el precio anterior"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Reconoce las tres respuestas reales y mantiene los límites de la intención"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "No recomienda equipos ajenos a la consulta ni modifica un pedido en curso"
+  ],
+  [
+    "Conversación",
+    "El catálogo tolera errores y explica la selección y el envío del pedido"
+  ],
+  [
+    "Conversación",
+    "Sin un pedido verificable, la confirmación dirige al catálogo sin cobrar"
+  ],
+  [
+    "Conversación",
+    "Cada imagen del álbum cambia la huella del lote"
+  ],
+  [
+    "Conversación",
+    "Distingue forma de carro de equipo de auto y conserva la venta al por mayor"
+  ],
+  [
+    "Conversación",
+    "OCR une segmentos del modelo completo pero no confunde accesorios, tamaño ni sufijos"
+  ],
+  [
+    "Conversación",
+    "Una coincidencia de familia no autoriza sustituir un modelo contradictorio"
+  ],
+  [
+    "Conversación",
+    "El álbum se invalida si cambia una imagen o si aparece una solicitud de pago"
+  ],
+  [
+    "Conversación",
+    "WhatsApp detiene las fotos si una asesora interviene o cambia el turno"
+  ],
+  [
+    "Conversación",
+    "La batería suelta conserva potencia y equipo sin confirmar compatibilidad"
+  ],
+  [
+    "Conversación",
+    "Respuestas breves distinguen presupuesto, opción y cantidad"
+  ],
+  [
+    "Conversación",
+    "WhatsApp separa las fotos y rechaza un orden ambiguo"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Solo recupera consultas concretas y recordatorios expresos"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "No insiste ante rechazo, pago o intervención humana"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Horario de Lima y margen de seguridad del canal"
+  ],
+  [
+    "Decisiones y revisión · integración",
+    "Regenerar relee el chat tomado y mantiene privada la propuesta incluso tras un reinicio"
+  ],
+  [
+    "Decisiones y revisión · integración",
+    "comparisons refresh in the original order, excluding unavailable and substituted rows"
+  ],
+  [
+    "Decisiones y revisión · integración",
+    "the queue answers all pending questions from the store and refreshes a saved price without sending"
+  ],
+  [
+    "Decisiones y revisión · integración",
+    "private drafts survive duplicate notifications and worker recovery, without sending"
+  ],
+  [
+    "Decisiones y revisión",
+    "the review-only adapter never reserves, replays or answers a sales turn"
+  ],
+  [
+    "Decisiones y revisión",
+    "Messenger excludes system events, cancelled turns and attachments from prompts"
+  ],
+  [
+    "Decisiones y revisión",
+    "all channels discard in-flight wording when an agent replies or a newer message arrives"
+  ],
+  [
+    "Decisiones y revisión",
+    "una regeneración usa el intercambio más reciente y descarta aclaraciones modificadas durante la redacción"
+  ],
+  [
+    "Decisiones y revisión",
+    "greetings, thanks and attachments can be drafted even without a catalog match"
+  ],
+  [
+    "Decisiones y revisión",
+    "Messenger walks older photo pages without crossing a repeated cursor or reusing deleted requests"
+  ],
+  [
+    "Fotos y audios",
+    "Ficha técnica publicada y contenido se responden por separado en la venta directa"
+  ],
+  [
+    "Pedidos y seguimiento · integración",
+    "Pedidos del chat, validación independiente, reintentos, abonos y exclusión de pruebas"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "No interpretar variantes, presupuestos, referencias ni rangos como unidades"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Lectura de modelo impreso, potencia, ambigüedad y memoria incluida"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "La mejora continua exige varias conversaciones y nunca reutiliza el texto de una asesora"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "No convierte una aprobación fuera de contexto, una queja o una referencia ambigua en venta"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Nunca sustituye un ventilador solar por un sombrero ni inventa seguimiento facial"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Distingue Echo Pop y Dot, y envía fotos solo de la lista ofrecida y con stock actual"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Un cambio explícito a Alexa Kids después de cotizar otro producto no reutiliza fotos de la consulta anterior"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Al responder a una solicitud de producto, la familia indicada inicia una venta sin volver a la captura antigua"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Omite la consola con foto en conflicto antes de elegir una alternativa y verifica también la sustituta"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "El precio de un código ya cotizado sigue disponible sin repetir la presentación dudosa, enviar foto o enlazar la compra"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Recupera el modelo confirmado en una cotización previa sin asumir una compra ni confundir dos productos"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Una consulta antigua no contamina los envíos a provincia ni sirve para adivinar un precio"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Máquina de hielo conserva el equipo y descarta moldes, trituradoras, repuestos y modelos agotados"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Recupera las variantes verificadas de Echo Dot Kids y acepta un diseño sin prometer video"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Pide detalles de compatibilidad y promoción y no promete una fecha de entrega"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Usa solo la consulta escrita cuando Messenger no permite verificar el adjunto y exige confirmar el modelo"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Horario de Lima, ubicación, consultas de domingo y una llamada retirada sin prometer que se realizará"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Consulta de cambio sin venta adicional ni aprobación automática del cambio"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Un precio tras enlace antiguo o foto sin identificar exige una nueva pista sin inventar producto"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Reutiliza las preferencias de audífonos y revalida la autonomía sin convertir compras anteriores en cantidades"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Si hay dos ventiladores pregunta cuál y acepta el formato como elección"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Las consultas sobre videos distinguen la bocina ofrecida de una identificación visual y el precio actual del histórico"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Distingue el contenido de una caja del resumen de un carrito web y nunca confirma un panel sin respaldo"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Solo publica filtros reconocidos y no pierde condiciones ni datos de pagos"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Los enlaces respetan el tope por unidad y solo aceptan categorías o códigos validados"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Recupera el subtotal, usa precios actuales y pregunta el destino una sola vez"
+  ],
+  [
+    "Fotos y audios",
+    "Aclara cómo pedir directamente por chat y conserva la selección sin crear un pedido"
+  ],
+  [
+    "Fotos y audios",
+    "Messenger conserva la pregunta final con la última imagen de la galería"
+  ],
+  [
+    "Fotos y audios",
+    "Retoma la cámara infantil en mensajes consecutivos sin arrastrar otro producto"
+  ],
+  [
+    "Fotos y audios",
+    "Cada modelo se envía junto con su precio y foto. Solo la última opción pide elegir"
+  ],
+  [
+    "Fotos y audios",
+    "Solo fotos citadas. Nunca se trata el QR, un mensaje de pago o un comprobante como producto"
+  ],
+  [
+    "Fotos y audios",
+    "Una foto conserva el archivo del catálogo y la comparación numera los modelos por código en orden"
+  ],
+  [
+    "Fotos y audios",
+    "La etiqueta y la galería conservan el código exacto del ERP aunque tenga espacios o barras"
+  ],
+  [
+    "Precios y negociación",
+    "Compara por función y precio sin prometer mayor cobertura"
+  ],
+  [
+    "Precios y negociación",
+    "Sin ofertas engañosas ni compras por defecto"
+  ],
+  [
+    "Precios y negociación",
+    "Resume características verificadas de tablet, cámara y reloj"
+  ],
+  [
+    "Fotos y audios",
+    "only verified outbound images count, including older primary URLs, never attempts or received images"
+  ],
+  [
+    "Fotos y audios",
+    "individual views survive recompression, edited captions, filename normalization and fresh catalog reads"
+  ],
+  [
+    "Fotos y audios",
+    "an explicit request applies only to this turn and can target just one model"
+  ],
+  [
+    "Fotos y audios",
+    "Messenger can find a sent view beyond the customer context and stops when all matching views are accounted for"
+  ],
+  [
+    "Fotos y audios",
+    "27 sent then 'para casa' suggests only text, partial sends suggest only unseen photos and an explicit request restores just the matching set"
+  ],
+  [
+    "Fotos y audios",
+    "Localiza la ficha dentro de un navegador, descarta duplicados y verifica color"
+  ],
+  [
+    "Fotos y audios",
+    "El menú Cuenta no oculta la ficha y nunca elimina una referencia bancaria"
+  ],
+  [
+    "Fotos y audios",
+    "Las referencias visuales solo justifican alternativas, nunca el precio del anuncio"
+  ],
+  [
+    "Fotos y audios",
+    "Un Game Stick con problemas no inicia otra cotización y los adjuntos cambiados invalidan la respuesta"
+  ],
+  [
+    "Productos y catálogo",
+    "Compara la cantidad de pantallas adicionales y las pulgadas, sin vender un accesorio ni la variante equivocada"
+  ],
+  [
+    "Productos y catálogo",
+    "También ofrece alternativas de otras familias, sin mezclar usos ni recomendar productos ocultos"
+  ],
+  [
+    "Decisiones y revisión",
+    "Una cotización se muestra una vez y solo se incluyen las fotos de la respuesta"
+  ],
+  [
+    "Decisiones y revisión",
+    "Un clic envía el texto y cada foto en orden por el transporte de su canal"
+  ],
+  [
+    "Decisiones y revisión",
+    "Una foto ausente, un mensaje nuevo o un cambio de precio, texto o versión detienen todo el lote"
+  ],
+  [
+    "Decisiones y revisión",
+    "No reintenta una entrega incierta ni sigue enviando al cambiar de chat"
+  ],
+  [
+    "Centro de entrenamiento",
+    "Campañas de Lima solo priorizan coincidencias vigentes y conservan la selección exacta"
+  ],
+  [
+    "Centro de entrenamiento",
+    "Las preguntas de cierre respetan el trato y los valores anteriores"
+  ],
+  [
+    "Centro de entrenamiento",
+    "Objeciones por presupuesto y precio publicado no alteran los importes"
+  ],
+  [
+    "Centro de entrenamiento",
+    "La campaña conserva los códigos y el orden de las fichas al cotizar"
+  ],
+  [
+    "Decisiones y revisión",
+    "La tarifa del anuncio necesita fecha, precio vigente y stock para el mínimo"
+  ],
+  [
+    "Decisiones y revisión",
+    "La revisión solo vale para la presentación y el modelo originales"
+  ],
+  [
+    "Decisiones y revisión",
+    "Solo ofrece la caja si es una tarifa mejor y consistente"
+  ],
+  [
+    "Decisiones y revisión",
+    "La entrega excluye lotes antiguos, derivaciones, comprobantes y WhatsApp sin permiso de ventas"
+  ],
+  [
+    "Fotos y audios",
+    "a reviewed frame survives a vertical screenshot with application bars, without saving the screenshot"
+  ],
+  [
+    "Fotos y audios",
+    "same image cannot be assigned to two codes, removals are version checked, and bad images fail closed"
+  ],
+  [
+    "Fotos y audios",
+    "reviewed additions preserve legacy frames, refuse broken manifests and respect the write lock"
+  ],
+  [
+    "Fotos y audios",
+    "the two TikTok labels only enable scene lookup on video screenshots, never on a regular photo"
+  ],
+  [
+    "Fotos y audios",
+    "several products or unrelated receipts never yield the first matching product"
+  ],
+  [
+    "Fotos y audios",
+    "Reproductor privado convierte OGG, respeta rangos y revisa permisos después de convertir"
+  ],
+  [
+    "Fotos y audios",
+    "La foto debe mostrar un código rotulado sin contradicciones y dos palabras del nombre"
+  ],
+  [
+    "Fotos y audios",
+    "Una cotización por audio queda invalidada por un cambio de adjunto o por voz deshabilitada"
+  ],
+  [
+    "Productos y catálogo",
+    "no confunde una máquina de hielo con una cortadora de cabello"
+  ],
+  [
+    "Productos y catálogo",
+    "trata los sinónimos de extensor como alternativas y conserva pantalla como requisito"
+  ],
+  [
+    "Productos y catálogo",
+    "ignora una consulta de ofertas sin producto concreto"
+  ],
+  [
+    "Productos y catálogo",
+    "envía el enlace de la tienda ante solicitudes de catálogo y sus variantes"
+  ],
+  [
+    "Productos y catálogo",
+    "recomienda un regalo con presupuesto y contexto de ocasión"
+  ],
+  [
+    "Productos y catálogo",
+    "ignora ofertas aunque no existan productos destacados"
+  ],
+  [
+    "Productos y catálogo",
+    "resuelve categorías activas"
+  ],
+  [
+    "Productos y catálogo",
+    "resuelve precio por código aunque el código venga con espacios"
+  ],
+  [
+    "Productos y catálogo",
+    "conserva el JPEG local compartido por Messenger y TikTok"
+  ],
+  [
+    "Productos y catálogo",
+    "usa el contexto para responder seguimiento de precio sin mostrar cajón"
+  ],
+  [
+    "Productos y catálogo",
+    "limita el contexto de producto a seguimientos reales y no repite la tarjeta en delivery"
+  ],
+  [
+    "Productos y catálogo",
+    "una búsqueda nueva descarta el producto de contexto"
+  ],
+  [
+    "Productos y catálogo",
+    "resume varias líneas seleccionadas antes de cotizar el pedido"
+  ],
+  [
+    "Productos y catálogo",
+    "avisa cuando un producto oculto o agotado coincide con la consulta"
+  ],
+  [
+    "Productos y catálogo",
+    "devuelve productos similares cuando el usuario lo pide"
+  ],
+  [
+    "Productos y catálogo",
+    "continúa una búsqueda de JBL con nuevas tarjetas y no mezcla captions anteriores"
+  ],
+  [
+    "Productos y catálogo",
+    "envía tres recomendaciones verificadas y acciones para continuar o pedir el catálogo"
+  ],
+  [
+    "Productos y catálogo",
+    "mantiene la intersección de categoría y marca sin contaminar audífonos JBL"
+  ],
+  [
+    "Productos y catálogo",
+    "mantiene líneas de compra independientes tras un PDF y abre una nueva búsqueda con también"
+  ],
+  [
+    "Productos y catálogo",
+    "recupera masajeadores por plural y por frase natural sin resultados no sustentados"
+  ],
+  [
+    "Productos y catálogo",
+    "respeta la configuración que limita las tarjetas y oculta acciones opcionales"
+  ],
+  [
+    "Productos y catálogo",
+    "usa los captions anteriores como respaldo mientras el bridge migra a shownProductCodes"
+  ],
+  [
+    "Productos y catálogo",
+    "usa memoria para calcular cantidad y precio mayorista"
+  ],
+  [
+    "Productos y catálogo",
+    "acepta una cantidad sola después de una tarjeta de producto"
+  ],
+  [
+    "Productos y catálogo",
+    "ordena recomendaciones por presupuesto cercano"
+  ],
+  [
+    "Productos y catálogo",
+    "no mezcla audifonos con teclados aunque ambos tengan bluetooth"
+  ],
+  [
+    "Productos y catálogo",
+    "no responde cuando no encuentra el producto solicitado"
+  ],
+  [
+    "Productos y catálogo",
+    "ignora confirmaciones cortas antes de una búsqueda sin resultados"
+  ],
+  [
+    "Productos y catálogo",
+    "no responde cuando no hay resultados para una palabra mal escrita"
+  ],
+  [
+    "Productos y catálogo",
+    "corrige errores comunes de escritura antes de buscar"
+  ],
+  [
+    "Productos y catálogo",
+    "encuentra repetidores WiFi aunque el cliente escriba la consulta con errores"
+  ],
+  [
+    "Productos y catálogo",
+    "devuelve una opción verificada de power bank para cargador portátil de 20 whats"
+  ],
+  [
+    "Productos y catálogo",
+    "no responde aunque una consulta sin resultados tenga una posible corrección"
+  ],
+  [
+    "Productos y catálogo",
+    "prioriza teclados y evita productos irrelevantes"
+  ],
+  [
+    "Productos y catálogo",
+    "muestra tablets si el tamaño se describe de forma imprecisa"
+  ],
+  [
+    "Productos y catálogo",
+    "propone una corrección catalogada antes de cotizar otra familia de producto"
+  ],
+  [
+    "Productos y catálogo",
+    "continúa con una medida inferida solo cuando el catálogo la respalda"
+  ],
+  [
+    "Productos y catálogo",
+    "no ejecuta inferencia de medida para un presupuesto explícito"
+  ],
+  [
+    "Productos y catálogo",
+    "responde soporte y flujo de compra"
+  ],
+  [
+    "Productos y catálogo",
+    "prioriza el producto y aclara que un asesor cotiza el delivery"
+  ],
+  [
+    "Productos y catálogo",
+    "no responde cuando no entiende la consulta"
+  ],
+  [
+    "Productos y catálogo",
+    "detecta regalos por temporada y perfil"
+  ],
+  [
+    "Productos y catálogo",
+    "redacta respuesta de regalo con contexto"
+  ],
+  [
+    "Productos y catálogo",
+    "devuelve palabras clave de regalo sin duplicados"
+  ],
+  [
+    "Productos y catálogo",
+    "filtra regalos para padre y evita cocina u hogar"
+  ],
+  [
+    "Productos y catálogo",
+    "Messenger reconoce la generación de JBL Boombox incluso si se reformula la consulta"
+  ],
+  [
+    "Decisiones y revisión",
+    "an explicit global activation is required; missing settings remain paused"
+  ],
+  [
+    "Decisiones y revisión",
+    "an unreadable automation switch fails closed"
+  ],
+  [
+    "Decisiones y revisión",
+    "misconfigured internal auth fails closed"
+  ],
+  [
+    "Decisiones y revisión",
+    "a chunked oversized body is rejected before JSON parsing"
+  ],
+  [
+    "Decisiones y revisión",
+    "an event identifier requires its stable provider scope"
+  ],
+  [
+    "Decisiones y revisión",
+    "Telegram is rejected before storing an event or generating an answer"
+  ],
+  [
+    "Decisiones y revisión",
+    "a trusted first-contact marker reaches the commercial responder"
+  ],
+  [
+    "Decisiones y revisión",
+    "a trusted adapter can pass the visual cards already delivered"
+  ],
+  [
+    "Decisiones y revisión",
+    "social catalogues receive a server-side five-megabyte PDF policy"
+  ],
+  [
+    "Decisiones y revisión",
+    "the internal responder rejects an oversized visual page marker"
+  ],
+  [
+    "Decisiones y revisión",
+    "a paused or unavailable switch never invokes the commercial responder"
+  ],
+  [
+    "Decisiones y revisión",
+    "durable telemetry returns a completed response without generating a second reply"
+  ],
+  [
+    "Decisiones y revisión",
+    "a global pause wins over a previously completed retry"
+  ],
+  [
+    "Decisiones y revisión",
+    "a pause applied during a catalog lookup prevents delivery"
+  ],
+  [
+    "Decisiones y revisión",
+    "a worker that lost its durable lease never receives a deliverable reply"
+  ],
+  [
+    "Decisiones y revisión",
+    "a duplicate being processed by another worker asks the adapter to retry without answering twice"
+  ],
+  [
+    "Decisiones y revisión",
+    "a global pause is stored as an operational event"
+  ],
+  [
+    "Decisiones y revisión",
+    "an event identifier makes repeated delivery idempotent and rejects conflicting content"
+  ],
+  [
+    "Decisiones y revisión",
+    "omitted transport defaults do not turn a provider retry into a new reply"
+  ],
+  [
+    "Decisiones y revisión",
+    "the endpoint limits authenticated callers and emits no customer content in structured logs"
+  ],
+  [
+    "Decisiones y revisión",
+    "transport metadata is optional and only trusted channel policy reaches the commercial decision engine"
+  ],
+  [
+    "Decisiones y revisión",
+    "an attachment-only event is accepted and marked for safe human review"
+  ],
+  [
+    "Decisiones y revisión",
+    "an unresolved reply pauses Messenger before returning an empty customer response"
+  ],
+  [
+    "Decisiones y revisión",
+    "keeps the verified reply when live AI is disabled"
+  ],
+  [
+    "Decisiones y revisión",
+    "uses Responses with verified facts while preserving the verified product package"
+  ],
+  [
+    "Decisiones y revisión",
+    "uses the default model and does not add an introduction outside first contact"
+  ],
+  [
+    "Decisiones y revisión",
+    "an incomplete reasoning response keeps the verified reply without a second model call"
+  ],
+  [
+    "Decisiones y revisión",
+    "falls back unchanged when the model selects an unknown product or emits a URL"
+  ],
+  [
+    "Decisiones y revisión",
+    "falls back unchanged when no API key is configured or the request times out"
+  ],
+  [
+    "Decisiones y revisión",
+    "the internal service key must be strong and is compared safely"
+  ],
+  [
+    "Decisiones y revisión",
+    "the in-process limiter bounds each client and the whole process"
+  ],
+  [
+    "Decisiones y revisión",
+    "duplicate provider events share a result, conflicts are rejected, and failed work can retry"
+  ],
+  [
+    "Decisiones y revisión",
+    "does not call OpenAI when simulator AI is disabled"
+  ],
+  [
+    "Decisiones y revisión",
+    "keeps the simulator on verified data when the OpenAI key is absent"
+  ],
+  [
+    "Decisiones y revisión",
+    "keeps a quantity quote verbatim and does not offer an unsolicited cart link"
+  ],
+  [
+    "Decisiones y revisión",
+    "uses GPT-6.3 Astra through Responses with a verified catalog context"
+  ],
+  [
+    "Decisiones y revisión",
+    "accepts typed output messages from Responses"
+  ],
+  [
+    "Decisiones y revisión",
+    "conserva el contador verificado y la pregunta de paginación tras tarjetas visuales"
+  ],
+  [
+    "Decisiones y revisión",
+    "falls back to the verified Spanish reply when the draft declares another language"
+  ],
+  [
+    "Decisiones y revisión",
+    "uses the verified reply when the provider fails without exposing provider details"
+  ],
+  [
+    "Decisiones y revisión",
+    "does not ask the model to answer when the catalog has no verified answer"
+  ],
+  [
+    "Decisiones y revisión",
+    "preserves a verified catalog PDF in the simulator response"
+  ],
+  [
+    "Decisiones y revisión",
+    "valida MIME, firma y límite de una captura antes de llamar al modelo"
+  ],
+  [
+    "Decisiones y revisión",
+    "solo acepta el ID que el modelo escogió dentro de candidatos del catálogo"
+  ],
+  [
+    "Decisiones y revisión",
+    "una coincidencia de baja confianza no entrega una tarjeta"
+  ],
+  [
+    "Decisiones y revisión",
+    "un hash cercano no confirma la identidad sin evidencia del modelo"
+  ],
+  [
+    "Pagos, entrega y posventa",
+    "una afirmación posterior a una tarjeta activa el paso de pago, no una búsqueda nueva"
+  ],
+  [
+    "Pagos, entrega y posventa",
+    "una imagen identificada siempre muestra precios y solicita cantidad"
+  ],
+  [
+    "Centro de entrenamiento",
+    "the TikTok PDF policy reaches the complete catalogue generator"
+  ],
+  [
+    "Decisiones y revisión",
+    "el horario completo figura en la bienvenida, la consulta general y el seguimiento del domingo"
+  ],
+  [
+    "Decisiones y revisión",
+    "si no se puede leer la configuración, el respaldo también incluye el domingo"
+  ],
+  [
+    "Decisiones y revisión",
+    "el simulador y la web conservan el horario aunque el historial esté desactualizado"
+  ],
+  [
+    "Decisiones y revisión",
+    "respeta cambios guardados y distingue el horario de ventas de garantía, entregas y compras"
+  ],
+  [
+    "Decisiones y revisión",
+    "responde una solicitud de WhatsApp sin reabrir el último producto"
+  ],
+  [
+    "Decisiones y revisión",
+    "un catálogo específico entrega tres referencias y el enlace filtrado, no un PDF automático"
+  ],
+  [
+    "Decisiones y revisión",
+    "entrega un bundle completo y ordenado solo después de confirmar el PDF ofrecido"
+  ],
+  [
+    "Decisiones y revisión",
+    "un pedido de cámaras de seguridad también comienza con catálogo guiado"
+  ],
+  [
+    "Decisiones y revisión",
+    "envía el catálogo de robots inteligentes con fotos y precios aunque el canal solo muestre texto y adjuntos"
+  ],
+  [
+    "Decisiones y revisión",
+    "no entrega un catálogo parcial cuando el PDF confirmado no cabe"
+  ],
+  [
+    "Decisiones y revisión",
+    "ofrece alternativas verificadas cuando no hay stock de la potencia exacta"
+  ],
+  [
+    "Decisiones y revisión",
+    "el catálogo general inicial entrega la bienvenida aprobada"
+  ],
+  [
+    "Decisiones y revisión",
+    "una primera consulta de producto recibe bienvenida antes de la atención personalizada"
+  ],
+  [
+    "Decisiones y revisión",
+    "un saludo del día siguiente retoma el último producto consultado"
+  ],
+  [
+    "Decisiones y revisión",
+    "uses the configured Messenger URL when Superbot needs an adviser"
+  ],
+  [
+    "Decisiones y revisión",
+    "responde la garantía como política y no como una búsqueda de ofertas"
+  ],
+  [
+    "Decisiones y revisión",
+    "responde amablemente una duda sobre los 30 días con el contexto de garantía"
+  ],
+  [
+    "Decisiones y revisión",
+    "prioriza tarjetas visuales y deja solo una pregunta breve después"
+  ],
+  [
+    "Decisiones y revisión",
+    "conserva la respuesta verificada cuando un producto incluye delivery"
+  ],
+  [
+    "Decisiones y revisión",
+    "conserva una cotización calculada aunque incluya la tarjeta del producto"
+  ],
+  [
+    "Decisiones y revisión",
+    "una confirmación frente al siguiente lote conserva la búsqueda y avanza solo el siguiente lote"
+  ],
+  [
+    "Decisiones y revisión",
+    "al interesarse por un producto informa pagos y entrega a un asesor"
+  ],
+  [
+    "Decisiones y revisión",
+    "una consulta sin coincidencia pide el nombre o código sin detener la automatización"
+  ],
+  [
+    "Decisiones y revisión",
+    "una imagen sin texto recibe acuse sin pausar Superbot"
+  ],
+  [
+    "Decisiones y revisión",
+    "una imagen validada identifica solo una tarjeta verificada del catálogo"
+  ],
+  [
+    "Decisiones y revisión",
+    "una petición explícita de asesor confirma la derivación"
+  ],
+  [
+    "Decisiones y revisión",
+    "entrega el estado confiable de primer contacto y la respuesta verificada al compositor en vivo"
+  ],
+  [
+    "Decisiones y revisión",
+    "un pedido de PDF recupera la categoría exacta del último ofrecimiento"
+  ],
+  [
+    "Decisiones y revisión",
+    "EILIK y elik con una pregunta de precio no se convierten en catálogo de robots"
+  ],
+  [
+    "Decisiones y revisión",
+    "una aclaración escrita después de la foto muestra los modelos de cámara tipo foco y sus precios"
+  ],
+  [
+    "Decisiones y revisión",
+    "sí por favor no acepta una oferta de PDF anterior a un nuevo tema"
+  ],
+  [
+    "Decisiones y revisión",
+    "muestra el carrusel de audífonos sin preguntar por sinónimos, materiales o cancelación de ruido"
+  ],
+  [
+    "Decisiones y revisión",
+    "encuentra códigos publicados con colores, espacios o ceros y cotiza la variante exacta"
+  ],
+  [
+    "Decisiones y revisión",
+    "cotiza el último modelo sin volver a buscar y respeta el mínimo mayorista vigente"
+  ],
+  [
+    "Decisiones y revisión",
+    "una cotización que antes se interpretó como búsqueda no borra la última selección"
+  ],
+  [
+    "Decisiones y revisión",
+    "una cantidad no elige el tercer modelo ni se confunde con códigos o medidas"
+  ],
+  [
+    "Decisiones y revisión",
+    "el menú entrega enlaces reales y no cambia la selección del cliente"
+  ],
+  [
+    "Decisiones y revisión",
+    "el segundo, mayorista y alternativa mantienen selección, cantidad y uso"
+  ],
+  [
+    "Decisiones y revisión",
+    "las doce posiciones originales sobreviven a mensajes intermedios y a la recarga"
+  ],
+  [
+    "Decisiones y revisión",
+    "un diseño decorativo no indica compatibilidad, aunque coincida con el uso pedido"
+  ],
+  [
+    "Decisiones y revisión",
+    "una referencia ambigua, inexistente o sin historial nunca inventa un artículo"
+  ],
+  [
+    "Decisiones y revisión",
+    "vuelve a leer precio, stock y visibilidad y no sustituye una posición agotada"
+  ],
+  [
+    "Decisiones y revisión",
+    "prioriza el historial del servidor y elimina la pregunta repetida de clientes anteriores"
+  ],
+  [
+    "Decisiones y revisión",
+    "respeta cambios de tema, garantías y preguntas de aclaración"
+  ],
+  [
+    "Decisiones y revisión",
+    "la IA puede elegir una posición válida, pero no un código inventado ni una cantidad"
+  ],
+  [
+    "Decisiones y revisión",
+    "reintenta una búsqueda fallida y exige confirmación para un sinónimo no literal"
+  ],
+  [
+    "Decisiones y revisión",
+    "rechaza cambios de modelo y de medidas propuestos por IA"
+  ],
+  [
+    "Decisiones y revisión",
+    "reanuda la sesión local tras cerrar la pestaña, aísla enlaces privados y permite empezar de cero"
+  ],
+  [
+    "Conversación",
+    "WhatsApp only drafts text with Astra from the current chat and masks personal identifiers"
+  ],
+  [
+    "Conversación",
+    "no inference for another adviser, a paused bot, a stale turn, expired window or unsupported message"
+  ],
+  [
+    "Conversación",
+    "an assignment change or new customer message invalidates the pending draft"
+  ],
+  [
+    "Conversación",
+    "provider fallback and adviser-only decisions never appear as Astra drafts"
+  ]
+]

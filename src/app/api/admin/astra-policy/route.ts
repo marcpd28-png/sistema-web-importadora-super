@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { getMessagingOwnerSession } from "@/lib/auth";
-import { channels, policySchema } from "@/lib/astra-policy";
+import { channels, policySchema, words } from "@/lib/astra-policy";
+import { prisma } from "@/lib/prisma";
+import { salesReport } from "@/lib/astra-sales-report";
+import { salesChat } from "@/lib/astra-sales-links";
+import { planCart, type Cart } from "@/lib/astra-chat-cart";
+import { WebOrderConflict } from "@/lib/web-order-service";
 import { savePolicy } from "@/lib/astra-policy-store";
 import { createSuperBotRateLimiter } from "@/lib/super-bot-security";
 import { photoDelivery } from "@/lib/astra-photo-delivery";
@@ -8,11 +13,12 @@ import { applyPhotoFilter } from "@/lib/astra-sent-photos";
 import { photoIntent } from "@/lib/astra-photo-request";
 import { cleanText, draftServices, type Turn } from "@/lib/whatsapp-draft";
 import { prepareDraft } from "@/lib/astra-decision";
-import { contentsInquiry } from "@/lib/astra-contents";
 import { resolveSales } from "@/lib/astra-sales-resolution";
 
 const common = { channel: z.enum(channels), config: policySchema };
 const schema = z.discriminatedUnion("action", [
+  z.object({action:z.literal("stats"),channel:z.enum(channels),days:z.enum(["7","30"])}).strict(),
+  z.object({action:z.literal("products"),channel:z.enum(channels),query:z.string().trim().min(2).max(60)}).strict(),
   z.object({ ...common, action: z.literal("save"), revision: z.number().int().min(0).max(2147483646) }).strict(),
   z.object({ ...common, action: z.literal("test"), message: z.string().trim().min(1).max(600),
     history: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().trim().min(1).max(600) }).strict()).max(12),
@@ -32,9 +38,37 @@ export async function POST(request: Request) {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return json({ error: "Revisa los campos del formulario. " + parsed.error.issues[0].message }, 400);
   const data = parsed.data;
-  const { channel, config } = data;
+  const { channel } = data;
   try {
+    if(data.action==="stats"){
+      const now=new Date();
+      const start=new Date(+now-5*3600000);
+      start.setUTCHours(5,0,0,0);
+      start.setUTCDate(start.getUTCDate()+1-Number(data.days));
+      const where={channel,createdAt:{gte:start,lte:now}};
+      const [report,states,cases,converted]=await Promise.all([
+        salesReport(prisma,data.days,1,"",now,channel),
+        prisma.astraDispatch.groupBy({by:["state"],where,_count:true}),
+        prisma.astraDispatch.findMany({where:{...where,state:{in:["review","unknown","partial"]}},orderBy:{createdAt:"desc"},take:10,select:{conversationId:true,state:true,createdAt:true}}),
+        prisma.order.count({where:{currencySymbol:"PEN",isTest:false,createdAt:where.createdAt,status:{in:["PAID","SHIPPED","DELIVERED"]},astraSale:{is:{channel,confirmedAt:{not:null},settlementKey:{not:null}}}}})
+      ]);
+      return json({stats:report.stats,received:report.received,converted,waiting:report.waiting,amount:report.amount,closed:report.closed,
+        states:Object.fromEntries(states.map(x=>[x.state,x._count])),cases:cases.map(c=>({href:salesChat({channel,conversationId:c.conversationId}).href,state:c.state,date:c.createdAt}))});
+    }
+    if(data.action==="products"){
+      const contains={contains:data.query,mode:"insensitive" as const};
+      const items=await prisma.product.findMany({where:{isVisible:true,stockUnits:{gt:0},unitPrice:{gt:1},OR:[{code:contains},{name:contains}]},
+        orderBy:{code:"asc"},take:12,select:{code:true,name:true,stockUnits:true,unitPrice:true}});
+      return json({items});
+    }
+    const {config}=data;
     if (data.action === "save") {
+      const codes=Array.from(new Set(config.training?.campaigns.filter(c=>c.enabled).flatMap(c=>c.codes)));
+      if(codes.length){
+        const available=await prisma.product.findMany({where:{isVisible:true,code:{in:codes}},select:{code:true}});
+        const missing=codes.filter(code=>!available.some(r=>r.code===code));
+        if(missing.length)return json({error:"Revisa los códigos que ya no están visibles en la campaña. "+missing.join(", ")},400);
+      }
       const saved = await savePolicy(channel, config, data.revision, session.userId);
       return saved ? json({ saved }) : json({ error: "Se guardó otra versión. Recarga la página para revisar los cambios." }, 409);
     }
@@ -47,8 +81,22 @@ export async function POST(request: Request) {
       messageType: "TEXT", senderType: item.role === "user" ? "CUSTOMER" : "AGENT",
       direction: item.role === "user" ? "INBOUND" : "OUTBOUND", astraReply: item.role === "assistant",
     }));
-    const verified = contentsInquiry(message) || (turns[1]?.astraReply && /^Incluye /i.test(turns[1].content))
-      ? await resolveSales(channel, "simulator", turns, config) : undefined;
+    // Only replay customer text through the read-only planner. Never trust a cart from the browser.
+    if(channel!=="WEB" && !config.rules.some(r=>(" "+words(message)+" ").includes(" "+words(r.phrase)+" "))){
+      let cart:Cart={};
+      try {
+        const inputs=[...recentMessages.filter(m=>m.role==="user").map(m=>m.text),message];
+        for(const [index,input] of inputs.entries()){
+          const answer=await planCart(prisma,channel,input,"SIMULACION",cart,[],config);
+          cart=answer?.cart??{};
+          if(index===inputs.length-1 && answer && !["pay","stop"].includes(answer.kind) &&
+            (answer.cart.choices?.length || answer.cart.webOrder || answer.kind==="carton")){
+            return json({text:answer.text,evidence:{writer:"Simulador local",reason:"Carrito · "+answer.kind,products:[],history:recentMessages.length}});
+          }
+        }
+      } catch(e){if(!(e instanceof WebOrderConflict))throw e;}
+    }
+    const verified = await resolveSales(channel, "simulator", turns, config);
     const result = verified ?? await prepareDraft({ channel, message, recentMessages }, draftServices, config);
     if (result.status !== 200) return json(result, result.status);
     const evidence = applyPhotoFilter({ ...result.evidence, photoIntent: result.evidence.photoIntent ?? photoIntent(message) });

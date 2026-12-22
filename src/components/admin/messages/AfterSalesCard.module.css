@@ -1,0 +1,11 @@
+.card{width: min(385px,100%);min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.45;padding:3px 2px}
+.card header,.alert{display:flex;align-items:center;gap:6px;font-weight:650;font-size:12px}
+.card header,.card summary{color:var(--brand-primary,#263acc)}
+.card strong{display:block;font-size:15px;line-height:1.35;margin:8px 0}
+.card p{margin:9px 0;font-size:14px}
+.card .next,.alert{background:#eff4ff;color:#234175;font-size:12px;border-radius:8px;padding:8px 10px}
+.card .alert{background:#ffede8;color:#9d3217}
+.card details{margin-top:9px;font-size:12px}
+.card summary{cursor:pointer;font-weight:600;padding:3px 0}
+.card dl{display:grid;grid-template-columns:1fr 1.25fr;gap:5px;margin:8px 0 0}
+.card dd{margin:0;font-weight:600}

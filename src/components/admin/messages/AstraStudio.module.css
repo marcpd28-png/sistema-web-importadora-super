@@ -123,3 +123,52 @@
 .tabs { flex-wrap: wrap; }
 
 .progress { display: block; width: 100%; accent-color: var(--accent); height: 9px; margin: 12px 0; }
+.wrap { max-width: 1480px; }
+.layout { display:grid; grid-template-columns: 194px minmax(0,1fr); align-items:start; gap:18px; margin-top:8px; }
+.rail { position:sticky;top:84px;display:grid;gap:4px;background:white;border:1px solid var(--line-color);border-radius:16px;padding:9px;max-height:calc(100dvh - 115px);overflow:auto; }
+.rail button { justify-content:flex-start;text-align:left;min-height:41px;padding:8px 10px; }
+.rail button[aria-pressed=true] { background:#eaefff;color:var(--accent); }
+.rail a {display:none}
+.channelStatus {font-weight:650;color:var(--ink);font-size:12px;padding:10px 7px 14px;border-bottom:1px solid var(--line-color);margin-bottom:6px;}
+.workspace,.workspace>* {min-width:0}
+.workspace .grid {grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr)}
+.workspace .lab {max-height:calc(100dvh - 130px);border-top:3px solid var(--accent)}
+.guard,.customer,.bot {white-space:pre-wrap;padding:12px 14px;margin-top:14px;background:#f3f6fb;border-radius:12px;font-size:13px}
+.guard {color:var(--copy);line-height:1.65}
+.guard svg {display:inline;vertical-align:text-bottom;color:var(--accent)}
+.customer {background:var(--accent);color:white;margin-left:14%;border-bottom-right-radius:3px}
+.bot {margin-right:8%;border-bottom-left-radius:3px}
+.split {border-top:1px solid var(--line-color);margin-top:16px;padding-top:14px}
+.split small {font-size:12px;font-weight:650;color:var(--accent)}
+.jump,.shell .add {display:flex;align-items:center;gap:8px;margin-top:15px;font-size:13px;font-weight:600;color:var(--accent)}
+.shell .add {background:var(--pale);width:100%;min-height:44px}
+.picks {margin-top:8px;max-height:235px;overflow:auto;border:1px solid var(--line-color);border-radius:10px;padding:6px;font-size:13px}
+.picks button {text-align:left;justify-content:flex-start;width:100%;font-weight:500;font-size:12px}
+.picks svg {flex:none}
+.rail button svg,.jump svg {flex:none}
+.workspace .lab .main {width:100%}
+.shell select.sectionPicker {display:none}
+@container (max-width:1050px) {
+  .layout {grid-template-columns:minmax(0,1fr);gap:12px}
+  .rail {position:static;display:flex;flex-wrap:wrap;gap:3px;max-height:none}
+  .rail button {font-size:12px;min-height:38px}
+  .channelStatus {display:none}
+}
+@container (max-width:760px) {
+  .workspace .grid {grid-template-columns:minmax(0,1fr)}
+  .workspace .lab {max-height:none;scroll-margin-top:168px}
+  .rail {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:6px}
+  .rail button {display:none}
+  .shell select.sectionPicker {display:block;font-size:14px;margin:0;font-weight:600;min-height:44px}
+  .rail a {display:flex;align-items:center;font-weight:600;font-size:12px;padding-left:9px}
+  .rail button {padding:7px;min-height:42px;gap:6px}
+  .toolbar .channels {width:100%;justify-content:space-between}
+  .channels button {padding:6px}
+  .pair {grid-template-columns:minmax(0,1fr)}
+  .stats {grid-template-columns:repeat(auto-fit,minmax(95px,1fr))}
+  .row {flex-wrap:wrap}
+}
+@container (max-width:385px) {
+  .rail button svg {display:none}
+  .toolbar .channels button {font-size:11px}
+}

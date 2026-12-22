@@ -1,4 +1,5 @@
 import type { Conversation } from "@/types/messages";
+import {parseCase} from "@/lib/after-sales-card";
 import { isReplyOverdue, localReplyWait } from "@/lib/inbox-wait";
 import { ReplyBadge, WaitTime } from "./ReplyWait";
 import wait from "./ReplyWait.module.css";
@@ -47,6 +48,8 @@ function getPreview(conversation: Conversation) {
     return conversation.botEnabled ? "Bot activo" : "Asesor";
   }
 
+  const ticket=lastMessage.senderType==="CUSTOMER" && parseCase(lastMessage.content);
+  if(ticket)return (ticket.urgent?"Revisión prioritaria":ticket.action==="cambio"?"Cambio solicitado":"Revisión solicitada")+" · "+ticket.code+" · "+ticket.fault;
   const content =
     lastMessage.messageType === "TEXT" || lastMessage.messageType === "UNKNOWN"
       ? lastMessage.content

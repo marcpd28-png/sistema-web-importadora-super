@@ -6,7 +6,7 @@ import { liveSuperBotModel, superBotResponseOptions } from "@/lib/super-bot-mode
 import { DEFAULT_STORE_HOURS } from "@/lib/store-hours";
 import { AstraStudio } from "@/components/admin/messages/AstraStudio";
 
-export const metadata = { title: "Reglas de Astra | Centro de Mensajes" };
+export const metadata = { title: "Centro de entrenamiento de Superbot | Mensajes" };
 
 export default async function AstraPage({ searchParams }: { searchParams: Promise<{ publicaciones?: string }> }) {
   await requireMessagingOwner();

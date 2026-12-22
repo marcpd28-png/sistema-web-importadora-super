@@ -2,6 +2,7 @@ import { notifyWebChat, requireWebSession, sendWebMessage } from "./web-chat";
 import { z } from "zod";
 import type { ConversationLastMessage } from "@/types/messages";
 import { historyPageResponse } from "./history-page-response";
+import {inboxCase} from "./after-sales-card";
 import { Channel, ConversationState, MessageType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { normalizePhoneNumber } from "@/lib/utils";
@@ -724,9 +725,17 @@ export async function getConversationMessages(input: GetConversationMessagesInpu
   const hasMore = rows.length > limit;
   const pageRows = rows.slice(0, limit);
   const items = after ? pageRows : pageRows.reverse();
+  const codes=Array.from(new Set(items.flatMap(m=>{
+    const data=inboxCase(m);
+    return data?[data.code]:[];
+  })));
+  const products=codes.length?await prisma.product.findMany({where:{code:{in:codes,mode:"insensitive"}},select:{name:true,code:true}}):[];
 
   return historyPageResponse({
-    items,
+    items:products.length?items.map(m=>{
+      const data=inboxCase(m);
+      return data?{...m,caseProduct:products.find(p=>p.code.toUpperCase()===data.code.toUpperCase())?.name}:m;
+    }):items,
     hasMore: after ? false : hasMore,
     nextBeforeId: items[0]?.id ?? null,
     latestId: items[items.length - 1]?.id ?? null,

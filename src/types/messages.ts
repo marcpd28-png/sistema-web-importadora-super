@@ -22,7 +22,7 @@ export type ProductContext = {
 };
 
 // UI extensions of Prisma models
-export type ChatMessage = PrismaChatMessage;
+export type ChatMessage = PrismaChatMessage & {caseProduct?:string};
 
 export type ConversationLastMessage = Pick<
   PrismaChatMessage,

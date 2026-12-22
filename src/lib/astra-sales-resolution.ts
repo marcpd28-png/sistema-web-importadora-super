@@ -584,7 +584,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   )
     out.push(p.groups[0].unavailable ? alternativeQuestion :
       cards.length > 1 ? policy.tone === "formal" ? "¿Cuál le interesa para su pedido?" : choiceQuestion :
-      policy.tone === "formal" ? "¿Cuántas unidades le gustaría llevar?" : "¿Cuántas unidades te gustaría llevar?");
+      closingQuestion(policy,policy.tone === "formal" ? "¿Cuántas unidades le gustaría llevar?" : "¿Cuántas unidades te gustaría llevar?"));
   if (p.screenSizes) {
     for (const n of p.screenSizes)
       if (!cards.some((c) => inches(c.name) === n))
@@ -681,6 +681,7 @@ function followsDispatch(turns: Turn[], batch: Turn[], raw: string, history: num
   return false;
 }
 
+import {priority,closingQuestion} from "./astra-training";
 export async function resolveSales(
   channel: AstraChannel,
   conversationId: string,
@@ -1337,6 +1338,11 @@ export async function resolveSales(
       group.codes = [pick.code];
       rows = [...rows, pick];
     }
+  }
+  if(plan.type==="products" && plan.groups.length===1 && !plan.groups[0].unavailable && !plan.visual &&
+     !plan.photos && !contents && !plan.comparedWith && !plan.screenSizes && !plan.requestedInches && !plan.brief?.alternative){
+    const group=plan.groups[0];
+    group.codes=priority(group.codes.map(code=>({code})),raw,policy).map(r=>r.code);
   }
   const codes = [...new Set(plan.groups.flatMap((g) => g.codes))];
   if (codes.length > 12) return;

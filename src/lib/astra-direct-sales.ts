@@ -177,7 +177,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
       const contextual = isLast && thread.previousBot && !prior.webOrder && !prior.box &&
         !prior.technicalChoice && !prior.detailChoice && ["ask","select"].includes(previous.kind)
         ? replyInContext(thread.previousText,batch,prior.choices?.length ?? 0,prior.compare) : undefined;
-      if (contextual) answer = await planCart(prisma,channel,contextual,number,prior);
+      if (contextual) answer = await planCart(prisma,channel,contextual,number,prior,[],policy.config);
       const split =
         thread.incoming.length === 2 &&
         !earlier.files.length &&
@@ -200,24 +200,24 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         answer=await quoteReply(prisma,chat,raw,thread.previousText,number,previous.payload as Cart);
       }
       if (!answer && camera) {
-        answer = await planCart(prisma,channel,"precio de cámara para niños",number);
+        answer = await planCart(prisma,channel,"precio de cámara para niños",number,{},[],policy.config);
       } else if (
         !answer && !prior.technicalChoice && split &&
         !confirming &&
         !/[\d]{7}|(?:pago|pague|abono|confir|cancel|reclam|transfer|envio|^no\b)/i.test(words(earlier.text))
       ) {
-        const item = await planCart(prisma, channel, earlier.text, number);
+        const item = await planCart(prisma, channel, earlier.text, number,{},[],policy.config);
         if (
           item?.cart.choices?.length === 1 ||
           (item?.kind === "summary" && item.cart.webOrder?.items.length === 1)
         )
-          answer = await planCart(prisma, channel, raw, number, item.cart);
+          answer = await planCart(prisma, channel, raw, number, item.cart,[],policy.config);
         else if (item?.kind === "select") answer = { ...item, cart: { ...item.cart, quantity: split } };
         else return false;
       } else if(!answer) {
         const pick=isLast && previous.kind==="select" && thread.previousBot && batch.length===1 &&
           /^Foto [123] · /.test(thread.previousText) ? quotedPosition(raw,prior.choices?.length??0) : undefined;
-        answer = await planCart(prisma, channel, pick ?? refinement ?? raw, number, prior, offered);
+        answer = await planCart(prisma, channel, pick ?? refinement ?? raw, number, prior, offered,policy.config);
         // A specification or an answer to a numbered technical question is
         // never consent to put a product in a cart.
         if (prior.technicalChoice && answer?.kind==="summary" && !prior.webOrder)

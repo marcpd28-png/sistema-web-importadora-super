@@ -147,7 +147,7 @@ export async function withinBudget(tx:Tx,code:string,qty:number,limit:number){
   return {code:row.code,text:(row.code===code?"Entra en tu presupuesto. ":"Una alternativa dentro de tu presupuesto es ")+label(row)+
     "\n"+qty+" × "+money(price)+" = "+money(price*qty)+". Envío por cotizar.\n¿Te preparo "+(qty===1?"una unidad":qty+" unidades")+" de este modelo?"};
 }
-export async function budgetOption(tx: Tx, code: string, qty: number) {
+export async function budgetOption(tx: Tx, code: string, qty: number,mode:import("./astra-policy").Training["objection"]="compare") {
   const p = await tx.product.findFirst({ where: { ...eligible, code }, select: fields });
   if (!p || !safe(p) || qty > p.stockUnits) return;
   const cents = effective(p, qty);
@@ -157,6 +157,8 @@ export async function budgetOption(tx: Tx, code: string, qty: number) {
     qty < tier && tier <= p.stockUnits && effective(p, tier) < cents
       ? " Desde " + tier + " unidades, " + money(effective(p, tier)) + " c/u."
       : "";
+  if(mode==="published")return {text:details+less+"\nMantenemos los precios publicados. ¿Cuántas unidades necesitas?"};
+  if(mode==="budget")return {text:details+less+"\n¿Qué presupuesto tienes para buscar otra opción?"};
   const options = p.category
     ? await tx.product.findMany({
         where: { ...eligible, category: p.category, stockUnits: { gte: qty }, code: { not: p.code } },

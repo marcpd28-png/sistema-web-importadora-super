@@ -10,9 +10,13 @@ import { ModelCards } from "./AstraModels";
 import { suggestionItems } from "@/lib/astra-suggestion";
 import { CatalogPhotoReply } from "@/components/catalog/CatalogPhotoReply";
 import s from "./AstraStudio.module.css";
+import {Strategy,Campaigns,RuleIndex,Performance} from "./TrainingTools";
+import {UserRound,ShoppingBag,Megaphone,BookOpen,GraduationCap,ChartColumn,Library,History,Images,RotateCcw} from "lucide-react";
 
 const icons = { MESSENGER: MessagesSquare, WEB: Globe, WHATSAPP: MessageCircle };
-const tabs = ["Reglas", "Fotos y videos", "Fuentes y decisiones", "Versiones"] as const;
+const tabs = ["Personalidad","Estrategia","Campañas","Conocimiento","Entrenamiento","Fotos y videos","Reglas y pruebas","Rendimiento","Versiones"] as const;
+const tabIcons=[UserRound,ShoppingBag,Megaphone,BookOpen,GraduationCap,Images,Library,ChartColumn,History];
+type Tab=typeof tabs[number];
 const templates = [
   ["greeting", "Saludo inicial", "¡Hola! ¿En qué te puedo ayudar hoy?"],
   ["location", "Dirección", "Av. Abancay 752, Cercado de Lima."],
@@ -27,13 +31,14 @@ function Count({ name, min, max, value, set }: {
   </select></label>;
 }
 
-function Rules({ channel, p, update }: {
+function Rules({ channel, p, update,tab }: {
+  tab:Tab;
   channel: AstraChannel; p: Policy; update: (changes: Partial<Policy>) => void;
 }) {
   return <>
-    <section className={s.card}>
+    {tab==="Personalidad" && <section className={s.card}>
       <div className={s.row}>
-        <div><h2>Astra en este canal</h2><p>Controla las sugerencias y permite pausar las respuestas verificadas. Si el envío automático está habilitado, Superbot puede responder sin aprobación. Las conversaciones en atención humana quedan excluidas.</p></div>
+        <div><h2>Superbot en este canal</h2><p>Activa las sugerencias y permite respuestas verificadas si hay envío automático. Superbot se pausa cuando interviene una asesora.</p></div>
         <button type="button" role="switch" aria-label="Sugerencias automáticas" aria-checked={p.enabled}
           className={s.toggle} onClick={() => update({ enabled: !p.enabled })}><i /></button>
       </div>
@@ -48,14 +53,14 @@ function Rules({ channel, p, update }: {
         Permitir un emoji al redactar</label>
       <label className={s.check}><input type="checkbox" checked={p.interpretNames} onChange={e => update({ interpretNames: e.target.checked })} />
         Interpretar nombres populares y usos de productos</label>
-      <p>Si falla la búsqueda directa, Astra interpreta la necesidad y compara fichas de todo el catálogo. Solo propone opciones con stock y precio verificados. Puede pedir una aclaración y consumir tokens adicionales.</p>
+      <p>Si la búsqueda directa falla, Superbot compara fichas para entender la consulta. Puede consumir tokens adicionales.</p>
       {channel === "MESSENGER" && <label className={s.check}><input type="checkbox" checked={p.corrections} onChange={e => update({ corrections: e.target.checked })} />
         Usar correcciones aprobadas de Messenger</label>}
-    </section>
-    {channel==="WEB" && <section className={s.card}><h2>Fotos de productos</h2>
+    </section>}
+    {tab==="Conocimiento" && channel==="WEB" && <section className={s.card}><h2>Fotos de productos</h2>
       <label className={s.check}><input type="checkbox" checked={p.images} onChange={e=>update({images:e.target.checked})}/>Analizar fotos enviadas desde el chat web</label>
     </section>}
-    {channel !== "WEB" && <section className={s.card}>
+    {tab==="Conocimiento" && channel !== "WEB" && <section className={s.card}>
       <h2>Fotos y audios de clientes</h2>
       <p>Astra compara las fotos con el catálogo. Las notas de voz se transcriben para identificar el modelo o atender la pregunta.</p>
       <label className={s.check}><input type="checkbox" checked={p.images} onChange={e => update({ images: e.target.checked })} />
@@ -64,7 +69,7 @@ function Rules({ channel, p, update }: {
         Transcribir y analizar audios</label>
       <p>Superbot compara las fotos localmente cuando es posible. Los análisis que usan la API de OpenAI pueden generar cargos.</p>
     </section>}
-    <section className={s.card}>
+    {tab==="Estrategia" && <section className={s.card}>
       <h2>Productos y catálogos</h2>
       <label className={s.check}><input type="checkbox" checked={p.matchPhoto} onChange={e => update({ matchPhoto: e.target.checked })} />
         Ofrecer la foto de cada modelo identificado</label>
@@ -82,8 +87,12 @@ function Rules({ channel, p, update }: {
         <option value="portal">Incluir el enlace oficial en el borrador</option>
         <option value="advisor">Dejar la selección al asesor</option>
       </select></label>
-    </section>
-    <section className={s.card}>
+    </section>}
+    {tab==="Entrenamiento" && <section className={s.card}>
+      <h2>Aprender de conversaciones</h2>
+      <p>Revisa un caso en Rendimiento y reproduce la consulta sin datos personales. Puedes convertir el ejemplo en una respuesta por frase y probarla antes de guardar.</p>
+      {channel==="MESSENGER" && <a className={s.jump} href="/admin/mensajes/correcciones" target="_blank" rel="noreferrer">Revisar correcciones reales de Messenger ↗</a>}
+      <div className={s.split}/>
       <h2>Respuestas por frase</h2>
       <p>Se aplica la primera frase que coincida con palabras completas, sin distinguir tildes ni mayúsculas. No se aplica a consultas protegidas de pago, pedidos o devoluciones.</p>
       {p.rules.map((rule, i) => <div className={s.rule} key={i}>
@@ -97,14 +106,14 @@ function Rules({ channel, p, update }: {
       <button className={s.secondary} disabled={p.rules.length >= 20} type="button" onClick={() => update({ rules: [...p.rules, { phrase: "", reply: "" }] })}>
         <Plus size={15} /> Añadir regla</button>
       <p>Hasta 20 reglas. Escribe borradores sin precios, enlaces ni confirmaciones de transacciones.</p>
-    </section>
-    <section className={s.card}>
+    </section>}
+    {tab==="Personalidad" && <section className={s.card}>
       <h2>Textos de la tienda</h2>
-      <p>Deja un campo vacío para que Astra redacte con los datos base. Los textos que escribas se usarán literalmente, con un máximo de 280 caracteres.</p>
+      <p>Deja el campo vacío para usar la respuesta habitual o escribe el texto exacto. Máximo 280 caracteres.</p>
       {templates.map(([key, label, hint]) => <label key={key}>{label}
         <textarea rows={2} value={p[key]} placeholder={hint} maxLength={280} onChange={e => update({ [key]: e.target.value })} />
       </label>)}
-    </section>
+    </section>}
   </>;
 }
 
@@ -120,6 +129,7 @@ async function request(data: object) {
 const same = (a: Policy, b: Policy) => JSON.stringify(a) === JSON.stringify(b);
 const inputError = (p: Policy) => {
   if (p.rules.some(r => r.phrase.trim().length < 2 || !r.reply.trim())) return "Completa la frase y la respuesta de cada regla.";
+  if(p.training?.campaigns.some(c=>!c.name.trim()||!c.codes.length||!c.start||!c.end||c.start>c.end))return "En Campañas completa el nombre, el periodo y al menos un producto por campaña.";
   const valid = policySchema.safeParse(p);
   return valid.success ? "" : valid.error.issues[0].message;
 };
@@ -128,7 +138,9 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
   const [saved, setSaved] = useState(versions);
   const [forms, setForms] = useState({ MESSENGER: versions.MESSENGER[0].config, WHATSAPP: versions.WHATSAPP[0].config, WEB: versions.WEB[0].config });
   const [channel, setChannel] = useState<AstraChannel>("MESSENGER");
-  const [tab, setTab] = useState<typeof tabs[number]>(publications ? "Fotos y videos" : "Reglas");
+  const [tab, setTab] = useState<Tab>(publications ? "Fotos y videos" : "Personalidad");
+  const [dialog,setDialog]=useState<{role:"user"|"assistant";text:string}[]>([]);
+  const [asked,setAsked]=useState("");
   const [message, setMessage] = useState("");
   const [previous, setPrevious] = useState("");
   const [answer, setAnswer] = useState<TestResult>();
@@ -147,6 +159,10 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
     return () => window.removeEventListener("beforeunload", warn);
   }, [unsaved]);
   function clear() { setError(""); setNotice(""); setAnswer(undefined); }
+  function nextTurn(value:string){
+    if(answer)setDialog([...dialog,{role:"user" as const,text:asked},{role:"assistant" as const,text:answer.text.slice(0,600)}].slice(-12));
+    clear();setMessage(value);
+  }
   function update(change: Partial<Policy>) {
     clear();
     setForms({ ...forms, [channel]: { ...p, ...change } });
@@ -163,8 +179,10 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
         setForms({ ...forms, [channel]: version.config });
         setNotice("Guardado en " + channelNames[channel] + " · Versión " + version.revision);
       } else {
-        const history = previous.trim() ? [{ role: "user", text: previous }] : [];
+        const history = [...(previous.trim() ? [{ role: "user", text: previous }] : []),...dialog].slice(-12);
         setAnswer(await request({ action, channel, config: p, message, history }));
+        setAsked(message);
+        setMessage("");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se completó la operación.");
@@ -175,66 +193,80 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
     <div className={s.wrap}>
       <header className={s.heading}>
         <div className={s.logo}><Sparkles size={22} /></div>
-        <div><h1>Reglas de Astra</h1><p>Ajusta las sugerencias de cada canal y pruébalas antes de guardar.</p></div>
-        <a className={s.pill} href="/admin/mensajes/astra/ventas"><ShieldCheck size={16} /> Ventas de Astra</a>
+        <div><h1>Centro de entrenamiento de Superbot</h1><p>Elige un canal, ajusta su comportamiento y prueba la conversación antes de publicar.</p></div>
+        <a className={s.pill} href="/admin/mensajes/astra/ventas"><ShieldCheck size={16} /> Ventas</a>
       </header>
       <div className={s.toolbar}>
         <div className={s.channels} role="group" aria-label="Canal de venta">{channels.map(c => {
           const Icon = icons[c];
           return <button type="button" key={c} disabled={!!busy} aria-pressed={channel === c}
-            onClick={() => { if (c !== channel) { clear(); setChannel(c); setMessage(""); setPrevious(""); } }}>
+            onClick={() => { if (c !== channel) { clear(); setChannel(c); setMessage(""); setPrevious("");setDialog([]);setAsked(""); } }}>
             <Icon size={16} />{channelNames[c]}{!same(forms[c], saved[c][0].config) && <span aria-label="Cambios sin guardar">•</span>}
           </button>;
         })}</div>
         <div className={s.actions}>
-          {dirty ? <button type="button" disabled={!!busy} onClick={() => update(active.config)}>Deshacer</button> : <span>Versión {active.revision}</span>}
+          {dirty ? <button type="button" disabled={!!busy} onClick={() => update({...active.config,training:active.config.training})}>Deshacer</button> : <span>Versión {active.revision}</span>}
           <button className={s.main} type="button" disabled={!dirty || !!busy} onClick={() => void submit("save")}>
             <Save size={15} /> {busy === "save" ? "Guardando…" : "Guardar cambios"}</button>
         </div>
         {(error || notice) && <div className={error ? s.error : s.notice} role="status">{error || notice}</div>}
       </div>
       {!source.available && <p className={s.error}>Motor de sugerencias en pausa o sin configurar. Revisa Configuración.</p>}
-      <div className={s.tabs}>{tabs.map(t => <button type="button" key={t} onClick={() => setTab(t)} aria-pressed={tab === t}>{t}</button>)}
-        {tab !== "Fotos y videos" && <a href="#astra-prueba">Probar</a>}</div>
+      <div className={s.layout}>
+      <nav className={s.rail} aria-label="Secciones de entrenamiento">
+        <div className={s.channelStatus}>{p.enabled&&source.available?"● Habilitado":"○ En pausa"} · {channelNames[channel]}</div>
+        <select className={s.sectionPicker} aria-label="Sección de entrenamiento" disabled={!!busy} value={tab} onChange={e=>setTab(e.target.value as Tab)}>{tabs.map(t=><option key={t}>{t}</option>)}</select>
+        {tabs.map((t,i)=>{const Icon=tabIcons[i];return <button type="button" key={t} disabled={!!busy} onClick={()=>setTab(t)} aria-pressed={tab===t}><Icon size={16}/>{t}</button>;})}
+        {tab!=="Fotos y videos"&&<a href="#astra-prueba">Ir al simulador ↓</a>}
+      </nav>
+      <div className={s.workspace}>
       {tab === "Fotos y videos" ? <AstraVisualLibrary channel={channel} /> : <fieldset className={s.grid} disabled={!!busy}>
-        <div className={s.stack}>
-          {tab === "Reglas" && <Rules p={p} channel={channel} update={update} />}
-          {tab === "Fuentes y decisiones" && <AstraSources channel={channel} config={p} source={source} />}
+        <div className={s.stack} key={channel+tab}>
+          {tab==="Estrategia"&&<Strategy channel={channel} p={p} update={update}/>}
+          {tab==="Campañas"&&<Campaigns channel={channel} p={p} update={update}/>}
+          {tab==="Rendimiento"&&<Performance channel={channel}/>}
+          {tab==="Reglas y pruebas"&&<RuleIndex p={p} channel={channel}/>}
+          <Rules p={p} channel={channel} update={update} tab={tab}/>
+          {tab === "Conocimiento" && <AstraSources channel={channel} config={p} source={source} />}
           {tab === "Versiones" && <section className={s.card}>
             <h2>Historial de {channelNames[channel]}</h2>
             <p>Las últimas 20 versiones y los valores iniciales. Recupera una versión para probarla y guárdala cuando estés conforme.</p>
             {saved[channel].map(v => <div key={v.revision} className={s.version}>
               <div className={s.row}><strong>{v.revision ? "Versión " + v.revision : "Valores iniciales"}</strong>
-                <button type="button" disabled={same(v.config, p)} onClick={() => { update(v.config); setTab("Reglas"); }}>
+                <button type="button" disabled={same(v.config, p)} onClick={() => { update({...v.config,training:v.config.training}); setTab("Personalidad"); }}>
                   <ArchiveRestore size={15} /> Recuperar</button></div>
               <p>{v.date && peruTime(v.date) + " · "}{v.revision === active.revision ? "Vigente · " : ""}{v.config.enabled ? "Activa" : "Pausada"} · {v.config.rules.length} reglas propias · {v.config.matchPhoto && v.config.allProductPhotos ? "Hasta 10 fotos o enlace" : v.config.products + " productos"} · {v.config.photos} fotos internas</p>
             </div>)}
           </section>}
         </div>
         <section id="astra-prueba" className={s.lab + " " + s.card}>
-          <h2><FlaskConical size={18} /> Probar en {channelNames[channel]}</h2>
-          <p>Usa un ejemplo sin datos personales. La prueba puede consumir tokens. No guarda el chat ni envía mensajes.</p>
-          <label>Mensaje de texto del cliente<textarea value={message} rows={3} maxLength={600} placeholder="¿Cuánto cuesta la mascota inteligente?"
-            onChange={e => { clear(); setMessage(e.target.value); }} /></label>
-          <div className={s.examples}>{["¿Tienen ventiladores?", "Algo para no perder las llaves", "Cargar mi celular sin enchufe", "Robot mascota", "Eilik", "Parlantes JBL", "JBL bomboxs"].map(m =>
-            <button type="button" key={m} onClick={() => { clear(); setMessage(m); }}>{m}</button>)}</div>
-          {p.history > 0 && <details><summary>Mensaje anterior del cliente <ChevronDown size={14} /></summary>
+          <div className={s.row}><h2><FlaskConical size={18} /> Simulador</h2><button type="button" onClick={()=>{clear();setDialog([]);setPrevious("");setMessage("");setAsked("");}}><RotateCcw size={14}/>Reiniciar</button></div>
+          <p>{channelNames[channel]} · Sin envíos ni pedidos reales. Usa ejemplos sin datos personales. Algunas pruebas consumen tokens.</p>
+          {dialog.map((m,i)=><div className={m.role==="user"?s.customer:s.bot} key={i}>{m.text}</div>)}
+          <label>{answer||dialog.length?"Continuar como cliente":"Mensaje del cliente"}<textarea value={message} rows={3} maxLength={600} placeholder="¿Cuánto cuesta la mascota inteligente?"
+            onChange={e => nextTurn(e.target.value)} /></label>
+          <div className={s.examples}>{(answer||dialog.length?["La segunda","¿Qué incluye?","Está caro","Quiero tres"]:["¿Tienen ventiladores?", "Precio de N1368", "Parlantes JBL", "JBL bomboxs"]).map(m =>
+            <button type="button" key={m} onClick={() => nextTurn(m)}>{m}</button>)}</div>
+          {p.history > 0 && !dialog.length && !answer && <details><summary>Mensaje anterior del cliente <ChevronDown size={14} /></summary>
             <textarea aria-label="Mensaje anterior del cliente" rows={2} maxLength={600} value={previous}
               onChange={e => { clear(); setPrevious(e.target.value); }} />
           </details>}
           <button type="button" className={s.main} disabled={!message.trim() || !source.available || !p.enabled || !!busy} onClick={() => void submit("test")}>
             <Sparkles size={16} />{busy === "test" ? "Preparando…" : "Probar respuesta"}</button>
           {!p.enabled && <p>Las sugerencias están pausadas en este canal.</p>}
-          <div aria-live="polite">{answer && <div className={s.result}>
+          <div aria-live="polite">{answer && <><div className={s.customer}>{asked}</div><div className={s.result}>
             <strong><Check size={16} /> Borrador de prueba</strong>
             {previewItems.length > 1 ? <ModelCards products={previewItems} /> : previewItems[0]?.photo
               ? <CatalogPhotoReply text={previewItems[0].caption ?? answer.text} photo={previewItems[0].photo} compact />
               : <div>{answer.text}</div>}
             <AstraEvidence evidence={answer.evidence} />
-          </div>}</div>
+          </div>
+          <div className={s.examples}><button type="button" onClick={()=>{setMessage(asked);clear();}}>Repetir consulta</button>
+          <button type="button" disabled={p.rules.length>=20} onClick={()=>{setTab("Entrenamiento");update({rules:[...p.rules,{phrase:asked.slice(0,80),reply:""}]});}}>Crear regla con esta frase</button></div></>}</div>
           <div className={s.foot}>{source.model} · {dirty ? "Cambios sin guardar" : "Reglas vigentes"}</div>
         </section>
       </fieldset>}
+      </div></div>
     </div>
   </div>;
 }

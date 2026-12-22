@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import {damageAlert} from "./after-sales-card";
 import { z } from "zod";
 import { prisma } from "./prisma";
 import { lockWebChat, notifyWebChat } from "./web-chat";
@@ -33,7 +34,7 @@ const caseNumber = (id: string) => "PV-" + id.slice(-12).toUpperCase();
 
 export function assessment(issue: string, fault:string) {
   const value=fault.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
-  if (issue==="damage" || /humo|quemad|se calienta|hinchad|chispa|recalient|mojad/.test(value))
+  if (issue==="damage" || damageAlert(value))
     return {category:"Revisión de daños", next:"No sigas usando ni cargando el producto. El caso requiere inspección técnica."};
   if (issue==="charge" || /no carga|bateria/.test(value))
     return {category:"Carga o batería",next:"Describe si aparece el indicador de carga y qué cable utilizaste. No abras el equipo."};

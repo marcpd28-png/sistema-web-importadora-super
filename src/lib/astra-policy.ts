@@ -11,7 +11,22 @@ export function words(value: string) {
 const answer = z.string().trim().max(280).refine(v =>
   !/(?:https?:|www\.|[\w-]+\.[a-z]{2,}\b|s\s*\/|\bpen\b|\bsoles\b|\$|\b(?:pago|pedido|reembolso|devolucion|deposito|transferencia)\s+(?:recibid|confirmad|aprobad|realizad|procesad))/i.test(v),
   "Usa texto sin enlaces, importes ni confirmaciones de transacciones.");
+const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{
+  const d=new Date(v+"T00:00:00Z");
+  return Number.isFinite(+d)&&d.toISOString().slice(0,10)===v;
+},"Revisa la fecha.");
+export const trainingSchema=z.object({
+  closing:z.enum(["auto","quantity","interest"]),
+  objection:z.enum(["compare","budget","published"]),
+  campaigns:z.array(z.object({
+    name:z.string().trim().min(1).max(60),start:date,end:date,enabled:z.boolean(),
+    codes:z.array(z.string().trim().min(1).max(64).regex(/^[\p{L}\d()_. /-]+$/u)).min(1).max(30),
+  }).strict().refine(c=>c.start<=c.end,"El fin de campaña debe ser igual o posterior al inicio.")).max(10),
+}).strict();
+export type Training=z.infer<typeof trainingSchema>;
+export const initialTraining:Training={closing:"auto",objection:"compare",campaigns:[]};
 export const policySchema = z.object({
+  training:trainingSchema.optional(),
   enabled: z.boolean(),
   interpretNames: z.boolean().default(true),
   images: z.boolean().default(true),

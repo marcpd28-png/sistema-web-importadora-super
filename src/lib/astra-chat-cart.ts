@@ -34,6 +34,8 @@ import { verifyOrder, WebOrderConflict } from "./web-order-service";
 import { sellingPoint } from "./astra-selling-points";
 
 export type DirectChannel = "WHATSAPP" | "MESSENGER";
+import type {Policy} from "./astra-policy";
+import {priority,closingQuestion} from "./astra-training";
 export type Cart = {
   sizeInquiry?: boolean;
   proposedQty?: number;
@@ -160,6 +162,7 @@ export async function planCart(
   number: string,
   last: Cart = {},
   offerCodes: string[] = [],
+  policy?: Policy,
 ): Promise<Answer | undefined> {
   // A customer can paste back one catalog line. Discard the quoted amount
   // and look up the current price; never interpret it as a quantity.
@@ -253,7 +256,7 @@ export async function planCart(
     if (choices.length && /^(?:quiero |quisiera )?(?:de )?7 pulgadas$/.test(q)) {
       const priorItems=(await identities()).filter(p=>choices.includes(p.code));
       if (priorItems.length===choices.length && priorItems.every(p=>/\b(?:tablet|blackview link)\b/.test(normalizeRequest(p.name))))
-        return planCart(tx,channel,"precio de tablet de 7 pulgadas",number,{},[]);
+        return planCart(tx,channel,"precio de tablet de 7 pulgadas",number,{},[],policy);
     }
     if (/\baspas\b/.test(q) && choices.length)
       return result("ask",q.includes("abiertas") ? "No tengo confirmado el tipo de aspas. ¿Lo buscas para techo, pared o pedestal?" :
@@ -448,7 +451,7 @@ export async function planCart(
         remembered,
       );
     const count = current?.quantity ?? last.quantity ?? 1;
-    const answer = await budgetOption(tx, active, count);
+    const answer = await budgetOption(tx, active, count,policy?.training?.objection);
     if (!answer)
       return result(
         "ask",
@@ -723,8 +726,9 @@ export async function planCart(
       return result("ask","No encontré otro modelo disponible con esos requisitos. ¿Qué característica podría variar o qué presupuesto tienes?",remembered);
     if (matches.length === 1) code = matches[0].code;
     else if (matches.length > 1) {
-      const options = variedOptions(matches
-        .sort((a, b) => b.stockUnits - a.stockUnits || a.code.localeCompare(b.code)),query);
+      const sorted=matches.sort((a,b)=>b.stockUnits-a.stockUnits || a.code.localeCompare(b.code));
+      const ranked=exact.length?sorted:priority(sorted,query,policy);
+      const options = ranked===sorted?variedOptions(sorted,query):ranked.slice(0,3);
       return result(
         "select",
         optionText(options),
@@ -813,8 +817,8 @@ export async function planCart(
         price +
         (low ? (stock===1?" Queda 1 unidad.":" Quedan "+stock+" unidades.") : "") +
         (point?"\n"+point+".":"")+
-        (suggestOne?"\n¿Te preparo una unidad de "+item.code+"?":"\n¿Cuántas unidades deseas?"),
-      { choices: [item.code], ...(suggestOne?{proposedQty:1}:{}), delivery, deliverySet, ...(destination ? { destination } : {}) },
+        "\n"+closingQuestion(policy,suggestOne?"¿Te preparo una unidad de "+item.code+"?":"¿Cuántas unidades deseas?"),
+      { choices: [item.code], ...(suggestOne && (!policy?.training || policy.training.closing==="auto")?{proposedQty:1}:{}), delivery, deliverySet, ...(destination ? { destination } : {}) },
     );
   }
   return result("summary", cartSummary(order, deliverySet), {
