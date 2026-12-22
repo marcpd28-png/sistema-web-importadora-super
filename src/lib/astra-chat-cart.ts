@@ -182,6 +182,7 @@ export async function planCart(
   const original = normalizeRequest(raw);
   if (!prev && choices.length>1 && /^(?:quiero |prefiero |me interesa )?(?:ese|esa|el otro|la otra|el anterior|la anterior)$/.test(original))
     return result("ask","¿Cuál de estos modelos? "+choices.map((code,i)=>(i+1)+". "+code).join(" · ")+". Dime el número de opción.",remembered);
+  const handling=policy?.training?.objection;
   if (fixed) {
     const current = prev?.items.length===1 ? prev.items[0] : undefined;
     const code = prev ? current?.code : choices.length===1 ? choices[0] : undefined;
@@ -201,6 +202,14 @@ export async function planCart(
     const fact = sellingPoint(item);
     const text = policy+code+" · "+qty+" × "+money(price)+" = "+money(price*qty)+"."+note+(fact?"\n"+fact+".":"");
     if (prev) return result("ask",text+"\nTu pedido sigue igual. Para revisar el resumen, escribe «lo quiero».",last);
+    if(handling && handling!=="auto" && /^(?:(?:pero|y|es|esta|muy|me parece|bien|un poco|demasiado) )*(?:car[oa]s?|carisim[oa]s?|kar[oa])$/.test(original)){
+      const answer=await budgetOption(tx,code,qty,handling);
+      if(answer){
+        const next={quantity:qty,delivery:last.delivery,deliverySet:last.deliverySet,destination:last.destination};
+        return answer.code?result("select",policy+answer.text,{...next,choices:[code,answer.code],compare:true}):
+          result("ask",policy+answer.text,{...next,choices:[code]});
+      }
+    }
     return result("ask",text+"\n¿Te preparo "+(qty===1?"una unidad":qty+" unidades")+" de "+code+"?",{
       choices:[code],quantity:qty,proposedQty:qty,delivery:last.delivery,deliverySet:last.deliverySet,destination:last.destination
     });

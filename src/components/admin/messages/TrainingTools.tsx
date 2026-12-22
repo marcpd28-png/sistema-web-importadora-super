@@ -22,7 +22,7 @@ export function Strategy({p,channel,update}:Props){
       <option value="auto">Según la conversación</option><option value="quantity">Preguntar la cantidad</option><option value="interest">Confirmar interés por el modelo</option>
     </select></label>
     {channel!=="WEB" && <><label>Si el cliente dice «está caro» en el carrito<select value={cfg.objection} onChange={e=>update({training:{...cfg,objection:e.target.value as Training["objection"]}})}>
-      <option value="compare">Comparar con una opción más económica</option><option value="budget">Consultar su presupuesto</option><option value="published">Reiterar precios y preguntar cantidad</option>
+      <option value="auto">Según la conversación</option><option value="compare">Comparar con una opción más económica</option><option value="budget">Consultar su presupuesto</option><option value="published">Reiterar precios y preguntar cantidad</option>
     </select></label><p>Para un modelo identificado. Las solicitudes explícitas de rebaja mantienen el precio fijo.</p></>}
     <div className={s.guard}><LockKeyhole size={16}/> Precios publicados y mayorista desde 3 según ficha. El equipo cotiza el envío y el cajón, y verifica los abonos.</div>
   </section>;

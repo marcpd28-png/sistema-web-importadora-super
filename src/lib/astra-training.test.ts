@@ -3,10 +3,23 @@ import assert from "node:assert/strict";
 import {defaults,initialTraining,policySchema} from "./astra-policy";
 import {priority,limaDay,closingQuestion} from "./astra-training";
 import {budgetOption} from "./astra-sales-followup";
+import {planCart} from "./astra-chat-cart";
 import {comparisonDraft} from "./astra-product-quote";
 const c={codes:["N1368","O970"],name:"Prueba",start:"2026-12-21",end:"2026-12-22",enabled:true};
 const p={...defaults,training:{...initialTraining,campaigns:[c]}};
 const rows=[{code:"N1900"},{code:"O970"},{code:"N1368"}];
+test("El carrito aplica la estrategia de está caro y respeta una petición de descuento",async()=>{
+  const db={product:{findFirst:async()=>({code:"N422",name:"Enfriador de aire",stockUnits:8,unitPrice:49,wholesalePrice:39,wholesaleMinQty:3,brand:"",category:"Hogar",specifications:[]}),findMany:async()=>[]}} as unknown as Parameters<typeof planCart>[0];
+  for(const ch of ["WHATSAPP","MESSENGER"] as const)for(const objection of ["auto","budget","published","compare"] as const){
+    const ask=(raw:string)=>planCart(db,ch,raw,"PRUEBA",{choices:["N422"]},[],{...defaults,training:{...initialTraining,objection}});
+    const answer=await ask("Está caro");
+    assert.match(answer!.text,/49.00/);
+    assert.match(answer!.text,objection==="auto"?/preparo/:objection==="published"?/publicados/:/presupuesto/);
+    const discount=await ask("me haces un descuento");
+    assert.match(discount!.text,/precios fijos/);
+    assert.equal(discount?.cart.proposedQty,1);
+  }
+});
 test("Campañas de Lima solo priorizan coincidencias vigentes y conservan la selección exacta",()=>{
   assert.equal(limaDay(Date.parse("2026-12-21T04:59:00Z")),"2026-12-20");
   for(const d of [c.start,c.end])assert.deepEqual(priority(rows,"parlantes",p,d),[rows[2],rows[1],rows[0]]);

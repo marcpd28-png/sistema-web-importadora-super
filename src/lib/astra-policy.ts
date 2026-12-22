@@ -17,14 +17,14 @@ const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>{
 },"Revisa la fecha.");
 export const trainingSchema=z.object({
   closing:z.enum(["auto","quantity","interest"]),
-  objection:z.enum(["compare","budget","published"]),
+  objection:z.enum(["auto","compare","budget","published"]),
   campaigns:z.array(z.object({
     name:z.string().trim().min(1).max(60),start:date,end:date,enabled:z.boolean(),
     codes:z.array(z.string().trim().min(1).max(64).regex(/^[\p{L}\d()_. /-]+$/u)).min(1).max(30),
   }).strict().refine(c=>c.start<=c.end,"El fin de campaña debe ser igual o posterior al inicio.")).max(10),
 }).strict();
 export type Training=z.infer<typeof trainingSchema>;
-export const initialTraining:Training={closing:"auto",objection:"compare",campaigns:[]};
+export const initialTraining:Training={closing:"auto",objection:"auto",campaigns:[]};
 export const policySchema = z.object({
   training:trainingSchema.optional(),
   enabled: z.boolean(),
