@@ -217,7 +217,7 @@ export function AdvisorCatalog({
     >
       <div className={styles.head}>
         <strong>Productos</strong>
-        {ready && <small>{matches.length} resultados</small>}
+        {ready && !preview && <small>{matches.length===1?"1 resultado":matches.length+" resultados"}</small>}
         {compact && (
           <button
             type="button"
@@ -278,7 +278,7 @@ export function AdvisorCatalog({
                     <div className={styles.head}>
                       <b>{p.code}</b>
                       <small>
-                        {p.stock > 0 ? p.stock + " disponibles" : "Agotado"}
+                        {p.stock===1?"1 disponible":p.stock > 0 ? p.stock + " disponibles" : "Agotado"}
                       </small>
                     </div>
                     <div>

@@ -11,7 +11,7 @@
   min-width: 0;
   border-bottom: 1px solid #dce3fa;
 }
-.panel :empty:not(input, svg, path, circle) {
+.panel > div:empty {
   display: none;
 }
 .head,
@@ -105,6 +105,16 @@
 .row {
   white-space: pre-line;
 }
+.item:has(.photos button:only-child img), .row:has(img) {
+  grid-template-columns: 82px minmax(0, 1fr);
+  column-gap: 10px;
+}
+.item .photos:has(button:only-child img), .row img {
+  grid-column: 1;
+  grid-row: 1 / 4;
+}
+.row img {height:112px}
+.item:has([aria-pressed="true"]) {border-color:#6664ed;background:#f8f9ff}
 .panel img {
   object-fit: contain;
   max-width: 100%;
