@@ -8,7 +8,7 @@ import { AstraStudio } from "@/components/admin/messages/AstraStudio";
 
 export const metadata = { title: "Centro de entrenamiento de Superbot | Mensajes" };
 
-export default async function AstraPage({ searchParams }: { searchParams: Promise<{ publicaciones?: string }> }) {
+export default async function AstraPage({ searchParams }: { searchParams: Promise<{ publicaciones?: string; reglas?: string }> }) {
   await requireMessagingOwner();
   const [MESSENGER, WHATSAPP, WEB, available, products, sellable, categories, synced, settings, accepted, pending,controls] =
     await Promise.all([
@@ -23,7 +23,8 @@ export default async function AstraPage({ searchParams }: { searchParams: Promis
       prisma.astraDeliveryChannel.findMany({select:{channel:true,enabledFrom:true}}),
     ]);
   const on=(name:string)=>controls.some(c=>c.channel===name&&c.enabledFrom&&+c.enabledFrom<=Date.now());
-  return <AstraStudio publications={(await searchParams).publicaciones} versions={{ MESSENGER, WHATSAPP, WEB }} source={{
+  const params=await searchParams;
+  return <AstraStudio directory={params.reglas==="1"} publications={params.publicaciones} versions={{ MESSENGER, WHATSAPP, WEB }} source={{
     delivery:{
       WEB:{verified:on("WEB")},
       MESSENGER:{verified:on("MESSENGER"),cart:on("MESSENGER")&&on("MESSENGER_VENTAS")},

@@ -1,11 +1,9 @@
 "use client";
 import {useState,useEffect} from "react";
-import {Plus,Search,Trash2,LockKeyhole,ArrowUpRight} from "lucide-react";
-import {words,initialTraining,type Policy,type Training,type AstraChannel} from "@/lib/astra-policy";
+import {Plus,Trash2,LockKeyhole,ArrowUpRight} from "lucide-react";
+import {initialTraining,type Policy,type Training,type AstraChannel} from "@/lib/astra-policy";
 import {limaDay} from "@/lib/astra-training";
-import {automaticReplies} from "@/lib/astra-training";
 import s from "./AstraStudio.module.css";
-import inventory from "@/lib/astra-rule-index.json";
 
 export async function trainingRequest(data:object){
   const res=await fetch("/api/admin/astra-policy",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),cache:"no-store"});
@@ -99,43 +97,5 @@ export function Performance({channel}:{channel:AstraChannel}){
       <p>Hasta 10 casos recientes. Abre la conversación para ver el contexto.</p>
       {m.cases.map((c,i)=><a className={s.jump} href={c.href} key={i} target="_blank" rel="noreferrer">{states[c.state]} · {new Date(c.date).toLocaleString("es-PE",{timeZone:"America/Lima"})}<ArrowUpRight size={15}/></a>)}
     </>}
-  </section>;
-}
-export function RuleIndex({p,channel}:{p:Policy;channel:AstraChannel}){
-  const [q,setQ]=useState("");
-  const [group,setGroup]=useState("");
-  const flag=(on:boolean)=>on?"Activado":"Desactivado";
-  const rules=[
-    ["Personalidad","Trato "+({natural:"cercano",formal:"formal",direct:"breve y directo"})[p.tone]+" · Hasta "+p.history+" mensajes anteriores."],
-    ["Personalidad","Interpretar nombres populares y usos · "+flag(p.interpretNames)],
-    ["Personalidad","Emoji opcional en la redacción · "+flag(p.emoji)],
-    ["Estrategia","Ofrecer fotos · "+flag(p.matchPhoto)+" · Variantes · "+flag(p.matchPhoto&&p.allProductPhotos)],
-    ["Estrategia","Hasta "+p.products+" alternativas sugeridas. Las galerías y el carrito tienen límites propios."],
-    ["Estrategia","Catálogo · "+({ask:"Instrucciones de pedido",portal:"Enlace oficial",advisor:"Selección de la asesora"})[p.catalog]],
-    ["Campañas",(p.training?.campaigns.filter(c=>c.enabled&&c.start<=limaDay()&&c.end>=limaDay()).length||0)+" campañas en fecha. Respetar siempre el modelo solicitado."],
-    ["Conocimiento","Analizar imágenes · "+flag(p.images)],
-    ...(channel==="WEB"?[]:[["Conocimiento","Analizar audios · "+flag(p.voice)],["Fotos","Conservar el orden de las fotos. Si el modelo no coincide, identificar la alternativa o pedir una aclaración."]]),
-    ...(channel==="MESSENGER"?[["Personalidad","Usar correcciones aprobadas · "+flag(p.corrections)]]:[]),
-    ["Catálogo","Distinguir qué incluye el producto de una búsqueda de accesorios. Consultar la ficha y las especificaciones."],
-    ["Precios protegidos","Respetar los precios publicados. No inventar rebajas. Aplicar el precio mayorista desde el mínimo del mismo producto si la ficha lo permite."],
-    ["Atención del equipo","Derivar el precio por cajón y la cotización del costo de envío. Revisar cambios de recojo a provincia."],
-    ["Atención del equipo","Distinguir Yape, Plin y transferencia. El comprobante por sí solo no confirma el abono."],
-    ["Atención del equipo","Posventa · registrar el caso, verificar la compra y solicitar revisión técnica. No aprobar el cambio automáticamente."],
-    ["Conversación","Revisar el contexto antes de interpretar un sí, una cantidad o un número de opción. Omitir mensajes fallidos y eliminados."],
-    ["Conversación","Las sugerencias, el envío automático y los seguimientos tienen controles independientes. Una respuesta de prueba no garantiza el envío."],
-    ...p.rules.map(x=>[x.automatic?"Preguntas automáticas":"Sugerencias privadas",x.phrase+" → "+(x.automatic?automaticReplies[x.automatic]:x.reply)])
-  ];
-  const items=[...rules,...inventory];
-  const filtered=items.filter(([g,title])=>(!group||group===g)&&words(q).split(" ").every(t=>words(g+" "+title).includes(t)));
-  return <section className={s.card}><h2><Search size={17}/> Buscar reglas y pruebas</h2>
-    <p>Los ajustes incluyen tus cambios sin guardar. Para editarlos abre «Reglas del canal» o «Entrenamiento». Las condiciones de seguridad se mantienen al cambiar de canal.</p>
-    <label>Buscar por tema<input type="search" value={q} placeholder="Ej. Yape, envío, ventilador" onChange={e=>setQ(e.target.value)}/></label>
-    <label>Grupo<select value={group} onChange={e=>setGroup(e.target.value)}><option value="">Todos los grupos</option>{Array.from(new Set(items.map(x=>x[0]))).sort().map(x=><option key={x}>{x}</option>)}</select></label>
-    <h3>Reglas y ajustes · {filtered.filter(x=>rules.includes(x)).length}</h3>
-    {filtered.filter(x=>rules.includes(x)).map(([g,t],i)=><div className={s.split} key={i}><small>{g}</small><p>{t}</p></div>)}
-    <details className={s.split} key={group+q} open={!!q||!!group}><summary>Pruebas relacionadas · {filtered.filter(x=>inventory.includes(x)).length}</summary>
-      <p>Casos documentados en el código. El listado no indica que se hayan ejecutado en esta conversación.</p>
-      {filtered.filter(x=>inventory.includes(x)).map(([g,t],i)=><div className={s.split} key={i}><small>{g}</small><p>{t}</p></div>)}
-    </details>
   </section>;
 }

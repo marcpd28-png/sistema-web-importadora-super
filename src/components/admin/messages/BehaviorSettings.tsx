@@ -6,7 +6,7 @@ import {behavior} from "@/lib/astra-training";
 import s from "./AstraStudio.module.css";
 
 type Entry<K extends keyof Behavior>={label:string;note:string;example?:string;scope?:"social"|"wa";options:[Behavior[K],string][]};
-const controls:{[K in keyof Behavior]:Entry<K>}={
+export const controls:{[K in keyof Behavior]:Entry<K>}={
   wholesale:{label:"Precio por mayor",note:"Primero explica el mínimo de 3 unidades del mismo modelo.",example:"¿Desde cuántas unidades es por mayor?",options:[["classic","Explicar y pedir el producto"],["quantity","Pedir producto y cantidad"],["code","Pedir código, nombre o foto"]]},
   carton:{label:"Compra por cajón",note:"La asesora mantiene la cotización. Esta pregunta se usa si falta identificar el producto.",example:"Quiero comprar por cajón",options:[["classic","Pedir modelo y cajones"],["short","Pedir solo el modelo"],["formal","Trato formal y cantidad"]]},
   destination:{label:"Envío a provincia",note:"En consultas generales sin destino. El costo se cotiza antes de pagar.",example:"¿Hacen envíos a provincia?",options:[["classic","Pregunta habitual"],["district","Preguntar ciudad y distrito"],["agency","Preguntar ciudad y agencia"]]},

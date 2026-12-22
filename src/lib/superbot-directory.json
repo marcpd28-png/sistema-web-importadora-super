@@ -1,0 +1,1836 @@
+[
+  {
+    "topic": "Conversación y memoria",
+    "title": "Saludo de Superbot",
+    "description": "Si el canal tiene un saludo propio lo usa en los casos de bienvenida. Si está vacío conserva la presentación habitual.",
+    "example": "Un cliente escribe «hola» por primera vez.",
+    "edit": "Personalidad",
+    "sources": [
+      "astra-sales-context",
+      "super-bot",
+      "web-assistant-shortcuts"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Mensajes pendientes",
+    "description": "Reúne preguntas consecutivas del mismo cliente y excluye mensajes eliminados o fallidos. La agrupación comercial usa una ventana de 15 minutos.",
+    "example": "«Precio» seguido de «del ventilador» se puede leer como una sola consulta.",
+    "edit": "",
+    "sources": [
+      "astra-conversation",
+      "astra-sales-context"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Historial del cliente",
+    "description": "Recuerda los últimos turnos útiles hasta el límite elegido para el canal. Con cero se desactiva ese contexto.",
+    "example": "Después de preguntar por una tablet, el cliente pregunta por el color.",
+    "edit": "Personalidad",
+    "sources": [
+      "astra-conversation",
+      "astra-continuity",
+      "web-assistant-context"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Cambio de tema",
+    "description": "Descarta el producto anterior cuando el cliente empieza una búsqueda distinta.",
+    "example": "Tras hablar de tablets, «ahora busco un parlante» inicia otra consulta.",
+    "edit": "",
+    "sources": [
+      "astra-continuity",
+      "conversation-product-state",
+      "web-assistant-context"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Un «sí» necesita contexto",
+    "description": "Comprueba qué se preguntó y si queda una opción inequívoca. Una afirmación por sí sola no acredita un pago.",
+    "example": "Si se ofrecieron varios modelos, falta saber cuál quiere.",
+    "edit": "",
+    "sources": [
+      "product-reference",
+      "astra-affirmative",
+      "astra-quote-reply"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Elección por número",
+    "description": "Relaciona el número con el orden de las opciones presentadas y distingue una elección de una cantidad.",
+    "example": "«La segunda» identifica un modelo. «Tres unidades» indica cantidad.",
+    "edit": "",
+    "sources": [
+      "astra-quote-context",
+      "astra-brief-offer",
+      "astra-gallery-filter"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Varias consultas juntas",
+    "description": "Separa preguntas de producto, precio y servicio y agrupa respuestas respaldadas por datos disponibles.",
+    "example": "«Qué incluye y en qué horario atienden» necesita dos respuestas.",
+    "edit": "",
+    "sources": [
+      "astra-requests",
+      "astra-bundle"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Continuar una compra",
+    "description": "Comprueba la pregunta previa, la selección y los datos que aún faltan antes de avanzar.",
+    "example": "«Sí, tres» puede completar la cantidad después de elegir un producto.",
+    "edit": "",
+    "sources": [
+      "astra-affirmative",
+      "astra-quote-context",
+      "astra-sales-continuity"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Solicitudes sensibles",
+    "description": "Aparta reclamos, solicitudes de atención humana y datos de pago del flujo comercial común.",
+    "example": "«Ya pagué y quiero reclamar» no se trata como una compra nueva.",
+    "edit": "",
+    "sources": [
+      "astra-inquiry-routing",
+      "astra-sales-context"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Cuando falta información",
+    "description": "Al agotar las respuestas verificadas, se puede pedir una foto, preguntar por el uso o dejar el caso para revisión.",
+    "example": "«Quiero algo diferente» sin producto identificado.",
+    "edit": "Reglas del canal",
+    "sources": [
+      "astra-inquiry-routing"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Ortografía y abreviaturas",
+    "description": "Interpreta errores frecuentes en una copia del mensaje sin modificar el original. Conserva referencias de pedidos y códigos.",
+    "example": "«Kiero saber el presio» puede interpretarse como «quiero saber el precio».",
+    "edit": "",
+    "sources": [
+      "astra-spelling",
+      "astra-clean-text"
+    ],
+    "details": [
+      "quiero ← kiero, kero, qiero, qero, qro, kiro, kioero, querio, qurio, quiro, quierro, quieroo, qiuero",
+      "quisiera ← kisiera, kiciera, quiciera, kisira, quisira, quisirra, qusiera, quiziera",
+      "necesito ← necwsito, nesecito, nesesito, nececito, necesiro, necsito, necesitoo",
+      "comprar ← conprar, comprr, comrpar",
+      "medio ← mwdio, mediiio, meido",
+      "pedido ← peddo, pediod, peiddo",
+      "interesan ← interezan",
+      "interesa ← intereza, intersa",
+      "tienes ← tines, tieness",
+      "tienen ← tinen, tienn, tienem, tieenn, tienenm, teinen, tenien",
+      "cuanto ← kuanto, cuantoz, cuamto, cunto, cuato, cunato, knto, cnto, qnto, cuantoe",
+      "cuesta ← kuesta, cuessta, cuetsa",
+      "cuestan ← kuestan",
+      "esta ← sta",
+      "estan ← stan",
+      "precio ← presio, preccio, precion, prcio, preio, prico, precjo, prescio, presiyo, preico, precioo",
+      "precios ← presios, prescios, prcios, precos, preicos, presioz, precioz",
+      "mayor ← mayorr, mallor, mayro, myor",
+      "mayorista ← mayorsta, mayorisra, mayorirta, mayoritaa",
+      "unidad ← undidad, unidd, unida, umidad",
+      "unidades ← unidaddes, unidaes, unidases, undades, uniddes",
+      "disponible ← disponble, disponivle, disponibel",
+      "disponibilidad ← disponivilidad, disponiblidad",
+      "stock ← stoc, stok, stck, stockk, stook",
+      "informacion ← infomacion, informasion, imformacion, informacon",
+      "mandame ← mandme, madname, mandmae, mandamee",
+      "pasame ← pasme, pasaem, pazame",
+      "puedes ← pueds, pudes",
+      "catalogo ← ktalogo, ctalgo, cataogo, ktaologo, katalogo, catlogo, catalogoo, catalogu",
+      "incluye ← inclulle, inclue, inkluye, incliye, inclye, inlcuye, incluie, incluy, incuye, inclluye",
+      "accesorios ← accesoriso, ascesorios, acesorios",
+      "viene ← biene, vienee",
+      "fotos ← foots, fotso, fotoss",
+      "imagenes ← imajenes, imageness, imgenes",
+      "envio ← enbio, embio, emvio, envioo, envo",
+      "envios ← enbios, embios, emvios, envioz, envioss, enviios",
+      "envian ← enbian, embian, emvian",
+      "enviame ← enbiame, embiame, emviame, envieme",
+      "provincia ← provinsia, probincia, provinca",
+      "provincias ← provinsias, probincias, provincas",
+      "hacen ← asen, acen, hasen",
+      "costo ← cosot, csto",
+      "costos ← cosots, costso",
+      "recojo ← recogo, rekojo, recojoo, reocjo, recoj, recoho",
+      "recoger ← recojer",
+      "delivery ← delibery, deliveri, deliberri, delvery, delivry",
+      "tienda ← tiendaa, teinda, tinda, tiends, tiendqa",
+      "direccion ← direcion, direcsion, direcionn",
+      "ubicacion ← ubicason, ubicasion, ubicaion",
+      "horario ← orario, horairo",
+      "queda ← keda, qeda",
+      "donde ← dnd, dnde, dondee",
+      "opcion ← opcionn, opsion, opccion",
+      "primero ← primreo, pirmero, primro",
+      "segundo ← segndo, segudno, seguno",
+      "agrega ← agreaga, agerga, agrege",
+      "asesor ← acesor, ascesor",
+      "asesora ← acesora, ascesora",
+      "cotizacion ← cotisacion, cotizasion, cotizacin, cotizacionn",
+      "cajon ← kajon, cajonn, cajom",
+      "cajones ← kajones",
+      "caja ← kaja",
+      "cajas ← kajas",
+      "ventilador ← bentilador, eventilador, vemtilador, ventlador, ventiladr, ventildor, ventiador, ventiladro, vetilador",
+      "ventiladores ← bentiladores, eventiladores, vemtiladores, ventladores, ventiadores, vetiladores, ventiladorez",
+      "parlante ← partante, parlnte, parlnt, parlate",
+      "parlantes ← partantes, parlntes, parlates, parlantez",
+      "tablet ← tabled, tabblet, tabet, tablert, tablte, tablett, tablt",
+      "tablets ← tabletsz, tableds",
+      "laptop ← lapto, laptp, laptpo",
+      "televisor ← telebisor, televsor",
+      "audifonos ← audifonz, audifonoz, audiifonos, audifnos, audiphonos",
+      "proyector ← proyetor, proyctor, prollector",
+      "celular ← selular",
+      "celulares ← selulares",
+      "aspiradora ← aspiradra, aspradora",
+      "licuadora ← likuadora, licuadroa",
+      "teclado ← teklado",
+      "bluetooth ← blutut, bluetoo, bluetooh, blutu",
+      "inalambrico ← inalamvrico, inalamrico, inalabrico",
+      "cargador ← cargdor, cargadro",
+      "camara ← kamara, camra, camraa, camraaa",
+      "camaras ← kamaras, camras",
+      "microfono ← microfno, mikrofono"
+    ]
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Errores al buscar",
+    "description": "Normaliza expresiones de búsqueda y nombres populares antes de comparar modelos.",
+    "example": "«Ventiladores de techo» puede coincidir con una ficha en singular.",
+    "edit": "",
+    "sources": [
+      "astra-catalog-search",
+      "web-assistant-intent"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Prioridad de las frases",
+    "description": "Usa la primera frase coincidente por palabras completas. Ignora mayúsculas y tildes. Una regla amplia puede adelantarse a una más concreta.",
+    "example": "Si «tablet» va primero, puede cubrir «tablet infantil».",
+    "edit": "Entrenamiento",
+    "sources": [
+      "astra-decision",
+      "astra-training"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Textos escritos por el equipo",
+    "description": "Se proponen a la asesora. El editor limita los textos a 280 caracteres y admite hasta 20 reglas por canal.",
+    "example": "Una explicación libre sobre una promoción queda como sugerencia.",
+    "edit": "Entrenamiento",
+    "sources": [
+      "astra-policy",
+      "astra-decision",
+      "astra-dispatch"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Preguntas automáticas autorizadas",
+    "description": "Exigen una frase comercial completa, permisos de envío y una de cuatro preguntas predefinidas. El texto libre nunca se reenvía por esta vía.",
+    "example": "«Qué ofertas tienen» puede activar una pregunta sobre presupuesto.",
+    "edit": "Entrenamiento",
+    "sources": [
+      "astra-training",
+      "astra-dispatch"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Trato y estilo",
+    "description": "Elige entre tú, usted o estilo directo. La opción de emoji afecta la redacción generada. Las plantillas literales mantienen su texto.",
+    "example": "Seleccionar trato formal cambia la forma de preguntar al cliente.",
+    "edit": "Personalidad",
+    "sources": [
+      "astra-instructions",
+      "super-bot-live-ai"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Datos permitidos al redactar",
+    "description": "El modelo recibe instrucciones y datos seleccionados de la tienda. No debe inventar precios, entregas ni garantías.",
+    "example": "Una oferta mencionada por el cliente requiere respaldo de la tienda.",
+    "edit": "",
+    "sources": [
+      "astra-instructions",
+      "super-bot-model"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Respuesta de respaldo",
+    "description": "Si no se obtiene una redacción útil, el motor puede conservar la respuesta verificada o dejarla para revisión.",
+    "example": "El dato de stock proviene de la tienda aunque cambie la redacción.",
+    "edit": "",
+    "sources": [
+      "astra-instructions",
+      "astra-decision",
+      "super-bot-live-ai"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Protección del historial",
+    "description": "Prepara una versión acotada de los mensajes para redactar. Omite o sustituye datos como enlaces, correos y números largos.",
+    "example": "El contexto usado para redactar puede ser más corto que el chat de la asesora.",
+    "edit": "",
+    "sources": [
+      "astra-sales-context",
+      "astra-clean-text",
+      "whatsapp-draft"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Separación de chats web",
+    "description": "Asocia cada sesión con su conversación y conserva el historial del servidor. Distingue mensajes del cliente y respuestas del equipo.",
+    "example": "Dos visitantes no deben compartir el mismo carrito por coincidir en un producto.",
+    "edit": "",
+    "sources": [
+      "web-assistant",
+      "web-assistant-session",
+      "web-chat",
+      "web-inbox"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Accesos rápidos de la web",
+    "description": "Interpreta preguntas sugeridas, productos abiertos y referencias a opciones ya mostradas.",
+    "example": "«Este modelo» puede referirse al producto que está viendo el visitante.",
+    "edit": "",
+    "sources": [
+      "web-assistant-shortcuts",
+      "web-assistant-context",
+      "web-assistant"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Producto frente a accesorio",
+    "description": "Busca coincidencias por familia y términos requeridos. Una palabra compartida no basta para equiparar productos.",
+    "example": "Un soporte de tablet no equivale a una tablet.",
+    "edit": "",
+    "sources": [
+      "shop-assistant",
+      "catalog-query",
+      "catalog-product-family"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Distinguir usos",
+    "description": "Si una descripción puede corresponder a artículos de uso distinto, pide una aclaración antes de decidir.",
+    "example": "«Cámara» puede referirse a una cámara infantil o de vigilancia.",
+    "edit": "",
+    "sources": [
+      "product-clarification",
+      "catalog-intent"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Interpretar una solicitud incompleta",
+    "description": "Si la búsqueda directa falla, puede interpretar la necesidad y verificar los candidatos en el catálogo.",
+    "example": "«Algo para no perder las llaves» describe un uso en lugar de un modelo.",
+    "edit": "Personalidad",
+    "sources": [
+      "astra-catalog-retrieval",
+      "product-query-interpretation"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Potencia y medidas",
+    "description": "Comprueba medidas, unidades y atributos de la consulta. No interpreta la cifra del modelo como cantidad de compra.",
+    "example": "«Ventilador de techo 30 W» pide una potencia concreta.",
+    "edit": "",
+    "sources": [
+      "astra-attribute-search",
+      "astra-catalog-constraints"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Montaje del ventilador",
+    "description": "Diferencia pared, techo, pedestal, mesa y piso según los datos disponibles.",
+    "example": "«De pared» mantiene esa condición al filtrar.",
+    "edit": "",
+    "sources": [
+      "astra-quote-context",
+      "astra-attribute-search"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Pantallas y pulgadas",
+    "description": "Compara las medidas solicitadas con las publicadas y señala las que no se pudieron confirmar.",
+    "example": "Pedir dos tamaños no implica que ambos estén disponibles.",
+    "edit": "",
+    "sources": [
+      "astra-catalog-constraints",
+      "astra-guidance"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Robots de compañía",
+    "description": "Distingue las familias y modelos conocidos de robots de compañía. Aclara si solo existe una opción similar.",
+    "example": "Eilik y EMO no se cotizan como el mismo modelo.",
+    "edit": "",
+    "sources": [
+      "astra-catalog-context",
+      "astra-catalog-constraints"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Color y variante",
+    "description": "Cruza color, código y modelo. Una foto de otro color no confirma stock en el color solicitado.",
+    "example": "Una tablet azul disponible no garantiza que haya una rosada.",
+    "edit": "",
+    "sources": [
+      "astra-gallery-filter",
+      "astra-customer-preferences"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Preferencias de compra",
+    "description": "Usa preferencias compatibles de uso, destinatario y presupuesto para reducir opciones.",
+    "example": "«Para un niño y hasta 300 soles» limita la búsqueda.",
+    "edit": "",
+    "sources": [
+      "astra-customer-preferences",
+      "astra-shopping",
+      "shop-gift-intent"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Nombres comerciales conocidos",
+    "description": "Reconoce variantes de escritura de familias con nombres parecidos y contrasta el modelo con el catálogo.",
+    "example": "«JBL bomboxs» puede orientar la búsqueda hacia Boombox.",
+    "edit": "",
+    "sources": [
+      "jbl-boombox",
+      "catalog-query"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Código y modelo exactos",
+    "description": "Comprueba la identidad contra la ficha actual antes de cotizar. Un modelo distinto se trata como alternativa.",
+    "example": "Un código parecido no autoriza a cambiar el artículo seleccionado.",
+    "edit": "",
+    "sources": [
+      "astra-catalog-retrieval",
+      "astra-catalog-evidence"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Producto agotado",
+    "description": "Si hay una alternativa compatible con stock puede ofrecerla explicando la diferencia. Vuelve a comprobar el estado antes del envío.",
+    "example": "Un modelo de otra medida se presenta como opción distinta.",
+    "edit": "",
+    "sources": [
+      "astra-stock-alternative",
+      "astra-alternatives"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Más opciones",
+    "description": "Interpreta si se pidió otro modelo, una comparación o una condición adicional. Tiene en cuenta los modelos ya mostrados.",
+    "example": "«¿Y uno más económico?» conserva el tipo de producto.",
+    "edit": "",
+    "sources": [
+      "astra-sales-follow-up",
+      "astra-alternatives"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Dos artículos en una consulta",
+    "description": "Separa los productos y comprueba que cada precio corresponda al artículo correcto.",
+    "example": "Un parlante y un micrófono pueden cotizarse por separado.",
+    "edit": "",
+    "sources": [
+      "astra-pair-offer",
+      "astra-bundle"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Catálogo filtrado",
+    "description": "Reconoce la categoría y los filtros compatibles para construir una búsqueda de la tienda.",
+    "example": "«Catálogo de parlantes JBL» puede abrir la categoría filtrada.",
+    "edit": "",
+    "sources": [
+      "astra-catalog-search",
+      "catalog-query"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Archivo de catálogo",
+    "description": "Prepara el archivo con productos elegibles y revisa que sea válido antes de adjuntarlo. La preparación de archivos depende del canal.",
+    "example": "Si el archivo no se puede preparar, no se da por enviado.",
+    "edit": "",
+    "sources": [
+      "astra-catalog-upload",
+      "catalog-pdf",
+      "catalog-pdf-cache"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Qué hacer si piden catálogo",
+    "description": "El canal puede usar instrucciones de compra, incluir el enlace oficial o dejar la selección a una asesora.",
+    "example": "El cliente pide «pásame el catálogo».",
+    "edit": "Estrategia",
+    "sources": [
+      "web-assistant-shortcuts",
+      "astra-guidance"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Prioridad de campañas",
+    "description": "Ordena resultados compatibles durante las fechas seleccionadas en horario de Lima. Conserva la consulta exacta y el precio registrado.",
+    "example": "Una campaña de audio no añade parlantes a una búsqueda de tablets.",
+    "edit": "Campañas",
+    "sources": [
+      "astra-training",
+      "astra-product-quote",
+      "astra-chat-cart",
+      "astra-sales-resolution"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Ficha técnica",
+    "description": "Consulta campos de producto y especificaciones publicadas. Cuando falta una característica no debe asegurar que el producto la tiene.",
+    "example": "Una batería recargable no indica por sí sola cuántas horas dura.",
+    "edit": "",
+    "sources": [
+      "astra-fact-sheet",
+      "astra-product-specs"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Qué viene en la caja",
+    "description": "Distingue contenido incluido, accesorios vendidos por separado y características. Si piden precio o cantidad conserva la cotización.",
+    "example": "«¿Incluye micrófono?» se responde con lo confirmado en la ficha.",
+    "edit": "Reglas del canal",
+    "sources": [
+      "astra-contents"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Contenido incompleto",
+    "description": "Aclara qué parte está documentada y qué falta comprobar. La ausencia de un dato no demuestra que el accesorio esté incluido o excluido.",
+    "example": "Si solo figura el mando, no se promete un cable.",
+    "edit": "",
+    "sources": [
+      "astra-contents",
+      "astra-question"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Pregunta concreta",
+    "description": "Distingue precio, disponibilidad, especificaciones, horario y ubicación para responder al punto consultado.",
+    "example": "«¿Qué potencia tiene?» requiere una especificación del modelo.",
+    "edit": "",
+    "sources": [
+      "astra-question",
+      "astra-product-specs"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Compatibilidad técnica",
+    "description": "Pide los datos necesarios cuando faltan unidades o información del equipo. No interpreta una cifra aislada como una especificación segura.",
+    "example": "«Batería de 3000» necesita aclarar la unidad.",
+    "edit": "",
+    "sources": [
+      "astra-negotiation"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Dato destacado",
+    "description": "Permite destacar una característica comprobada en cotizaciones compatibles. No modifica el producto ni su precio.",
+    "example": "Se puede mostrar una función del parlante junto al precio.",
+    "edit": "Reglas del canal",
+    "sources": [
+      "astra-selling-points",
+      "astra-product-quote"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Nombre y vista comercial",
+    "description": "Prepara los nombres y las vistas de las fichas para mostrar el producto al cliente.",
+    "example": "Una ficha comercial puede mostrar un nombre más limpio que el registro interno.",
+    "edit": "",
+    "sources": [
+      "product-name",
+      "catalog-photo-views",
+      "catalog-photo-renderer"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Restricciones de catálogo",
+    "description": "Aplica filtros de visibilidad y contenido para evitar ofrecer artículos restringidos en búsquedas generales.",
+    "example": "Un registro existente en la base de datos puede quedar fuera de la respuesta.",
+    "edit": "",
+    "sources": [
+      "shop-assistant"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Códigos excluidos",
+    "description": "La lista de exclusión impide ofrecer determinados registros por chat. No modifica el inventario del ERP.",
+    "example": "Los códigos excluidos se detallan en esta ficha.",
+    "edit": "",
+    "sources": [
+      "astra-eligibility",
+      "public-product-blocklist"
+    ],
+    "details": [
+      "Pausa para ventas por chat · BT454, CC06, N2052",
+      "Exclusión del catálogo público · N00, COMISION"
+    ]
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Precios en revisión",
+    "description": "Para determinados códigos se comprueba si el precio registrado es de un sol o menos y se detiene la cotización automática.",
+    "example": "La asesora puede revisar el precio antes de ofrecer el producto.",
+    "edit": "",
+    "sources": [
+      "astra-eligibility"
+    ],
+    "details": [
+      "Revisar si el importe es S/ 1 o inferior · AM52, O352-AZUL, O352-VERDE"
+    ]
+  },
+  {
+    "topic": "Búsqueda y productos",
+    "title": "Catálogo publicado",
+    "description": "La clasificación y la revisión de publicación afectan qué productos y categorías pueden verse en la tienda.",
+    "example": "Un producto oculto puede existir en el ERP y quedar fuera de la venta web.",
+    "edit": "",
+    "sources": [
+      "product-availability",
+      "storefront-category-review",
+      "storefront-public-review",
+      "storefront-taxonomy"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Precio vigente",
+    "description": "Calcula los importes con la ficha de venta y vuelve a comprobarlos al preparar el pedido. Un importe escrito en el chat no sustituye ese precio.",
+    "example": "Si una foto antigua marca S/ 35 y la tienda marca S/ 30, se consulta la tienda.",
+    "edit": "",
+    "sources": [
+      "web-order",
+      "web-order-service",
+      "astra-product-quote"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Precio mayorista",
+    "description": "La regla general es desde tres unidades del mismo modelo. Para el cálculo se revisan el mínimo, el precio mayorista registrado y la cantidad.",
+    "example": "Dos unidades de un modelo y una de otro no forman tres del mismo producto.",
+    "edit": "",
+    "sources": [
+      "astra-commerce",
+      "astra-chat-cart",
+      "web-order"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Pregunta por venta al por mayor",
+    "description": "Permite pedir el producto, la cantidad o una referencia después de explicar el mínimo. No cambia la tarifa.",
+    "example": "«¿Desde cuántas unidades venden por mayor?»",
+    "edit": "Reglas del canal",
+    "sources": [
+      "astra-commerce",
+      "astra-inquiry-routing"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Validación de paquetes",
+    "description": "Verifica que el paquete tenga una cantidad válida y que el precio tenga sentido frente al valor unitario y al total sin oferta.",
+    "example": "Un paquete con precio incoherente queda fuera de esa oferta.",
+    "edit": "",
+    "sources": [
+      "astra-package"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Cantidad de alternativas",
+    "description": "El límite elegido se aplica a sugerencias compatibles. Las galerías y el carrito tienen reglas propias.",
+    "example": "El límite de alternativas puede cambiarse sin tocar las existencias.",
+    "edit": "Estrategia",
+    "sources": [
+      "astra-product-quote",
+      "astra-catalog-retrieval"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Opciones del carrito",
+    "description": "Cuando hay varios resultados, ofrece una lista numerada y conserva los códigos en ese mismo orden.",
+    "example": "Se puede elegir entre dos o tres modelos en la lista del carrito.",
+    "edit": "Reglas del canal",
+    "sources": [
+      "astra-chat-cart",
+      "astra-quote-context"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Precio fijo ante un regateo",
+    "description": "Una contraoferta del cliente no se acepta como precio ni se convierte en cantidad. Se reiteran las tarifas registradas.",
+    "example": "«Te doy 30» no agrega 30 unidades.",
+    "edit": "",
+    "sources": [
+      "astra-sales-followup",
+      "astra-chat-cart"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Respuesta a «está caro»",
+    "description": "Con un artículo identificado puede reiterar precios, consultar el presupuesto o buscar una alternativa más barata.",
+    "example": "El precio del artículo original sigue intacto.",
+    "edit": "Estrategia",
+    "sources": [
+      "astra-sales-followup",
+      "astra-chat-cart"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Límite de presupuesto",
+    "description": "Calcula según la cantidad y el precio aplicable. Una opción más económica debe ser comparable y estar disponible.",
+    "example": "Una alternativa que supera el tope indicado no debe presentarse como si lo cumpliera.",
+    "edit": "",
+    "sources": [
+      "astra-sales-followup",
+      "astra-shopping"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Accesorios y memoria",
+    "description": "Comprueba el artículo de interés y la compatibilidad disponible antes de ofrecer una memoria adicional.",
+    "example": "Una pregunta por accesorios no incorpora un artículo al carrito.",
+    "edit": "",
+    "sources": [
+      "astra-sales-followup"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Cierre de la cotización",
+    "description": "Pregunta por interés, cantidad o el siguiente paso apropiado. Preguntar si gusta el modelo no autoriza agregar una unidad.",
+    "example": "«¿Cuántas unidades necesitas?» puede sustituir el cierre habitual.",
+    "edit": "Estrategia",
+    "sources": [
+      "astra-chat-cart",
+      "astra-training",
+      "astra-product-quote"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Cuando el cliente quiere pensarlo",
+    "description": "Reconoce expresiones de duda o rechazo y deja abierta la posibilidad de volver más adelante.",
+    "example": "«No gracias» no se interpreta como una confirmación.",
+    "edit": "",
+    "sources": [
+      "astra-chat-cart",
+      "astra-sales-followup"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Venta por cajón",
+    "description": "Una asesora confirma unidades y precio. El cambio de redacción no elimina esa derivación.",
+    "example": "«¿A cuánto la caja cerrada?» requiere atención comercial.",
+    "edit": "",
+    "sources": [
+      "astra-commerce",
+      "astra-handoff"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Pregunta para la asesora",
+    "description": "Elige si pedir solo el modelo o también el número de cajones cuando aún no se conoce el producto.",
+    "example": "«Quiero comprar por cajón».",
+    "edit": "Reglas del canal",
+    "sources": [
+      "astra-commerce",
+      "astra-brief-offer"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Cajas que son productos",
+    "description": "Distingue una compra en volumen de productos que contienen la palabra caja o de una pregunta por el empaque.",
+    "example": "«Caja de herramientas» no significa «venta por cajón».",
+    "edit": "",
+    "sources": [
+      "astra-commerce"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Preguntas comerciales aprendidas",
+    "description": "En WhatsApp puede seleccionar una pregunta aprobada para continuar la conversación. No aprende importes ni instrucciones de pago de otros chats.",
+    "example": "Después de enviar el catálogo puede preguntar por el modelo.",
+    "edit": "Reglas del canal",
+    "sources": [
+      "astra-coaching",
+      "astra-direct-sales"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Seguimiento elegible",
+    "description": "Revisa la cotización previa, el mensaje pendiente, el estado de atención y los seguimientos ya realizados. El silencio por sí solo no autoriza un mensaje.",
+    "example": "Una cotización sin solicitud posterior no basta para retomar el chat.",
+    "edit": "",
+    "sources": [
+      "astra-resume-quote"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Frecuencia del seguimiento",
+    "description": "Permite seguimiento habitual, solo recordatorios solicitados o pausa. Se respeta el horario de 9 a 20 h de Lima.",
+    "example": "Una espera de 30 minutos es un mínimo, no una hora garantizada.",
+    "edit": "Reglas del canal",
+    "sources": [
+      "astra-resume-quote"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Recordatorio de una hora",
+    "description": "Si el cliente lo pide, se verifica que hayan pasado al menos 60 minutos y menos de 90, además del horario habilitado.",
+    "example": "Reducir la espera habitual no adelanta este recordatorio.",
+    "edit": "",
+    "sources": [
+      "astra-resume-quote"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Fotos en seguimientos",
+    "description": "Puede adjuntar una foto disponible cuando corresponde. Se tiene en cuenta si el cliente pidió o rechazó imágenes.",
+    "example": "Un recordatorio puede salir solo con texto.",
+    "edit": "Reglas del canal",
+    "sources": [
+      "astra-resume-quote",
+      "astra-sales-photos"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Precios y ventas",
+    "title": "Respuesta al seguimiento",
+    "description": "Distingue una nueva petición de precio, comparación, característica o foto antes de retomar el carrito.",
+    "example": "«¿Y las características?» retoma la ficha del modelo cotizado.",
+    "edit": "",
+    "sources": [
+      "astra-quote-reply",
+      "astra-quote-context"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Análisis de imágenes",
+    "description": "El análisis se habilita por canal. Recibir una imagen no prueba por sí mismo qué producto quiere comprar el cliente.",
+    "example": "Se puede desactivar el análisis del canal sin cambiar la ficha del producto.",
+    "edit": "Conocimiento",
+    "sources": [
+      "astra-media",
+      "astra-media-files"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Comparación local",
+    "description": "Compara rasgos visuales y texto de la etiqueta con fichas disponibles. Si dos modelos se parecen, exige suficiente evidencia antes de cotizar.",
+    "example": "Dos cajas con el mismo diseño y distinta capacidad pueden exigir otra foto.",
+    "edit": "",
+    "sources": [
+      "astra-local-photo",
+      "astra-sheet-match",
+      "product-visual-image-index"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Imágenes ya revisadas",
+    "description": "Reconoce archivos revisados y separa coincidencias exactas, alternativas y consultas que necesitan una foto mejor. Una copia recortada puede dejar de coincidir.",
+    "example": "Consulta más abajo las referencias revisadas y sus diferencias.",
+    "edit": "",
+    "sources": [
+      "astra-reviewed-sheets",
+      "astra-photo-guide"
+    ],
+    "details": [
+      "kit Logic G1L · ¿Buscas el kit Logic G1L completo o solo el mando o los audífonos?",
+      "termo y tazas · L241 · Alternativa al JD-2557",
+      "varios artículos · Veo varios artículos. ¿Cuál quieres cotizar? Envíame un recorte del que te interesa.",
+      "soporte con parlante · N1368 · Coincidencia exacta",
+      "extensor de pantalla · PC401 · Alternativa con dos pantallas de 14″ en lugar de tres de 16″",
+      "impresora A4 · No tengo confirmada la POS-A401S. ¿Necesitas que imprima en A4 y sea portátil?",
+      "extensor SCM8 · O970 · Coincidencia exacta",
+      "secador de calzado · N445 · Alternativa sin función UV confirmada",
+      "consola X2 · N156 · Alternativa X2, versión GD10 sin confirmar",
+      "adaptador USB · N1573 · Alternativa WiFi, Bluetooth sin confirmar",
+      "reloj cuadrado · N1337 · Alternativa con avisos de llamadas, sin confirmar que permita contestar",
+      "MacBook · O1123-INDIGO · Alternativa en color índigo, modelo de la foto por confirmar",
+      "teclado y mouse · PC350-BLACK · Alternativa de 2,4 GHz, Bluetooth sin confirmar",
+      "cable CA611 · CB08 · Alternativa al CA611 con otro soporte",
+      "audífonos o funda · ¿Buscas los audífonos o solo la funda del estuche?",
+      "cable CA605 · CA634 · Alternativa al código CA605",
+      "cooler para celular · N2017 · Alternativa con doble ventilador, modelo de la foto por confirmar",
+      "suplemento · No encuentro una ficha de ese suplemento para cotizarlo. ¿Buscas algún otro producto?",
+      "Game Stick · N88 · Alternativa M8 Lite, modelo de la foto por confirmar",
+      "base del envase · Solo veo la base del envase. ¿Puedes mostrarme la etiqueta frontal con el nombre?"
+    ]
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Alternativas en fotos",
+    "description": "Si la imagen no identifica un modelo exacto, permite ofrecer una opción revisada o preguntar antes de sugerirla.",
+    "example": "Un adaptador WiFi no se ofrece como Bluetooth confirmado.",
+    "edit": "Reglas del canal",
+    "sources": [
+      "astra-photo-guide",
+      "astra-media"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Identidad visual",
+    "description": "Contrasta categoría, modelo, color, capacidad y otras señales. La foto del artículo no es prueba de todo lo que incluye.",
+    "example": "Parecerse a un dispositivo de mayor capacidad no confirma esa capacidad.",
+    "edit": "",
+    "sources": [
+      "astra-visual-inquiry",
+      "astra-photo-options"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Fotos de pagos y reclamos",
+    "description": "Separa capturas de operaciones y casos de posventa de las fotos comerciales. Distingue la transferencia de datos de una operación bancaria.",
+    "example": "Un anuncio de un cable USB con transferencia de datos no acredita un pago.",
+    "edit": "",
+    "sources": [
+      "astra-photo-guide"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Reacciones de Messenger",
+    "description": "Identifica el pulgar conocido como reacción y conserva el tema anterior cuando corresponde.",
+    "example": "Un «me gusta» no se cotiza como un producto.",
+    "edit": "",
+    "sources": [
+      "astra-photo-guide",
+      "bot-corrections/messenger-pet"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Álbum de fotos",
+    "description": "Procesa grupos de hasta 30 imágenes en orden de recepción. Si faltan coincidencias o hay más de tres, pregunta cuál cotizar primero.",
+    "example": "«Foto 7» apunta a la séptima imagen, aunque otra no se pudiera leer.",
+    "edit": "",
+    "sources": [
+      "astra-photo-sequence"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Selección de una foto",
+    "description": "Comprueba que la elección pertenezca al mismo álbum. Rechaza posiciones que no existen y cantidades confundibles con una elección.",
+    "example": "«Tres unidades» no significa «foto 3».",
+    "edit": "",
+    "sources": [
+      "astra-photo-sequence"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Preferencia por imágenes",
+    "description": "Distingue una solicitud de imágenes de una indicación para recibir solo texto.",
+    "example": "«Sin fotos, por favor» se interpreta como una preferencia de respuesta.",
+    "edit": "",
+    "sources": [
+      "astra-photo-request"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Selección de galería",
+    "description": "Compara códigos, colores y variantes con lo solicitado antes de seleccionar fotografías.",
+    "example": "Si pide la versión negra, se filtran las variantes.",
+    "edit": "",
+    "sources": [
+      "astra-gallery",
+      "astra-gallery-filter"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Galería extensa",
+    "description": "Limita el envío de fotos y permite resumir con un enlace cuando corresponde. El panel separa las referencias internas de las fotos para el cliente.",
+    "example": "Las fotos que ve la asesora no tienen por qué adjuntarse todas.",
+    "edit": "Estrategia",
+    "sources": [
+      "astra-gallery-summary",
+      "astra-photo-delivery"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Una foto por producto",
+    "description": "Vincula la imagen con su código, descripción y precio. Comprueba el orden de los modelos antes del envío.",
+    "example": "Una lista con tres modelos puede llevar tres fotos con sus propios textos.",
+    "edit": "",
+    "sources": [
+      "astra-product-delivery",
+      "astra-whatsapp-delivery",
+      "astra-sales-photos"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Imágenes repetidas",
+    "description": "Comprueba las imágenes que ya recibió el cliente antes de volver a enviarlas. Puede reenviarlas si las solicita.",
+    "example": "Pedir de nuevo el precio no implica recibir otra vez la misma imagen.",
+    "edit": "",
+    "sources": [
+      "astra-sent-photos"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Fotografía válida",
+    "description": "Comprueba que haya una imagen real, que corresponda al código y que no exista un conflicto conocido.",
+    "example": "Una portada genérica o contradictoria no confirma el modelo.",
+    "edit": "",
+    "sources": [
+      "product-media",
+      "product-photo-policy",
+      "catalog-image-codes",
+      "astra-catalog-evidence",
+      "telegram-product-image"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Archivos adjuntos",
+    "description": "Relaciona la descarga con el mensaje y limita el tamaño de los archivos procesados. No se interpretan archivos que no se pudieron verificar.",
+    "example": "Una foto que no se pudo descargar requiere otra evidencia.",
+    "edit": "",
+    "sources": [
+      "astra-photo-id",
+      "astra-media-files",
+      "social-attachment-download",
+      "social-attachment-index"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Anuncios y promociones",
+    "description": "Identifica la publicación de origen y comprueba modelo, precio y vigencia. No usa un precio antiguo por el solo hecho de aparecer en una captura.",
+    "example": "Si la oferta no está confirmada se indica esa diferencia.",
+    "edit": "",
+    "sources": [
+      "astra-publication",
+      "product-ad-references"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Referencias de video",
+    "description": "Compara escenas y referencias revisadas. La marca de agua o el perfil por sí solos no identifican un producto ni activan un canal de ventas.",
+    "example": "Una captura de un video puede necesitar una segunda referencia.",
+    "edit": "",
+    "sources": [
+      "astra-posts",
+      "astra-video-sources",
+      "astra-tiktok"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Adjunto ilegible",
+    "description": "En los casos previstos usa el texto del cliente sin afirmar que leyó una imagen que no pudo interpretar.",
+    "example": "Si escribe «horario» junto a un archivo ilegible puede atenderse la pregunta escrita.",
+    "edit": "",
+    "sources": [
+      "astra-sales-continuity"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Procesamiento de voz",
+    "description": "Identifica el formato del audio, prepara el archivo y usa la transcripción disponible. Una conversión fallida no se toma como una confirmación.",
+    "example": "Una nota de voz puede requerir una aclaración si no se entiende.",
+    "edit": "",
+    "sources": [
+      "astra-media-files",
+      "recorded-audio",
+      "web-voice",
+      "ycloud-media"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
+    "title": "Audios en canales sociales",
+    "description": "Permite analizar audios en WhatsApp y Messenger y normalizar el dictado para buscar el modelo.",
+    "example": "Una consulta hablada puede pasar al buscador de productos.",
+    "edit": "Conocimiento",
+    "sources": [
+      "astra-media"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pedidos, envío y posventa",
+    "title": "Pedido desde el chat",
+    "description": "Mantiene la identidad del canal y de la conversación y registra el pedido cuando cumple las condiciones de confirmación.",
+    "example": "Una conversación de Messenger no debe retomar un pedido ajeno.",
+    "edit": "",
+    "sources": [
+      "astra-direct-sales",
+      "astra-sale-order"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pedidos, envío y posventa",
+    "title": "Carrito y cantidades",
+    "description": "Comprueba artículos, cantidades y existencias antes de presentar un resumen. El flujo directo admite hasta cinco productos distintos.",
+    "example": "Una cantidad mayor que el stock requiere corregir el pedido.",
+    "edit": "",
+    "sources": [
+      "astra-chat-cart",
+      "web-order"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pedidos, envío y posventa",
+    "title": "Revisión de importes",
+    "description": "Al confirmar vuelve a revisar identidad, precios, stock y totales. Si cambiaron, pide recalcular antes de pagar.",
+    "example": "El total mostrado en una captura no sustituye el total actualizado.",
+    "edit": "",
+    "sources": [
+      "web-order-service",
+      "web-order"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pedidos, envío y posventa",
+    "title": "Confirmación del pedido",
+    "description": "Separa una consulta de precio de una confirmación válida del cliente. Si el pedido no está claro, vuelve a mostrar el resumen.",
+    "example": "Solicitar el precio no autoriza el envío del QR del pedido.",
+    "edit": "",
+    "sources": [
+      "astra-chat-cart",
+      "astra-payment-sheet"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pedidos, envío y posventa",
+    "title": "Pedido previo en el chat",
+    "description": "Usa el pedido asociado al hilo y distingue agregar un artículo de cambiar la cantidad existente.",
+    "example": "«Agrega otro» necesita identificar a qué producto se refiere.",
+    "edit": "",
+    "sources": [
+      "astra-web-order",
+      "web-order",
+      "astra-quote-reply"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pedidos, envío y posventa",
+    "title": "Costo de envío",
+    "description": "La asesora cotiza según destino al concretar la compra y antes del pago. La tienda comprueba quién puede registrar la cotización.",
+    "example": "Una solicitud de delivery no autoriza a inventar un importe.",
+    "edit": "",
+    "sources": [
+      "astra-commerce",
+      "astra-quote",
+      "astra-handoff"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pedidos, envío y posventa",
+    "title": "Destino en provincia",
+    "description": "Si falta el destino permite pedir ciudad, distrito o agencia para preparar la cotización.",
+    "example": "«¿Hacen envíos a provincia?»",
+    "edit": "Reglas del canal",
+    "sources": [
+      "astra-commerce",
+      "astra-inquiry-routing"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pedidos, envío y posventa",
+    "title": "Cambio de recojo a envío",
+    "description": "Detecta una petición posterior de envío aunque el pedido figure para recojo y avisa al equipo para revisar el destino.",
+    "example": "Una solicitud de envío a Huánuco puede requerir nueva cotización.",
+    "edit": "",
+    "sources": [
+      "astra-pickup-shipping"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pedidos, envío y posventa",
+    "title": "Demora del despacho",
+    "description": "Evita prometer una hora de llegada que no está confirmada. Pide una referencia de compra para revisar el despacho.",
+    "example": "«¿A qué hora llega mi pedido?» requiere comprobar la entrega.",
+    "edit": "",
+    "sources": [
+      "astra-inquiry-routing",
+      "astra-sales-continuity"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pedidos, envío y posventa",
+    "title": "Horario y ubicación",
+    "description": "Consulta el horario registrado y distingue una dirección de tienda de una pregunta sobre envío.",
+    "example": "El horario procede de los ajustes de la tienda.",
+    "edit": "",
+    "sources": [
+      "store-hours",
+      "astra-inquiry-routing"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pedidos, envío y posventa",
+    "title": "Solicitud de cambio o revisión",
+    "description": "Registra una solicitud por referencia de caso, evita repetir la misma solicitud y pasa la conversación al equipo. No aprueba el cambio automáticamente.",
+    "example": "Dos productos reclamados en el mismo chat pueden generar dos casos.",
+    "edit": "",
+    "sources": [
+      "astra-after-sales"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pedidos, envío y posventa",
+    "title": "Alerta de posventa",
+    "description": "Identifica señales de daño, incluido el sobrecalentamiento, y destaca el caso para evaluación técnica.",
+    "example": "El aviso de calentamiento de una batería requiere atención prioritaria.",
+    "edit": "",
+    "sources": [
+      "astra-after-sales",
+      "after-sales-card"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pedidos, envío y posventa",
+    "title": "Verificación de la compra",
+    "description": "Contrasta la cuenta, el pedido, el producto y el estado de la compra. Una referencia escrita por el visitante no acredita por sí sola la compra.",
+    "example": "La tarjeta puede indicar que falta verificar el comprobante.",
+    "edit": "",
+    "sources": [
+      "astra-after-sales"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pedidos, envío y posventa",
+    "title": "Tarjeta de atención",
+    "description": "Separa el número de caso, producto, comprobante y falla. Conserva el mensaje original si no puede interpretar la solicitud.",
+    "example": "Los códigos se consultan en «Ver datos del caso».",
+    "edit": "",
+    "sources": [
+      "after-sales-card"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pagos y ventas confirmadas",
+    "title": "Medios de pago informados",
+    "description": "Reconoce consultas sobre Yape Empresa, Plin, BCP e Interbank. Las instrucciones de pago tienen un flujo propio.",
+    "example": "Preguntar si aceptan Yape no equivale a declarar un abono.",
+    "edit": "",
+    "sources": [
+      "astra-wallet"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pagos y ventas confirmadas",
+    "title": "Ficha autorizada de pago",
+    "description": "Comprueba que sea la imagen autorizada y que el pedido cumpla las condiciones para mostrarla. No usa un QR enviado por el cliente.",
+    "example": "Cuando falta cotizar el envío se debe esperar el total final.",
+    "edit": "",
+    "sources": [
+      "astra-payment-sheet"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pagos y ventas confirmadas",
+    "title": "Lectura de comprobantes",
+    "description": "Revisa señales de Yape, Plin o transferencia y registra lo que puede identificar. El banco de destino no determina por sí solo la aplicación usada.",
+    "example": "Un comprobante de Yape puede mostrar BBVA como destino.",
+    "edit": "",
+    "sources": [
+      "astra-collection",
+      "astra-receipt-ocr"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pagos y ventas confirmadas",
+    "title": "Aviso de pago",
+    "description": "Distingue el aviso del cliente de un abono verificado y orienta al equipo a revisar la operación.",
+    "example": "«Ya pagué» no cierra la venta ni debe generar un cobro duplicado.",
+    "edit": "",
+    "sources": [
+      "astra-payment-review",
+      "astra-wallet"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pagos y ventas confirmadas",
+    "title": "Vincular el comprobante",
+    "description": "Relaciona la evidencia con el canal, el chat y el pedido cuando hay una coincidencia válida. Los casos sin asociación requieren revisión.",
+    "example": "La asesora puede abrir el chat de origen del comprobante.",
+    "edit": "",
+    "sources": [
+      "astra-collection",
+      "astra-sales-links"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pagos y ventas confirmadas",
+    "title": "Confirmación del abono",
+    "description": "Requiere una verificación válida antes de contabilizar el pago. Se comprueban estado, operación e importe para evitar duplicidades.",
+    "example": "Volver a presentar el mismo abono no debe sumar dos ventas.",
+    "edit": "",
+    "sources": [
+      "astra-settlement",
+      "order-review"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pagos y ventas confirmadas",
+    "title": "Conexión bancaria opcional",
+    "description": "Una notificación bancaria solo puede procesarse si la integración correspondiente está configurada y validada. Esta regla no indica que esté conectada.",
+    "example": "Una captura enviada al chat no sustituye el aviso bancario.",
+    "edit": "",
+    "sources": [
+      "astra-credit",
+      "astra-settlement"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pagos y ventas confirmadas",
+    "title": "Atribución de ventas",
+    "description": "Separa las ventas sin intervención humana, las que requirieron verificación del abono y las asistidas. También distingue compras directas y atribución sin verificar.",
+    "example": "Si el equipo revisó el pago, se distingue de una venta totalmente automática.",
+    "edit": "",
+    "sources": [
+      "astra-sales-report",
+      "astra-settlement"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pagos y ventas confirmadas",
+    "title": "Medición del rendimiento",
+    "description": "Diferencia pedidos creados de pagos confirmados dentro del periodo y excluye las pruebas del conteo comercial.",
+    "example": "Un pago de hoy puede corresponder a un pedido de ayer.",
+    "edit": "",
+    "sources": [
+      "astra-sales-report",
+      "astra-attention"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Pagos y ventas confirmadas",
+    "title": "Casos pendientes",
+    "description": "Permite abrir la conversación correcta desde el canal de ventas para revisar comprobantes y pendientes.",
+    "example": "El enlace cambia según el origen del pedido.",
+    "edit": "",
+    "sources": [
+      "astra-sales-links",
+      "astra-attention"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Guardar por canal",
+    "description": "Cada canal tiene su configuración. Guardar crea una versión y evita sobrescribir otra edición más reciente.",
+    "example": "Guardar un cambio en Messenger no modifica WhatsApp ni Chat web.",
+    "edit": "",
+    "sources": [
+      "astra-policy",
+      "astra-policy-store"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Recuperar ajustes",
+    "description": "Permite cargar las últimas 20 versiones y los valores iniciales. Recuperar prepara el formulario hasta que se guarden los cambios.",
+    "example": "Una versión del panel no restaura archivos de programación.",
+    "edit": "Versiones",
+    "sources": [
+      "astra-policy-store"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Sugerencias del canal",
+    "description": "Al pausar las sugerencias se bloquean los flujos que dependen de la configuración activa. Otros permisos de transporte se administran aparte.",
+    "example": "Habilitar sugerencias no concede permiso para iniciar un envío.",
+    "edit": "Personalidad",
+    "sources": [
+      "astra-decision",
+      "whatsapp-draft"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Permiso de envío",
+    "description": "Comprueba el interruptor general, la configuración del canal y los permisos de entrega correspondientes. Un borrador listo no garantiza un envío.",
+    "example": "Un canal sin permiso de ventas no debe generar un pedido directo automático.",
+    "edit": "",
+    "sources": [
+      "super-bot-automation",
+      "astra-dispatch",
+      "astra-direct-sales"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Atención humana",
+    "description": "La conversación y la cola determinan qué asesora atiende. El bot verifica la atención humana antes de intervenir.",
+    "example": "Un chat tomado por una asesora queda fuera del flujo automático correspondiente.",
+    "edit": "",
+    "sources": [
+      "conversation-assignment",
+      "advisor-rotation",
+      "social-advisor-queue"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Borrador individual",
+    "description": "Comprueba el último mensaje, los permisos del chat y la vigencia del borrador. La cola tiene un límite de 24 horas.",
+    "example": "Una sugerencia antigua puede dejar de estar disponible.",
+    "edit": "",
+    "sources": [
+      "astra-review",
+      "astra-review-request",
+      "whatsapp-draft"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Ventana de envío verificado",
+    "description": "En esta cola se espera al menos cinco segundos y se descartan trabajos de dos minutos o más. El seguimiento comercial tiene otro horario.",
+    "example": "Un borrador que llega tarde puede requerir revisión.",
+    "edit": "",
+    "sources": [
+      "astra-dispatch"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Cambios mientras se prepara la respuesta",
+    "description": "Se vuelven a comprobar el mensaje, el historial y la versión del canal antes de enviar. Si algo cambió, la respuesta anterior puede descartarse.",
+    "example": "Una nueva consulta del cliente evita que se responda a un contexto antiguo.",
+    "edit": "",
+    "sources": [
+      "astra-dispatch",
+      "astra-review"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Última comprobación",
+    "description": "Reconstruye una respuesta verificable con datos de la tienda en lugar de reenviar libremente el borrador generado.",
+    "example": "Si se agota el modelo durante la consulta, la oferta anterior pierde validez.",
+    "edit": "",
+    "sources": [
+      "astra-dispatch",
+      "astra-sales-resolution"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Revisión de sugerencias",
+    "description": "Relaciona las tarjetas de producto con la respuesta y comprueba que las fotos correspondan a los modelos seleccionados.",
+    "example": "Editar la selección puede requerir volver a preparar las fotos.",
+    "edit": "",
+    "sources": [
+      "astra-suggestion",
+      "astra-product-delivery"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Entrega a cada canal",
+    "description": "Prepara texto, imágenes y comprobantes para el canal de origen. Una entrega parcial o incierta queda diferenciada de una entrega completa.",
+    "example": "Si se entregó el texto y falló la foto, el equipo puede revisar el caso.",
+    "edit": "",
+    "sources": [
+      "astra-sales-provider",
+      "astra-whatsapp-delivery"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Eventos repetidos y acceso",
+    "description": "Valida el acceso a operaciones internas, limita solicitudes y registra eventos para no procesar dos veces la misma petición.",
+    "example": "Un aviso repetido del proveedor no equivale a otro pedido.",
+    "edit": "",
+    "sources": [
+      "super-bot-security",
+      "super-bot-internal-reply",
+      "super-bot-telemetry"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Historial de la tienda",
+    "description": "Registra turnos y sincroniza la conversación web con la bandeja de atención.",
+    "example": "La solicitud del formulario y su copia en la bandeja corresponden al mismo caso.",
+    "edit": "",
+    "sources": [
+      "shop-assistant-log",
+      "web-inbox"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Autor del mensaje",
+    "description": "Distingue mensajes del cliente, la asesora y el bot, y evita usar respuestas propias como nuevas consultas.",
+    "example": "Una respuesta del equipo no debe iniciar otra venta automática.",
+    "edit": "",
+    "sources": [
+      "social-inbox",
+      "social-inbox-history",
+      "social-message-authors"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Correcciones y propuestas",
+    "description": "Las propuestas de mejora requieren revisión. Una edición de la asesora no entrena automáticamente al modelo.",
+    "example": "Una sugerencia pendiente no se utiliza como corrección aprobada.",
+    "edit": "",
+    "sources": [
+      "bot-corrections/history",
+      "bot-corrections/service",
+      "bot-studio/suggestions"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Mascota inteligente",
+    "description": "La corrección de Messenger distingue un robot de compañía de un dispensador de alimento antes de cotizar.",
+    "example": "«Precio de mascota inteligente» puede necesitar una aclaración.",
+    "edit": "",
+    "sources": [
+      "bot-corrections/messenger-pet"
+    ],
+    "details": [
+      "En Messenger, tratar el 👍 como una reacción. Ante «mascota inteligente», conservar la consulta de precio y distinguir entre robot de compañía y dispensador antes de elegir un producto."
+    ]
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Ventilador de Messenger",
+    "description": "La corrección aprobada conserva la consulta previa del ventilador cuando reconoce el caso correspondiente.",
+    "example": "Una respuesta corta puede referirse al ventilador mostrado antes.",
+    "edit": "",
+    "sources": [
+      "bot-corrections/messenger-fan"
+    ],
+    "details": [
+      "En Messenger, ofrecer el MG-0816-V como alternativa al ventilador de torre. Verificar precio y stock. Solo identificar Taurus por la foto revisada o si el cliente lo menciona."
+    ]
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Máquina de hielo N1434",
+    "description": "La corrección conserva el modelo y la cantidad elegida sin confirmar automáticamente un pedido por una reacción.",
+    "example": "Después de «ok» puede pedir el destino de entrega.",
+    "edit": "",
+    "sources": [
+      "bot-corrections/messenger-order"
+    ],
+    "details": [
+      "En Messenger, conservar la máquina de hielo N1434 y la cantidad elegida al recibir 👍, sí, ok o una consulta de envío. Cotizar con stock y precio vigentes y pedir distrito y ciudad sin confirmar un pedido."
+    ]
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Usar correcciones de Messenger",
+    "description": "Permite usar las correcciones aprobadas que coincidan con la conversación. No aprueba propuestas pendientes.",
+    "example": "Se puede desactivar su uso en Messenger sin borrar las correcciones.",
+    "edit": "Personalidad",
+    "sources": [
+      "astra-decision",
+      "bot-corrections/service"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Automatizaciones por condiciones",
+    "description": "Las automatizaciones independientes pueden usar una frase exacta, una palabra, un inicio de mensaje o un primer contacto. Tienen su propia configuración.",
+    "example": "Una regla guardada para un segmento no se extiende por sí sola a todos los clientes.",
+    "edit": "",
+    "sources": [
+      "bot-studio/logic",
+      "bot-studio/replies"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Grupos de clientes",
+    "description": "Clasifica conversaciones por palabras y canales configurados respetando las decisiones manuales sobre pertenencia.",
+    "example": "Un segmento organiza contactos. No concede permisos para enviar mensajes.",
+    "edit": "",
+    "sources": [
+      "bot-studio/segments",
+      "bot-studio/social-segments"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Pruebas con mensajes, fotos o pagos",
+    "description": "El simulador separado dispone de reglas de demostración. Sus resultados no son una verificación bancaria ni una venta real.",
+    "example": "Una prueba de pago no debe incrementar las ventas confirmadas.",
+    "edit": "",
+    "sources": [
+      "super-bot-simulator-ai",
+      "super-bot-simulator-image-match",
+      "super-bot-simulator-payment"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Atención y garantías",
+    "description": "Reconoce solicitudes de hablar con una persona y consultas sobre cobertura. Una pregunta de garantía no autoriza un reemplazo.",
+    "example": "«Necesito una asesora» debe tratarse como atención personal.",
+    "edit": "",
+    "sources": [
+      "super-bot",
+      "shop-assistant"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Casos con evidencia insuficiente",
+    "description": "Usa respuestas específicas cuando la publicación es antigua, falta una referencia o hay una foto ilegible. Evita presentar un dato no verificado como hecho.",
+    "example": "Si falta el modelo del anuncio, puede pedir otra captura.",
+    "edit": "",
+    "sources": [
+      "astra-guidance",
+      "astra-sales-continuity"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Acceso a datos de pago",
+    "description": "Muestra la ficha de cobro únicamente dentro del flujo autorizado del pedido y su conversación.",
+    "example": "Conocer un código de pedido no permite abrir el comprobante de otra sesión.",
+    "edit": "",
+    "sources": [
+      "web-order-service",
+      "astra-payment-sheet"
+    ],
+    "details": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
+    "title": "Límite del mensaje",
+    "description": "El envío verificado rechaza respuestas de más de 1000 caracteres. Las respuestas breves pueden tener otros límites.",
+    "example": "Una descripción demasiado larga puede quedar para revisión.",
+    "edit": "",
+    "sources": [
+      "astra-sales-resolution",
+      "astra-dispatch"
+    ],
+    "details": []
+  }
+]

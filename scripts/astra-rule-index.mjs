@@ -1,3 +1,4 @@
+import "./superbot-directory.mjs";
 import {readdirSync,readFileSync,writeFileSync} from "node:fs";
 import ts from "typescript";
 const groups=[

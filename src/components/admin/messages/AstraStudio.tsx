@@ -10,7 +10,8 @@ import { ModelCards } from "./AstraModels";
 import { suggestionItems } from "@/lib/astra-suggestion";
 import { CatalogPhotoReply } from "@/components/catalog/CatalogPhotoReply";
 import s from "./AstraStudio.module.css";
-import {Strategy,Campaigns,RuleIndex,Performance} from "./TrainingTools";
+import {Strategy,Campaigns,Performance} from "./TrainingTools";
+import {RuleDirectory} from "./RuleDirectory";
 import {UserRound,ShoppingBag,Megaphone,BookOpen,GraduationCap,ChartColumn,Library,History,Images,RotateCcw,SlidersHorizontal} from "lucide-react";
 import {BehaviorSettings} from "./BehaviorSettings";
 import {automaticReplies,verifiedRule} from "@/lib/astra-training";
@@ -150,11 +151,11 @@ const inputError = (p: Policy) => {
   return valid.success ? "" : valid.error.issues[0].message;
 };
 
-export function AstraStudio({ versions, source, publications }: StudioData & { publications?: string }) {
+export function AstraStudio({ versions, source, publications, directory }: StudioData & { publications?: string; directory?:boolean }) {
   const [saved, setSaved] = useState(versions);
   const [forms, setForms] = useState({ MESSENGER: versions.MESSENGER[0].config, WHATSAPP: versions.WHATSAPP[0].config, WEB: versions.WEB[0].config });
   const [channel, setChannel] = useState<AstraChannel>("MESSENGER");
-  const [tab, setTab] = useState<Tab>(publications ? "Fotos y videos" : "Personalidad");
+  const [tab, setTab] = useState<Tab>(directory ? "Reglas y pruebas" : publications ? "Fotos y videos" : "Personalidad");
   const [dialog,setDialog]=useState<{role:"user"|"assistant";text:string}[]>([]);
   const [asked,setAsked]=useState("");
   const [message, setMessage] = useState("");
@@ -259,7 +260,7 @@ export function AstraStudio({ versions, source, publications }: StudioData & { p
           {tab==="Estrategia"&&<Strategy channel={channel} p={p} update={update}/>}
           {tab==="Campañas"&&<Campaigns channel={channel} p={p} update={update}/>}
           {tab==="Rendimiento"&&<Performance channel={channel}/>}
-          {tab==="Reglas y pruebas"&&<RuleIndex p={p} channel={channel}/>}
+          {tab==="Reglas y pruebas"&&<RuleDirectory p={p} channel={channel} source={source} onEdit={name=>{const target=tabs.find(t=>t===name);if(target)setTab(target);}}/>}
           <Rules p={p} channel={channel} update={update} tab={tab}/>
           {tab === "Conocimiento" && <AstraSources channel={channel} config={p} source={source} />}
           {tab === "Versiones" && <section className={s.card}>
