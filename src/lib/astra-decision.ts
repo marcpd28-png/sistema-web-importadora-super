@@ -1,3 +1,4 @@
+import { selected as hasOption } from "./astra-options";
 import { customerSpelling } from "./astra-spelling";
 import { continueInquiry } from "./astra-continuity";
 import { companionAnswer } from "./astra-catalog-context";
@@ -68,7 +69,7 @@ export async function decide(context: Context, config: Policy, find: Services["f
     }
     if (channel === "MESSENGER" && config.corrections) {
       // No conversation id or file bytes. The matcher only sees the same bounded text as Astra.
-      const correction = await messengerDecision({ ...input, hasAttachments: false });
+      const correction = await messengerDecision({ ...input, hasAttachments: false },config);
       if (correction && correction !== "strip") {
         const reason = "Corrección aprobada de Messenger";
         if (typeof correction === "object") {
@@ -80,7 +81,7 @@ export async function decide(context: Context, config: Policy, find: Services["f
           }
           return result;
         }
-        return template(correction === "acknowledge" ? "¡Gracias!" : correction === "remind"
+        return template(correction === "acknowledge" ? (hasOption(config,"reaction")?"¡Gracias! Aquí estoy si tienes otra consulta.":"¡Gracias!") : correction === "remind"
           ? "Para revisar el precio, ¿buscas el robot de compañía o el dispensador de alimento?" : PET_QUESTION, reason);
       }
       const code = await confirmedCorrectionCode("messenger", message, recentMessages.at(-1));
@@ -124,6 +125,7 @@ function backup(facts: ShopAssistantReply, p: Policy) {
     const text = facts.text.split("Ubicación:")[0].trim();
     if (text && text.length <= 280 && !/https?:|www\./i.test(text)) return text;
   }
+  if(hasOption(p,"backup"))return "¿Me compartes el nombre, modelo o una foto del producto que buscas?";
   return formal ? "Con gusto le ayudo. ¿Podría indicarme qué producto busca?"
     : "¡Con gusto te ayudo! ¿Qué producto estás buscando?";
 }
@@ -148,7 +150,7 @@ function referenceQuestion(context: Context, config: Policy, message: string) {
 }
 
 export async function prepareDraft(context: Context, deps: Services, config: Policy, allowBackup = true) {
-  if (!protectedTurn(words(context.message)) && !config.rules.some(r=>(" "+words(context.message)+" ").includes(" "+words(r.phrase)+" "))) {
+  if (!hasOption(config,"literal") && !protectedTurn(words(context.message)) && !config.rules.some(r=>(" "+words(context.message)+" ").includes(" "+words(r.phrase)+" "))) {
     context = {...context, message:customerSpelling(context.message),
       pending:context.pending?.map(m=>protectedTurn(words(m)) ? m : customerSpelling(m))};
   }

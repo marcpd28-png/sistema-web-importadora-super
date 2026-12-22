@@ -260,7 +260,7 @@ export function AstraStudio({ versions, source, publications, directory }: Studi
           {tab==="Estrategia"&&<Strategy channel={channel} p={p} update={update}/>}
           {tab==="Campañas"&&<Campaigns channel={channel} p={p} update={update}/>}
           {tab==="Rendimiento"&&<Performance channel={channel}/>}
-          {tab==="Reglas y pruebas"&&<RuleDirectory p={p} channel={channel} source={source} onEdit={name=>{const target=tabs.find(t=>t===name);if(target)setTab(target);}}/>}
+          {tab==="Reglas y pruebas"&&<RuleDirectory update={update} active={active.config} p={p} channel={channel} source={source} onEdit={name=>{const target=tabs.find(t=>t===name);if(target)setTab(target);}}/>}
           <Rules p={p} channel={channel} update={update} tab={tab}/>
           {tab === "Conocimiento" && <AstraSources channel={channel} config={p} source={source} />}
           {tab === "Versiones" && <section className={s.card}>

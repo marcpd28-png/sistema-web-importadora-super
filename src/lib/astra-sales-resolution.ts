@@ -1,3 +1,4 @@
+import { selected } from "./astra-options";
 import { attributeOptions, attributeRequest } from "./astra-attribute-search";
 import { catalogRequest } from "./astra-catalog-search";
 import {
@@ -323,8 +324,10 @@ const title = (c: Card, kind: Kind) => {
   if (kind === "desktop_robot") return "Robot " + (name.match(/\bemo ?[12]\b/)?.[0]?.toUpperCase() ?? "EMO");
   return verifiedName(c);
 };
-function line(c: Card, kind: Kind, volume: boolean) {
-  let body = title(c, kind).trim() + " (" + c.code + ") a " + c.unitPrice + " por unidad.";
+function selectedPreferenceLimit(p:Policy){return selected(p,"preference")?1:p.products;}
+function line(c: Card, kind: Kind, volume: boolean, policy?:Policy) {
+  const name=title(c,kind).trim();
+  let body = (selected(policy,"code") ? "("+c.code+") "+name : name+" ("+c.code+")")+" a "+c.unitPrice+" por unidad.";
   const minimum = c.wholesaleMinQty,
     price = c.wholesalePriceValue;
   if (volume && price && price > 0 && price < c.unitPriceValue && minimum > 1 && minimum <= c.stockUnits) {
@@ -353,7 +356,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
       ? "¿Qué modelo o color le interesa? También puede enviarme una foto de la caja para revisar qué incluye y darle el precio."
       : "¿Qué modelo o color te interesa? También puedes enviarme una foto de la caja para revisar qué incluye y darte el precio.";
   }
-  if (p.type === "delay") return delayReply;
+  if (p.type === "delay") return delayNotice(policy);
   if (p.type === "dispatchFollowUp") return dispatchFollowUpText;
   if (p.type === "greeting") {
     if (policy.greeting) return policy.greeting;
@@ -374,9 +377,9 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     if (p.clarifyProduct === "brand")
       return "¿Qué producto de esa marca buscas? Con el tipo de artículo o el modelo puedo cotizarlo.";
     if (p.clarifyProduct === "promotion")
-      return "¿Me compartes el producto y el precio que viste en la promoción? Así puedo compararlo con el precio vigente.";
+      return selected(policy,"promo") ? "¿Puedes enviarme una captura del anuncio con el producto y su precio para verificar la promoción?" : "¿Me compartes el producto y el precio que viste en la promoción? Así puedo compararlo con el precio vigente.";
     if (p.clarifyProduct === "screenPorts")
-      return "Para buscar otra pantalla compatible y cotizarla, ¿qué modelo exacto de laptop tienes y qué puertos de video usa?";
+      return selected(policy,"ports") ? "Para revisar la compatibilidad, ¿me compartes el modelo de tu laptop y una foto de sus puertos de video?" : "Para buscar otra pantalla compatible y cotizarla, ¿qué modelo exacto de laptop tienes y qué puertos de video usa?";
     if (p.clarifyProduct === "delivery")
       return "¿Qué producto buscas y en qué distrito o ciudad lo recibirías? Así puedo revisar el precio y el envío.";
     return p.clarifyProduct === "inches"
@@ -384,24 +387,24 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
       : "¿Buscas un panel solar u otro tipo de panel portátil? Así puedo verificar la potencia y el precio.";
   }
   if (p.type === "ask")
-    return "¡Con gusto te ayudo con los precios! ¿Qué productos te interesan? Puedes enviarme sus nombres o fotos.";
+    return selected(policy,"price") ? "¿Qué producto y cuántas unidades quieres cotizar?" : "¡Con gusto te ayudo con los precios! ¿Qué productos te interesan? Puedes enviarme sus nombres o fotos.";
   if ((p.visual && !policy.images) || (p.photos && !policy.matchPhoto) || !p.groups.length) return;
   if (p.visual && cards.some(c => c.artwork?.conflict || isAdultAssistantProduct(c) || !safeTitle(c))) return;
   if (p.clarifyPhoto) {
     if (!p.visual || cards.length || ev.products.length || p.groups.length !== 1 || p.groups[0].kind !== "unknown") return;
     if (p.clarifyPhoto === "several")
-      return "¿Cuál de los productos de la imagen te interesa? Puedes señalarlo o enviarme un recorte para darte el precio.";
+      return selected(policy,"uncertain") ? "Veo varios artículos en la foto. ¿Puedes describirme cuál te interesa?" : "¿Cuál de los productos de la imagen te interesa? Puedes señalarlo o enviarme un recorte para darte el precio.";
     if (p.clarifyPhoto === "conflict")
       return "No puedo confirmar el modelo con esos datos. ¿Me envías una foto de la etiqueta de la caja para verificar el precio?";
     if (p.clarifyPhoto === "woofer")
       return "El anuncio del P101 indica 12 pulgadas y la ficha indica 10. ¿Qué medida buscas para cotizarte el parlante correcto?";
     if (p.clarifyPhoto === "fan")
-      return "Veo un ventilador. ¿Lo buscas de mesa, de pedestal, de pared o de techo? Así puedo mostrarte opciones con precio.";
+      return selected(policy,"fan") ? "Veo un ventilador. ¿Dónde lo instalarías, en la pared, el techo, una mesa o el piso?" : "Veo un ventilador. ¿Lo buscas de mesa, de pedestal, de pared o de techo? Así puedo mostrarte opciones con precio.";
     if (p.clarifyPhoto === "robot")
-      return "¿Se ve el nombre del robot en la caja o en otra toma? Así puedo distinguir el modelo y darte el precio.";
+      return selected(policy,"robot") ? "¿Me envías una foto de cerca de la etiqueta del robot para verificar el modelo?" : "¿Se ve el nombre del robot en la caja o en otra toma? Así puedo distinguir el modelo y darte el precio.";
     if (p.clarifyPhoto === "camera")
       return "¿Necesitas la cámara con ese mismo diseño o te muestro modelos similares con precio?";
-    return "¿Me muestras la etiqueta o el frente de la caja? Con la marca o el modelo puedo verificar el precio y el stock.";
+    return selected(policy,"label") ? "¿Puedes escribirme la marca y el modelo de la etiqueta para comprobar el precio y el stock?" : "¿Me muestras la etiqueta o el frente de la caja? Con la marca o el modelo puedo verificar el precio y el stock.";
   }
   if (
     cards.length !== ev.products.length ||
@@ -507,9 +510,9 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
       if (p.previousOffer) out.push("No tengo confirmado el precio del video.");
       const other = items[0];
       if (other) {
-        if (!original.soldOut || other.id === original.id || other.code === original.code ||
+        if (selected(policy,"stock") || !original.soldOut || other.id === original.id || other.code === original.code ||
             isAdultAssistantProduct(other) || !primaryPhoto(other)) return;
-        out.push("Como alternativa tengo en stock " + line(other, "code", !!p.bulk));
+        out.push("Como alternativa tengo en stock " + line(other, "code", !!p.bulk, policy));
       } else if (original.soldOut) {
         out.push("¿Qué característica te interesa más? Con ese dato puedo buscar otra opción.");
       }
@@ -557,7 +560,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
           "Parece un robot EMO. No se distingue la versión en la imagen. Estas son las opciones disponibles.",
       );
     else if (prefix) out.push(prefix.trim());
-    for (const c of items) out.push(line(c, g.kind, !!p.bulk || ["panel", "carSpeaker"].includes(g.kind)));
+    for (const c of items) out.push(line(c, g.kind, !!p.bulk || (selected(policy,"volume") && Number(c.wholesalePriceValue)>1) || ["panel", "carSpeaker"].includes(g.kind), policy));
     if (g.kind === "desktop_robot")
       out.push("¿En el video vuelve solo a su estación o se carga sobre una patineta?");
   }
@@ -589,7 +592,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     for (const n of p.screenSizes)
       if (!cards.some((c) => inches(c.name) === n))
         out.push("De " + n + " pulgadas no tengo disponibilidad confirmada.");
-    out.push("¿Qué tamaño te interesa más?");
+    out.push(selected(policy,"screen") ? "¿Qué tamaño y presupuesto tienes en mente?" : "¿Qué tamaño te interesa más?");
   }
   if (p.requestedInches) out.push(cards.length > 1 ? "¿Cuál te interesa?" : "¿Te sirve esta medida?");
   if (p.formal) out.push(formalQuote);
@@ -644,6 +647,9 @@ export async function refreshResolution(ev: Evidence, p: Policy, load = currentO
   return { text, evidence: { ...ev, products } };
 }
 
+function delayNotice(policy:Policy){
+  return selected(policy,"delay") ? "Gracias por tu paciencia. " + delayReply : delayReply;
+}
 const dispatchFollowUpText =
   "Gracias por la información del envío. Para confirmar el estado o la hora de entrega, el equipo de despachos debe revisar tu compra. No hace falta que vuelvas a enviar la captura ni datos de pago.";
 
@@ -736,7 +742,7 @@ export async function resolveSales(
     const visual = batch.some((t) => !!t.media);
     return {
       status: 200 as const,
-      text: delayReply,
+      text: delayNotice(policy),
       evidence: {
         writer: "Atención de la tienda",
         reason: "Seguimiento de despacho por verificar",
@@ -1095,7 +1101,7 @@ export async function resolveSales(
     const resume = followUp && (followUp.kind !== "photos" || policy.matchPhoto)
       ? followUpSelection(followUp, available.sort(priceOrder), inventory, policy.products) : undefined;
     const selected = preference && (!preference.catalog || policy.catalog !== "advisor")
-      ? preferenceOptions(preference, available.sort(priceOrder), policy.products) : [];
+      ? preferenceOptions(preference, available.sort(priceOrder), selectedPreferenceLimit(policy)) : [];
     const offer = brief ? (!brief.catalog || policy.catalog !== "advisor") && briefOptions(brief, available, policy.products) :
       attributes && attributeOptions(attributes, available, policy.products, inventory);
     const reference = policy.interpretNames && !contextCode && !formal && !alternatives && !constraint && !reply && !sizes && !offer &&
@@ -1320,7 +1326,7 @@ export async function resolveSales(
     }
   }
   if (!plan) return;
-  if (plan.groups.some(g => g.unavailable?.soldOut)) {
+  if (!selected(policy,"stock") && plan.groups.some(g => g.unavailable?.soldOut)) {
     const catalog = await io.identities();
     const used = new Set(plan.groups.flatMap(g => g.codes));
     for (const group of plan.groups) {

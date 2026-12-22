@@ -1,3 +1,4 @@
+import { selected } from "./astra-options";
 import { validCustomer } from "./astra-conversation";
 import { catalogFamilyKey } from "./catalog-product-family";
 import { colors, gallerySelection, normalizeModel } from "./astra-gallery-filter";
@@ -401,14 +402,14 @@ export function alternativesText(detail: Alternatives, cards: Card[], p: Policy)
           ? " Ver ficha https://tiendavirtualsuper.com/?q=" + encodeURIComponent(c.code)
           : ""),
     );
-  if (p.catalog !== "advisor" && category && (detail.related || !cards.length))
+  if (!selected(p,"category") && p.catalog !== "advisor" && category && (detail.related || !cards.length))
     out.push(
       "Ver " + category[1].toLowerCase() + " en https://tiendavirtualsuper.com/?category=" + category[0],
     );
   if (chooseTwo) out.push("¿Cuáles dos te interesan?");
   else if (detail.related) out.push("¿Qué tipo de conexión tienes en el techo?");
   else if (detail.sizes && !cards.length) out.push("¿Prefieres mantener el tamaño o ajustar el presupuesto?");
-  else if (!cards.length) out.push("¿Qué característica es indispensable para ti?");
+  else if (!cards.length) out.push(selected(p,"more")?"¿Qué otra marca o modelo te serviría?":"¿Qué característica es indispensable para ti?");
   else out.push(cards.length === 1 ? "¿Te interesa esta opción?" : "¿Cuál te interesa?");
   const text = out.join("\n");
   if (text.length <= 950) return text;

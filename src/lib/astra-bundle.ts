@@ -1,3 +1,4 @@
+import { selected } from "./astra-options";
 import { offerNotice } from "./astra-publication";
 import type { Context, Services } from "./astra-decision";
 import { words, type Evidence, type Policy } from "./astra-policy";
@@ -204,7 +205,8 @@ export function renderBundle(cards: Card[], evidence: Evidence, policy: Policy) 
   if (notices.length !== bundle.notices.length && !notices.some(n => n.includes("?"))) {
     lines.push(askForModel([], !!cards.length, policy));
   }
-  const text = lines.join("\n");
+  const spaced = selected(policy,"spacing") ? lines.join("\n\n") : "";
+  const text = spaced && spaced.length<=1000 ? spaced : lines.join("\n");
   // Never silently truncate the tail of a multi-part answer.
   if (!text || text.length > 1000 || products.length !== bundle.lines.length) return review;
   return {

@@ -1,3 +1,4 @@
+import { selected } from "./astra-options";
 import type { Prisma } from "@prisma/client";
 import {behavior} from "./astra-training";
 import type {Policy} from "./astra-policy";
@@ -29,10 +30,10 @@ export function followupWindow(elapsed: number, now: Date, requested = false, po
   const settings=behavior(policy);
   return (
     settings.followup!=="off" && (requested || settings.followup==="standard") &&
-    hour >= 9 &&
-    hour < 20 &&
+    hour >= (selected(policy,"hours")?10:9) &&
+    hour < (selected(policy,"hours")?18:20) &&
     elapsed >= (requested ? 60 : settings.minutes) * minute &&
-    elapsed < (requested ? 90 : 1435) * minute
+    elapsed < (requested ? (selected(policy,"reminder")?75:90) : 1435) * minute
   );
 }
 
@@ -200,7 +201,7 @@ async function compose(
         request +
         "? " +
         codes.join(", ") +
-        ". Escríbeme el código.",
+        (selected(policy,"resume")?". Escríbeme el código y la cantidad.":". Escríbeme el código."),
       cart: { choices: codes },
     };
   }

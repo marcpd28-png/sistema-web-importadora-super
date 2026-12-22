@@ -34,8 +34,8 @@ export function paymentNotice(raw: string) {
   return { method: method ?? stated, number: receipt?.toUpperCase() };
 }
 
-export function walletReply(receipt?: string) {
+export function walletReply(receipt?: string,offer=false) {
   return paymentMethods + (receipt
     ? " Tu pedido " + receipt + " está pendiente. Antes de pagar, espera la confirmación del stock y del total."
-    : " ¿Ya tienes un pedido o te ayudo a prepararlo?");
+    : offer ? " Si deseas preparar un pedido, dime el producto y la cantidad." : " ¿Ya tienes un pedido o te ayudo a prepararlo?");
 }

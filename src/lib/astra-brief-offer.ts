@@ -1,3 +1,4 @@
+import { selected } from "./astra-options";
 import { attributeLabel, catalogFanTypes, hasType, mounts, powerOf, singleField, type Attributes, type Difference } from "./astra-attribute-search";
 import { catalogFilter, catalogRequest, matchesFilter, searchLink } from "./astra-catalog-search";
 import { catalogFamilyKey } from "./catalog-product-family";
@@ -451,6 +452,7 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
   if (max && cards.some(c => c.unitPriceValue > max)) return;
   if (offer.attributes && !cards.length) {
     if (offer.max) return "No tengo esa combinación confirmada dentro de tu presupuesto. ¿Te muestro otra opción en ese rango?";
+    if(selected(policy,"power"))return "No tengo confirmada esa combinación. ¿Puedo buscar otra marca con la misma potencia?";
     return "No tengo confirmada esa combinación. ¿Te serviría otra potencia o prefieres mantenerla y ver otra marca?";
   }
   if (offer.max && !cards.length) return "No tengo esa opción confirmada dentro de tu presupuesto. ¿Qué otro modelo te serviría?";

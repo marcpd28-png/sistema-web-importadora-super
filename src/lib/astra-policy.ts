@@ -1,3 +1,4 @@
+import { optionKeys } from "./astra-options";
 import { z } from "zod";
 
 export const channels = ["MESSENGER", "WHATSAPP", "WEB"] as const;
@@ -33,6 +34,7 @@ export type Behavior=z.infer<typeof behaviorSchema>;
 export const baseBehavior:Behavior={wholesale:"classic",carton:"classic",destination:"classic",contents:"classic",detail:true,cartLimit:3,coaching:true,alternatives:"offer",followup:"standard",minutes:10,attachReminder:true,clarification:"standard"};
 export const trainingSchema=z.object({
   behavior:behaviorSchema.optional(),
+  options:z.array(z.enum(optionKeys)).max(optionKeys.length).refine(a=>new Set(a).size===a.length).optional(),
   closing:z.enum(["auto","quantity","interest"]),
   objection:z.enum(["auto","compare","budget","published"]),
   campaigns:z.array(z.object({

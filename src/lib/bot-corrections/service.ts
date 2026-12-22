@@ -11,6 +11,7 @@ import {
 import { fetchFilesystemAttachment } from "../social-storage";
 import { failureType, historicalFailures, incidentId, readConversation } from "./history";
 import { confirmation, photoKey, proposeCorrection } from "./proposal";
+import { selected } from "../astra-options";
 import { LIKE_KEY, MESSENGER_LIKE, PET_KEY, PET_QUESTION, normalizeSticker, petDecision, recentPetRequest, type MessengerTurn } from "./messenger-pet";
 import { FAN_CODE, FAN_KEY, FAN_RULE, fanDecision, fanProposal } from "./messenger-fan";
 import { ICE_CODE, ICE_KEY, ICE_RULE, extendHistory, iceDecision, iceProposal, iceSelection } from "./messenger-order";
@@ -67,10 +68,10 @@ function currentItem(code: string) {
   } });
 }
 
-export async function messengerDecision(input: MessengerTurn) {
+export async function messengerDecision(input: MessengerTurn, policy?:import("../astra-policy").Policy) {
   const hash = normalizeSticker(await messengerImageHash(input));
   // An explicit selection takes precedence over the generic thumbs-up reply.
-  const followUp = await iceDecision(input, hash, async () => {
+  const followUp = selected(policy,"ice") ? null : await iceDecision(input, hash, async () => {
     const rule = await activeRule(ICE_KEY);
     if (rule?.channel !== "messenger" || rule.rule !== ICE_RULE || !rule.productId || rule.productCode !== ICE_CODE) return null;
     return { productId: rule.productId, row: await currentItem(ICE_CODE) };
@@ -81,7 +82,7 @@ export async function messengerDecision(input: MessengerTurn) {
     return extendHistory(history, full.messages, target);
   }).catch(() => null);
   if (followUp) return followUp;
-  const reaction = await petDecision(input, async () => {
+  const reaction = selected(policy,"pet") ? null : await petDecision(input, async () => {
     const rule = await activeRule(PET_KEY);
     return rule?.channel === "messenger" && rule.preview === PET_QUESTION && !rule.productId;
   }, async () => hash === MESSENGER_LIKE);
@@ -90,6 +91,7 @@ export async function messengerDecision(input: MessengerTurn) {
     if (!await activeRule(LIKE_KEY)) return null;
     return input.message ? "strip" as const : "acknowledge" as const;
   }
+  if(selected(policy,"tower"))return null;
   return fanDecision(input, hash, async () => {
     const rule = await activeRule(FAN_KEY);
     if (rule?.channel !== "messenger" || rule.rule !== FAN_RULE || !rule.imageHash ||

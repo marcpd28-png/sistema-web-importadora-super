@@ -1,3 +1,4 @@
+import { selected as hasOption } from "./astra-options";
 import type {Turn} from "./whatsapp-draft";
 import {words,type AstraChannel,type Evidence,type Policy} from "./astra-policy";
 import {alternativeText,questions,simplePhoto,supportThread,type PhotoTopic} from "./astra-photo-guide";
@@ -81,9 +82,9 @@ export async function renderSequence(ev:Evidence,policy:Policy,load=currentOptio
   if(!plan.parts.length && plan.selected && guidance && Object.hasOwn(questions,guidance))
     return "Foto "+plan.selected+" · "+questions[guidance];
   if(!plan.parts.length)return plan.selected
-    ? "No pude confirmar el modelo de la foto "+plan.selected+". ¿Puedes enviar un acercamiento del código o la caja?"
+    ? hasOption(policy,"crop") ? "No pude confirmar el modelo de la foto "+plan.selected+". ¿Me escribes la marca y el modelo de la etiqueta?" : "No pude confirmar el modelo de la foto "+plan.selected+". ¿Puedes enviar un acercamiento del código o la caja?"
     : albumPrompt(plan.count,plan.hints);
-  if(plan.selected ? plan.parts.length!==1 : plan.parts.length!==plan.count || plan.count>3)return;
+  if(plan.selected ? plan.parts.length!==1 : plan.parts.length!==plan.count || plan.count>(hasOption(policy,"album")?2:3))return;
   const cards=await load(ev.products);
   if(cards.length!==plan.parts.length || new Set(cards.map(c=>c.code)).size!==cards.length)return;
   const lines:string[]=[];
@@ -140,7 +141,7 @@ export async function sequenceDraft(channel:AstraChannel,conversationId:string,t
       evidence.products.push(ev.products[0]);
     }
   }
-  if(plan.parts.length!==positions.length || positions.length>3){
+  if(plan.parts.length!==positions.length || positions.length>(hasOption(policy,"album")?2:3)){
     plan.parts=[];evidence.products=[];plan.hints=hints;
   }
   const text=await renderSequence(evidence,policy,load);

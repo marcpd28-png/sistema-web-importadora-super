@@ -504,6 +504,26 @@
     "Mensajes separados sobre transmisiones conservan el teléfono sin prometer compatibilidad con PC"
   ],
   [
+    "Decisiones y revisión",
+    "Cada ajuste de la biblioteca tiene dos opciones y conserva la configuración heredada"
+  ],
+  [
+    "Decisiones y revisión",
+    "La respuesta verificada cambia al configurar pagos y pedidos sin confirmar abonos"
+  ],
+  [
+    "Decisiones y revisión",
+    "Las restricciones de seguimiento solo reducen la ventana permitida"
+  ],
+  [
+    "Decisiones y revisión",
+    "Carrito configurado pide cantidades sin proponer una unidad ni cambiar el precio"
+  ],
+  [
+    "Decisiones y revisión",
+    "Una foto sin evidencia sigue pidiendo aclaración y nunca cotiza un producto inventado"
+  ],
+  [
     "Pagos, entrega y posventa · integración",
     "Solo la confirmación del cliente entrega una ficha privada y el aviso de abono la retira"
   ],

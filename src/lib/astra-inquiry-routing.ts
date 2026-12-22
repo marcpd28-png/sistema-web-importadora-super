@@ -1,3 +1,4 @@
+import { selected } from "./astra-options";
 import {cartonRequest,cartonPrompt,shippingQuestion,shippingTerms,wholesalePrompt,destinationPrompt} from "./astra-commerce";
 import {behavior} from "./astra-training";
 import { normalizeRequest, protectedInquiry } from "./astra-sales-context";
@@ -30,13 +31,13 @@ function provinceInquiry(q: string) {
 
 export function shoppingInquiry(raw: string, policy?: Policy) {
   const q = normalizeRequest(raw);
-  if (asksWallet(raw, q)) return walletReply();
+  if (asksWallet(raw, q)) return walletReply(undefined,selected(policy,"wallet"));
   if (policy?.catalog !== "advisor" && /^(?:si )?confirmo (?:mi |el )?pedido$/.test(q))
     return "Si ya tienes un pedido, revisa su ficha en el chat del catálogo. Si hay varios, escribe allí «Confirmo mi pedido» y su número P-. " +
       "Si aún no lo enviaste, elige tus productos y pulsa «Enviar pedido y ver QR» en " + catalogPortalUrl;
   if (!/[@<>$]|https?:|[+−-]\s*\d|\d[.,]\d/.test(raw)) {
     if (/^(?:(?:quiero|quisiera|deseo|necesito|para|como(?: puedo)?) )?(?:hacer|realizar) (?:un |mi )?pedido$/.test(q))
-      return "¿Qué producto y cuántas unidades te interesan? Con una descripción o foto puedo verificar el precio para tu pedido.";
+      return selected(policy,"order") ? "¿Qué producto y cuántas unidades deseas? ¿Prefieres recojo en tienda o envío?" : "¿Qué producto y cuántas unidades te interesan? Con una descripción o foto puedo verificar el precio para tu pedido.";
     if (cartonRequest(q)) return cartonPrompt(policy);
     if (/^(?:desde |a partir de |de )?(?:cuantas? (?:unidades |piezas )?(?:es |aplica |para )?(?:el )?(?:precio )?(?:por mayor|mayorista)|(?:a partir de )?que cantidad (?:es |aplica )?(?:el )?(?:por mayor|mayorista))$/.test(q)) return wholesalePrompt(policy);
     if (provinceInquiry(q)) {
@@ -44,7 +45,7 @@ export function shoppingInquiry(raw: string, policy?: Policy) {
       return shipping + (q.endsWith(" unidad") ? "\n¿Qué producto deseas y en qué ciudad recibirías esa unidad?" :
         "\n"+destinationPrompt(policy));
     }
-    if (shippingQuestion(q) && !/^(?:envio|delivery|envio a domicilio)$/.test(q)) return (policy?.shipping || shippingTerms) + " ¿Qué producto deseas y en qué distrito o ciudad lo recibirías?";
+    if (shippingQuestion(q) && !/^(?:envio|delivery|envio a domicilio)$/.test(q)) return (policy?.shipping || shippingTerms) + (selected(policy,"shipping") ? " ¿Qué producto, cuántas unidades y a qué ciudad o distrito lo enviamos?" : " ¿Qué producto deseas y en qué distrito o ciudad lo recibirías?");
     if (/^(?:si )?(?:tienen|tienes|venden|hay) (?:el |la )?play$/.test(q))
       return "¿Buscas una consola PlayStation, un juego o un accesorio? ¿Para qué versión?";
   }
@@ -59,7 +60,7 @@ export function serviceInquiry(raw: string, policy?: Policy) {
   if (/\bpower band\b/.test(q)) return;
   const change = /^(?:les )?compre (?:un |una )?(?:cargador(?: de celular)?|parlante|camara|ventilador|audifonos?|producto) (?:y )?(?:quiero|deseo|necesito) (?:un cambio|cambiar(?:lo|la|los|las)?)( catalogo)?$/.exec(q);
   if (change && !protectedInquiry(raw) && !/[@<>$]/.test(raw)) {
-    const help = "¿El cambio es por una falla o buscas otro modelo? Si hay una falla, registra la solicitud en https://tiendavirtualsuper.com/posventa con el comprobante. El cambio requiere evaluación.";
+    const help = (selected(policy,"change") ? "¿Qué modelo compraste y por qué motivo deseas cambiarlo?" : "¿El cambio es por una falla o buscas otro modelo?") + " Si hay una falla, registra la solicitud en https://tiendavirtualsuper.com/posventa con el comprobante. El cambio requiere evaluación.";
     return help + (change[1] && policy?.catalog !== "advisor" ? "\nPuedes ver los modelos en https://tiendavirtualsuper.com/catalogo" : "");
   }
   // A reported failure after a purchase is a support inquiry even when
@@ -135,9 +136,9 @@ export function clarification(raw: string, ev: Evidence, p: Policy) {
   if (/^(?:ok|listo|muchas gracias|gracias|perfecto|entendido|ok gracias)$/.test(q))
     return "¡Gracias por escribirnos! Si tienes otra consulta, aquí estoy.";
   if (/\bno (?:tengo|se|conozco|recuerdo) (?:el |los |su |sus )?(?:codigos?|modelos?)\b/.test(q))
-    return "Puedes describirme el producto o contarme para qué lo necesitas. Con eso puedo buscar opciones.";
+    return selected(p,"usage") ? "¿Para qué lo necesitas y qué presupuesto tienes en mente?" : "Puedes describirme el producto o contarme para qué lo necesitas. Con eso puedo buscar opciones.";
   if (photoIntent(raw) === "request")
-    return "¿De qué producto te gustaría ver la foto? Con el nombre o código puedo buscar la imagen correcta del catálogo.";
+    return selected(p,"photo") ? "Para buscar la foto correcta, ¿puedes describirme el producto o decirme para qué lo necesitas?" : "¿De qué producto te gustaría ver la foto? Con el nombre o código puedo buscar la imagen correcta del catálogo.";
   if (ev.catalogRequested && p.catalog !== "advisor" && !ev.products.length && !ev.bundle)
     return catalogInstructions;
   if (ev.products.length > 1)

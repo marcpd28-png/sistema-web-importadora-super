@@ -44,6 +44,8 @@ const extra={
 };
 let topic="";
 const entries=[];
+const guide=JSON.parse(readFileSync("scripts/superbot-ajustes.json","utf8"));
+const keys=new Set(declaration("astra-options","optionKeys").elements.map(literal));
 for(const line of readFileSync("scripts/superbot-reglas.txt","utf8").split(/\r?\n/)){
   if(!line.trim())continue;
   if(line.startsWith("# ")){topic=line.slice(2);continue;}
@@ -54,8 +56,17 @@ for(const line of readFileSync("scripts/superbot-reglas.txt","utf8").split(/\r?\
     source(file);
     return file;
   });
-  entries.push({topic,title,description,example,edit,sources,details:extra[title]??[]});
+  const meta=guide[title]??[];
+  if(!edit && !meta.length) throw Error("Falta justificar o configurar "+title);
+  const inline=meta.length>=4;
+  if(inline && !keys.delete(meta[0])) throw Error("Ajuste repetido o desconocido "+title);
+  const target=edit||(inline?"Aquí":meta.length>=2?meta[0]:"");
+  entries.push({topic,title,description,example,edit:target,sources,details:extra[title]??[],
+    option:inline?meta[0]:"", note:meta[1]??meta[0]??"", scope:(inline?meta[4]:meta[2])??"",
+    choices:inline?meta.slice(2,4):[]});
+  delete guide[title];
 }
+if(keys.size||Object.keys(guide).length) throw Error("Revisar ajustes "+[...keys,...Object.keys(guide)].join(", "));
 for(const key of Object.keys(extra))if(!entries.some(x=>x.title===key&&x.details.length))throw Error("Falta detalle de "+key);
 const core=readdirSync("src/lib").filter(f=>/^(?:astra-|super-bot|shop-assistant|web-assistant|web-order|whatsapp-draft|web-chat|web-inbox)/.test(f)&&f.endsWith(".ts")&&!f.endsWith(".test.ts")&&!f.endsWith("-types.ts")).map(f=>f.slice(0,-3));
 const missing=core.filter(f=>!files.has(f));

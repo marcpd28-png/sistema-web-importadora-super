@@ -1,3 +1,4 @@
+import { selected as hasOption } from "./astra-options";
 import { productSpecs, photoQuestion, specificFeature } from "./astra-product-specs";
 import { photoIntent, photoSubject } from "./astra-photo-request";
 import { verifiedContents, contentsInquiry, contentsEvidence } from "./astra-contents";
@@ -184,12 +185,13 @@ export async function planCart(
     return result("ask","¿Cuál de estos modelos? "+choices.map((code,i)=>(i+1)+". "+code).join(" · ")+". Dime el número de opción.",remembered);
   const handling=policy?.training?.objection;
   const controls=behavior(policy);
+  const opted=(key:import("./astra-options").OptionKey)=>hasOption(policy,key);
   const cartonReply=cartonPrompt(policy);
   const volumeReply=wholesalePrompt(policy);
   if (fixed) {
     const current = prev?.items.length===1 ? prev.items[0] : undefined;
     const code = prev ? current?.code : choices.length===1 ? choices[0] : undefined;
-    const policy = "Trabajamos con precios fijos. ";
+    const policy = opted("fixed") ? "Respetamos los precios publicados, sin descuentos adicionales. " : "Trabajamos con precios fijos. ";
     if (last.box || current?.mode==="box") return result("carton",cartonReply,remembered);
     if (!code || last.detailChoice || last.technicalChoice)
       return result("ask",policy+"¿Qué modelo quieres cotizar? Dime el código o el nombre.",remembered);
@@ -276,7 +278,7 @@ export async function planCart(
     const detail=q.match(/\b\d{1,2} pulgadas$/)?.[0];
     return result("ask",detail ? "¿Buscas una tablet de "+detail+" u otro producto? Dime el tipo para revisar la medida." :
       choices.length ? "¿Para cuál de las opciones buscas esa variante? Dime el código o número." :
-      "¿De qué producto buscas esa variante? Así reviso los modelos disponibles.",remembered);
+      opted("variant")?"¿Qué modelo y color buscas para comprobar la variante?":"¿De qué producto buscas esa variante? Así reviso los modelos disponibles.",remembered);
   }
   if (prev && /^(?:cancelar|cancela|olvida|anula)(?: (?:el |mi )?pedido)?$/.test(q))
     return result("stop", "Dejé sin efecto el resumen. No se generó el pedido.");
@@ -297,11 +299,11 @@ export async function planCart(
   if (hesitation(q))
     return result(
       "stop",
-      "De acuerdo. Cuando quieras retomarlo, dime qué producto buscas y reviso el precio y el stock.",
+      opted("pause")?"De acuerdo, aquí estamos cuando lo necesites.":"De acuerdo. Cuando quieras retomarlo, dime qué producto buscas y reviso el precio y el stock.",
     );
   if (cartonRequest(raw)) {
     const cartonCode=prev?.items.length===1?prev.items[0].code:choices.length===1?choices[0]:undefined;
-    return result("carton",cartonCode ? "Una asesora te confirmará las unidades y el precio por cajón de "+cartonCode+". ¿Cuántos cajones necesitas?" : cartonReply,remembered);
+    return result("carton",cartonCode ? "Una asesora te confirmará las unidades y el precio por cajón de "+cartonCode+(opted("box")?". ¿Cuántos cajones necesitas y en qué ciudad?":". ¿Cuántos cajones necesitas?") : cartonReply,remembered);
   }
   if (
     !q ||
@@ -327,7 +329,7 @@ export async function planCart(
       return result("ask","¿Qué modelo y cuántas unidades necesitas con ese presupuesto?",remembered);
     const count=current?.quantity??last.quantity??1;
     const deal=await withinBudget(tx,active,count,limit);
-    if(!deal)return result("ask","No encontré una opción comparable para esa cantidad dentro de "+money(limit)+". ¿Qué característica podrías cambiar?",remembered);
+    if(!deal)return result("ask","No encontré una opción comparable para esa cantidad dentro de "+money(limit)+(opted("budget")?". ¿Qué característica es indispensable para ti?":". ¿Qué característica podrías cambiar?"),remembered);
     return result("ask",deal.text,{choices:[deal.code],proposedQty:count,quantity:count,delivery:last.delivery,deliverySet:last.deliverySet,destination:last.destination});
   }
   if(active && !prev && !last.detailChoice){
@@ -411,7 +413,7 @@ export async function planCart(
     const property =
       !contents && includes?.possession && row.technicalSpecs?.trim() ? photoQuestion(q) : undefined;
     const list = specs
-      ? productSpecs(card, feature?.match, photoAsk?.phrase, !!specAsk && /\b(?:todas|completas?)\b/.test(q), photoAsk?.quantity)
+      ? productSpecs(card, feature?.match, photoAsk?.phrase, !!specAsk && (/\b(?:todas|completas?)\b/.test(q) || (opted("specs") && !feature && !photoAsk)), photoAsk?.quantity)
       : contents || (property && productSpecs(card, undefined, property.phrase));
     if (!list && youtube) return result("ask","La ficha de "+target+
       " no confirma esa función. ¿Te interesa que YouTube venga instalado o que se pueda instalar?",remembered);
@@ -447,7 +449,7 @@ export async function planCart(
             (current
               ? " Si ya verificaste la velocidad, escribe «agrega la memoria» para ver el subtotal."
               : "")
-        : "¿Qué accesorio buscas para " + active + "? Puedo revisar el modelo antes de agregarlo.",
+        : opted("accessory") ? "¿Me envías una foto o el código del accesorio para comprobar si sirve con "+active+"?" : "¿Qué accesorio buscas para " + active + "? Puedo revisar el modelo antes de agregarlo.",
       { ...remembered, extra: extra?.code },
     );
   }
@@ -485,20 +487,20 @@ export async function planCart(
       const fresh = await verifyOrder(tx, prev, prev.number);
       return result("summary", cartSummary(fresh, !!last.deliverySet), { ...last, webOrder: fresh });
     }
-    if(choices.length===1 && !last.detailChoice && !last.box && !last.quantity)
+    if(!opted("units") && choices.length===1 && !last.detailChoice && !last.box && !last.quantity)
       return result("ask","¿Te preparo una unidad de "+choices[0]+"? Si deseas otra cantidad, dime cuántas.",{...remembered,proposedQty:1});
     if (choices.length)
       return result(
         "ask",
         choices.length === 1
           ? "¿Cuántas unidades de " + choices[0] + " deseas?"
-          : "¿Qué opción quieres llevar? Elige el número de modelo.",
+          : opted("number") ? "¿Qué modelo quieres llevar? Dime el número de opción o su código." : "¿Qué opción quieres llevar? Elige el número de modelo.",
         remembered,
       );
     if (!/^(?:me interesa(?: .*)?|este deseo|quiero este producto)$/.test(q))
       return result(
         "ask",
-        "¿Qué producto quieres y cuántas unidades? Puedes describirlo o enviar una foto.",
+        opted("order") ? "¿Qué producto y cuántas unidades deseas? ¿Prefieres recojo en tienda o envío?" : "¿Qué producto quieres y cuántas unidades? Puedes describirlo o enviar una foto.",
         last,
       );
     return;
@@ -509,7 +511,7 @@ export async function planCart(
     const link = q.includes("catalogo") ? "\nCatálogo con precios "+catalogPortalUrl : "";
     return result("notice","Sí, puedes hacer tu pedido aquí mismo."+link+"\n"+
       (choices.length>1 ? "¿Qué opción prefieres y cuántas unidades?" :
-        active ? "¿Cuántas unidades de "+active+" deseas?" : "¿Qué producto y cuántas unidades deseas?"),remembered);
+        active ? "¿Cuántas unidades de "+active+" deseas?" : opted("order") ? "¿Qué producto y cuántas unidades deseas? ¿Prefieres recojo en tienda o envío?" : "¿Qué producto y cuántas unidades deseas?"),remembered);
   }
   if (/\b(?:catalogo|catalogos)\b/.test(q)) {
     const scope = catalogRequest(q);
@@ -540,6 +542,7 @@ export async function planCart(
       shippingTerms +
         (prev
           ? "\n" + cartSummary(prev, !!last.deliverySet)
+          : opted("shipping") && !city && controls.destination==="classic" ? " ¿Qué producto, cuántas unidades y a qué ciudad o distrito lo enviamos?"
           : controls.destination==="classic" || city ? " ¿Qué producto y cuántas unidades necesitas?" : " "+destinationPrompt(policy)),
       last,
     );
@@ -785,6 +788,8 @@ export async function planCart(
     if (same) same.quantity = newItem || selected ? same.quantity + quantity : quantity;
     else inputs.push({ code, quantity, mode });
   }
+  if (opted("cart") && inputs.length>3 && inputs.length>(prev?.items.length??0))
+    return result("ask","Puedo preparar hasta tres productos distintos por pedido. ¿Cuáles prefieres?",last);
   if (!inputs.length || inputs.length > 5)
     return result("ask", "Puedo preparar hasta cinco productos distintos por pedido.", last);
   const rows = await tx.product.findMany({
@@ -820,7 +825,7 @@ export async function planCart(
     const price = low ? money(item.unitCents!)+" por unidad." : priceText(item.unitCents!, item.wholesaleCents, item.wholesaleMin);
     const fact=sellingPoint(rows[0]);
     const point=controls.detail && fact;
-    const suggestOne=!!fact && !prev && !last.quantity && !last.detailChoice && !/\b(?:mayor|mayorista|descuento|caja|cajon)\b/.test(q);
+    const suggestOne=!opted("units") && !!fact && !prev && !last.quantity && !last.detailChoice && !/\b(?:mayor|mayorista|descuento|caja|cajon)\b/.test(q);
     return result(
       "ask",
       safeName(item.name) +

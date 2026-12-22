@@ -1,3 +1,4 @@
+import { selected } from "./astra-options";
 import type { Turn } from "./whatsapp-draft";
 import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 import type { Policy } from "./astra-policy";
@@ -91,7 +92,7 @@ export function pairText(pair: PairOffer, cards: Card[], policy: Policy) {
   else {
     lines.push(pair.fulfillment === "shipping" ? policy.shipping || "Envío por cotizar. ¿En qué distrito o ciudad los recibirías?"
       : (policy.location ? policy.location + "\n" : "") + "¿Qué día te gustaría recogerlos?");
-    if (policy.catalog !== "advisor" && cards.every(c => c.imageUrl && c.slug && /^[a-z0-9][a-z0-9-]{0,119}$/.test(c.slug)))
+    if (!selected(policy,"pair") && policy.catalog !== "advisor" && cards.every(c => c.imageUrl && c.slug && /^[a-z0-9][a-z0-9-]{0,119}$/.test(c.slug)))
       lines.push("Agrega cada producto al carrito.", ...cards.map(c => "https://tiendavirtualsuper.com/producto/" + c.slug));
   }
   return lines.join("\n");

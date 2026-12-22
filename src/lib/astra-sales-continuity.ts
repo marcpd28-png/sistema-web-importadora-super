@@ -1,3 +1,4 @@
+import { selected } from "./astra-options";
 import { serviceText } from "./astra-bundle";
 import { validCustomer } from "./astra-conversation";
 import { normalizeRequest, plainCustomer, protectedInquiry, windowMs } from "./astra-sales-context";
@@ -82,13 +83,13 @@ export function requestedProduct(text: string) {
 export async function guidanceText(kind: Guidance, policy: Policy) {
   if (!policy.enabled || !policy.interpretNames) return;
   switch (kind) {
-    case "promotion": return "No pude verificar el adjunto. ¿Qué producto y precio viste en la promoción? Así puedo compararlos con la oferta vigente.";
+    case "promotion": return selected(policy,"unreadable") ? "No pude verificar el adjunto. ¿Puedes reenviar una captura donde se lean el producto y el precio de la promoción?" : "No pude verificar el adjunto. ¿Qué producto y precio viste en la promoción? Así puedo compararlos con la oferta vigente.";
     case "unknownPhoto": return "Aún no identifico el producto de la foto. " + productQuestions.unknownPhoto;
     case "oldLink": return "No pude verificar el producto del enlace. " + productQuestions.oldLink;
     case "brandWait": return "Disculpa la espera. Ya tengo la marca Amazon. " + productQuestions.brandWait;
     case "location": return (await serviceText("location", draftServices, policy)) +
       "\n" + productQuestions.location;
-    case "hours": return storeStatus(await serviceText("hours", draftServices, policy), new Date()) +
+    case "hours": return (selected(policy,"hoursText") ? await serviceText("hours",draftServices,policy) : storeStatus(await serviceText("hours", draftServices, policy), new Date())) +
       "\n" + productQuestions.hours;
     case "screenHours": return (await serviceText("hours", draftServices, policy)) +
       "\nNo tengo un precio vigente confirmado para ese extensor. ¿Qué modelo de laptop tienes y qué puertos de video usa? Así puedo buscar otra opción.";

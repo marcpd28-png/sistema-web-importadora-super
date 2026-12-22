@@ -1,3 +1,4 @@
+import { selected } from "./astra-options";
 import { createHash } from "node:crypto";
 import { attributeOptions, attributeRequest, singleField } from "./astra-attribute-search";
 import { briefText, offeredItem, offerReply, ordinalOption } from "./astra-brief-offer";
@@ -294,7 +295,7 @@ export function contentsText(proof: Contents, card: Card, policy: Policy) {
   if (!list || proof.partial) {
     const known = list ? "La ficha solo confirma que incluye " + list + "."
       : featureNote(card, proof.feature) ?? "La ficha no detalla qué viene en la caja.";
-    return offer.split("\n")[0] + "\n" + known + "\n" + (formal
+    return offer.split("\n")[0] + "\n" + known + "\n" + (selected(policy,"missing") ? "¿Qué accesorio necesitas que verifiquemos antes de comprar?" : formal
       ? "¿Desea que verifiquemos el contenido antes de la compra?"
       : "¿Quieres que verifiquemos el contenido antes de tu compra?");
   }
