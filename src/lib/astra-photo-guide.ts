@@ -45,6 +45,18 @@ export function supportThread(turns:Turn[]){
     /\b(?:no (?:me )?(?:carga|funciona|enciende|prende)|me llego mal|defectuoso|registre? el caso|registra el caso|reclamo|ya compre|ayer compre|compre un|problema con tu producto|devolucion|reembolso|ya pague|comprobante de pago)\b/.test(words(t.content)));
 }
 
+export function operationalPhoto(text:string){
+  const q=words(text);
+  if(/\b(?:yape\w*|plin\w*|comprobante|voucher|reclamo|reembolso|operacion|banco|interbancaria|bancaria|abono|deposito|pagaste|beneficiario|cci|pago realizado|pago exitoso|pago recibido)\b/.test(q))return true;
+  // A generic payment label still excludes this image in protectedPhoto.
+  if(/\bpago\b/.test(q) && /\btransferencia\b/.test(q))return true;
+  // Charging cable sheets also advertise data transfer. Do not clear a second
+  // occurrence or a transfer with any financial marker.
+  const rest=/\b(?:cable|usb)\b/.test(q)
+    ? q.replace(/\btransferencia de datos\b|\bcable transferencia \d+ super fast\b/g,"") : q;
+  return /\btransferencia\b/.test(rest);
+}
+
 export function protectedPhoto(text:string,matchedSheet=false){
   // "Cuenta" in our storefront header is navigation, not a bank account.
   if(matchedSheet)text=text.replace(/(\btiendavirtualsuper\.com\b[\s\S]{0,100}\bInicio\b[\s\S]{0,20}\n)Cuenta(?=\s*\n[\s\S]{0,24}\bCategor[ií]as\b)/i,"$1");

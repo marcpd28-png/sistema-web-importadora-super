@@ -18,7 +18,7 @@ import { imageFollowUp, hasQuestion } from "./astra-question";
 import { answerForProduct, comparisonDraft, identifiedProduct } from "./astra-product-quote";
 export { quoteMatch } from "./astra-product-quote";
 import type { Turn } from "./whatsapp-draft";
-import {alternativeCodes,alternativeText,categoryHint,protectedPhoto,questions,reaction,simplePhoto,supportThread} from "./astra-photo-guide";
+import {alternativeCodes,alternativeText,categoryHint,operationalPhoto,protectedPhoto,questions,reaction,simplePhoto,supportThread} from "./astra-photo-guide";
 import {compareSheets,sheetIndex,uniqueSheet} from "./astra-sheet-match";
 
 export type TurnMedia = { kind: "image" | "audio" | "multiple"; id: string; images?: string[] };
@@ -98,7 +98,7 @@ export async function localPhotoDraft(channel:AstraChannel, conversationId:strin
     sheetIndex().then(rows=>compareSheets(bytes,rows)).catch(()=>[]),
   ]);
   const candidate=uniqueSheet(ranked);
-  if(label && /\b(?:yapeaste|plineaste|comprobante|voucher|transferencia|reclamo|reembolso)\b/.test(words(label.text)))
+  if(label && operationalPhoto(label.text))
     return {status:422 as const,error:"Adjunto operativo. Verificar antes de cotizar."};
   if(!label || protectedPhoto(label.text,!!candidate))return;
   const evidence:Evidence={medium:"image",history:0,products:[],writer:"Catálogo local",reason:"Categoría de la imagen por confirmar"};

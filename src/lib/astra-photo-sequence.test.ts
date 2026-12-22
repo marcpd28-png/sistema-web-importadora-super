@@ -6,6 +6,17 @@ import type {Turn} from "./whatsapp-draft";
 import {currentBatch} from "./astra-dispatch";
 import {inquiryDigest} from "./astra-sales-context";
 import {galleryCaptions} from "./astra-product-delivery";
+import {operationalPhoto,protectedPhoto} from "./astra-photo-guide";
+
+test("Una ficha de cable USB con transferencia de datos no invalida las demás fotos",()=>{
+  assert.equal(operationalPhoto("Cable USB con transferencia de datos y carga"),false);
+  assert.equal(operationalPhoto("CABLE TRANSFERENCIA 3 SUPER FAST"),false);
+  assert.equal(operationalPhoto("USB Wifi formas de pago"),false);
+  assert.equal(protectedPhoto("USB Wifi formas de pago"),true);
+  assert.equal(operationalPhoto("Pago realizado"),true);
+  for(const text of ["transferencia", "Pago por cable transferencia 3 super fast","USB transferencia de datos, transferencia bancaria","Cable USB transferencia de datos Yapeaste"])
+    assert.ok(operationalPhoto(text));
+});
 import type {ShopAssistantProductCard as Card} from "./shop-assistant-types";
 
 function photo(i:number):Turn{
