@@ -54,7 +54,8 @@ export async function whatsappDelivery(
   if (choices.length && choices.every(code=>text.includes("("+code+")")) && /S\//.test(text)) {
     await provider.store({
       id,...chat,messageId,kind:choices.length>1?"select":"ask",status:"accepted",outgoingId:lastId,
-      payload:{choices,asking:true,shown:photos.map(p=>p.url)}
+      payload:{choices,asking:true,shown:photos.map(p=>p.url),
+        ...(choices.length===1 && text.endsWith("¿Te preparo una unidad de este modelo?") ? {proposedQty:1} : {})}
     });
   }
   return "accepted";

@@ -18,6 +18,8 @@ import { imageFollowUp, hasQuestion } from "./astra-question";
 import { answerForProduct, comparisonDraft, identifiedProduct } from "./astra-product-quote";
 export { quoteMatch } from "./astra-product-quote";
 import type { Turn } from "./whatsapp-draft";
+import {alternativeCodes,alternativeText,categoryHint,protectedPhoto,questions,reaction,simplePhoto,supportThread} from "./astra-photo-guide";
+import {compareSheets,sheetIndex,uniqueSheet} from "./astra-sheet-match";
 
 export type TurnMedia = { kind: "image" | "audio" | "multiple"; id: string; images?: string[] };
 type MediaTurn = Turn & { media: TurnMedia };
@@ -81,6 +83,44 @@ export const mediaServices = {
   identify: async (bytes: Buffer, context: Pick<Context, "message" | "recentMessages">) =>
     matchSimulatorProductImage(await cleanImage(bytes), { model: liveSuperBotModel(), enabled: true, context }),
 };
+
+// Only use the authenticated incoming attachment. Never learn a price or stock
+// level from the printed artwork, even if the entire sheet matches.
+export async function localPhotoDraft(channel:AstraChannel, conversationId:string, turns:Turn[],policy:Policy){
+  const latest=turns[0];
+  if(!policy.enabled || !policy.images || latest?.media?.kind!=="image" || !simplePhoto(latest))return;
+  if(supportThread(turns))return {status:422 as const,error:"Foto vinculada a una consulta de posventa. Revisar el caso."};
+  const bytes=await downloadIncoming({channel,conversationId,source:{id:latest.id,media:latest.media}}).catch(()=>null);
+  if(!bytes)return;
+  if(reaction(bytes))return {status:409 as const,error:"Reacción sin consulta de producto."};
+  const [label,ranked]=await Promise.all([
+    readProductLabel(bytes).catch(()=>null),
+    sheetIndex().then(rows=>compareSheets(bytes,rows)).catch(()=>[]),
+  ]);
+  const candidate=uniqueSheet(ranked);
+  if(!label || protectedPhoto(label.text,!!candidate))return;
+  const evidence:Evidence={medium:"image",history:0,products:[],writer:"Catálogo local",reason:"Categoría de la imagen por confirmar"};
+  const attachmentId=latest.media.id;
+  if(candidate){
+    const code=candidate.code;
+    if(label.code && label.code!==code)return {status:422 as const,error:"El código y la imagen indican modelos distintos."};
+    const exact=words(label.text).split(" ").includes(code.toLowerCase());
+    if(!/^[A-Z]{1,3}\d{3,6}$/.test(code) || !exact)return;
+    const item=await currentProduct(code,candidate.id);
+    if(!item || item.artwork?.conflict || !(item.unitPriceValue>1) || item.stockUnits<1 ||
+      !corroboratedName(item.name,label.text))return;
+    return quoteMatch(item,{...evidence,reason:"Ficha, nombre y código verificados con la foto del catálogo",mediaQuote:{code,attachmentId}},policy);
+  }
+  const topic=categoryHint(label.text);
+  if(!topic || label.code)return;
+  const item=await currentProduct(alternativeCodes[topic]);
+  const text=item && alternativeText(topic,item);
+  if(item && text && policy.interpretNames){
+    const draft=quoteMatch(item,{...evidence,reason:"Alternativa del catálogo, modelo de la foto sin confirmar",photoGuide:{topic,attachmentId}},policy);
+    return {...draft,text,evidence:{...draft.evidence,recognized:false}};
+  }
+  return {status:200 as const,text:questions[topic],evidence:{...evidence,photoGuide:{topic,attachmentId}}};
+}
 
 export async function prepareMediaDraft(input: MediaContext, policy: Policy, deps: Services, media = mediaServices) {
   const { channel, recentMessages, source } = input;

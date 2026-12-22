@@ -24,6 +24,7 @@ import { photoIntent } from "./astra-photo-request";
 import { matchesCode } from "./astra-gallery-filter";
 import { deliveryPhotos, galleryCaptions, verifiedGallery } from "./astra-product-delivery";
 import { whatsappDelivery } from "./astra-whatsapp-delivery";
+import {alternativeText,questions,simplePhoto,supportThread} from "./astra-photo-guide";
 import { clarification, delayedDelivery, serviceInquiry, quotationQuery } from "./astra-inquiry-routing";
 import { currentPolicy } from "./astra-policy-store";
 import { words, type Policy, type Evidence } from "./astra-policy";
@@ -84,11 +85,19 @@ export function currentBatch(
     last.direction !== "INBOUND" ||
     last.status === "deleted" ||
     last.status === "failed" ||
-    (last.media && !ev.resolution?.visual && !ev.mediaQuote) ||
+    (last.media && !ev.resolution?.visual && !ev.mediaQuote && !ev.photoGuide) ||
     !(now - last.createdAt.getTime() >= 5000 && now - last.createdAt.getTime() < ageLimit)
   )
     return;
   const pending = unanswered(turns!.slice(1), history, last);
+  if (last.media?.kind==="image" && supportThread(turns!))return;
+  if (ev.photoGuide){
+    if(job.channel==="WEB" || ev.medium!=="image" || last.media?.kind!=="image" ||
+      last.media.id!==ev.photoGuide.attachmentId || last.createdAt<enabledFrom || pending.length ||
+      !simplePhoto(last) || inquiryDigest(turns!,history,ev)!==ev.batchDigest ||
+      (turns![1]?.direction==="INBOUND" && +last.createdAt- +turns![1].createdAt<ageLimit))return;
+    return "consulta de foto "+ev.photoGuide.topic;
+  }
   if (ev.mediaQuote) {
     const previous=turns![1];
     if (job.channel==="WEB" || !last.media || last.media.kind!==ev.medium ||
@@ -175,6 +184,16 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
   if (!p.enabled || p.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " ")))
     return;
   if(ev.products.some(x=>inactiveCodes.includes(x.code.toUpperCase()))) return;
+  if(ev.photoGuide){
+    if(!p.images || ev.medium!=="image" || ev.products.length>1 || ev.mediaQuote || ev.resolution ||
+      !Object.hasOwn(questions,ev.photoGuide.topic) || raw!=="consulta de foto "+ev.photoGuide.topic)return;
+    if(ev.products.length){
+      if(!p.interpretNames || ev.recognized!==false)return;
+      const [item]=await currentOptions(ev.products);
+      return item && alternativeText(ev.photoGuide.topic,item);
+    }
+    return questions[ev.photoGuide.topic];
+  }
   if(ev.mediaQuote){
     const {code}=ev.mediaQuote;
     if(!ev.recognized || ev.products.length!==1 || ev.products[0].code!==code || !ev.products[0].id ||
