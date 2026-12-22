@@ -2,6 +2,21 @@ import { normalizeRequest } from "./astra-sales-context";
 import { getPublicProductName } from "./product-name";
 
 type Item = {name:string;code:string;technicalSpecs?:string|null};
+// Interpret only a complete answer to the last bot question.
+export function replyInContext(previous:string, texts:string[], choices:number, compare=false) {
+  if (!texts.length || texts.length>3 || texts.some(t=>/[<>@%+-]|\d{7}/.test(t))) return;
+  const raw=texts.join(" ").trim();
+  if (/qué presupuesto tienes para buscar otra opción\?$/i.test(previous) &&
+      /^(?:s\/\.?\s*)?[1-9]\d{0,4}(?:[.,]\d{2})?(?: soles)?$/i.test(raw))
+    return "presupuesto "+raw;
+  if (!choices || /[/:$]|\d[.,]\d/.test(raw)) return;
+  const q=normalizeRequest(raw);
+  if (compare && choices===2 && /^(?:quiero |prefiero )?(?:el|la) anterior$/.test(q)) return "opcion 1";
+  if (choices===1 && /^(?:quiero |prefiero )?es[ea] (?:quiero )?[1-9]\d{0,2} unidades?$/.test(q))
+    return q.match(/\d+/)![0]+" unidades";
+  if (choices>1 && texts.length>1 &&
+      /^(?:quiero )?(?:el |la |opcion )?(?:primer[oa]?|segund[oa]|tercer[oa]?|[123]) (?:quiero )?[1-9]\d{0,2} (?:unidades?|piezas?)$/.test(q)) return q;
+}
 const title=(p:Item)=>normalizeRequest(getPublicProductName(p.name));
 const fan=/\b(?:ventilador(?:es)?|fans?)\b/;
 const mount=/\b(pedestal|pie|mesa|piso|pared|techo|foco|mano)\b/;

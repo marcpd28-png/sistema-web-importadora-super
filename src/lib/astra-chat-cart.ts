@@ -177,6 +177,8 @@ export async function planCart(
   const choices = last.choices?.length ? last.choices : offerCodes;
   const remembered = prev ? last : { ...last, ...(choices.length ? { choices } : {}) };
   const original = normalizeRequest(raw);
+  if (!prev && choices.length>1 && /^(?:quiero |prefiero |me interesa )?(?:ese|esa|el otro|la otra|el anterior|la anterior)$/.test(original))
+    return result("ask","¿Cuál de estos modelos? "+choices.map((code,i)=>(i+1)+". "+code).join(" · ")+". Dime el número de opción.",remembered);
   if (fixed) {
     const current = prev?.items.length===1 ? prev.items[0] : undefined;
     const code = prev ? current?.code : choices.length===1 ? choices[0] : undefined;

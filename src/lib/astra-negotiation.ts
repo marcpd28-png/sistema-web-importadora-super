@@ -194,6 +194,12 @@ export async function technicalReply(
   const step = cart.technicalChoice ?? technicalIntent(previous, texts);
   const q = words(texts.join(" "));
   const need = batteryDetail(texts, cart);
+  if (step === "battery" && cart.batteryForm === "loose" &&
+      /^(?:(?:yo|quiero|para|usa|usar|utilizar|conectar|alimentar|mi|una?|el|la|los|las|y|de|casa|refrigeradoras?|congeladoras?|televisores?|televisor|tv|licuadoras?|focos?|luces) ?)+$/.test(q) &&
+      /\b(?:refrigeradoras?|congeladoras?|televisores?|televisor|tv|licuadoras?|focos?|luces)\b/.test(q)) {
+    return { kind: "ask", cart: {...cart, asking:true},
+      text: "Para esos equipos, ¿ya tienes inversor? Envíame una foto de su etiqueta o dime el voltaje y la capacidad de la batería que necesitas (Ah o Wh)." };
+  }
   if (need) {
     const { batteryValue: value, batteryUnit: unit, batteryForm: form } = need;
     if (!unit || !form) {
@@ -210,13 +216,13 @@ export async function technicalReply(
       };
     }
     if (form === "loose")
-      return ask(
-        "Para una batería suelta de " +
+      return { kind: "ask", cart: need,
+        text: (unit === "W" ? "Buscas una batería suelta y mencionaste " : "Para una batería suelta de ") +
           value +
           " " +
           unit +
-          ", ¿qué equipo y modelo la usa? Si puedes, envía una foto de la etiqueta.",
-      );
+          ". ¿Qué equipo y modelo la usa? Si puedes, envía una foto de la etiqueta.",
+      };
     if (unit === "W" && value === 3000)
       return technicalReply(tx, channel, number, previous, ["3k3200"], {
         technicalChoice: "power",

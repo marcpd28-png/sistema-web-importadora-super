@@ -1,5 +1,5 @@
 import { salesPhotos, selectionCards } from "./astra-sales-photos";
-import { quoteFollowup } from "./astra-quote-context";
+import { quoteFollowup, replyInContext } from "./astra-quote-context";
 import { cartFromReceipt, quoteReply } from "./astra-quote-reply";
 import { technicalReply } from "./astra-negotiation";
 import { affirmative, continueNegotiation } from "./astra-affirmative";
@@ -170,6 +170,10 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         kidsCameraFollowup(thread.previousText,batch);
       const refinement = !prior.webOrder && (prior.choices?.length || offered.length) && batch.length>1
         ? quoteFollowup(batch) : undefined;
+      const contextual = isLast && thread.previousBot && !prior.webOrder && !prior.box &&
+        !prior.technicalChoice && !prior.detailChoice && ["ask","select"].includes(previous.kind)
+        ? replyInContext(thread.previousText,batch,prior.choices?.length ?? 0,prior.compare) : undefined;
+      if (contextual) answer = await planCart(prisma,channel,contextual,number,prior);
       const split =
         thread.incoming.length === 2 &&
         !earlier.files.length &&
@@ -180,7 +184,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         ) &&
         !/[-+−%/@]|\d[.,]\d/.test(raw) &&
         followQuantity(normalizeRequest(raw));
-      if(isLast && thread.previousBot && previous.kind==="ask" && batch.length)
+      if(!answer && isLast && thread.previousBot && previous.kind==="ask" && batch.length)
         answer=await technicalReply(prisma,channel,number,thread.previousText,batch,prior);
       if (!answer && isLast && thread.previousBot && thread.incoming.length===1 &&
         ["ask","select","summary"].includes(previous.kind) &&

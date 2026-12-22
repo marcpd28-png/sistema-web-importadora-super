@@ -39,7 +39,7 @@ test("Solo ofrece la caja si es una tarifa mejor y consistente", () => {
   assert.deepEqual(validPackage(tier), { count: 12, cents: 66000 });
   for (const price of [0, 55, 780, 840]) assert.equal(validPackage({ ...tier, boxPrice: price }), undefined);
 });
-test("La entrega automática excluye lotes antiguos, derivaciones, comprobantes y WhatsApp", async () => {
+test("La entrega excluye lotes antiguos, derivaciones, comprobantes y WhatsApp sin permiso de ventas", async () => {
   const turn: Turn = {
     id: "105",
     content: "Catálogo",
@@ -51,7 +51,7 @@ test("La entrega automática excluye lotes antiguos, derivaciones, comprobantes 
   };
   const job = { channel: "WEB", messageId: turn.id, conversationId: "88" };
   const base = { history: 0, products: [], writer: "a", reason: "b", catalogRequested: true };
-  const check = (turns: Turn[], channel = "WEB") =>
+  const check = (turns: Turn[], channel = "WEB", salesSince?:Date) =>
     currentBatch(
       { ...job, channel },
       turns,
@@ -59,9 +59,13 @@ test("La entrega automática excluye lotes antiguos, derivaciones, comprobantes 
       { ...base, batchDigest: batchDigest([...turns].reverse()) },
       6,
       16000,
+      salesSince,
     );
   assert.equal(check([turn], "MESSENGER"), "Catálogo");
   assert.equal(check([turn], "WHATSAPP"), undefined);
+  assert.equal(check([turn], "WHATSAPP", new Date(9000)), "Catálogo");
+  assert.equal(check([turn], "WHATSAPP", new Date(11000)), undefined);
+  assert.equal(check([{...turn,content:"Ya pagué por Yape"}], "WHATSAPP", new Date(9000)), undefined);
   assert.equal(check([turn, { ...turn, id: "104", createdAt: new Date(4500) }]), undefined);
   for (const content of [
     "Quiero una asesora",

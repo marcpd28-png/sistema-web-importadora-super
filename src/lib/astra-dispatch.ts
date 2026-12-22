@@ -23,6 +23,7 @@ import { prepareCatalogUpload, type CatalogUpload } from "./astra-catalog-upload
 import { photoIntent } from "./astra-photo-request";
 import { matchesCode } from "./astra-gallery-filter";
 import { deliveryPhotos, galleryCaptions, verifiedGallery } from "./astra-product-delivery";
+import { whatsappDelivery } from "./astra-whatsapp-delivery";
 import { clarification, delayedDelivery, serviceInquiry, quotationQuery } from "./astra-inquiry-routing";
 import { currentPolicy } from "./astra-policy-store";
 import { words, type Policy, type Evidence } from "./astra-policy";
@@ -41,8 +42,8 @@ import { catalogReferral } from "./astra-sale-order";
 type Key = Pick<AstraDraft, "channel" | "conversationId" | "messageId">;
 const keyOf = ({ channel, conversationId, messageId }: Key) => ({ channel, conversationId, messageId });
 const ageLimit = 120_000;
-export const autoChannel = (channel: string): channel is "WEB" | "MESSENGER" =>
-  channel === "WEB" || channel === "MESSENGER";
+export const autoChannel = (channel: string): channel is "WEB" | "MESSENGER" | "WHATSAPP" =>
+  channel === "WEB" || channel === "MESSENGER" || channel === "WHATSAPP";
 
 function requestedCode(raw: string) {
   return /^(?:y )?(?:(?:precio|del|de|codigo|el|la|modelo|es|cuanto cuesta|stock|hay|tienen|tienes|me interesa) )*([a-z]{1,6} ?\d{2,6}[a-z]?(?: [a-z0-9]{1,12})?)$/
@@ -68,7 +69,12 @@ export function currentBatch(
   ev: Evidence,
   history: number,
   now = Date.now(),
+  salesSince?: Date,
 ) {
+  if (job.channel === "WHATSAPP") {
+    if (!salesSince) return;
+    enabledFrom = new Date(Math.max(+enabledFrom, +salesSince));
+  }
   const last = turns?.[0];
   if (
     !autoChannel(job.channel) ||
@@ -294,6 +300,9 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
   const control = await prisma.astraDeliveryChannel.findUnique({ where: { channel } });
   const since = control?.enabledFrom;
   if (!since || job.receivedAt < since || Date.now() - job.receivedAt.getTime() < 5000) return;
+  const salesSince = channel === "WHATSAPP" ?
+    (await prisma.astraDeliveryChannel.findUnique({where:{channel:"WHATSAPP_VENTAS"}}))?.enabledFrom : undefined;
+  if (channel === "WHATSAPP" && (!salesSince || job.receivedAt < salesSince)) return;
   const ev = job.evidence as unknown as Evidence;
   if (!ev.batchDigest) return;
   const claimed = await prisma.astraDispatch.createMany({
@@ -314,7 +323,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     const policy = await io.policy(channel);
     if (!policy.config.enabled || policy.revision !== job.policyRevision || !(await io.enabled())) return;
     const check = async () =>
-      currentBatch(key, await io.read(target, policy.config.history), since, ev, policy.config.history);
+      currentBatch(key, await io.read(target, policy.config.history), since, ev, policy.config.history,Date.now(),salesSince ?? undefined);
     const raw = await check();
     if (!raw) return;
     const answer = await verifiedText(ev, policy.config, raw);
@@ -326,6 +335,20 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     if (!(await io.enabled())) return;
     const photos = answer ? await deliveryPhotos(ev, policy.config, raw, answer) : [];
     const id = "astra-" + createHash("sha256").update(JSON.stringify(key)).digest("hex");
+    if (channel === "WHATSAPP") {
+      if (!answer || ev.resolution?.visual || /\b(?:yape|abono|pago|operacion|cuenta bancaria|deposit[eoa]|cajon|reclamos?)\b/.test(words(raw))) return;
+      status = await whatsappDelivery(conversationId, messageId, job.receivedAt, since, answer, photos,
+        async first => (!first || await check() === raw) &&
+          (await io.policy(channel)).revision === policy.revision && await io.enabled() &&
+          (ev.bundle?.expires ?? Infinity) > Date.now() &&
+          await verifiedText(ev, policy.config, raw) === answer &&
+          JSON.stringify(await deliveryPhotos(ev, policy.config, raw, answer)) === JSON.stringify(photos),
+        async () => {
+          await prisma.astraDispatch.update({ where, data: { state: "sending" } });
+          status = "unknown";
+        });
+      return;
+    }
     if (channel === "WEB") {
       const sent = await prisma.$transaction(async (tx) => {
         const state = await lockWebChat(tx, conversationId);
@@ -560,7 +583,7 @@ export async function dispatchLoop() {
   const jobs = await prisma.$queryRaw<AstraDraft[]>`
     SELECT a.* FROM "AstraDraft" a JOIN "AstraDeliveryChannel" c ON c.channel=a.channel
     LEFT JOIN "AstraDispatch" d ON d.channel=a.channel AND d."conversationId"=a."conversationId" AND d."messageId"=a."messageId"
-    WHERE a.channel IN ('WEB','MESSENGER') AND (d.channel IS NULL OR d.state='regenerated-'||a.attempts::text) AND a.state='ready'
+    WHERE a.channel IN ('WEB','MESSENGER','WHATSAPP') AND (d.channel IS NULL OR d.state='regenerated-'||a.attempts::text) AND a.state='ready'
       AND a."receivedAt">=c."enabledFrom" AND a."receivedAt" BETWEEN (now() AT TIME ZONE 'UTC') - interval '120 seconds'
         AND (now() AT TIME ZONE 'UTC') - interval '5 seconds'
     ORDER BY a."receivedAt" DESC LIMIT 6`;

@@ -137,7 +137,9 @@ export async function reviewThread(target: DraftTarget, history = 0,
     const imageCaption = ["IMAGE", "VIDEO"].includes(m.messageType) &&
       !["Imagen", "Video", "Sticker"].includes(caption) ? caption : "";
     return {
-      ...m, messageType: "TEXT" as const, ...(m.senderType==="BOT"&&m.id.startsWith("astra-")?{astraReply:true}:{}), outgoingPhoto: m.direction === "OUTBOUND" && !!label,
+      ...m, messageType: "TEXT" as const, ...(m.senderType==="BOT" && (m.id.startsWith("astra-") ||
+        (channel==="WHATSAPP" && m.direction==="OUTBOUND" && m.id.startsWith("waout:") && meta?.astra===true && !meta.paymentSheet))
+        ? {astraReply:true}:{}), outgoingPhoto: m.direction === "OUTBOUND" && !!label,
       content: label ? imageCaption || describeAttachment(label) : caption,
       media: (channel === "WHATSAPP" || (channel==="WEB" && m.messageType==="IMAGE" && /^shop:photo-[a-f0-9]{64}:0$/.test(m.id))) && m.direction === "INBOUND" && m.status !== "deleted" &&
         (m.messageType === "IMAGE" || m.messageType === "AUDIO") && caption !== "Sticker"

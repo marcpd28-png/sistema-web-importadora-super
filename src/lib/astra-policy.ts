@@ -37,7 +37,7 @@ export const policySchema = z.object({
   "Hay dos reglas con la misma frase.");
 export type Policy = z.infer<typeof policySchema>;
 export const defaults: Policy = {
-  enabled: true, interpretNames: true, images: true, voice: true, matchPhoto: true, allProductPhotos: true, history: 6, products: 3, photos: 0, catalog: "ask", tone: "natural",
+  enabled: true, interpretNames: true, images: true, voice: true, matchPhoto: true, allProductPhotos: true, history: 12, products: 3, photos: 0, catalog: "ask", tone: "natural",
   emoji: false, corrections: true, greeting: "", shipping: "", location: "", rules: [],
 };
 export type Revision = { revision: number; config: Policy; date: string | null };
