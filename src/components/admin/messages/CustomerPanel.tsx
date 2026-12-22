@@ -5,6 +5,47 @@ import { WebOrderReceipt } from "@/components/catalog/web-order-receipt";
 import { messageChannelLabel } from "@/lib/message-channel-label";
 import { ProductContextCard } from "./ProductContextCard";
 
+export function CustomerInfo({contact,channel,status,assignedUser}:{
+  contact:{name:string;phone?:string|null;phoneNormalized?:string|null;tags:string[]};
+  channel:string;status:string;assignedUser?:{name:string}|null;
+}){
+  return (
+      <div className="panel-section">
+        <h4 className="panel-section-title">Información del Cliente</h4>
+
+        <div className="info-row">
+          <span className="info-label">Cliente:</span>
+          <span className="info-value">{contact.name}</span>
+        </div>
+        <div className="info-row">
+          <span className="info-label">Teléfono:</span>
+          <span className="info-value">{contact.phone || contact.phoneNormalized || 'No disponible'}</span>
+        </div>
+        <div className="info-row">
+          <span className="info-label">Canal:</span>
+          <span className="info-value">{messageChannelLabel(channel)}</span>
+        </div>
+        <div className="info-row">
+          <span className="info-label">Estado:</span>
+          <span className="info-value">{status.replace('_', ' ')}</span>
+        </div>
+        <div className="info-row">
+          <span className="info-label">Asesor:</span>
+          <span className="info-value">{assignedUser?.name || 'Sin asignar'}</span>
+        </div>
+
+        {contact.tags.length > 0 && (
+          <div className="tags-list">
+            {contact.tags.map(tag => (
+              <span key={tag} className="tag">{tag}</span>
+            ))}
+          </div>
+        )}
+      </div>
+
+  );
+}
+
 interface Props {
   children?: React.ReactNode;
   conversation: Conversation;
@@ -35,39 +76,7 @@ export function CustomerPanel({ conversation, messages, children }: Props) {
   return (
     <div className="messages-customer-panel">
       {children}
-      <div className="panel-section">
-        <h4 className="panel-section-title">Información del Cliente</h4>
-        
-        <div className="info-row">
-          <span className="info-label">Cliente:</span>
-          <span className="info-value">{contact.name}</span>
-        </div>
-        <div className="info-row">
-          <span className="info-label">Teléfono:</span>
-          <span className="info-value">{contact.phone || contact.phoneNormalized || 'N/A'}</span>
-        </div>
-        <div className="info-row">
-          <span className="info-label">Canal:</span>
-          <span className="info-value">{messageChannelLabel(channel)}</span>
-        </div>
-        <div className="info-row">
-          <span className="info-label">Estado:</span>
-          <span className="info-value">{status.replace('_', ' ')}</span>
-        </div>
-        <div className="info-row">
-          <span className="info-label">Asesor:</span>
-          <span className="info-value">{assignedUser?.name || 'Sin asignar'}</span>
-        </div>
-        
-        {contact.tags.length > 0 && (
-          <div className="tags-list">
-            {contact.tags.map(tag => (
-              <span key={tag} className="tag">{tag}</span>
-            ))}
-          </div>
-        )}
-      </div>
-
+      <CustomerInfo contact={contact} channel={channel} status={status} assignedUser={assignedUser}/>
       {productContext && (
         <div className="panel-section">
           <h4 className="panel-section-title">Producto Consultado</h4>

@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { TagButton, CoachButton } from "./InboxBotActions";
 import { messengerTurn, socialAttachmentKind, type SocialChannel, type SocialMessage } from "@/lib/social-inbox";
@@ -14,6 +14,7 @@ import { HISTORY_WINDOW_SIZE } from "@/lib/history-window";
 import {QuoteTask} from "./QuoteTask";
 import { MessageInput } from "./MessageInput";
 import {AdvisorCatalog} from "./AdvisorCatalog";
+import {MessengerCustomerPanel} from "./MessengerCustomerPanel";
 import {AdvisorTools} from "./AdvisorTools";
 import { DynamicAvatar } from "./ConversationItem";
 import { DocumentAttachment } from "./DocumentAttachment";
@@ -30,6 +31,12 @@ import { createInboxDraftStore, clearInboxDrafts } from "@/lib/inbox-drafts";
 import { connectInboxEvents, createInboxEventPump } from "@/lib/inbox-realtime-client";
 import type { InboxInvalidation } from "@/lib/inbox-realtime-events";
 
+const compactPanel = "(max-width: 1180px)";
+function subscribePanelSize(update:()=>void){
+  const mq=window.matchMedia(compactPanel);
+  mq.addEventListener("change",update);
+  return ()=>mq.removeEventListener("change",update);
+}
 type Conversation = {
   id: string; name: string; preview: string; assignedAdvisorName?: string | null; botEnabled: boolean;
 } & ReplyWait;
@@ -142,6 +149,8 @@ export function SocialInbox({
   const [authorizedAccounts, setAuthorizedAccounts] = useState<number | null>(null);
   const [connectedAccounts, setConnectedAccounts] = useState(0);
   const selectedId = useRef<string | null>(null);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const narrow=useSyncExternalStore(subscribePanelSize,()=>window.matchMedia(compactPanel).matches,()=>false);
   const messageVersion = useRef(0);
   const sendLock = useRef(false);
   const sendQueue = useRef<Promise<void>>(Promise.resolve());
@@ -581,6 +590,16 @@ export function SocialInbox({
     return result.mediaFileId as string;
     } finally { setUploading(false); }
   }
+  const customerPanel=channel==="messenger"&&selected&&activeRow&&(
+    <MessengerCustomerPanel key={selected.id} chat={activeRow}>
+      <AdvisorCatalog customer={selected.name}
+        disabled={!configured || sending || uploading || uncertain || reactivatingBot || messageLoading} upload={upload}
+        send={async(text,media)=>{
+          if(selectedId.current!==selected.id||sendLock.current)throw Error("Comprueba la conversación activa.");
+          await send(text,media);
+        }}/>
+    </MessengerCustomerPanel>
+  );
   return <div className={`messages-inbox-page ${styles.mobileInbox} ${wait.scope} ${selected ? styles.chatOpen : ""}`}>
     <header className="messages-page-header"><div><p className="eyebrow">Centro de Mensajes</p><h1>{title}</h1></div>
       <div className={styles.connection}><span className="messages-live-indicator"><i aria-hidden="true" />{authorizedAccounts === null ? "Comprobando conexión…" : connectedAccounts > 0 ? `${connectedAccounts} cuenta conectada · ${realtimeReady ? "En tiempo real" : "Actualización periódica"}` : "Sin conexión"}</span></div>
@@ -688,6 +707,7 @@ export function SocialInbox({
                 </div>
               </div>
             </div>
+            {narrow&&customerPanel&&<button type="button" className="btn btn-outline" onClick={()=>drawer.current?.showModal()} aria-haspopup="dialog">Productos y notas</button>}
             {canManageBot && <div className="chat-header-actions">
               <TagButton key={selected.id} target={{channel,conversationId:selected.id}}/>
               <Link prefetch={false} className="btn btn-outline" aria-label="Correcciones" href={`/admin/mensajes/correcciones?channel=${channel}&conversationId=${encodeURIComponent(selected.id)}`}>
@@ -714,12 +734,6 @@ export function SocialInbox({
           {channel !== "messenger" && !selected.botEnabled && canManageBot && <div className={styles.notice} role="status"><strong>Atención humana activa.</strong> {canManageBot ? <><span>La atención humana no lo reactiva automáticamente. </span><button className="btn btn-outline" type="button" disabled={!configured || sending || uploading || messageLoading || uncertain || reactivatingBot} onClick={() => void reactivateSuperBot()}>{reactivatingBot ? "Reactivando…" : "Reactivar Super Bot"}</button></> : null}</div>}
           {uncertain && <p className={styles.notice}>Comprueba el envío antes de repetirlo. <button className="btn btn-outline" onClick={async () => { try { await loadMessages(selected.id); setUncertain(false); setError(""); } catch (e) { setError((e as Error).message); } }}>Revisar conversación</button></p>}
           {channel==="messenger" && <QuoteTask key={"quote-"+selected.id} channel="MESSENGER" conversationId={selected.id}/>}
-          {channel==="messenger" && <AdvisorCatalog key={"catalog-"+selected.id} compact customer={selected.name}
-            disabled={sending || uploading || uncertain || reactivatingBot || messageLoading} upload={upload}
-            send={async(text,media)=>{
-              if(selectedId.current!==selected.id||sendLock.current)throw Error("Comprueba la conversación activa.");
-              await send(text,media);
-            }}/>}
           {channel==="messenger"&&<AdvisorTools key={"tools-"+selected.id} chat={{channel:"MESSENGER",conversationId:selected.id,customer:selected.name,
             incoming:messages.findLast(m=>m.messageType==="incoming"&&!m.deletedAt)?.text||"",
             disabled:sending||uploading||uncertain||reactivatingBot||messageLoading,upload,
@@ -732,6 +746,11 @@ export function SocialInbox({
           <div className={styles.help}>{channel === "messenger" ? "Adjunta imágenes, PDF, documentos, videos o audio (hasta 5 MB). Tú revisas y envías cada respuesta." : "Mientras un asesor escribe, el bot espera unos segundos antes de responder."}</div>
         </>}
       </section>
+      {customerPanel&&(narrow?
+        <dialog key={selected?.id} ref={drawer} className={styles.customerDrawer} aria-label="Productos y notas">
+          <button className="btn btn-outline" type="button" onClick={()=>drawer.current?.close()}>Volver al chat</button>
+          {customerPanel}
+        </dialog>:customerPanel)}
     </div></div>
   </div>;
 }
