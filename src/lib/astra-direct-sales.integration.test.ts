@@ -184,6 +184,17 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     /CM100/,
   );
   assert.match((await planCart(db, "WHATSAPP", "como comprar por mayor", number))?.text ?? "", /3 unidades/);
+  for(const medium of ["WHATSAPP","MESSENGER"] as const){
+    const sale=await planCart(db,medium,"quiero 1 CM100",number);
+    const province=await planCart(db,medium,"Para envío a provincia por favor",number,sale?.cart);
+    assert.equal(province?.cart.deliverySet,false);
+    assert.notEqual((await planCart(db,medium,"confirmo mi pedido",number,province?.cart))?.kind,"pay");
+    const update=await planCart(db,medium,"Lima",number,province?.cart);
+    assert.equal(update?.cart.webOrder?.delivery,"delivery");
+    assert.equal(update?.cart.webOrder?.shippingPending,true);
+    assert.equal(update?.cart.webOrder?.items[0].code,"CM100");
+    assert.equal((await planCart(db,medium,"tienen CM100",number))?.kind,"ask");
+  }
   const rec = await planCart(db, "MESSENGER", "que mas necesito", number, camera?.cart);
   assert.equal(rec?.cart.extra, "SD-16");
   assert.match(rec!.text, /Falta verificar/);

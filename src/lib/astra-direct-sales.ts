@@ -189,15 +189,15 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         !/[-+−%/@]|\d[.,]\d/.test(raw) &&
         followQuantity(normalizeRequest(raw));
       if(!answer && isLast && thread.previousBot && previous.kind==="ask" && batch.length)
-        answer=await technicalReply(prisma,channel,number,thread.previousText,batch,prior);
+        answer=await technicalReply(prisma,channel,number,thread.previousText,batch,prior,policy.config);
       if (!answer && isLast && thread.previousBot && thread.incoming.length===1 &&
         ["ask","select","summary"].includes(previous.kind) &&
         (affirmative(raw) || prior.cameraChoice || prior.proposedQty || /^s[ií]+[,! ]+\d/i.test(raw.trim()))) {
-        answer=await continueNegotiation(prisma,channel,raw,number,prior,thread.previousText);
+        answer=await continueNegotiation(prisma,channel,raw,number,prior,thread.previousText,policy.config);
       }
       if (!answer && isLast && thread.previousBot && thread.incoming.length===1 &&
           ["ask","select"].includes(previous.kind)) {
-        answer=await quoteReply(prisma,chat,raw,thread.previousText,number,previous.payload as Cart);
+        answer=await quoteReply(prisma,chat,raw,thread.previousText,number,previous.payload as Cart,policy.config);
       }
       if (!answer && camera) {
         answer = await planCart(prisma,channel,"precio de cámara para niños",number,{},[],policy.config);
@@ -236,9 +236,11 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   // Only a verified question can change. Never learn prices, links, transfer
   // instructions or confirmations from a previous conversation.
   if (channel === "WHATSAPP" && policy.config.training?.behavior?.coaching!==false && !prior.webOrder && !prior.choices?.length && !offered.length) {
-    if (answer.kind === "notice" && answer.text.startsWith("Aquí tienes el catálogo ")) {
+    if (answer.kind === "notice" && (answer.text.startsWith("Aquí tienes el catálogo ") || answer.text.startsWith("Aquí tienes nuestro catálogo "))) {
       const prompt = chooseStep(await salesLessons(channel), "catalogo", ["modelo", "cantidad"]);
-      if (prompt) answer.text = answer.text.split("\n")[0] + "\n" + prompt;
+      if (prompt) answer.text = answer.text.startsWith("Aquí tienes nuestro catálogo ")
+        ? answer.text.replace(/¿Qué producto buscas\?$/,()=>prompt)
+        : answer.text.split("\n")[0] + "\n" + prompt;
     } else if (
       answer.kind === "ask" &&
       !answer.cart.choices?.length &&

@@ -386,6 +386,7 @@ export async function resumeQuote(
           t.previousText,
           texts,
           prior,
+          policy.config,
         )
       : replying
         ? quoteReply(
@@ -398,6 +399,7 @@ export async function resumeQuote(
                 .slice(0, 10)
                 .toUpperCase(),
             prior,
+            policy.config,
           )
         : compose(chat, prior, intent, review,policy.config);
   const answer = await build();

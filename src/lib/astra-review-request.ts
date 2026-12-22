@@ -140,7 +140,7 @@ export async function draftResponse({ retry, regenerate, ...target }: z.infer<ty
           }
         }
         if (!await mayRead(target, session)) return unavailable();
-        return respond({ ...photoDelivery(draft.text, visible), revision: cached.policyRevision }, 200);
+        return respond({ ...photoDelivery(draft.text, visible, policy.config), revision: cached.policyRevision }, 200);
       };
       if(evidence?.resolution){
         const result=await refreshResolution(evidence,policy.config);

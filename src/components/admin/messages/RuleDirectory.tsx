@@ -12,7 +12,7 @@ import d from "./RuleDirectory.module.css";
 
 const modes=["Todas","Solo código","Con ajustes","Ajustar aquí","Mi canal","Pruebas"] as const;
 const locked=catalog.filter(x=>!x.edit).length;
-const social=["Opciones del carrito","Respuesta a «está caro»","Alternativas en fotos","Audios en canales sociales","Frecuencia del seguimiento","Fotos en seguimientos"];
+const social=["Opciones del carrito","Respuesta a «está caro»","Alternativas en fotos","Frecuencia del seguimiento","Fotos en seguimientos"];
 function scope(title:string,channel:AstraChannel,limit=""){
   if(limit==="social"&&channel==="WEB")return "WhatsApp o Messenger";
   if(limit==="messenger"&&channel!=="MESSENGER")return "Messenger";
@@ -33,7 +33,7 @@ function settings(p:Policy,channel:AstraChannel){
     ["Estrategia","Catálogo · "+({ask:"Instrucciones de pedido",portal:"Enlace oficial",advisor:"Selección de la asesora"})[p.catalog]],
     ["Campañas",(p.training?.campaigns.filter(c=>c.enabled&&c.start<=limaDay()&&c.end>=limaDay()).length||0)+" campañas en fecha."],
     ["Conocimiento","Analizar imágenes · "+flag(p.images)],
-    ...(channel==="WEB"?[]:[["Conocimiento","Analizar audios · "+flag(p.voice)]]),
+    ["Conocimiento","Analizar audios · "+flag(p.voice)],
     ...(channel==="MESSENGER"?[["Personalidad","Usar correcciones aprobadas · "+flag(p.corrections)]]:[]),
     ...Object.entries(controls).filter(([,r])=>!(r.scope==="social"&&channel==="WEB"||r.scope==="wa"&&channel!=="WHATSAPP"))
       .map(([k,r])=>["Reglas del canal",r.label+" · "+r.options.find(([v])=>v===cfg[k as keyof Behavior])?.[1]]),

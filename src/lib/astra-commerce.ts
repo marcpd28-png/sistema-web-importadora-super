@@ -1,4 +1,7 @@
 import { normalizeRequest } from "./astra-sales-context";
+import {catalogRequest,searchLink} from "./astra-catalog-search";
+import {catalogPortalUrl} from "./web-assistant-shortcuts";
+import {selected} from "./astra-options";
 import {behavior} from "./astra-training";
 import type {Policy} from "./astra-policy";
 
@@ -13,6 +16,30 @@ export function wholesalePrompt(p?:Policy){
   if(mode==="classic")return volumeReply;
   return "El precio mayorista aplica desde 3 unidades del mismo modelo. "+
     (mode==="code"?"¿Me compartes el código, el nombre o una foto del producto?":"¿Qué producto buscas y cuántas unidades necesitas?");
+}
+// Match whole service questions, never a substring of an order or a claim.
+export function wholesaleQuestion(q:string){
+  return /^(?:(?:como (?:puedo )?(?:comprar|compro)|comprar|venden|venta|cual es (?:el )?precio|precios?|cuanto (?:esta|cuesta)) )?(?:al )?(?:por mayor|mayorista|mayoreo|al mayor)$/.test(q);
+}
+export function provinceInquiry(q:string){
+  return /^(?:(?:(?:hacen|realizan|tienen|hay) )?(?:envios?|envias?|envian|despachan|delivery)|(?:para|lo quiero|quiero|deseo|quisiera)(?: (?:un )?envio)?)(?: a| para)? (?:las? )?(?:provincias?|todo (?:el )?peru)(?: (?:deseo|desearia|quiero|quisiera) (?:1|una) unidad)?$/.test(q);
+}
+export const locationQuestion=(q:string)=>/^(?:(?:cual es|me das|me pasas|me envia|me envias) )?(?:(?:la|tu|su) )?(?:ubicacion|direccion)(?: de (?:la|su) tienda)?$|^(?:donde estan(?: ubicados)?|donde se ubican|donde queda (?:la|su) tienda)$/.test(q);
+export const hoursQuestion=(q:string)=>/^(?:que horario tienen|horarios?|horario de atencion|a que hora abren|a que hora cierran|cual es (?:el|su) horario)$/.test(q);
+export function pricePrompt(policy?:Policy){
+  return selected(policy,"price") ? "¿Qué producto y cuántas unidades quieres cotizar?" : "¡Con gusto te ayudo con los precios! ¿Qué productos te interesan? Puedes enviarme sus nombres o fotos.";
+}
+export function wholesaleCatalog(q:string,p?:Policy){
+  if(p?.catalog==="advisor" || !/ (?:al )?(?:por mayor|mayorista)$/.test(q))return;
+  const scope=catalogRequest(q.replace(/ (?:al )?(?:por mayor|mayorista)$/,""));
+  if(!scope?.general&&!scope?.filter)return;
+  const filter=scope.filter?searchLink(scope.filter,scope.max):"";
+  if(filter===undefined)return;
+  return "Catálogo con precios "+catalogPortalUrl+filter+"\n"+wholesalePrompt(p);
+}
+export function provincePrompt(q:string,p?:Policy){
+  const shipping=p?.shipping||"Sí, hacemos envíos a provincias de todo el Perú. "+shippingTerms;
+  return shipping+(q.endsWith(" unidad")?"\n¿Qué producto deseas y en qué ciudad recibirías esa unidad?":"\n"+destinationPrompt(p));
 }
 export function cartonPrompt(p?:Policy){
   return {classic:cartonReply,short:"Una asesora cotizará por cajón. ¿Qué modelo necesitas?",

@@ -92,8 +92,7 @@ export async function POST(request: Request) {
         for(const [index,input] of inputs.entries()){
           const answer=await planCart(prisma,channel,input,"SIMULACION",cart,[],config);
           cart=answer?.cart??{};
-          if(index===inputs.length-1 && answer && !["pay","stop"].includes(answer.kind) &&
-            (answer.cart.choices?.length || answer.cart.webOrder || answer.kind==="carton" || answer.kind==="notice")){
+          if(index===inputs.length-1 && answer && answer.kind!=="pay" && answer.text.trim()){
             return json({text:answer.text,evidence:{writer:"Simulador local",reason:"Carrito · "+answer.kind,products:[],history:recentMessages.length}});
           }
         }
@@ -103,7 +102,7 @@ export async function POST(request: Request) {
     const result = verified ?? await prepareDraft({ channel, message, recentMessages }, draftServices, config);
     if (result.status !== 200) return json(result, result.status);
     const evidence = applyPhotoFilter({ ...result.evidence, photoIntent: result.evidence.photoIntent ?? photoIntent(message) });
-    return json({ status: 200, ...photoDelivery(result.text, evidence) }, 200);
+    return json({ status: 200, ...photoDelivery(result.text, evidence, config) }, 200);
   } catch {
     return json({ error: "No se completó la operación. Vuelve a intentarlo." }, 503);
   }

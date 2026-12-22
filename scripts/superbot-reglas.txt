@@ -93,7 +93,7 @@ publication product-ad-references|Anuncios y promociones|Identifica la publicaci
 posts video-sources tiktok|Referencias de video|Compara escenas y referencias revisadas. La marca de agua o el perfil por sí solos no identifican un producto ni activan un canal de ventas.|Una captura de un video puede necesitar una segunda referencia.
 sales-continuity|Adjunto ilegible|En los casos previstos usa el texto del cliente sin afirmar que leyó una imagen que no pudo interpretar.|Si escribe «horario» junto a un archivo ilegible puede atenderse la pregunta escrita.
 media-files recorded-audio web-voice ycloud-media|Procesamiento de voz|Identifica el formato del audio, prepara el archivo y usa la transcripción disponible. Una conversión fallida no se toma como una confirmación.|Una nota de voz puede requerir una aclaración si no se entiende.
-media|Audios en canales sociales|Permite analizar audios en WhatsApp y Messenger y normalizar el dictado para buscar el modelo.|Una consulta hablada puede pasar al buscador de productos.|Conocimiento
+media|Notas de voz del cliente|Permite analizar audios en WhatsApp, Messenger y Chat web y normalizar el dictado para buscar el modelo.|Una consulta hablada puede pasar al buscador de productos.|Conocimiento
 # Pedidos, envío y posventa
 direct-sales sale-order|Pedido desde el chat|Mantiene la identidad del canal y de la conversación y registra el pedido cuando cumple las condiciones de confirmación.|Una conversación de Messenger no debe retomar un pedido ajeno.
 chat-cart web-order|Carrito y cantidades|Comprueba artículos, cantidades y existencias antes de presentar un resumen. El flujo directo admite hasta cinco productos distintos.|Una cantidad mayor que el stock requiere corregir el pedido.

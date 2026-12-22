@@ -12,7 +12,7 @@ import { paymentMethods, warrantyCoverage, whatsappContact, reviewFacts } from "
 import { reportedPayment } from "./astra-wallet";
 import { customerRequest, guide, guidancePlan, guidanceSources, wantsCatalog } from "./astra-guidance";
 import { factSheet } from "./astra-fact-sheet";
-import { catalogInstructions } from "./web-assistant-shortcuts";
+import { catalogAnswer } from "./astra-sales-context";
 import { formatCurrency } from "./utils";
 
 // Persist only catalog identifiers, quantities, verified detail references and
@@ -70,7 +70,7 @@ export async function serviceText(topic: ServiceTopic, deps: Services, policy: P
     case "purchase":
       return "Para comprar, indica el modelo, la cantidad y si prefieres recojo o envío. Revisamos disponibilidad y total antes del pago.";
     case "catalog":
-      return policy.catalog === "advisor" ? "Permíteme revisar el catálogo adecuado." : catalogInstructions;
+      return policy.catalog === "advisor" ? "Permíteme revisar el catálogo adecuado." : catalogAnswer("catalog",policy);
     case "gift":
       return "Para mostrarte opciones de regalo del catálogo, ¿para qué edad buscas y qué presupuesto tienes?";
     case "methods":
@@ -78,7 +78,7 @@ export async function serviceText(topic: ServiceTopic, deps: Services, policy: P
     case "receipt":
       return "Necesito verificar la emisión de boleta o factura para tu compra.";
     case "discount":
-      return "El precio por mayor depende del modelo y la cantidad. Cualquier descuento adicional queda por confirmar.";
+      return "El precio por mayor depende del modelo y la cantidad. Mantenemos las tarifas publicadas, sin descuentos adicionales.";
     case "warranty":
       return warrantyCoverage + " Se requiere el comprobante de compra. El plazo exacto del modelo se debe verificar.";
   }

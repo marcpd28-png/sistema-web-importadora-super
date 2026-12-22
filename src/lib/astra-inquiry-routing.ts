@@ -1,10 +1,10 @@
 import { selected } from "./astra-options";
-import {cartonRequest,cartonPrompt,shippingQuestion,shippingTerms,wholesalePrompt,destinationPrompt} from "./astra-commerce";
+import {cartonRequest,cartonPrompt,shippingQuestion,shippingTerms,wholesalePrompt,wholesaleQuestion,provinceInquiry,provincePrompt,wholesaleCatalog,locationQuestion} from "./astra-commerce";
 import {behavior} from "./astra-training";
-import { normalizeRequest, protectedInquiry } from "./astra-sales-context";
+import { normalizeRequest, protectedInquiry, catalogAnswer } from "./astra-sales-context";
 import { asksWallet, walletReply } from "./astra-wallet";
 import { whatsappContact } from "./super-bot";
-import { catalogInstructions, catalogPortalUrl } from "./web-assistant-shortcuts";
+import { catalogPortalUrl } from "./web-assistant-shortcuts";
 import { photoIntent } from "./astra-photo-request";
 import { words, type Evidence, type Policy } from "./astra-policy";
 
@@ -25,9 +25,6 @@ export const formalQuote =
 
 // Closed informational templates. Do not use a broad match on "pedido" or
 // "reclamo" to respond to a payment, dispute or a request for an adviser.
-function provinceInquiry(q: string) {
-  return /^(?:(?:hacen|realizan|tienen) envios?|envios?|envian|despachan) (?:a|para) (?:las? )?provincias?(?: (?:deseo|desearia|quiero|quisiera) (?:1|una) unidad)?$/.test(q);
-}
 
 export function shoppingInquiry(raw: string, policy?: Policy) {
   const q = normalizeRequest(raw);
@@ -40,11 +37,11 @@ export function shoppingInquiry(raw: string, policy?: Policy) {
       return selected(policy,"order") ? "¿Qué producto y cuántas unidades deseas? ¿Prefieres recojo en tienda o envío?" : "¿Qué producto y cuántas unidades te interesan? Con una descripción o foto puedo verificar el precio para tu pedido.";
     if (cartonRequest(q)) return cartonPrompt(policy);
     if (/^(?:desde |a partir de |de )?(?:cuantas? (?:unidades |piezas )?(?:es |aplica |para )?(?:el )?(?:precio )?(?:por mayor|mayorista)|(?:a partir de )?que cantidad (?:es |aplica )?(?:el )?(?:por mayor|mayorista))$/.test(q)) return wholesalePrompt(policy);
-    if (provinceInquiry(q)) {
-      const shipping = policy?.shipping || "Sí, hacemos envíos a provincias de todo el Perú. " + shippingTerms;
-      return shipping + (q.endsWith(" unidad") ? "\n¿Qué producto deseas y en qué ciudad recibirías esa unidad?" :
-        "\n"+destinationPrompt(policy));
-    }
+    const catalog=wholesaleCatalog(q,policy);
+    if(catalog)return catalog;
+    if(wholesaleQuestion(q))return wholesalePrompt(policy);
+    if(locationQuestion(q)&&policy?.location)return policy.location;
+    if(provinceInquiry(q))return provincePrompt(q,policy);
     if (shippingQuestion(q) && !/^(?:envio|delivery|envio a domicilio)$/.test(q)) return (policy?.shipping || shippingTerms) + (selected(policy,"shipping") ? " ¿Qué producto, cuántas unidades y a qué ciudad o distrito lo enviamos?" : " ¿Qué producto deseas y en qué distrito o ciudad lo recibirías?");
     if (/^(?:si )?(?:tienen|tienes|venden|hay) (?:el |la )?play$/.test(q))
       return "¿Buscas una consola PlayStation, un juego o un accesorio? ¿Para qué versión?";
@@ -140,7 +137,7 @@ export function clarification(raw: string, ev: Evidence, p: Policy) {
   if (photoIntent(raw) === "request")
     return selected(p,"photo") ? "Para buscar la foto correcta, ¿puedes describirme el producto o decirme para qué lo necesitas?" : "¿De qué producto te gustaría ver la foto? Con el nombre o código puedo buscar la imagen correcta del catálogo.";
   if (ev.catalogRequested && p.catalog !== "advisor" && !ev.products.length && !ev.bundle)
-    return catalogInstructions;
+    return catalogAnswer("catalog",p);
   if (ev.products.length > 1)
     return "Encontré varias opciones. ¿Qué modelo o código te interesa? También puedes enviarme una foto para distinguirlo.";
   if (

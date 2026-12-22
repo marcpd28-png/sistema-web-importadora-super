@@ -39,7 +39,7 @@ import { draftServices, type Turn } from "./whatsapp-draft";
 import { lockWebChat } from "./web-chat";
 import { socialConversation, socialRequest, type SocialMessage } from "./social-inbox";
 import { saveSocialAuthor } from "./social-message-authors";
-import { catalogInstructions } from "./web-assistant-shortcuts";
+import { locationQuestion,hoursQuestion } from "./astra-commerce";
 import { catalogReferral } from "./astra-sale-order";
 
 type Key = Pick<AstraDraft, "channel" | "conversationId" | "messageId">;
@@ -232,7 +232,7 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
   }
   if (ev.catalogRequested && p.catalog !== "advisor" && !ev.medium && !ev.products.length && !ev.bundle) {
     const kind = catalogKind(raw);
-    if (kind) return catalogAnswer(kind);
+    if (kind) return catalogAnswer(kind,p);
   }
   if (ev.medium) return;
   if (
@@ -247,13 +247,9 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
     if (/^(?:hola|hol[a]+|buenos dias|buenas(?: tardes| noches)?|buen dia)$/.test(query))
       return p.greeting || astraGreeting;
     const topic =
-      /^(?:que horario tienen|horarios?|horario de atencion|a que hora abren|a que hora cierran|cual es (?:el|su) horario)$/.test(
-        query,
-      )
+      hoursQuestion(query)
         ? "hours"
-        : /^(?:donde estan|donde se ubican|donde queda (?:la|su) tienda|ubicacion|direccion|direccion de (?:la|su) tienda)$/.test(
-              query,
-            )
+        : locationQuestion(query)
           ? "location"
           : /^(?:(?:hacen|realizan|tienen) )?envios?$/.test(query)
             ? "shipping"
@@ -271,7 +267,7 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
       query,
     )
   )
-    return catalogInstructions;
+    return catalogAnswer("catalog",p);
   if (ev.bundle) {
     const b = ev.bundle;
     if (
@@ -295,7 +291,7 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
     const cards = await currentOptions(ev.products);
     const result = renderBundle(cards, ev, p);
     if (result.status !== 200) return;
-    const body = photoDelivery(result.text, result.evidence).text;
+    const body = photoDelivery(result.text, result.evidence, p).text;
     if (
       body.length > 1000 ||
       /asesora|revisar la consulta adicional|aprobad[ao]|confirmamos (?:el|tu) (?:pago|pedido)|pendiente de verificar/i.test(

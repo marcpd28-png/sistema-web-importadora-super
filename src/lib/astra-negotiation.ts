@@ -183,6 +183,7 @@ export async function technicalReply(
   previous: string,
   texts: string[],
   cart: Cart,
+  policy?: import("./astra-policy").Policy,
 ): Promise<Answer | undefined> {
   if (
     cart.webOrder ||
@@ -226,7 +227,7 @@ export async function technicalReply(
     if (unit === "W" && value === 3000)
       return technicalReply(tx, channel, number, previous, ["3k3200"], {
         technicalChoice: "power",
-      });
+      }, policy);
     return ask(
       "No tengo confirmada una estación completa con " +
         value +
@@ -281,7 +282,7 @@ export async function technicalReply(
           number,
           previous,
           [cart.headsetPort],
-          { technicalChoice: "connector" },
+          { technicalChoice: "connector" }, policy,
         );
       return ask(
         "¿Qué conexión tiene tu teléfono? 1. USB-C · 2. Lightning · 3. Otra",
@@ -377,7 +378,7 @@ export async function technicalReply(
     return ask(
       "No tengo un modelo disponible con esa característica verificada. ¿Qué otro modelo te interesa?",
     );
-  const offer = await planCart(tx, channel, "precio de " + code, number);
+  const offer = await planCart(tx, channel, "precio de " + code, number, {}, [], policy);
   if (
     offer?.kind !== "ask" ||
     offer.cart.choices?.[0] !== code ||

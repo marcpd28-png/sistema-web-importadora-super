@@ -11,7 +11,7 @@ import { confirmedCorrectionCode, messengerDecision } from "./bot-corrections/se
 import { PET_QUESTION } from "./bot-corrections/messenger-pet";
 import { getCatalogRequestScope } from "./catalog-intent";
 import type { ShopAssistantReply } from "./shop-assistant-types";
-import { catalogInstructions } from "./web-assistant-shortcuts";
+import { catalogAnswer } from "./astra-sales-context";
 import { reviewFacts } from "./super-bot";
 import { composeLiveSuperBotReply, type SuperBotLiveRecentMessage } from "./super-bot-live-ai";
 import { liveSuperBotModel } from "./super-bot-model";
@@ -92,7 +92,7 @@ export async function decide(context: Context, config: Policy, find: Services["f
     if (scope !== null && !/\b(no|sin)\b.*\bcat[a-z]*\b/.test(normalized)) {
       if (config.catalog === "advisor") return template("Permíteme revisar qué catálogo corresponde a tu consulta.", "Catálogo a cargo del asesor");
       if (!scope || /^(de|general|virtual|completo|por favor|gracias|porfa|de productos)$/.test(scope)) {
-        return template(catalogInstructions, "Catálogo y pedido por el chat");
+        return template(catalogAnswer("catalog",config), "Catálogo y pedido por el chat");
       }
     }
     const companion = await companionAnswer(message, config);

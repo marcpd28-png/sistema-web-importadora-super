@@ -208,6 +208,10 @@
     "a confirmed family alias can expand beyond the candidate limit but cannot discard an explicit constraint"
   ],
   [
+    "Decisiones y revisión",
+    "No aplicar atajos comerciales ante comprobantes, reclamos ni rechazos"
+  ],
+  [
     "Decisiones y revisión · integración",
     "Guardar, releer, contestar y recuperar una versión afecta solo al canal seleccionado"
   ],

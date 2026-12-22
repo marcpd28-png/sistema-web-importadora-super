@@ -121,7 +121,7 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
   if (priorQuestion && (refreshed?.[1]?.id !== prior?.id || refreshed[1].content !== prior.content || refreshed[1].status !== prior.status)) return stale;
   if (source?.id !== checked?.id || source?.media.id !== checked?.media.id || source?.media.kind !== checked?.media.kind ||
     source?.content !== checked?.content) return stale;
-  const ready = photoDelivery(draft.text, evidence);
+  const ready = photoDelivery(draft.text, evidence, policy);
   record?.(ready.evidence);
   return { text: ready.text, status: 200 } as const;
 }

@@ -1,6 +1,7 @@
 import { normalizeModel } from "./astra-gallery-filter";
-import { catalogInstructions, catalogPortalUrl } from "./web-assistant-shortcuts";
-import type { Evidence } from "./astra-policy";
+import { catalogAnswer } from "./astra-sales-context";
+import { catalogPortalUrl } from "./web-assistant-shortcuts";
+import type { Evidence, Policy } from "./astra-policy";
 import { productQueryTerms, productTermAlternatives } from "./catalog-query";
 import { getStorefrontCategorySlug, STOREFRONT_CATEGORIES, STOREFRONT_FAMILIES } from "./storefront-taxonomy";
 
@@ -47,9 +48,9 @@ function destination({ shopping, products }: Evidence) {
 
 // Run after confirmed deliveries have been excluded, including on re-quote.
 // Keep product identities for stock and price checks, never queue a link as a photo.
-export function photoDelivery(text: string, evidence: Evidence): { text: string; evidence: Evidence } {
-  const attach=(body:string)=>evidence.catalogRequested && !body.includes(catalogPortalUrl)
-    ? body+"\n"+catalogInstructions : body;
+export function photoDelivery(text: string, evidence: Evidence, policy?:Policy): { text: string; evidence: Evidence } {
+  const attach=(body:string)=>policy?.catalog!=="advisor" && evidence.catalogRequested && !body.includes(catalogPortalUrl)
+    ? body+"\n"+catalogAnswer("catalog",policy) : body;
   text=attach(text);
   const photos = evidence.products.reduce((n, p) => n + Number(!!p.photo) + (p.extraPhotos?.length ?? 0), 0);
   if (photos <= 10) {

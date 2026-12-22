@@ -2,7 +2,7 @@ import { customerSpelling } from "./astra-spelling";
 import { batchDigest, unanswered, validCustomer } from "./astra-conversation";
 import { words, type Evidence } from "./astra-policy";
 import type { Turn } from "./whatsapp-draft";
-import { catalogInstructions } from "./web-assistant-shortcuts";
+import { catalogInstructions,catalogPortalUrl } from "./web-assistant-shortcuts";
 import { catalogRequest, catalogSpelling, productSpelling } from "./astra-catalog-search";
 
 export const windowMs = 15 * 60_000;
@@ -74,11 +74,11 @@ export function catalogKind(text: string) {
     return "categories";
   if (catalogRequest(s)?.general) return "catalog";
 }
-export function catalogAnswer(kind: "catalog" | "categories") {
+export function catalogAnswer(kind: "catalog" | "categories",policy?:import("./astra-policy").Policy) {
   return (
     (kind === "categories"
       ? "En el catálogo puedes explorar cámaras, parlantes, videojuegos, juguetes y artículos para el hogar y la cocina.\n"
-      : "") + catalogInstructions
+      : "") + (policy?.catalog==="portal" ? "Catálogo oficial\n"+catalogPortalUrl+"\n¿Qué modelo quieres cotizar?" : catalogInstructions)
   );
 }
 export const protectedInquiry = (raw: string) =>

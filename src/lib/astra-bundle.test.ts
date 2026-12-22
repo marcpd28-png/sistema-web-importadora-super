@@ -182,7 +182,7 @@ test("match individual attributes to the requested SKU and separate receipt, dis
   const transaction = await draft("MESSENGER", ["Ya realicé el pago", "¿Emiten factura?", "¿Hay descuento?"]);
   assert.match(transaction.text, /verificar el abono en la cuenta/);
   assert.match(transaction.text, /boleta o factura/);
-  assert.match(transaction.text, /descuento adicional queda por confirmar/);
+  assert.match(transaction.text, /sin descuentos adicionales/);
   assert.doesNotMatch(transaction.text, /pago confirmado/i);
 });
 

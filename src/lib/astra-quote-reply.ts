@@ -78,6 +78,7 @@ export async function quoteReply(
   previous: string,
   number: string,
   receipt: Receipt,
+  policy?: import("./astra-policy").Policy,
 ): Promise<Answer | undefined> {
   const topic = replyTopic(raw, previous);
   if (!topic || receipt.webOrder || receipt.box || receipt.detailChoice) return;
@@ -145,6 +146,7 @@ export async function quoteReply(
       chat.channel,
       "precio de " + code.replaceAll("-", " "),
       number,
+      {}, [], policy,
     );
   const offer = async (code: string, lead: string) => {
     if (!/^[A-Z0-9-]{2,36}$/.test(code)) return;
@@ -195,6 +197,7 @@ export async function quoteReply(
         "envíame fotos de cada uno",
         number,
         cart,
+        [], policy,
       );
     if (active.length === 1) return offer(active[0], "");
     // An earlier list may contain unrelated accessories. Match the actual model
@@ -258,7 +261,7 @@ export async function quoteReply(
   if (topic === "child") {
     const original = await offer(active[0], "");
     if (!original) return;
-    const point = sellingPoint(items[0]);
+    const point = policy?.training?.behavior?.detail!==false && sellingPoint(items[0]);
     return {
       kind: "ask",
       text:

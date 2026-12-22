@@ -51,6 +51,7 @@ async function alternative(
   channel: DirectChannel,
   number: string,
   kind: "watch" | "remote" | "offline" | "both",
+  policy?: import("./astra-policy").Policy,
 ) {
   const rows = await tx.product.findMany({
     where: {
@@ -112,6 +113,7 @@ async function alternative(
       channel,
       "precio de " + row.code.replaceAll("-", " "),
       number,
+      {}, [], policy,
     );
     if (
       offer?.kind !== "ask" ||
@@ -156,6 +158,7 @@ export async function continueNegotiation(
   number: string,
   prior: Cart,
   previousText: string,
+  policy?: import("./astra-policy").Policy,
 ): Promise<Answer | undefined> {
   const yes = affirmative(raw);
   const qty =
@@ -169,10 +172,10 @@ export async function continueNegotiation(
     !prior.cameraChoice &&
     (/\bcuantas (?:unidades|piezas)\b/.test(words(previousText)) || (prior.proposedQty===1 && /\bte preparo una unidad de /.test(words(previousText))))
   )
-    return planCart(tx, channel, qty[1] + " unidades", number, prior);
+    return planCart(tx, channel, qty[1] + " unidades", number, prior, [], policy);
   if (prior.cameraChoice) {
     const choice = cameraChoice(raw);
-    if (choice) return alternative(tx, channel, number, choice);
+    if (choice) return alternative(tx, channel, number, choice, policy);
     if (yes) return ask(cameraQuestion, prior);
   }
   if (!yes && !(prior.proposedQty && !/[?¿]/.test(raw) && /^(?:si )?(?:preparalo|preparala|me lo llevo|me la llevo|lo quiero|quiero uno|quiero una|dame uno|dame una)$/.test(words(raw)))) return;
@@ -181,7 +184,7 @@ export async function continueNegotiation(
     return {kind:"technical",text:"Le paso tu consulta a una asesora para que verifique esa característica en este chat.",cart:{}};
   if(prior.proposedQty && prior.choices?.length===1 && !prior.webOrder &&
       /\bte preparo (?:una unidad|\d+ unidades) de /.test(previous)){
-    return planCart(tx,channel,prior.proposedQty+" unidades",number,prior);
+    return planCart(tx,channel,prior.proposedQty+" unidades",number,prior, [], policy);
   }
   if (
     !prior.webOrder &&
@@ -197,9 +200,9 @@ export async function continueNegotiation(
     ) &&
     /\bte sirve un modelo similar en negro\b/.test(previous)
   )
-    return alternative(tx, channel, number, "watch");
+    return alternative(tx, channel, number, "watch", policy);
   if (prior.webOrder)
-    return planCart(tx, channel, "me interesa", number, prior);
+    return planCart(tx, channel, "me interesa", number, prior, [], policy);
   const choices = prior.choices ?? [];
   if (choices.length > 1) {
     const action = prior.detailChoice
@@ -220,13 +223,13 @@ export async function continueNegotiation(
         previous,
       )
     )
-      return planCart(tx, channel, "manda la foto", number, prior);
+      return planCart(tx, channel, "manda la foto", number, prior, [], policy);
     if (
       /\b(?:quieres|te muestro|te envio) (?:ver )?(?:las |sus )?(?:caracteristicas|especificaciones)\b/.test(
         previous,
       )
     )
-      return planCart(tx, channel, "características", number, prior);
+      return planCart(tx, channel, "características", number, prior, [], policy);
     if (
       /\b(?:aspas abiertas o protegidas|techo pared o pedestal)\b/.test(
         previous,

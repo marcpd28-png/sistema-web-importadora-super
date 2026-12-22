@@ -65,7 +65,7 @@
   "Anuncios y promociones": ["promo","Promoción sin identificar","Pedir producto y precio visto","Pedir captura con producto y precio"],
   "Referencias de video": ["Fotos y videos","Gestiona las referencias visuales de publicaciones. La validación de coincidencias se conserva."],
   "Adjunto ilegible": ["unreadable","Promoción con adjunto ilegible","Pedir producto y precio","Pedir reenviar la captura legible"],
-  "Procesamiento de voz": ["Conocimiento","Puedes activar la interpretación de audios. La conversión y los controles de formato siguen a cargo del sistema.","social"],
+  "Procesamiento de voz": ["Conocimiento","Puedes activar la interpretación de audios. La conversión y los controles de formato siguen a cargo del sistema."],
   "Pedido desde el chat": ["order","Solicitud general de pedido sin artículos","Pedir producto y cantidad","Pedir producto, cantidad y forma de entrega"],
   "Carrito y cantidades": ["cart","Productos distintos en un nuevo carrito","Hasta cinco productos","Hasta tres productos, sin recortar carritos existentes","social"],
   "Revisión de importes": ["El importe se debe recalcular con precio y stock vigentes antes del cobro."],

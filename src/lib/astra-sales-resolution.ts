@@ -371,7 +371,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     return astraGreeting;
   }
   if (p.type === "catalog" || p.type === "categories")
-    return policy.catalog === "advisor" ? undefined : catalogAnswer(p.type);
+    return policy.catalog === "advisor" ? undefined : catalogAnswer(p.type,policy);
   if (p.type === "ask" && p.clarifyProduct) {
     if (!policy.interpretNames || cards.length || ev.products.length) return;
     if (p.clarifyProduct === "brand")
@@ -387,7 +387,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
       : "¿Buscas un panel solar u otro tipo de panel portátil? Así puedo verificar la potencia y el precio.";
   }
   if (p.type === "ask")
-    return selected(policy,"price") ? "¿Qué producto y cuántas unidades quieres cotizar?" : "¡Con gusto te ayudo con los precios! ¿Qué productos te interesan? Puedes enviarme sus nombres o fotos.";
+    return pricePrompt(policy);
   if ((p.visual && !policy.images) || (p.photos && !policy.matchPhoto) || !p.groups.length) return;
   if (p.visual && cards.some(c => c.artwork?.conflict || isAdultAssistantProduct(c) || !safeTitle(c))) return;
   if (p.clarifyPhoto) {
@@ -687,6 +687,7 @@ function followsDispatch(turns: Turn[], batch: Turn[], raw: string, history: num
   return false;
 }
 
+import {pricePrompt,locationQuestion,hoursQuestion} from "./astra-commerce";
 import {priority,closingQuestion} from "./astra-training";
 export async function resolveSales(
   channel: AstraChannel,
@@ -711,6 +712,17 @@ export async function resolveSales(
   if (policy.rules.some((r) => (" " + words(sourceText) + " ").includes(" " + words(r.phrase) + " "))) return;
   const formal = channel !== "WHATSAPP" ? quotationQuery(sourceText) : undefined;
   const raw = formal ?? sourceText;
+  const serviceQuery=normalizeRequest(raw);
+  const standalone=!batch.some(t=>t.media||t.productContextCode) && !protectedInquiry(raw);
+  if(standalone && (locationQuestion(serviceQuery)||hoursQuestion(serviceQuery))){
+    const {serviceText}=await import("./astra-bundle");
+    const {draftServices}=await import("./whatsapp-draft");
+    const text=await serviceText(locationQuestion(serviceQuery)?"location":"hours",draftServices,policy);
+    if(text&&!text.startsWith("Necesito "))return {status:200 as const,text,evidence:{
+      writer:"Atención de la tienda",reason:"Información verificada de la tienda",products:[],history:policy.history
+    } as Evidence};
+    return;
+  }
   const info = !batch.some((t) => t.media) &&
     (channel === "WHATSAPP" ? shoppingInquiry(raw, policy) : serviceInquiry(raw, policy));
   if (info)
@@ -1267,6 +1279,7 @@ export async function resolveSales(
         if (previous?.groups[0]?.kind === "panel") plan.groups = previous.groups;
       }
     } else if (
+      (turns.length===batch.length && !contextCode && /^(?:que precio tiene|que precio tienen|cuanto (?:esta|vale|cuesta)|precios?|el precio)$/.test(q)) ||
       /^(?:(?:tendra|tienen|tienes|quisiera|quiero saber|me da|me das) )?(?:el |los )?precios? de (?:sus |los )?productos$/.test(
         q,
       ) &&

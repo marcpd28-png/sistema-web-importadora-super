@@ -60,12 +60,9 @@ function Rules({ channel, p, update,tab }: {
       {channel === "MESSENGER" && <label className={s.check}><input type="checkbox" checked={p.corrections} onChange={e => update({ corrections: e.target.checked })} />
         Usar correcciones aprobadas de Messenger</label>}
     </section>}
-    {tab==="Conocimiento" && channel==="WEB" && <section className={s.card}><h2>Fotos de productos</h2>
-      <label className={s.check}><input type="checkbox" checked={p.images} onChange={e=>update({images:e.target.checked})}/>Analizar fotos enviadas desde el chat web</label>
-    </section>}
-    {tab==="Conocimiento" && channel !== "WEB" && <section className={s.card}>
+    {tab==="Conocimiento" && <section className={s.card}>
       <h2>Fotos y audios de clientes</h2>
-      <p>Astra compara las fotos con el catálogo. Las notas de voz se transcriben para identificar el modelo o atender la pregunta.</p>
+      <p>Superbot compara las fotos con el catálogo. Las notas de voz se transcriben para identificar el modelo o atender la pregunta.</p>
       <label className={s.check}><input type="checkbox" checked={p.images} onChange={e => update({ images: e.target.checked })} />
         Analizar imágenes recibidas</label>
       <label className={s.check}><input type="checkbox" checked={p.voice} onChange={e => update({ voice: e.target.checked })} />

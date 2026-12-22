@@ -1690,13 +1690,13 @@
     "details": [],
     "option": "",
     "note": "Puedes activar la interpretación de audios. La conversión y los controles de formato siguen a cargo del sistema.",
-    "scope": "social",
+    "scope": "",
     "choices": []
   },
   {
     "topic": "Imágenes, videos y audios",
-    "title": "Audios en canales sociales",
-    "description": "Permite analizar audios en WhatsApp y Messenger y normalizar el dictado para buscar el modelo.",
+    "title": "Notas de voz del cliente",
+    "description": "Permite analizar audios en WhatsApp, Messenger y Chat web y normalizar el dictado para buscar el modelo.",
     "example": "Una consulta hablada puede pasar al buscador de productos.",
     "edit": "Conocimiento",
     "sources": [

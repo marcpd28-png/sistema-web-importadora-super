@@ -73,7 +73,7 @@ export async function POST(request: Request) {
         config, draftServices, { ...mediaServices, download: async () => photo });
       if (result.status !== 200) return json(result, result.status);
       const evidence = applyPhotoFilter({ ...result.evidence, photoIntent: photoIntent(cleanText(data.question)) });
-      return json({ status: 200, ...photoDelivery(result.text, evidence) }, 200);
+      return json({ status: 200, ...photoDelivery(result.text, evidence, config) }, 200);
     }
     const rows = await prisma.product.findMany({ where: { code: { equals: data.code, mode: "insensitive" } }, take: 2,
       select: { id: true, code: true, name: true, isVisible: true, stockUnits: true, localImageUrl: true } });
