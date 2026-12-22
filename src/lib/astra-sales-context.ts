@@ -14,10 +14,22 @@ export function quoteSubject(raw:string) {
   const q=normalizeRequest(raw)
     .replace(/^(?:quisiera saber |queria saber |me (?:da|dice) |meda |tiene[n]? )?(?:cual (?:es|era) )?(?:el |los )?precios? (?:de |del )?(?:la |el |los )?/,"");
   if(/^(?:table|tablets?)$/.test(q))return "precio de tablet";
+  if(/^(?:vengo de parte de tik ?tok )?(?:tienen? (?:aun )?)?(?:los? )?game sticks? en stock$/.test(q))return "precio de game stick";
   if(/^(?:en su |el |un )?scooter (?:electrico )?navee? kids$/.test(q))return "precio de scooter navee kids";
   if(/^(?:robot (?:mascota )?)?emo(?: con ia)?$/.test(q))return "precio de robot emo";
   if(/^(?:robot )?eilik$/.test(q))return "precio de robot eilik";
   if(/^(?:quiero )?(?:el producto |robot )?e[bv]o se(?: 1 producto| quiero solamente un producto)?$/.test(q))return "precio de ebo se";
+}
+
+export function splitStockQuery(messages:string[]){
+  if(messages.length<2 || messages.length>3 || !/^(?:en stock|hay stock|tienen stock|disponible|disponibles)$/.test(words(messages[messages.length-1])))return;
+  const intro=messages.length===3?words(messages[0]):"";
+  if(intro && !/^(?:hola|buenas|buenos dias|buenas tardes|vengo de parte de tik ?tok)$/.test(intro))return;
+  const product=messages[messages.length-2];
+  if(protectedInquiry(product) || /[<>$@:/]/.test(product))return;
+  const model=words(product).replace(/^(?:tienen?|hay) (?:aun )?(?:(?:el|la|los|las) )?/,"");
+  if(/^game sticks?$/.test(model))return "precio de game stick";
+  return quoteSubject(model);
 }
 
 export function modelClarification(raw:string) {

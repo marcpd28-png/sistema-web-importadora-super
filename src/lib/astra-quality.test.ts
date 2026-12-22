@@ -1,4 +1,4 @@
-import { quoteSubject, modelClarification, bulkHeadset } from "./astra-sales-context";
+import { quoteSubject, modelClarification, bulkHeadset, splitStockQuery } from "./astra-sales-context";
 import {missingReference} from "./astra-dispatch";
 import {defaults,type Evidence} from "./astra-policy";
 import {inquiryDigest} from "./astra-sales-context";
@@ -41,6 +41,10 @@ function check(
   return typeof result === "string" ? result : (result?.category ?? null);
 }
 test("Recupera consultas reales sin convertir una corrección de modelo en una compra",()=>{
+  assert.equal(splitStockQuery(["VENGO DE PARTE DE TIK TOK","TIENEN AUN LOS GAME STICK.??","EN STOCK.?"]),"precio de game stick");
+  assert.equal(splitStockQuery(["Ya pagué","Game stick","en stock"]),undefined);
+  assert.equal(splitStockQuery(["tienen el scooter nave kids","en stock"]), "precio de scooter navee kids");
+  assert.equal(splitStockQuery(["En stock"]),undefined);
   assert.equal(quoteSubject("Quisiera saber el precio de la table"),"precio de tablet");
   assert.equal(quoteSubject("Tiene precios de Tablets"),"precio de tablet");
   assert.equal(quoteSubject("Quiero el producto Evo se quiero solamente un producto"),"precio de ebo se");

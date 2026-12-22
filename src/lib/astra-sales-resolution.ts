@@ -717,7 +717,7 @@ export async function resolveSales(
   if(!formal && canonical==="precio de scooter navee kids"){
     const candidates=(await io.identities()).filter(p=>{
       const name=words(p.name);
-      return /\bscooter\b/.test(name) && /\bnavee kids\b/.test(name) &&
+      return p.stockUnits>0 && /\bscooter\b/.test(name) && /\bnavee kids\b/.test(name) &&
         !/\b(repuesto|funda|cargador|soporte|rueda|bateria|casco|para scooter)\b/.test(name);
     });
     if(candidates.length===1)canonical="precio de "+candidates[0].code;
