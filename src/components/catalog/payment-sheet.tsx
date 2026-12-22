@@ -4,19 +4,21 @@ import { useEffect, useRef, useState } from "react";
 import { Download, Expand, X } from "lucide-react";
 import styles from "./payment-sheet.module.css";
 
-export function PaymentSheet({ session, number, caption, report, busy }: {
+type Props = {
   session: string; number: string; caption: string; report: (text: string) => void; busy: boolean;
-}) {
+};
+export function PaymentSheet(props:Props) {
+  const [retry,setRetry]=useState(0);
+  return <PaymentCard key={JSON.stringify([props.session,props.number,retry])} {...props} retry={()=>setRetry(n=>n+1)}/>;
+}
+function PaymentCard({ session, number, caption, report, busy, retry }:Props & {retry:()=>void}) {
   const [src, setSrc] = useState("");
   const [error, setError] = useState(false);
-  const [retry, setRetry] = useState(0);
   const modal = useRef<HTMLDialogElement>(null);
   const alt = "QR de Yape y Plin y cuentas bancarias de Original J.J. S.A.C.";
   useEffect(() => {
     const controller = new AbortController();
     let url: string | undefined;
-    setError(false);
-    setSrc("");
     const timer = window.setTimeout(() => { controller.abort(); setError(true); }, 15000);
     void (async () => {
       try {
@@ -38,11 +40,11 @@ export function PaymentSheet({ session, number, caption, report, busy }: {
       window.clearTimeout(timer);
       if (url) URL.revokeObjectURL(url);
     };
-  }, [number, session, retry]);
+  }, [number, session]);
 
   return <section className={styles.card} aria-label={"Pago del pedido " + number}>
     {error ? <><span role="status">No se pudo abrir la ficha del pedido {number}. Verifica el estado antes de pagar.</span>
-      <button type="button" onClick={() => setRetry(n => n + 1)}>Volver a consultar</button></>
+      <button type="button" onClick={retry}>Volver a consultar</button></>
       : !src ? <span className={styles.loading} role="status">Abriendo la ficha de pago…</span> : <>
         <div>{caption}</div>
         <button className={styles.photo} type="button" aria-label="Ampliar QR y cuentas" aria-haspopup="dialog"
@@ -52,9 +54,10 @@ export function PaymentSheet({ session, number, caption, report, busy }: {
         </button>
         <div className={styles.actions}>
           <a download={"Pago-" + number + ".jpeg"} href={src}><Download size={16} /> Guardar imagen</a>
-          <button type="button" disabled={busy} onClick={() => report("Ya pagué " + number)}>Ya pagué</button>
         </div>
-        <small>Cuando pagues, pulsa «Ya pagué». El equipo verificará el abono y te avisaremos aquí.</small>
+        <small>¿Ya pagaste? Elige cómo hiciste el pago. El equipo verificará el abono.</small>
+        <div className={styles.actions}>{["Yape","Plin","Transferencia"].map(method=>
+          <button key={method} type="button" disabled={busy} onClick={()=>report("Ya pagué por "+method+" "+number)}>{method}</button>)}</div>
         <dialog aria-label="QR y cuentas bancarias" ref={modal} className={styles.dialog}>
           <div className={styles.actions}>
             <a download={"Pago-" + number + ".jpeg"} href={src}><Download size={17} /> Guardar imagen</a>

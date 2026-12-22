@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Check, Send, ShoppingBag, X } from "lucide-react";
 import styles from "./advisor-catalog.module.css";
+import { advisorQuote } from "@/lib/advisor-quote";
 
 type Product = {
   code: string;
@@ -17,6 +18,7 @@ type Picked = { p: Product; url: string };
 type Props = {
   customer: string;
   compact?: boolean;
+  textOnly?: boolean;
   disabled: boolean;
   uploadEndpoint?: string;
   upload?: (file: File) => Promise<string>;
@@ -76,6 +78,7 @@ async function imageFile(url: string, signal: AbortSignal) {
 export function AdvisorCatalog({
   customer,
   compact,
+  textOnly,
   disabled,
   uploadEndpoint,
   upload,
@@ -90,6 +93,12 @@ export function AdvisorCatalog({
   const [busy, setBusy] = useState(false);
   const [limit, setLimit] = useState(12);
   const [preview, setPreview] = useState(false);
+  const [quoting, setQuoting] = useState(!!textOnly);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const unique = Array.from(
+    new Map(selected.map((x) => [x.p.code, x.p])).values(),
+  );
+  const quote = advisorQuote(unique, counts);
   const lock = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const allowed = useRef(!disabled);
@@ -170,6 +179,27 @@ export function AdvisorCatalog({
           throw Error("El catálogo cambió. Busca y selecciona nuevamente.");
         }
       }
+      if (quoting) {
+        const current = advisorQuote(
+          unique.map((p) => fresh.find((x) => x.code === p.code)!),
+          counts,
+        );
+        if (!quote || current !== quote || quote.length > 1000) {
+          setReady(false);
+          setRows([]);
+          setSelected([]);
+          setPreview(false);
+          throw Error("Revisa las cantidades y el stock.");
+        }
+        signal.throwIfAborted();
+        if (!allowed.current) throw Error("El chat no está disponible.");
+        await send(quote);
+        setSelected([]);
+        setCounts({});
+        setPreview(false);
+        setStatus("Cotización enviada. Espera la confirmación del cliente.");
+        return;
+      }
       for (const { p, url } of selected) {
         setStatus("Enviando " + (sent + 1) + " de " + selected.length + "…");
         let media: string | undefined;
@@ -217,7 +247,13 @@ export function AdvisorCatalog({
     >
       <div className={styles.head}>
         <strong>Productos</strong>
-        {ready && !preview && <small>{matches.length===1?"1 resultado":matches.length+" resultados"}</small>}
+        {ready && !preview && (
+          <small>
+            {matches.length === 1
+              ? "1 resultado"
+              : matches.length + " resultados"}
+          </small>
+        )}
         {compact && (
           <button
             type="button"
@@ -249,99 +285,178 @@ export function AdvisorCatalog({
         </label>
       )}
       {preview && <strong>Enviar a {customer}</strong>}
+      {preview && !textOnly && (
+        <div className={styles.head}>
+          <button
+            type="button"
+            disabled={busy}
+            aria-pressed={!quoting}
+            onClick={() => setQuoting(false)}
+          >
+            Fotos
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            aria-pressed={quoting}
+            onClick={() => setQuoting(true)}
+          >
+            Carrito de cotización
+          </button>
+        </div>
+      )}
       <div className={styles.list}>
-        {preview
-          ? selected.map(({ p, url }) => (
-              <div className={styles.row} key={p.code + url}>
-                {url && <Photo url={url} big />}
-                <span>{caption(p)}</span>
+        {preview && quoting ? (
+          <>
+            {unique.map((p) => (
+              <div className={styles.head} key={p.code}>
+                <label>
+                  {p.code} · Cant.{" "}
+                  <input
+                    aria-label={"Cantidad " + p.code}
+                    type="number"
+                    min={1}
+                    max={p.stock}
+                    style={{ width: 70 }}
+                    disabled={busy}
+                    value={counts[p.code] ?? 1}
+                    onChange={(e) =>
+                      setCounts({ ...counts, [p.code]: Number(e.target.value) })
+                    }
+                  />
+                </label>
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => {
-                    toggle(p, url);
-                    if (selected.length === 1) setPreview(false);
+                    setSelected(selected.filter((x) => x.p.code !== p.code));
+                    if (unique.length === 1) setPreview(false);
                   }}
                 >
                   Quitar
                 </button>
               </div>
-            ))
-          : ready && (
-              <>
-                {!matches.length && (
-                  <small>Sin coincidencias. Prueba con parte del modelo.</small>
-                )}
-                {matches.slice(0, limit).map((p) => (
-                  <article className={styles.item} key={p.code}>
-                    <strong>{p.name}</strong>
-                    <div className={styles.head}>
-                      <b>{p.code}</b>
-                      <small>
-                        {p.stock===1?"1 disponible":p.stock > 0 ? p.stock + " disponibles" : "Agotado"}
-                      </small>
-                    </div>
-                    <div>
-                      {p.price > 1 ? money(p.price) : "Consultar precio"}
-                      {p.bulk && " · " + p.min + " o más a " + money(p.bulk)}
-                    </div>
-                    <div className={styles.photos}>
-                      {(p.images.length ? p.images : [""]).map((url, i) => {
-                        const picked = selected.some(
-                          (x) => x.p.code === p.code && x.url === url,
-                        );
-                        return (
-                          <button
-                            type="button"
-                            key={url}
-                            aria-label={
-                              "Seleccionar " + p.code + " foto " + (i + 1)
-                            }
-                            aria-pressed={picked}
-                            disabled={
-                              disabled ||
-                              p.stock < 1 ||
-                              p.price <= 1 ||
-                              (!picked && selected.length >= 10)
-                            }
-                            onClick={() => toggle(p, url)}
-                          >
-                            {url ? <Photo url={url} /> : "Solo texto"}
-                            {picked && <Check size={16} />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </article>
-                ))}
-                {limit < matches.length && (
-                  <button type="button" onClick={() => setLimit(limit + 12)}>
-                    Ver más productos
-                  </button>
-                )}
-              </>
-            )}
+            ))}
+            <div className={styles.row}>
+              {!quote
+                ? "Comprueba cantidades y stock."
+                : quote.length > 1000
+                  ? "Divide la cotización en dos mensajes."
+                  : quote}
+            </div>
+          </>
+        ) : preview ? (
+          selected.map(({ p, url }) => (
+            <div className={styles.row} key={p.code + url}>
+              {url && <Photo url={url} big />}
+              <span>{caption(p)}</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  toggle(p, url);
+                  if (selected.length === 1) setPreview(false);
+                }}
+              >
+                Quitar
+              </button>
+            </div>
+          ))
+        ) : (
+          ready && (
+            <>
+              {!matches.length && (
+                <small>Sin coincidencias. Prueba con parte del modelo.</small>
+              )}
+              {matches.slice(0, limit).map((p) => (
+                <article className={styles.item} key={p.code}>
+                  <strong>{p.name}</strong>
+                  <div className={styles.head}>
+                    <b>{p.code}</b>
+                    <small>
+                      {p.stock === 1
+                        ? "1 disponible"
+                        : p.stock > 0
+                          ? p.stock + " disponibles"
+                          : "Agotado"}
+                    </small>
+                  </div>
+                  <div>
+                    {p.price > 1 ? money(p.price) : "Consultar precio"}
+                    {p.bulk && " · " + p.min + " o más a " + money(p.bulk)}
+                  </div>
+                  <div className={styles.photos}>
+                    {(p.images.length ? p.images : [""]).map((url, i) => {
+                      const picked = selected.some(
+                        (x) => x.p.code === p.code && x.url === url,
+                      );
+                      return (
+                        <button
+                          type="button"
+                          key={url}
+                          aria-label={
+                            "Seleccionar " + p.code + " foto " + (i + 1)
+                          }
+                          aria-pressed={picked}
+                          disabled={
+                            disabled ||
+                            p.stock < 1 ||
+                            p.price <= 1 ||
+                            (!picked && selected.length >= 10)
+                          }
+                          onClick={() => toggle(p, url)}
+                        >
+                          {url ? <Photo url={url} /> : "Solo texto"}
+                          {picked && <Check size={16} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </article>
+              ))}
+              {limit < matches.length && (
+                <button type="button" onClick={() => setLimit(limit + 12)}>
+                  Ver más productos
+                </button>
+              )}
+            </>
+          )
+        )}
       </div>
       {ready && !preview && (
-        <small>Selecciona las fotos que quieras enviar. Máximo 10.</small>
+        <small>
+          Selecciona hasta 10 fotos para{" "}
+          {textOnly ? "cotizar" : "enviar o cotizar"}.
+        </small>
       )}
       {selected.length > 0 && (
         <div className={styles.head}>
           <button
             type="button"
             disabled={busy}
-            onClick={() => (preview ? setPreview(false) : setSelected([]))}
+            onClick={() => {
+              if (preview) setPreview(false);
+              else {
+                setSelected([]);
+                setCounts({});
+              }
+            }}
           >
             {preview ? "Volver" : "Limpiar"}
           </button>
           <button
             className={styles.primary}
             type="button"
-            disabled={busy || disabled}
+            disabled={
+              busy ||
+              disabled ||
+              (preview && quoting && (!quote || quote.length > 1000))
+            }
             onClick={() => (preview ? void submit() : setPreview(true))}
           >
             <Send size={14} />
-            {preview ? "Enviar" : "Revisar"} ({selected.length})
+            {preview ? (quoting ? "Enviar cotización" : "Enviar") : "Revisar"} (
+            {preview && quoting ? unique.length : selected.length})
           </button>
         </div>
       )}

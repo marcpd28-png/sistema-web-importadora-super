@@ -78,6 +78,8 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
         data: { orderId: pending.orderId },
       });
   }
+  if(notice?.method && pending.paymentReportedAt) await tx.astraSale.updateMany({where:{...chat,orderId:pending.orderId,
+    reportedMethod:null,settlementKey:null,confirmedAt:null,order:{status:"PENDING"}},data:{reportedMethod:notice.method}});
   await tx.astraSale.updateMany({
     where: {
       ...chat,

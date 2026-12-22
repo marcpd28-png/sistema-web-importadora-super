@@ -36,7 +36,7 @@ export async function readBounded(response: Response, limit = mediaMax) {
 }
 
 // Only the server's copy of this exact inbound message can supply a download URL.
-export async function downloadIncoming({ channel, conversationId, source }: MediaContext) {
+export async function downloadIncoming({ channel, conversationId, source }: MediaContext | Pick<MediaContext,"channel"|"conversationId"|"source">) {
   const { id, kind } = source.media;
   if (!id || kind === "multiple") throw new Error("Falta el adjunto");
   const signal = AbortSignal.timeout(12_000);

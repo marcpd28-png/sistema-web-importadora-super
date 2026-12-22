@@ -1,4 +1,5 @@
 import { Metadata } from "next";
+import {AdvisorTools} from "@/components/admin/messages/AdvisorTools";
 import { requireMessagingOwner } from "@/lib/auth";
 import { MessagesSidebar } from "@/components/admin/messages/layout/MessagesSidebar";
 import "./messages.css";
@@ -20,6 +21,7 @@ export default async function MensajesSaaSLayout({
     <div className="messages-app-shell">
       <MessagesSidebar />
       <div className="messages-app-content">
+        <AdvisorTools admin/>
         {children}
       </div>
     </div>

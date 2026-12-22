@@ -81,6 +81,7 @@
   cursor: default;
 }
 .panel .primary,
+.panel .head button[aria-pressed="true"],
 .panel .primary:hover {
   background: #2926d3;
   color: white;

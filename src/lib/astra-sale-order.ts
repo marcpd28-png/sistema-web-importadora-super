@@ -48,11 +48,14 @@ export async function registerChatOrder(tx: Prisma.TransactionClient, conversati
     hadAgent:!!agent || !!chat.assignedUserId,name:chat.contact.name || "Cliente web",phone:chat.contact.phone || ""});
 }
 
-export function createChatOrder(tx:Prisma.TransactionClient,order:WebOrder,input:{
+export async function createChatOrder(tx:Prisma.TransactionClient,order:WebOrder,input:{
   channel:"WEB"|"WHATSAPP"|"MESSENGER"; conversationId:string; receiptId:string; createdAt:Date; referralId?:string;
   webOffer:boolean; hadAgent:boolean; name:string; phone:string;
 }) {
   const {channel,conversationId,receiptId,createdAt,referralId,webOffer,hadAgent}=input;
+  const advisorAtOrder = channel==="MESSENGER"
+    ? (await tx.socialAdvisorQueue.findUnique({where:{channel_conversationId:{channel:"messenger",conversationId}},select:{advisorId:true}}))?.advisorId
+    : (await tx.conversation.findFirst({where:{id:conversationId,channel},select:{assignedUserId:true}}))?.assignedUserId;
   return tx.order.create({ select: { id: true }, data: {
     orderNumber: order.number, status: "PENDING", currencySymbol: "PEN",
     customerName: Array.from(input.name).slice(0,180).join(""), customerPhone: input.phone,
@@ -63,6 +66,6 @@ export function createChatOrder(tx:Prisma.TransactionClient,order:WebOrder,input
       tierLabel: line.mode === "box" ? "CAJA x " + line.unitsPerBox : line.wholesale ? "MAYORISTA" : "UNIDAD",
     })) },
     astraSale: { create: { channel, conversationId, receiptId, createdAt, referralId, webOffer,
-      hadAgent, shippingCents: order.shippingCents } },
+      advisorAtOrder, hadAgent, shippingCents: order.shippingCents } },
   } });
 }

@@ -1,0 +1,136 @@
+.bar,
+.board,
+.row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.bar,
+.board {
+  padding: 4px 10px;
+  background: #f8faff;
+  flex: none;
+}
+.board {
+  justify-content: flex-end;
+  border-bottom: 1px solid #dce3fa;
+}
+.bar button,
+.board button,
+.dialog a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 9px;
+  background: white;
+  border: 1px solid #d4ddf6;
+  color: #263580;
+  font: 600 12px system-ui;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.bar button:hover,
+.board button:hover {
+  border-color: #554be5;
+}
+.bar button:disabled,
+.board button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.board b,
+.intent {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #fff0cf;
+  color: #7e4700;
+  font: 600 12px system-ui;
+}
+.dialog {
+  margin: auto;
+  border: 0;
+  border-radius: 16px;
+  padding: 20px;
+  width: min(94vw, 570px);
+  max-height: 85dvh;
+  background: white;
+  color: #182447;
+  font: 14px/1.45 system-ui;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.dialog::backdrop {
+  background: #10194d70;
+}
+.dialog input:not([type="checkbox"]),
+.dialog textarea {
+  display: block;
+  width: 100%;
+  border: 1px solid #bcc9ea;
+  padding: 10px;
+  border-radius: 9px;
+  margin: 10px 0;
+  color: inherit;
+  background: white;
+  font: inherit;
+}
+.dialog label {
+  display: block;
+  margin: 14px 0;
+}
+.dialog .primary {
+  background: #302bd9;
+  color: white;
+  padding: 10px 12px;
+}
+.dialog .row {
+  justify-content: space-between;
+  margin: 6px 0;
+}
+.dialog strong {
+  font-weight: 650;
+}
+.dialog .entry {
+  border-top: 1px solid #dce3fa;
+  padding: 10px 0;
+  display: grid;
+  gap: 3px;
+}
+.dialog span {
+  color: #435181;
+}
+.dialog table {
+  width: 100%;
+  font-size: 13px;
+  border-collapse: collapse;
+}
+.scroll {
+  overflow: auto;
+}
+.dialog th,
+.dialog td {
+  padding: 8px 5px;
+  text-align: right;
+  border-bottom: 1px solid #dde3f8;
+  white-space: nowrap;
+}
+.dialog :is(th, td):first-child {
+  text-align: left;
+}
+.dialog th {
+  background: #eff3ff;
+}
+@media (max-width: 550px) {
+  .bar,
+  .board {
+    padding: 4px;
+    gap: 3px;
+  }
+  .bar button,
+  .board button {
+    padding: 6px;
+    font-size: 11px;
+  }
+}

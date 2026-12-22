@@ -6,7 +6,9 @@ import { redirect } from "next/navigation";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Chat Web" };
 
-export default async function AdvisorWebInboxPage() {
+export default async function AdvisorWebInboxPage({searchParams}:{searchParams:Promise<{chat?:string}>}) {
+  const {chat}=await searchParams;
+  const initialId=chat&&/^[\w-]{1,128}$/.test(chat)?chat:undefined;
   const session = await requireAdvisor();
   if (!canUseMessageCenter(session)) redirect("/asesor");
   const advisors = await getAssignableAdvisors();
@@ -21,7 +23,7 @@ export default async function AdvisorWebInboxPage() {
         <span className="messages-live-indicator"><i aria-hidden="true" />Actualización activa</span>
       </header>
       <div className="messages-inbox-workspace">
-        <MessagesWorkspace initialChannel="WEB" advisorTargets={advisors} canManageBot={false}
+        <MessagesWorkspace initialId={initialId} key={initialId} initialChannel="WEB" advisorTargets={advisors} canManageBot={false}
           viewer={{ id: session.userId, name: session.name, isMessagingOwner: false }} />
       </div>
     </div>

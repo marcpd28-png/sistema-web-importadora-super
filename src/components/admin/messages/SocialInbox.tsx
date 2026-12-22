@@ -14,6 +14,7 @@ import { HISTORY_WINDOW_SIZE } from "@/lib/history-window";
 import {QuoteTask} from "./QuoteTask";
 import { MessageInput } from "./MessageInput";
 import {AdvisorCatalog} from "./AdvisorCatalog";
+import {AdvisorTools} from "./AdvisorTools";
 import { DynamicAvatar } from "./ConversationItem";
 import { DocumentAttachment } from "./DocumentAttachment";
 import { isReplyOverdue, type ReplyCounts, type ReplyWait } from "@/lib/inbox-wait";
@@ -719,6 +720,10 @@ export function SocialInbox({
               if(selectedId.current!==selected.id||sendLock.current)throw Error("Comprueba la conversación activa.");
               await send(text,media);
             }}/>}
+          {channel==="messenger"&&<AdvisorTools key={"tools-"+selected.id} chat={{channel:"MESSENGER",conversationId:selected.id,customer:selected.name,
+            incoming:messages.findLast(m=>m.messageType==="incoming"&&!m.deletedAt)?.text||"",
+            disabled:sending||uploading||uncertain||reactivatingBot||messageLoading,upload,
+            send:async(text,media)=>{if(selectedId.current!==selected.id||sendLock.current)throw Error("Revisa el chat activo.");await send(text,media)}}}/>}
           <MessageInput key={`composer:${selected.id}`}
             astraDraft={channel === "messenger" && !messageLoading && lastTurn?.messageType === "incoming"
               && !lastTurn.deletedAt

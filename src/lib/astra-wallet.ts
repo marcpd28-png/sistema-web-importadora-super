@@ -19,7 +19,13 @@ export function paymentNotice(raw: string) {
     .toLowerCase().replace(/[.,!¡\s]+/g, " ").trim().replace(/^(?:(?:hola|buenas|buenos dias|buenas tardes|buenas noches) )/, "")
     .replace(/ (?:gracias|por favor)$/, "");
   const action = /^(?:ya )?(?:te |les )?(yapee|yapie|plinee|plinie|pague|deposite|transferi|hice (?:el|mi) pago|realice (?:el|mi) pago|hice (?:la|mi) transferencia|pago realizado)(?: (?:por|con|via|al|a|en|desde) (?:el )?(yape(?: empresa)?|plin|transferencia|bcp|interbank))?(?: (?:del |el |mi )?pedido)?$/.exec(q);
-  if (!action) return;
+  if (!action) {
+    const extra=/^(?:ya )?(?:le |les |te )?(?:pague|pago realizado|hice el pago|realice el pago|envie el pago|pago efectuado) (?:por |con |via |mediante )?(yape|plin|transferencia(?: bancaria)?)(?: al? (?:bcp|interbank|bbva))?$/.exec(q);
+    const verb=/^(?:ya )?(?:le |les |te )?(yapee|yapie|plinee|plinie|transferi)$/.exec(q)?.[1];
+    const method=extra?.[1]??verb;
+    if(!method)return;
+    return {method:method.startsWith("yap")?"Yape":method.startsWith("pli")?"Plin":"Transferencia",number:receipt?.toUpperCase()};
+  }
   const method = action[1].startsWith("yap") ? "Yape" : action[1].startsWith("plin") ? "Plin" : null;
   const stated = action[2]?.startsWith("yape") ? "Yape" : action[2] === "plin" ? "Plin" :
     action[2] === "bcp" ? "BCP" : action[2] === "interbank" ? "Interbank" :

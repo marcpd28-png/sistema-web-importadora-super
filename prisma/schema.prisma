@@ -1009,6 +1009,7 @@ model AstraHandoff {
 }
 
 model AstraSale {
+  advisorAtOrder String?
   handoff AstraHandoff?
   channel String @default("WEB")
   proofs AstraProof[]
@@ -1054,6 +1055,8 @@ model AstraCheckout {
 
 // Keep references to the authenticated inbox, never public copies of vouchers.
 model AstraProof {
+  detectedMethod String?
+  inspectedAt DateTime?
   id String @id
   channel String
   conversationId String
@@ -1065,6 +1068,18 @@ model AstraProof {
   receivedAt DateTime
   @@index([orderId, receivedAt])
   @@index([channel, conversationId, receivedAt])
+}
+
+model AdvisorTool {
+  id String @id @default(cuid())
+  ownerId String
+  kind String
+  label String
+  body String
+  channel String?
+  conversationId String?
+  dueAt DateTime?
+  @@index([ownerId, kind, dueAt])
 }
 
 model AstraReferral {

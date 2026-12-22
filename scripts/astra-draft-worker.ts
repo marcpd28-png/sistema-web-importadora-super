@@ -108,6 +108,7 @@ async function main() {
     loop("segments-messenger", () => syncSocialSegments("messenger"), 15000),
     loop("segments-tiktok", () => syncSocialSegments("tiktok"), 15000),
     loop("sales", () => notifySales(), 5000),
+    loop("receipt-method", async()=> (await import("../src/lib/astra-receipt-ocr")).inspectReceipt(), 12000),
     loop("quote-followup", followupLoop, 120000),
     loop("verified", dispatchLoop, 2000),
     loop("expiry", () => prisma.astraDraft.deleteMany({

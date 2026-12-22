@@ -13,6 +13,7 @@ import type { ReplyCounts } from "@/lib/inbox-wait";
 import wait from "./ReplyWait.module.css";
 import { CustomerPanel } from "./CustomerPanel";
 import {AdvisorCatalog} from "./AdvisorCatalog";
+import {AdvisorTools} from "./AdvisorTools";
 import { MessageBubble } from "./MessageBubble";
 import { AstraDraft } from "./AstraDraft";
 import {QuoteTask} from "./QuoteTask";
@@ -827,13 +828,15 @@ export function MessagesWorkspace({
     if (!response.ok) { setWorkspaceError((await response.json()).error || 'No se pudo cerrar la conversación.'); setRefreshNonce(value => value + 1); }
   };
 
-  const products = (compact:boolean) => activeConversation && whatsapp && !historyOnly && (
+  const advisorSend=async(content:string,media?:string,type?:string)=>{
+    if(!activeConversation||openId.current!==activeConversation.id||assignmentBusy||whatsappExpired||historyOnly)throw Error("Revisa la conversación activa.");
+    await handleSendMessage(content,media,type,null);
+  };
+  const products = (compact:boolean) => activeConversation && (whatsapp||webChat) && !historyOnly && (
     <AdvisorCatalog key={activeConversation.id} customer={activeConversation.contact.name} compact={compact}
+      textOnly={webChat}
       disabled={assignmentBusy || whatsappExpired} uploadEndpoint={uploadEndpoint}
-      send={async(content,media,type)=>{
-        if(openId.current!==activeConversation.id)throw Error("Cambió la conversación activa.");
-        await handleSendMessage(content,media,type,null);
-      }} />
+      send={advisorSend} />
   );
   return (
     <div className={`messages-workspace ${wait.scope} ${activeConversation ? "chat-open" : ""}`}>
@@ -945,6 +948,9 @@ export function MessagesWorkspace({
             )}
             {!readOnly && !historyOnly && (whatsapp || webChat) && <QuoteTask key={"quote-"+activeConversation.id} channel={whatsapp?"WHATSAPP":"WEB"} conversationId={activeConversation.id}/>}
             <div className="advisor-compact">{products(true)}</div>
+            {!historyOnly&&(webChat||whatsapp)&&<AdvisorTools key={"tools-"+activeConversation.id} chat={{channel:webChat?"WEB":"WHATSAPP",conversationId:activeConversation.id,customer:activeConversation.contact.name,
+              incoming:activeMessages.findLast(m=>m.conversationId===activeConversation.id&&m.senderType==="CUSTOMER"&&m.status!=="deleted")?.content||"",
+              disabled:assignmentBusy||whatsappExpired,uploadEndpoint,send:advisorSend}}/>}
             {readOnly ? (
               <p className="messages-channel-notice" role="status">Esta conversación solo está disponible para consulta.</p>
             ) : !historyOnly && (

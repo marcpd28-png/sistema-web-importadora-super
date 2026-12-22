@@ -28,6 +28,8 @@ export async function registerPaymentNotice(tx: Prisma.TransactionClient, conver
   const receipt = await tx.chatMessage.findFirst({ where: { id: sale.receiptId, conversationId,
     direction: "INBOUND", senderType: "CUSTOMER" }, select: { status: true } });
   if (!receipt || receipt.status === "deleted" || receipt.status === "failed") return;
+  if(notice.method) await tx.astraSale.updateMany({where:{channel:"WEB",orderId:sale.orderId,confirmedAt:null,settlementKey:null,
+    reportedMethod:null,paymentReportedAt:{not:null},order:{status:"PENDING"}},data:{reportedMethod:notice.method}});
   await tx.astraSale.updateMany({ where: { orderId: sale.orderId, confirmedAt: null,
     settlementKey: null, paymentReportedAt: null }, data: { paymentReportedAt: at, reportedMethod: notice.method } });
 }

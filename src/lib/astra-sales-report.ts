@@ -37,7 +37,7 @@ export async function salesReport(db: PrismaClient, period: string, page: number
     const rows = await tx.order.findMany({ where: filter, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 40, skip: (current - 1) * 40, select: { id: true, orderNumber: true, total: true, status: true,
         customerName:true,paymentMethod: true, createdAt: true, astraSale: { select: { attribution: true, conversationId: true,
-          channel:true,handoff:{select:{kind:true,closedAt:true}},receiptId:true,paymentReportedAt:true,proofs:{orderBy:{receivedAt:"desc"}},
+          channel:true,handoff:{select:{kind:true,closedAt:true}},receiptId:true,paymentReportedAt:true,reportedMethod:true,proofs:{orderBy:{receivedAt:"desc"}},
           confirmedAt: true, referralId: true, webOffer: true, hadAgent: true } } } });
     const waiting = await tx.order.count({ where: pending });
     const received = await tx.order.count({ where: { ...valid, createdAt: range } });

@@ -6,7 +6,9 @@ import { prisma } from "@/lib/prisma";
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Chat Web" };
 
-export default async function AdminWebInboxPage() {
+export default async function AdminWebInboxPage({searchParams}:{searchParams:Promise<{chat?:string}>}) {
+  const {chat}=await searchParams;
+  const initialId=chat&&/^[\w-]{1,128}$/.test(chat)?chat:undefined;
   const session = await requireMessagingOwner();
   const [advisors, total, productReplies] = await Promise.all([
     getAssignableAdvisors(),
@@ -24,7 +26,7 @@ export default async function AdminWebInboxPage() {
         <span className="messages-result-count">{total} consultas · {productReplies} con productos</span>
       </header>
       <div className="messages-inbox-workspace">
-        <MessagesWorkspace initialChannel="WEB" advisorTargets={advisors}
+        <MessagesWorkspace initialId={initialId} key={initialId} initialChannel="WEB" advisorTargets={advisors}
           viewer={{ id: session.userId, name: session.name, isMessagingOwner: true }} />
       </div>
     </div>

@@ -100,7 +100,7 @@ export default async function Sales({
               {date.format(p.receivedAt)} · <Link href={salesChat(p).href}>{salesChat(p).label} ↗</Link>
               {" · "}
               <a href={proofLink(p)} target="_blank" rel="noopener noreferrer">
-                Ver archivo ↗
+                Ver archivo ↗ {p.detectedMethod && " · Posible "+p.detectedMethod}
               </a>
             </p>
           ))}
@@ -163,7 +163,7 @@ export default async function Sales({
                                 <a href={proofLink(p)} rel="noopener noreferrer" target="_blank">
                                   {p.kind === "PDF" ? "PDF" : "Imagen"} {i + 1} ↗
                                 </a>
-                                <small>{date.format(p.receivedAt)}</small>
+                                <small>{date.format(p.receivedAt)}{p.detectedMethod && " · Posible "+p.detectedMethod}</small>
                               </div>
                             ))
                           : sale.paymentReportedAt
@@ -179,7 +179,7 @@ export default async function Sales({
                           row.paymentMethod
                         ) : row.status === "PENDING" ? (
                           sale.paymentReportedAt ? (
-                            <Link href={"/admin/orders/" + row.id}>Verificar abono →</Link>
+                            <Link href={"/admin/orders/" + row.id}>{sale.reportedMethod && sale.reportedMethod+" · "}Verificar abono →</Link>
                           ) : (
                             "Pendiente"
                           )
