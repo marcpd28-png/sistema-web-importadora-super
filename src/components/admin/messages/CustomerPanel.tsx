@@ -6,11 +6,12 @@ import { messageChannelLabel } from "@/lib/message-channel-label";
 import { ProductContextCard } from "./ProductContextCard";
 
 interface Props {
+  children?: React.ReactNode;
   conversation: Conversation;
   messages?: ChatMessage[];
 }
 
-export function CustomerPanel({ conversation, messages }: Props) {
+export function CustomerPanel({ conversation, messages, children }: Props) {
   const { contact, channel, status, assignedUser, productContext } = conversation;
   const orders = useMemo(() => {
     if (channel !== "WEB" || !messages) return [];
@@ -33,6 +34,7 @@ export function CustomerPanel({ conversation, messages }: Props) {
 
   return (
     <div className="messages-customer-panel">
+      {children}
       <div className="panel-section">
         <h4 className="panel-section-title">Información del Cliente</h4>
         

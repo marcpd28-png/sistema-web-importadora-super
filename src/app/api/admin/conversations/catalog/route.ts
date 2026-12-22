@@ -1,0 +1,64 @@
+import { getMessageCenterSession } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { buildSellableProductWhere } from "@/lib/store-shared";
+import { getPublicProductName } from "@/lib/product-name";
+
+export async function GET(request: Request) {
+  if (!(await getMessageCenterSession()))
+    return new Response(null, { status: 403 });
+  const codes = new URL(request.url).searchParams.getAll("code");
+  if (codes.length > 10) return new Response(null, { status: 400 });
+  const rows = await prisma.product.findMany({
+    where: {
+      ...buildSellableProductWhere(),
+      ...(codes.length ? { code: { in: codes } } : {}),
+    },
+    select: {
+      code: true,
+      name: true,
+      brand: true,
+      stockUnits: true,
+      unitPrice: true,
+      wholesalePrice: true,
+      wholesaleMinQty: true,
+      localImageUrl: true,
+      imageUrl: true,
+      media: {
+        where: { type: "IMAGE" },
+        orderBy: { sortOrder: "asc" },
+        select: { url: true },
+      },
+    },
+    orderBy: { code: "asc" },
+  });
+  return Response.json(
+    rows.map((p) => {
+      const images = [
+        ...new Set(
+          [p.localImageUrl, p.imageUrl, ...p.media.map((m) => m.url)].filter(
+            (v): v is string =>
+              !!v &&
+              /^\/uploads\/products\/[\w.-]+\.(?:webp|png|jpe?g)$/i.test(v),
+          ),
+        ),
+      ];
+      const price = Number(p.unitPrice),
+        min = p.wholesaleMinQty,
+        bulk = Number(p.wholesalePrice);
+      return {
+        code: p.code,
+        name: getPublicProductName(p.name),
+        brand: p.brand,
+        stock: p.stockUnits,
+        price,
+        min,
+        bulk:
+          min >= 3 && p.stockUnits >= min && bulk > 0 && bulk <= price
+            ? bulk
+            : null,
+        images,
+      };
+    }),
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
+}

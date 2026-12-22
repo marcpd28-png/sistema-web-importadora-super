@@ -12,6 +12,7 @@ import { useReplyClock } from "./ReplyWait";
 import type { ReplyCounts } from "@/lib/inbox-wait";
 import wait from "./ReplyWait.module.css";
 import { CustomerPanel } from "./CustomerPanel";
+import {AdvisorCatalog} from "./AdvisorCatalog";
 import { MessageBubble } from "./MessageBubble";
 import { AstraDraft } from "./AstraDraft";
 import {QuoteTask} from "./QuoteTask";
@@ -826,6 +827,14 @@ export function MessagesWorkspace({
     if (!response.ok) { setWorkspaceError((await response.json()).error || 'No se pudo cerrar la conversación.'); setRefreshNonce(value => value + 1); }
   };
 
+  const products = (compact:boolean) => activeConversation && whatsapp && !historyOnly && (
+    <AdvisorCatalog key={activeConversation.id} customer={activeConversation.contact.name} compact={compact}
+      disabled={assignmentBusy || whatsappExpired} uploadEndpoint={uploadEndpoint}
+      send={async(content,media,type)=>{
+        if(openId.current!==activeConversation.id)throw Error("Cambió la conversación activa.");
+        await handleSendMessage(content,media,type,null);
+      }} />
+  );
   return (
     <div className={`messages-workspace ${wait.scope} ${activeConversation ? "chat-open" : ""}`}>
       {!readOnly && (initialChannel === "WEB" || !initialChannel) && (
@@ -935,6 +944,7 @@ export function MessagesWorkspace({
               </div>
             )}
             {!readOnly && !historyOnly && (whatsapp || webChat) && <QuoteTask key={"quote-"+activeConversation.id} channel={whatsapp?"WHATSAPP":"WEB"} conversationId={activeConversation.id}/>}
+            <div className="advisor-compact">{products(true)}</div>
             {readOnly ? (
               <p className="messages-channel-notice" role="status">Esta conversación solo está disponible para consulta.</p>
             ) : !historyOnly && (
@@ -956,7 +966,7 @@ export function MessagesWorkspace({
             )}
           </div>
 
-          <CustomerPanel key={activeConversation.contact.id} conversation={activeConversation} messages={webChat ? activeMessages : undefined} />
+          <CustomerPanel key={activeConversation.id} conversation={activeConversation} messages={webChat ? activeMessages : undefined}>{products(false)}</CustomerPanel>
         </>
       ) : (
         <div className="messages-main messages-empty-main">

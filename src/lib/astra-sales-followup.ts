@@ -31,7 +31,26 @@ export const hesitation = (q: string) =>
   /^(?:(?:gracias |ok |ya )?(?:lo (?:voy a pensar|pensare|consultare)|voy a pensarlo|te aviso|luego te aviso|mas tarde|ahorita no|ahora no|no gracias|ya no quiero|no me interesa))(?: gracias)?$/.test(
     q,
   );
+// Only explicit counts are quantities. A counteroffer is never a price source.
+export function fixedPriceRequest(raw: string) {
+  if (/[@<>$:+−-]|www\.|\d{7}/i.test(raw)) return;
+  let s = words(raw).replace(/^(?:hola |y |pero |amigo |amiga ){1,3}/, "").replace(/ (?:por favor|porfa|xfa)$/, "");
+  const count = /\bdejas? por \d/.test(s) ? null : /^(?:si (?:me )?llevo|por|para|llevando) ([1-9]\d?|una?|dos|tres)(?: unidades?| piezas?)? /.exec(s)
+    ?? / (?:si (?:me )?llevo|por|para|llevando) ([1-9]\d?|una?|dos|tres)(?: unidades?| piezas?)?$/.exec(s);
+  if (count) s = s.replace(count[0],"");
+  if (![
+    /^(?:esta |es |muy |demasiado |me parece |un poco |bien ){0,4}(?:car[oa]s?|carisim[oa]s?|kar[oa])(?: hay descuento| me haces descuento| cuanto es lo menos)?$/,
+    /^(?:cuanto es |cual es |cuanto seria )?(?:tu |su |el |lo )?(?:menos|ultimo precio|mejor precio|precio final|precio minimo|precio fijo)$/,
+    /^(?:no hay |hay |tienes? |tienen |haces? |hacen |me haces? |me das? |me puedes? hacer |me podrias? hacer |quiero |dame )?(?:algun |un |una |mas |mejor |otro |otra )?(?:descuento|descuentos|descuentito|dcto|rebaja|rebajita|precio especial|mejor precio)$/,
+    /^(?:es )?negociable$|^(?:no )?(?:me )?(?:puedes? |podrias? )?(?:bajar(?:le)?|rebajar(?:me)?)(?: el precio| algo| un poco| mas)?$/,
+    /^(?:a |en )?cuanto (?:me )?l[oa] dejas?$/,
+    /^(?:(?:me )?l[oa] dejas? (?:a|en|por)|te (?:doy|ofrezco)) (?:s )?\d{1,5}(?: \d\d)?(?: soles)?$/,
+    /^(?:me haces |me das |hay )?(?:un )?\d{1,2} (?:de )?descuento$/,
+  ].some(rule => rule.test(s))) return;
+  return { qty: count ? Number(count[1]) || (count[1]==="tres"?3:count[1]==="dos"?2:1) : undefined };
+}
 export const objection = (q: string) =>
+  !!fixedPriceRequest(q) ||
   /^(?:(?:y |pero |esta |es |me parece |hay |tienen |tienes |algo |uno |una |otra opcion |algun |me haces |me puedes hacer |el |un |esta muy |esta un poco |un poco |muy ){0,4})(?:car[oa]s?|carisim[oa]|mucho|mas (?:barat[ao]|economic[ao])|descuentos?|rebaja|ultimo precio|precio final|mejor precio|a menos|a cuanto (?:me )?lo dejas|cuanto menos|me lo dejas a menos|puedes bajar el precio)(?: por favor)?$/.test(
     q,
   );

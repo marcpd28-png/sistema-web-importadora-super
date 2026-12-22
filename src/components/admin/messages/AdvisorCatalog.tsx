@@ -1,0 +1,389 @@
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Search, Check, Send, ShoppingBag, X } from "lucide-react";
+import styles from "./advisor-catalog.module.css";
+
+type Product = {
+  code: string;
+  name: string;
+  brand: string | null;
+  stock: number;
+  price: number;
+  bulk: number | null;
+  min: number;
+  images: string[];
+};
+type Picked = { p: Product; url: string };
+type Props = {
+  customer: string;
+  compact?: boolean;
+  disabled: boolean;
+  uploadEndpoint?: string;
+  upload?: (file: File) => Promise<string>;
+  send: (text: string, media?: string, type?: string) => Promise<void>;
+};
+const money = (n: number) => "S/ " + n.toFixed(2);
+const caption = (p: Product) =>
+  p.name +
+  " (" +
+  p.code +
+  ")\n" +
+  money(p.price) +
+  " por unidad." +
+  (p.bulk ? " Desde " + p.min + " unidades, " + money(p.bulk) + " c/u." : "");
+const normalize = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+const endpoint = "/api/admin/conversations/catalog";
+async function catalog(
+  signal: AbortSignal,
+  codes: string[] = [],
+): Promise<Product[]> {
+  const query = new URLSearchParams();
+  for (const code of codes) query.append("code", code);
+  const r = await fetch(endpoint + (codes.length ? "?" + query : ""), {
+    signal,
+    cache: "no-store",
+  });
+  if (!r.ok) throw Error("No se pudo consultar el catálogo.");
+  return r.json();
+}
+async function imageFile(url: string, signal: AbortSignal) {
+  const r = await fetch(url, { signal });
+  if (!r.ok) throw Error("No se pudo abrir la foto.");
+  const bitmap = await createImageBitmap(await r.blob());
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const jpg = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, "image/jpeg", 0.92),
+  );
+  if (!jpg || jpg.size > 5 * 1024 * 1024)
+    throw Error("No se pudo preparar la imagen para enviar.");
+  return new File([jpg], "producto.jpg", { type: "image/jpeg" });
+}
+
+export function AdvisorCatalog({
+  customer,
+  compact,
+  disabled,
+  uploadEndpoint,
+  upload,
+  send,
+}: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState("");
+  const [rows, setRows] = useState<Product[]>([]);
+  const [ready, setReady] = useState(false);
+  const [selected, setSelected] = useState<Picked[]>([]);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [limit, setLimit] = useState(12);
+  const [preview, setPreview] = useState(false);
+  const lock = useRef(false);
+  const controller = useRef<AbortController | null>(null);
+  const allowed = useRef(!disabled);
+  useEffect(() => {
+    allowed.current = !disabled;
+  }, [disabled]);
+  useEffect(() => () => controller.current?.abort(), []);
+  async function load() {
+    if (lock.current) return;
+    controller.current?.abort();
+    const ctrl = (controller.current = new AbortController());
+    setStatus("Cargando catálogo…");
+    try {
+      const data = await catalog(ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      setRows(data);
+      setReady(true);
+      setStatus("");
+    } catch {
+      if (!ctrl.signal.aborted)
+        setStatus("No se pudo cargar. Vuelve a buscar.");
+    }
+  }
+  const index = useMemo(
+    () =>
+      rows.map((p) => ({
+        p,
+        key: normalize([p.code, p.name, p.brand].join(" ")).replaceAll(" ", ""),
+      })),
+    [rows],
+  );
+  const matches = useMemo(() => {
+    const q = normalize(query);
+    const tokens = q.split(" ");
+    const score = (p: Product) =>
+      Number(p.stock > 0) +
+      4 *
+        Number(normalize(p.code).replaceAll(" ", "") === q.replaceAll(" ", ""));
+    return index
+      .filter((x) => tokens.every((t) => x.key.includes(t)))
+      .map((x) => x.p)
+      .sort((a, b) => score(b) - score(a));
+  }, [query, index]);
+  function toggle(p: Product, url: string) {
+    setStatus("");
+    setSelected((old) =>
+      old.some((x) => x.p.code === p.code && x.url === url)
+        ? old.filter((x) => x.p.code !== p.code || x.url !== url)
+        : [...old, { p, url }],
+    );
+  }
+  async function submit() {
+    if (disabled || lock.current || !selected.length) return;
+    lock.current = true;
+    setBusy(true);
+    controller.current?.abort();
+    const ctrl = (controller.current = new AbortController());
+    const { signal } = ctrl;
+    let sent = 0;
+    try {
+      setStatus("Verificando precios y stock…");
+      const fresh = await catalog(
+        signal,
+        selected.map((x) => x.p.code),
+      );
+      for (const { p, url } of selected) {
+        const item = fresh.find((r) => r.code === p.code);
+        if (
+          !item ||
+          item.stock < 1 ||
+          caption(item) !== caption(p) ||
+          (url && !item.images.includes(url))
+        ) {
+          setReady(false);
+          setRows([]);
+          setSelected([]);
+          setPreview(false);
+          throw Error("El catálogo cambió. Busca y selecciona nuevamente.");
+        }
+      }
+      for (const { p, url } of selected) {
+        setStatus("Enviando " + (sent + 1) + " de " + selected.length + "…");
+        let media: string | undefined;
+        if (url) {
+          const file = await imageFile(url, signal);
+          signal.throwIfAborted();
+          if (upload) media = await upload(file);
+          else {
+            const form = new FormData();
+            form.append("file", file);
+            form.append("folder", "documents");
+            const r = await fetch(uploadEndpoint || "/api/admin/uploads", {
+              method: "POST",
+              body: form,
+              signal,
+            });
+            if (r.ok) media = (await r.json()).url;
+          }
+          if (!media) throw Error("No se pudo adjuntar la foto.");
+        }
+        signal.throwIfAborted();
+        if (!allowed.current && !upload)
+          throw Error("El chat ya no permite enviar mensajes.");
+        await send(caption(p), media, media ? "IMAGE" : "TEXT");
+        sent++;
+        setSelected((old) => old.slice(1));
+      }
+      setStatus("Envíos confirmados por el sistema · " + sent);
+      setPreview(false);
+    } catch (e) {
+      if (!signal.aborted)
+        setStatus(
+          (e instanceof Error ? e.message : "Envío interrumpido.") +
+            " Revisa el chat antes de repetir.",
+        );
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  const panel = (
+    <section
+      className={styles.panel}
+      aria-label="Catálogo para la conversación"
+    >
+      <div className={styles.head}>
+        <strong>Productos</strong>
+        {ready && <small>{matches.length} resultados</small>}
+        {compact && (
+          <button
+            type="button"
+            disabled={busy}
+            aria-label="Cerrar catálogo"
+            onClick={() => dialog.current?.close()}
+          >
+            <X size={18} />
+          </button>
+        )}
+      </div>
+      {!preview && (
+        <label className={styles.search}>
+          <Search size={16} />
+          <input
+            type="search"
+            placeholder="Modelo, código o nombre"
+            aria-label="Buscar productos"
+            value={query}
+            onFocus={() => {
+              if (!ready) void load();
+            }}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setLimit(12);
+              if (!ready && !status) void load();
+            }}
+          />
+        </label>
+      )}
+      {preview && <strong>Enviar a {customer}</strong>}
+      <div className={styles.list}>
+        {preview
+          ? selected.map(({ p, url }) => (
+              <div className={styles.row} key={p.code + url}>
+                {url && <Photo url={url} big />}
+                <span>{caption(p)}</span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    toggle(p, url);
+                    if (selected.length === 1) setPreview(false);
+                  }}
+                >
+                  Quitar
+                </button>
+              </div>
+            ))
+          : ready && (
+              <>
+                {!matches.length && (
+                  <small>Sin coincidencias. Prueba con parte del modelo.</small>
+                )}
+                {matches.slice(0, limit).map((p) => (
+                  <article className={styles.item} key={p.code}>
+                    <strong>{p.name}</strong>
+                    <div className={styles.head}>
+                      <b>{p.code}</b>
+                      <small>
+                        {p.stock > 0 ? p.stock + " disponibles" : "Agotado"}
+                      </small>
+                    </div>
+                    <div>
+                      {p.price > 1 ? money(p.price) : "Consultar precio"}
+                      {p.bulk && " · " + p.min + " o más a " + money(p.bulk)}
+                    </div>
+                    <div className={styles.photos}>
+                      {(p.images.length ? p.images : [""]).map((url, i) => {
+                        const picked = selected.some(
+                          (x) => x.p.code === p.code && x.url === url,
+                        );
+                        return (
+                          <button
+                            type="button"
+                            key={url}
+                            aria-label={
+                              "Seleccionar " + p.code + " foto " + (i + 1)
+                            }
+                            aria-pressed={picked}
+                            disabled={
+                              disabled ||
+                              p.stock < 1 ||
+                              p.price <= 1 ||
+                              (!picked && selected.length >= 10)
+                            }
+                            onClick={() => toggle(p, url)}
+                          >
+                            {url ? <Photo url={url} /> : "Solo texto"}
+                            {picked && <Check size={16} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </article>
+                ))}
+                {limit < matches.length && (
+                  <button type="button" onClick={() => setLimit(limit + 12)}>
+                    Ver más productos
+                  </button>
+                )}
+              </>
+            )}
+      </div>
+      {ready && !preview && (
+        <small>Selecciona las fotos que quieras enviar. Máximo 10.</small>
+      )}
+      {selected.length > 0 && (
+        <div className={styles.head}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => (preview ? setPreview(false) : setSelected([]))}
+          >
+            {preview ? "Volver" : "Limpiar"}
+          </button>
+          <button
+            className={styles.primary}
+            type="button"
+            disabled={busy || disabled}
+            onClick={() => (preview ? void submit() : setPreview(true))}
+          >
+            <Send size={14} />
+            {preview ? "Enviar" : "Revisar"} ({selected.length})
+          </button>
+        </div>
+      )}
+      <div role="status">{status}</div>
+    </section>
+  );
+  return compact ? (
+    <>
+      <button
+        type="button"
+        className={styles.open}
+        disabled={disabled}
+        onClick={() => {
+          dialog.current?.showModal();
+          if (!ready) void load();
+        }}
+      >
+        <ShoppingBag size={15} /> Productos {selected.length || ""}
+      </button>
+      <dialog
+        ref={dialog}
+        className={styles.dialog}
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+        }}
+      >
+        {panel}
+      </dialog>
+    </>
+  ) : (
+    panel
+  );
+}
+function Photo({ url, big }: { url: string; big?: boolean }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={url}
+      alt="Foto del producto"
+      loading="lazy"
+      width={big ? 180 : 64}
+      height={big ? 180 : 76}
+    />
+  );
+}

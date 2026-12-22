@@ -13,6 +13,7 @@ import { ChatTimeline } from "./ChatTimeline";
 import { HISTORY_WINDOW_SIZE } from "@/lib/history-window";
 import {QuoteTask} from "./QuoteTask";
 import { MessageInput } from "./MessageInput";
+import {AdvisorCatalog} from "./AdvisorCatalog";
 import { DynamicAvatar } from "./ConversationItem";
 import { DocumentAttachment } from "./DocumentAttachment";
 import { isReplyOverdue, type ReplyCounts, type ReplyWait } from "@/lib/inbox-wait";
@@ -712,6 +713,12 @@ export function SocialInbox({
           {channel !== "messenger" && !selected.botEnabled && canManageBot && <div className={styles.notice} role="status"><strong>Atención humana activa.</strong> {canManageBot ? <><span>La atención humana no lo reactiva automáticamente. </span><button className="btn btn-outline" type="button" disabled={!configured || sending || uploading || messageLoading || uncertain || reactivatingBot} onClick={() => void reactivateSuperBot()}>{reactivatingBot ? "Reactivando…" : "Reactivar Super Bot"}</button></> : null}</div>}
           {uncertain && <p className={styles.notice}>Comprueba el envío antes de repetirlo. <button className="btn btn-outline" onClick={async () => { try { await loadMessages(selected.id); setUncertain(false); setError(""); } catch (e) { setError((e as Error).message); } }}>Revisar conversación</button></p>}
           {channel==="messenger" && <QuoteTask key={"quote-"+selected.id} channel="MESSENGER" conversationId={selected.id}/>}
+          {channel==="messenger" && <AdvisorCatalog key={"catalog-"+selected.id} compact customer={selected.name}
+            disabled={sending || uploading || uncertain || reactivatingBot || messageLoading} upload={upload}
+            send={async(text,media)=>{
+              if(selectedId.current!==selected.id||sendLock.current)throw Error("Comprueba la conversación activa.");
+              await send(text,media);
+            }}/>}
           <MessageInput key={`composer:${selected.id}`}
             astraDraft={channel === "messenger" && !messageLoading && lastTurn?.messageType === "incoming"
               && !lastTurn.deletedAt

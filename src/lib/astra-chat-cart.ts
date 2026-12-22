@@ -8,6 +8,8 @@ import {
   followQuantity,
   readyToBuy,
   objection,
+  fixedPriceRequest,
+  effective,
   hesitation,
   addOnQuestion,
   budgetOption,
@@ -168,12 +170,36 @@ export async function planCart(
     if (!item || normalizeRequest(safeName(item.name)) !== normalizeRequest(pasted[1])) return;
     raw = "precio de "+item.code;
   }
-  const limit=spendingLimit(raw);
-  if (!limit && /[@$<>:/]|www\.|[0-9][.,][0-9]/.test(raw)) return;
+  const fixed = fixedPriceRequest(raw);
+  const limit=fixed ? undefined : spendingLimit(raw);
+  if (!fixed && !limit && /[@$<>:/]|www\.|[0-9][.,][0-9]/.test(raw)) return;
   const prev = storedWebOrder(last);
   const choices = last.choices?.length ? last.choices : offerCodes;
   const remembered = prev ? last : { ...last, ...(choices.length ? { choices } : {}) };
   const original = normalizeRequest(raw);
+  if (fixed) {
+    const current = prev?.items.length===1 ? prev.items[0] : undefined;
+    const code = prev ? current?.code : choices.length===1 ? choices[0] : undefined;
+    const policy = "Trabajamos con precios fijos. ";
+    if (last.box || current?.mode==="box") return result("carton",cartonReply,remembered);
+    if (!code || last.detailChoice || last.technicalChoice)
+      return result("ask",policy+"¿Qué modelo quieres cotizar? Dime el código o el nombre.",remembered);
+    const qty = fixed.qty ?? current?.quantity ?? last.proposedQty ?? last.quantity ?? 1;
+    const item = await tx.product.findFirst({where:{...filter(),code,stockUnits:{gt:0},unitPrice:{gt:1}},select:{...ASSISTANT_PRODUCT_SELECT,...publishedFields}});
+    if (!item || isAdultAssistantProduct(item) || qty>item.stockUnits || qty<1 || (item.wholesaleMinQty<3 && item.wholesalePrice && qty>=item.wholesaleMinQty))
+      return result("ask",policy+"No puedo confirmar disponibilidad para esa cantidad. ¿Qué cantidad o modelo alternativo te serviría?",{choices:[code]});
+    const price = effective(item,qty);
+    const min = item.wholesaleMinQty;
+    const tier = min>=3 && min<=item.stockUnits && effective(item,min)<effective(item,1);
+    const note = tier && qty<min ? " Desde "+min+" unidades del mismo modelo, "+money(effective(item,min))+" c/u." :
+      tier && qty>=min ? " Ya incluye el precio mayorista." : "";
+    const fact = sellingPoint(item);
+    const text = policy+code+" · "+qty+" × "+money(price)+" = "+money(price*qty)+"."+note+(fact?"\n"+fact+".":"");
+    if (prev) return result("ask",text+"\nTu pedido sigue igual. Para revisar el resumen, escribe «lo quiero».",last);
+    return result("ask",text+"\n¿Te preparo "+(qty===1?"una unidad":qty+" unidades")+" de "+code+"?",{
+      choices:[code],quantity:qty,proposedQty:qty,delivery:last.delivery,deliverySet:last.deliverySet,destination:last.destination
+    });
+  }
   if(last.sizeInquiry && !prev && /^(?:(?:necesito|quiero|uno|de|para|minimo|un|ambiente|sala) )*(?:\d{2,4}|\d{1,3} ?(?:x|por) ?\d{1,3}|\d{1,3} ?(?:cm|metros|centimetros|m2|m|pulgadas))(?: ?(?:cm|metros|centimetros|m2|m|pulgadas|cuadrados))?$/.test(original))
     return result("ask","No tengo medidas ni cobertura confirmadas para esa consulta. ¿Quieres que una asesora lo verifique?",remembered);
   // An article before a physical requirement isn't an order quantity, even

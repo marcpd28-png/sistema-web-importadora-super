@@ -105,7 +105,7 @@
   .chat-input-wrapper { padding: 4px; border-radius: 10px; }
   .chat-input-textarea { min-height: 32px; padding: 6px 8px; font-size: 13px; }
   .chat-input-help { margin-top: 4px; font-size: 10px; }
-  .messages-customer-panel { width: 230px; }
+  .messages-customer-panel { width: clamp(300px, 21vw, 360px); }
   .panel-section { padding: 14px; }
   .panel-section-title { margin: 0 0 10px; font-size: 11px; }
   .info-row { margin-bottom: 6px; font-size: 12px; }
@@ -116,6 +116,7 @@
 /* Leave room for the wait and assignment controls when the customer panel
    shares the desktop width with the chat. */
 @media (min-width: 1281px) {
+  .advisor-compact {display:none}
   .chat-header[data-channel] {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
