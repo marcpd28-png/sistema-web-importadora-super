@@ -756,6 +756,18 @@
     "La ficha reconocida llega completa en los tres canales sin pedir el código otra vez"
   ],
   [
+    "Decisiones y revisión",
+    "Keeps an explicit code and a single prior quote in context"
+  ],
+  [
+    "Decisiones y revisión",
+    "Only contrasts quoted catalog codes or recognizable families"
+  ],
+  [
+    "Decisiones y revisión",
+    "Waits for assistance, excludes orders, opt-outs and explicit next steps"
+  ],
+  [
     "Pedidos y seguimiento",
     "No ofrece accesorios ni cámaras por una coincidencia secundaria"
   ],

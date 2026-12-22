@@ -2111,6 +2111,22 @@
   },
   {
     "topic": "Revisión, permisos y funcionamiento",
+    "title": "Monitor de calidad",
+    "description": "Revisa posibles pérdidas de contexto, diferencias de producto y consultas sin atender. Guarda el motivo durante 30 días sin enviar mensajes ni modificar pedidos.",
+    "example": "Señala compras sin respuesta tras 15 minutos, consultas comerciales tras 30 y cotizaciones sin cierre tras una hora.",
+    "edit": "",
+    "sources": [
+      "astra-quality",
+      "astra-quality-worker"
+    ],
+    "details": [],
+    "option": "",
+    "note": "La detección y los tiempos están en el código para que la revisión sea uniforme. Marca cada aviso como resuelto o falsa alarma desde el monitor.",
+    "scope": "",
+    "choices": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
     "title": "Guardar por canal",
     "description": "Cada canal tiene su configuración. Guardar crea una versión y evita sobrescribir otra edición más reciente.",
     "example": "Guardar un cambio en Messenger no modifica WhatsApp ni Chat web.",

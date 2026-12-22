@@ -121,6 +121,7 @@ sales-report settlement|Atribución de ventas|Separa las ventas sin intervenció
 sales-report attention|Medición del rendimiento|Diferencia pedidos creados de pagos confirmados dentro del periodo y excluye las pruebas del conteo comercial.|Un pago de hoy puede corresponder a un pedido de ayer.
 sales-links attention|Casos pendientes|Permite abrir la conversación correcta desde el canal de ventas para revisar comprobantes y pendientes.|El enlace cambia según el origen del pedido.
 # Revisión, permisos y funcionamiento
+quality quality-worker|Monitor de calidad|Revisa posibles pérdidas de contexto, diferencias de producto y consultas sin atender. Guarda el motivo durante 30 días sin enviar mensajes ni modificar pedidos.|Señala compras sin respuesta tras 15 minutos, consultas comerciales tras 30 y cotizaciones sin cierre tras una hora.
 policy policy-store|Guardar por canal|Cada canal tiene su configuración. Guardar crea una versión y evita sobrescribir otra edición más reciente.|Guardar un cambio en Messenger no modifica WhatsApp ni Chat web.
 policy-store|Recuperar ajustes|Permite cargar las últimas 20 versiones y los valores iniciales. Recuperar prepara el formulario hasta que se guarden los cambios.|Una versión del panel no restaura archivos de programación.|Versiones
 decision whatsapp-draft|Sugerencias del canal|Al pausar las sugerencias se bloquean los flujos que dependen de la configuración activa. Otros permisos de transporte se administran aparte.|Habilitar sugerencias no concede permiso para iniciar un envío.|Personalidad

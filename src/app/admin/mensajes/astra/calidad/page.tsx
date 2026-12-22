@@ -147,8 +147,10 @@ export default async function Quality({
       </div>
       <p>
         Las alertas son indicios. Revisa el chat antes de intervenir. Una
-        solicitud de compra sin respuesta durante 15 minutos queda registrada
-        aunque se atienda después.
+        solicitud de compra sin respuesta se señala tras 15 minutos y una
+        consulta comercial tras 30. Las cotizaciones sin cierre se revisan
+        al cumplirse una hora desde la consulta. Las alertas se conservan
+        aunque el chat se atienda después.
       </p>
       {tipo && <a href={url({ tipo: "" })}>Ver todos los motivos ×</a>}
       {!rows.length && <article>Sin alertas en esta vista.</article>}

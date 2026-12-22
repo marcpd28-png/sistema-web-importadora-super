@@ -57,6 +57,9 @@ test("Only contrasts quoted catalog codes or recognizable families", () => {
 });
 test("Waits for assistance, excludes orders, opt-outs and explicit next steps", () => {
   assert.equal(check("Lo quiero", "", "", waitForReply - 1), "wait");
+  assert.equal(check("Precio por mayor"), "inquiry");
+  assert.equal(check("¿Hay stock?", "", "", 1800000), "sale");
+  assert.equal(check("Precio por cambio de garantía", "", "", 1800000), null);
   assert.equal(check("Lo quiero"), "sale");
   assert.equal(check("Lo quiero", "", "", waitForReply, true), null);
   assert.equal(check("No lo quiero"), null);

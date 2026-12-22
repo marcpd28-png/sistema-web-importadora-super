@@ -13,6 +13,8 @@ export const qualityLabels = {
 };
 type Signal = { category: keyof typeof qualityLabels; reason: string };
 const minute = 60000;
+const inquiry =
+  /\b(precios?|presios?|preciox|cuanto (vale|esta|cuesta|sale)|stock|disponibles?|cotiza(me|cion)?|me interesa|por mayor)\b/;
 export const waitForReply = 15 * minute;
 const purchase =
   /\b(lo quiero|quiero (comprar|pedir|hacer (el |un )?pedido|llevar|pagar|reservar)|como (compro|pago|hago (el |mi |un )?pedido)|me (lo |la )?llevo|pasame (el )?qr|donde (pago|deposito)|confirmo (mi |el )?pedido|separame|mandame (el )?qr)\b/;
@@ -69,7 +71,7 @@ export function assess(
   catalog: Set<string>,
   now: number,
   ordered: boolean,
-): Signal | "wait" | "quote" | null {
+): Signal | "wait" | "inquiry" | "quote" | null {
   const i = turns.findIndex((t) => t.id === id);
   const input = turns[i];
   if (!input || input.role !== "customer") return null;
@@ -115,16 +117,28 @@ export function assess(
   const reply = after[0];
   if (!reply || reply.role === "customer") {
     if (
-      !buying ||
+      (!buying && !inquiry.test(q)) ||
+      /\b(reclamo|cambio|garantia|devolucion|ya pague|comprobante|no disponible|sin stock|posventa)\b/.test(
+        q,
+      ) ||
       ordered ||
       after.some(
         (t) =>
           t.role !== "customer" ||
           negative.test(words(t.content)) ||
-          purchase.test(words(t.content)),
+          purchase.test(words(t.content)) ||
+          (!buying && inquiry.test(words(t.content))),
       )
     )
       return null;
+    if (!buying)
+      return now - +input.createdAt < 30 * minute
+        ? "inquiry"
+        : {
+            category: "sale",
+            reason:
+              "Consulta comercial sin respuesta registrada tras 30 minutos. Revisa el precio, la disponibilidad o la cotización solicitada.",
+          };
     return now - +input.createdAt < waitForReply
       ? "wait"
       : {
@@ -146,6 +160,22 @@ export function assess(
     offered = codes(answer);
   const from = family(q),
     to = family(a);
+  if (
+    prev &&
+    q.length >= 5 &&
+    inquiry.test(q) &&
+    !price.test(answer) &&
+    words(prev) === a &&
+    turns[i - 2]?.role === "customer" &&
+    words(turns[i - 2].content) === q &&
+    !alternative.test(a) &&
+    !/\b(asesora|deriv|horario|comprobante)\b/.test(a)
+  )
+    return {
+      category: "context",
+      reason:
+        "Se repitió la consulta comercial y Superbot devolvió la misma respuesta sin precio. Comprueba si quedó una duda pendiente.",
+    };
   if (
     price.test(answer) &&
     !alternative.test(q + " " + a) &&

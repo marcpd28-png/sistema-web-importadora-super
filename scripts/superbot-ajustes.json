@@ -1,4 +1,5 @@
 {
+  "Monitor de calidad": ["La detección y los tiempos están en el código para que la revisión sea uniforme. Marca cada aviso como resuelto o falsa alarma desde el monitor."],
   "Mensajes pendientes": ["Personalidad","Mensajes anteriores limita cuánto contexto se lee. Se siguen descartando mensajes fallidos y eliminados."],
   "Cambio de tema": ["Evita arrastrar un producto anterior a una consulta distinta."],
   "Un «sí» necesita contexto": ["Evita interpretar una afirmación ambigua como pedido, selección o pago."],

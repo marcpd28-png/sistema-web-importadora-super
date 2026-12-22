@@ -158,7 +158,12 @@ async function inspect(batch: AstraQuality[], now: number) {
     const dueAt =
       typeof result === "string"
         ? new Date(
-            +row.receivedAt + (result === "wait" ? waitForReply : 3600000),
+            +row.receivedAt +
+              (result === "wait"
+                ? waitForReply
+                : result === "inquiry"
+                  ? 1800000
+                  : 3600000),
           )
         : null;
     const alert = typeof result === "string" ? null : result;
@@ -182,7 +187,7 @@ export async function qualityLoop() {
   for (const channel of ["WEB", "WHATSAPP", "MESSENGER"]) {
     const rows = await prisma.astraQuality.findMany({
       where: { channel, dueAt: { lte: new Date(now) } },
-      orderBy: { dueAt: "asc" },
+      orderBy: { dueAt: "desc" },
       take: 50,
     });
     const chats = new Set(rows.map((r) => r.conversationId));
