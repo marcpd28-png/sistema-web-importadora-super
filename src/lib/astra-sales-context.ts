@@ -25,6 +25,9 @@ export function inquiryTurns(turns: Turn[], history: number) {
 
 export function inquiryDigest(turns: Turn[], history: number, evidence?: Evidence | null) {
   if (!turns.length) return "";
+  if(evidence?.sequence)return batchDigest(turns.slice(0,34).map(t=>({...t,content:JSON.stringify([
+    t.content,t.status,t.direction,t.senderType,t.astraReply,t.createdAt
+  ])})));
   // Include the context that selected a model, not just the last incoming text.
   if (evidence?.resolution) {
     const alternatives = evidence.resolution.type === "alternatives";

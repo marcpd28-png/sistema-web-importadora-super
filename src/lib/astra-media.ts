@@ -98,6 +98,8 @@ export async function localPhotoDraft(channel:AstraChannel, conversationId:strin
     sheetIndex().then(rows=>compareSheets(bytes,rows)).catch(()=>[]),
   ]);
   const candidate=uniqueSheet(ranked);
+  if(label && /\b(?:yapeaste|plineaste|comprobante|voucher|transferencia|reclamo|reembolso)\b/.test(words(label.text)))
+    return {status:422 as const,error:"Adjunto operativo. Verificar antes de cotizar."};
   if(!label || protectedPhoto(label.text,!!candidate))return;
   const evidence:Evidence={medium:"image",history:0,products:[],writer:"Catálogo local",reason:"Categoría de la imagen por confirmar"};
   const attachmentId=latest.media.id;

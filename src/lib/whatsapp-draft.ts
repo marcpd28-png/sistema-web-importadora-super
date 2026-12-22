@@ -4,6 +4,7 @@ import { photoDelivery } from "./astra-photo-delivery";
 import { photoIntent } from "./astra-photo-request";
 import { SentPhotos, localReceipts } from "./astra-sent-photos";
 import { resolveSales } from "./astra-sales-resolution";
+import {sequenceDraft} from "./astra-photo-sequence";
 import { inquiryDigest } from "./astra-sales-context";
 import { mergeCustomers, recentTurns, unanswered } from "./astra-conversation";
 import { cleanText } from "./astra-clean-text";
@@ -94,10 +95,11 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
     prior.messageType === "TEXT" && prior.direction === "INBOUND" && prior.senderType === "CUSTOMER" &&
     prior.status !== "deleted" && prior.status !== "failed" && latest.createdAt.getTime() - prior.createdAt.getTime() <= 180_000
     ? cleanText(prior.content) : undefined;
-  const local=deps.findFacts===reviewFacts && source?.id===latest.id && source.media.kind==="image" &&
+  const sequence=deps.findFacts===reviewFacts ? await sequenceDraft(context.channel,target.conversationId,thread,policy) : undefined;
+  const local=!sequence && deps.findFacts===reviewFacts && source?.id===latest.id && source.media.kind==="image" &&
     !pending.length
     ? await localPhotoDraft(context.channel,target.conversationId,thread,policy) : undefined;
-  const verified = local ?? (deps.findFacts===reviewFacts ? await resolveSales(context.channel,target.conversationId,thread,policy) : undefined);
+  const verified = sequence ?? local ?? (deps.findFacts===reviewFacts ? await resolveSales(context.channel,target.conversationId,thread,policy) : undefined);
   const draft = verified ?? (source ? await prepareMediaDraft({ ...context, conversationId: target.conversationId,
     messageId: target.messageId, priorQuestion, source: { id: source.id, media: source.media }, caption: cleanText(source.content) }, policy, deps) : await prepareDraft(context, deps, policy, !!record));
   if (draft.status !== 200) return draft;

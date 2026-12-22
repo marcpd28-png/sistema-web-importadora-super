@@ -63,17 +63,18 @@ export function messengerTurns(messages: SocialMessage[]): Turn[] {
 export async function messengerHistory(initial: { data: SocialMessage[]; nextCursor: string | null },
   history: number, read: (cursor: string) => Promise<{ data: SocialMessage[]; nextCursor: string | null }>) {
   const first = messengerTurns(initial.data);
-  const raw = first.slice(0, 13);
+  const limit=history && (first[0]?.media || first[1]?.media || first[1]?.content.startsWith("Recibí ")) ? 34 : 13;
+  const raw = first.slice(0, limit);
   if (!history || !raw.length) return raw;
   const customers = new Map(first.slice(1).filter(validCustomer).map(m => [m.id, m]));
   const visited = new Set<string>();
   let cursor = initial.nextCursor;
-  while (cursor && customers.size < history && !visited.has(cursor) && visited.size < 100) {
+  while (cursor && (customers.size < history || (limit>13 && raw.length<limit && raw.at(-1)?.media)) && !visited.has(cursor) && visited.size < 100) {
     visited.add(cursor);
     const page = await read(cursor);
     for (const m of messengerTurns(page.data)) {
       if (m.id === raw[0].id || m.createdAt > raw[0].createdAt) continue;
-      if (raw.length < history + 1 && !raw.some(t => t.id === m.id)) raw.push(m);
+      if (raw.length < (limit>13?limit:history+1) && !raw.some(t => t.id === m.id)) raw.push(m);
       if (validCustomer(m)) customers.set(m.id, m);
     }
     cursor = page.nextCursor;
@@ -111,13 +112,14 @@ export async function reviewThread(target: DraftTarget, history = 0,
       { externalId: null }, { externalId: { not: { startsWith: "SIMULATOR:" } } },
     ] } } },
     select: { messages: {
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 13,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: channel==="WHATSAPP" && history ? 34 : 13,
       select: { id: true, direction: true, senderType: true, messageType: true, content: true,
         status: true, createdAt: true, metadata: true },
     } },
   });
   if (!conversation) return null;
-  const raw = conversation.messages;
+  const raw = conversation.messages[0]?.messageType==="IMAGE" || conversation.messages[1]?.messageType==="IMAGE" || conversation.messages[1]?.content.startsWith("Recibí ")
+    ? conversation.messages : conversation.messages.slice(0,13);
   const previous = history && raw[0]?.id === target.messageId ? await prisma.chatMessage.findMany({
     where: { conversationId, direction: "INBOUND", senderType: "CUSTOMER", createdAt: { lte: raw[0].createdAt },
       OR: [{ status: null }, { status: { notIn: ["failed", "deleted"] } }] },
@@ -227,6 +229,13 @@ export async function runDraft(job: AstraDraft) {
     const policy = await currentPolicy(target.channel);
     policyRevision = policy.revision;
     if (!policy.config.enabled) return await finish("paused");
+    // Allow a burst of photos to settle before starting expensive local OCR.
+    const wait=+job.receivedAt+7500-Date.now();
+    if(!manual && wait>0 && wait<=7500 && target.channel!=="WEB"){
+      const last=(await reviewThread(target,0))?.[0];
+      if(last?.id===target.messageId && (last.media?.kind==="image" || last.media?.images?.length))
+        return await finish("pending",null,wait);
+    }
     let digest: string | undefined;
     const photos = messengerPhotoHistory();
     const result = await whatsappDraft({ ...target, regenerate: manual }, { ...draftServices, readThread: async (_, history) => {

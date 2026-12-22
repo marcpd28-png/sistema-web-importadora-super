@@ -70,6 +70,7 @@ export type Evidence = {
   turnDigest?: string;
   medium?: "image" | "audio";
   mediaQuote?: {code:string;attachmentId:string};
+  sequence?: import("./astra-photo-sequence").PhotoSequence;
   photoGuide?: {topic:import("./astra-photo-guide").PhotoTopic;attachmentId:string};
   recognized?: boolean;
   quotedPhotos?: boolean;

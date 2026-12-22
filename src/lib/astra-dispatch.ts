@@ -24,6 +24,8 @@ import { photoIntent } from "./astra-photo-request";
 import { matchesCode } from "./astra-gallery-filter";
 import { deliveryPhotos, galleryCaptions, verifiedGallery } from "./astra-product-delivery";
 import { whatsappDelivery } from "./astra-whatsapp-delivery";
+import {photoSeries,renderSequence} from "./astra-photo-sequence";
+import {receiptKey} from "./astra-collection";
 import {alternativeText,questions,simplePhoto,supportThread} from "./astra-photo-guide";
 import { clarification, delayedDelivery, serviceInquiry, quotationQuery } from "./astra-inquiry-routing";
 import { currentPolicy } from "./astra-policy-store";
@@ -85,11 +87,18 @@ export function currentBatch(
     last.direction !== "INBOUND" ||
     last.status === "deleted" ||
     last.status === "failed" ||
-    (last.media && !ev.resolution?.visual && !ev.mediaQuote && !ev.photoGuide) ||
+    (last.media && !ev.resolution?.visual && !ev.mediaQuote && !ev.photoGuide && !ev.sequence) ||
     !(now - last.createdAt.getTime() >= 5000 && now - last.createdAt.getTime() < ageLimit)
   )
     return;
   const pending = unanswered(turns!.slice(1), history, last);
+  if(ev.sequence){
+    const series=photoSeries(turns!);
+    if(!history || job.channel==="WEB" || !series || series.items.length!==ev.sequence.count ||
+      series.selected!==ev.sequence.selected || series.items.some(t=>t.createdAt<enabledFrom) ||
+      supportThread(turns!) || inquiryDigest(turns!,history,ev)!==ev.batchDigest)return;
+    return "serie de imagenes";
+  }
   if (last.media?.kind==="image" && supportThread(turns!))return;
   if (ev.photoGuide){
     if(job.channel==="WEB" || ev.medium!=="image" || last.media?.kind!=="image" ||
@@ -184,6 +193,10 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
   if (!p.enabled || p.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " ")))
     return;
   if(ev.products.some(x=>inactiveCodes.includes(x.code.toUpperCase()))) return;
+  if(ev.sequence){
+    if(ev.medium!=="image" || ev.photoGuide || ev.mediaQuote || ev.resolution || raw!=="serie de imagenes")return;
+    return renderSequence(ev,p);
+  }
   if(ev.photoGuide){
     if(!p.images || ev.medium!=="image" || ev.products.length>1 || ev.mediaQuote || ev.resolution ||
       !Object.hasOwn(questions,ev.photoGuide.topic) || raw!=="consulta de foto "+ev.photoGuide.topic)return;
@@ -371,6 +384,9 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     }
     if (!(await io.enabled())) return;
     const photos = answer ? await deliveryPhotos(ev, policy.config, raw, answer) : [];
+    if(ev.sequence && (!answer || photos.length!==ev.products.length ||
+        photos.some((photo,i)=>photo.code!==ev.products[i].code) ||
+        (photos.length>1 && !galleryCaptions(answer,photos.map(p=>p.code)))))return;
     const id = "astra-" + createHash("sha256").update(JSON.stringify(key)).digest("hex");
     if (channel === "WHATSAPP") {
       if (!answer || ev.resolution?.visual || /\b(?:yape|abono|pago|operacion|cuenta bancaria|deposit[eoa]|cajon|reclamos?)\b/.test(words(raw))) return;
@@ -485,6 +501,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
           JSON.stringify(await deliveryPhotos(ev, policy.config, raw, text)) !== JSON.stringify(photos)))
     )
       return;
+    if(ev.sequence && uploads.length!==photos.length)return;
     const { conversation, inbox } = await io.conversation(conversationId, "messenger");
     const recent = conversation.messages
       ?.filter((m) => m.contactInboxId === inbox.id && !m.deletedAt)
@@ -559,11 +576,21 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
           since.getTime()
       )
         return;
+      if(ev.sequence && (await verifiedText(ev,policy.config,raw)!==text ||
+        JSON.stringify(await deliveryPhotos(ev,policy.config,raw,text))!==JSON.stringify(photos)))return;
       const more = await io.post(conversationId, inbox.inboxId, captions?.[i] ?? "", id + "-" + i, uploads[i]);
       if (!more?.id || more.sendError) return;
       lastSent = more.id;
       await io.author("messenger", conversationId, lastSent, "Astra");
       status = "accepted";
+    }
+    if(ev.sequence && ev.products.length){
+      await prisma.astraCheckout.createMany({skipDuplicates:true,data:[{
+        id:receiptKey(channel,conversationId,messageId),channel,conversationId,messageId,
+        kind:ev.products.length>1?"select":"ask",status:"accepted",outgoingId:lastSent,
+        payload:{choices:ev.products.map(p=>p.code),asking:true,shown:photos.map(p=>p.url),
+          ...(ev.products.length===1?{proposedQty:1}:{})}
+      }]});
     }
   } catch (error) {
     // No automatic retry after the provider request, even on a timeout.
