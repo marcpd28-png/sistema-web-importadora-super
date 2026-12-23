@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bell, MessagesSquare, QrCode, X } from "lucide-react";
 import { SalesReport } from "./SalesReport";
+import { CrmDesk } from "./CrmDesk";
 import { buyingIntent } from "@/lib/advisor-quote";
 import s from "./advisor-tools.module.css";
 
@@ -193,6 +194,7 @@ export function AdvisorTools({
       {chat ? (
         <>
           {intent && <span className={s.intent}>{intent}</span>}
+          <CrmDesk chat={{channel:chat.channel,conversationId:chat.conversationId}}/>
           <button type="button" onClick={() => open("template")}>
             <MessagesSquare size={15} /> Respuestas
           </button>
@@ -209,6 +211,7 @@ export function AdvisorTools({
         </>
       ) : (
         <>
+          <CrmDesk admin={admin}/>
           <button type="button" onClick={() => open("reminder")}>
             <Bell size={15} /> Seguimientos{" "}
             {due > 0 && <b aria-live="polite">{due} vencidos</b>}
