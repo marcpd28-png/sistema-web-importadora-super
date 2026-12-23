@@ -27,7 +27,10 @@ export function advisorConversationScope(advisorId: string): Prisma.Conversation
       { assignedUserId: null, channel: { not: "WEB" } },
       { assignedUserId: null, channel: "WEB", status: "REQUIERE_ASESOR", id: { startsWith: "web_" } },
       { assignedUserId: null, channel: "WEB", status: "ESPERANDO_CLIENTE", botEnabled: true, id: { startsWith: "web_" },
-        messages: { some: { senderType: "BOT", direction: "OUTBOUND", status: "sent", id: { startsWith: "astra-web-" } } } },
+        messages: { some: { OR: [
+          { senderType: "BOT", direction: "OUTBOUND", status: "sent", id: { startsWith: "astra-web-" } },
+          { senderType: "CUSTOMER", direction: "INBOUND", id: { startsWith: "shop:" } },
+        ] } } },
       { assignedUserId: advisorId },
     ],
   };

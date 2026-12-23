@@ -370,10 +370,14 @@ export async function getConversations(
 
   // Keep the open chat available after a reply removes it from the filtered
   // list. Apply the same access, search, channel and owner constraints.
-  const open = (unanswered || channel === "WHATSAPP") && page === 1 && input.openConversationId &&
+  const open = (unanswered || channel === "WHATSAPP" || channel === "WEB") && page === 1 && input.openConversationId &&
     !visible.some(row => row.id === input.openConversationId)
     ? await prisma.conversation.findFirst({
-        where: { ...where, replyPendingSince: undefined, id: input.openConversationId },
+        where: { ...where, replyPendingSince: undefined, id: input.openConversationId,
+          // Reading and taking a chat change these flags while it is open.
+          ...(scope.advisorId && (channel==="WEB" || channel==="WHATSAPP")
+            ? {unreadCount:undefined,status:undefined,botEnabled:undefined} : {}),
+        },
         include: { contact: true, assignedUser: { select: { id: true, name: true, email: true } } },
       })
     : null;
@@ -402,8 +406,10 @@ export async function getConversations(
       OR (c."assignedUserId" IS NULL AND (c.channel <> 'WEB'
         OR (starts_with(c.id, 'web_') AND (c.status = 'REQUIERE_ASESOR' OR
           (c.status = 'ESPERANDO_CLIENTE' AND c."botEnabled" AND EXISTS (
-            SELECT 1 FROM "ChatMessage" q WHERE q."conversationId"=c.id AND q."senderType"='BOT'
-            AND q.direction='OUTBOUND' AND q.status='sent' AND starts_with(q.id,'astra-web-')
+            SELECT 1 FROM "ChatMessage" q WHERE q."conversationId"=c.id AND (
+              (q."senderType"='BOT' AND q.direction='OUTBOUND' AND q.status='sent' AND starts_with(q.id,'astra-web-'))
+              OR (q."senderType"='CUSTOMER' AND q.direction='INBOUND' AND starts_with(q.id,'shop:'))
+            )
           )))))))` : Prisma.empty}
   `) : [];
   const latest = new Map(previews.map(({ conversationId, lastInbound, ...lastMessage }) =>

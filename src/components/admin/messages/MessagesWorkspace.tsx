@@ -269,6 +269,8 @@ export function MessagesWorkspace({
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [assignmentBusy, setAssignmentBusy] = useState(false);
+  const [controlError,setControlError] = useState<{id:string;message:string}>();
+  const assignmentVersion=useRef(0);
   const [assignmentAnnouncement, setAssignmentAnnouncement] = useState("");
   const [selectedConversationIds, setSelectedConversationIds] = useState<string[]>([]);
   const timeline = useRef<ChatTimeline<ChatMessage>>(null);
@@ -321,12 +323,13 @@ export function MessagesWorkspace({
     let refreshing = true;
 
     const loadInitialConversations = async () => {
+      const before=assignmentVersion.current;
       setLoadingConversations(true);
       setConversationPage(1);
 
       try {
         const data = await fetchConversationsPage(filtersSnapshot, 1, conversationApiBase, { signal: controller.signal, openId: openId.current });
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || before!==assignmentVersion.current) return;
         setWorkspaceError(null);
         setConversations(data.items);
         setReplyCounts(data.replyCounts);
@@ -350,6 +353,7 @@ export function MessagesWorkspace({
 
     let revision = 0;
     const refreshList = async () => {
+      const before=assignmentVersion.current;
       const version = ++revision;
       refreshing = true;
       try {
@@ -373,6 +377,7 @@ export function MessagesWorkspace({
         } else if (loadedPages.current > 1) {
           merged = mergeConversations(conversationsRef.current, merged);
         }
+        if(before!==assignmentVersion.current)return;
         setConversations(merged);
         setReplyCounts(data.replyCounts);
         setOpenConversation(data.openConversation);
@@ -556,6 +561,7 @@ export function MessagesWorkspace({
   }, [activeId, conversationApiBase, loadingMessages, loadingOlderMessages, messageFilters, messageHasMore]);
 
   const applyConversationAssignment = useCallback((updated: Conversation) => {
+    assignmentVersion.current++;
     setOpenConversation(current => current?.id === updated.id ? { ...current, ...updated } : current);
     setConversations((current) => current.map((conversation) => (
       conversation.id === updated.id
@@ -566,23 +572,27 @@ export function MessagesWorkspace({
 
   const claimConversation = useCallback(async (id: string, action: "claim" | "release" | "resume" = "claim") => {
     setAssignmentBusy(true);
+    setControlError(undefined);
     try {
       const response = await fetch(`/api/admin/conversations/${id}/assignment`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action }),
+        signal: AbortSignal.timeout(20000),
       });
       const payload = await response.json().catch(() => null) as Conversation | { error?: string } | null;
       if (!response.ok) {
         const reason = payload && "error" in payload ? payload.error : "No se pudo tomar la conversación.";
         throw new Error(reason || "No se pudo tomar la conversación.");
       }
+      if(!payload || !("id" in payload) || payload.id!==id)throw new Error("No se pudo confirmar el cambio. Actualiza el chat.");
       const claimed = payload as Conversation;
       applyConversationAssignment(claimed);
       return claimed;
     } catch (error) {
-      const reason = error instanceof Error ? error.message : "Otro asesor ya tomó esta conversación.";
-      setWorkspaceError(reason);
+      const reason = error instanceof Error && error.name!=="TimeoutError" && !(error instanceof TypeError)
+        ? error.message : "No se pudo confirmar el cambio. Revisa la conexión y vuelve a intentarlo.";
+      setControlError({id,message:reason});
       setAssignmentAnnouncement(reason);
       setRefreshNonce((value) => value + 1);
       return null;
@@ -951,6 +961,7 @@ export function MessagesWorkspace({
               lastTurn.senderType === "CUSTOMER" && lastTurn.status !== "deleted" && (
                 <AstraDraft key={lastTurn.id} channel="WEB" conversationId={activeConversation.id} messageId={lastTurn.id} />
               )}
+            {controlError?.id===activeConversation.id && <p role="alert" className="desk-error">{controlError.message}</p>}
             {(webChat||whatsapp) && !readOnly && <div className="desk-line">
               {narrow&&<button className="btn btn-outline desk-open" type="button" onClick={()=>drawer.current?.showModal()} aria-haspopup="dialog">Productos y ficha</button>}
               <DeskControl manual={manual} automatic={activeConversation.botEnabled}

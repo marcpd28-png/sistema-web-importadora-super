@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {prisma as db} from "./prisma";
 import {controlSocial,assertSocialOwner} from "./social-control";
-import {claimConversation,updateConversation,resumeChat} from "./messages-service";
+import {claimConversation,updateConversation,resumeChat,isAdvisorConversationAccessible,getConversations,getConversationsSchema} from "./messages-service";
 import {createShopAssistantLog} from "./shop-assistant-log";
 import {webIdentity} from "./web-inbox";
 
@@ -29,7 +29,7 @@ test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales"
     where:{channel},create:{channel,enabledFrom:new Date(0)},update:{enabledFrom:new Date(0)}});
   await createShopAssistantLog({sessionId,userMessage:"Compartí mis datos de contacto."},{name:"Demo",phone:null});
   await createShopAssistantLog({sessionId,userMessage:"Hola",finalReply:""});
-  await db.conversation.create({data:{id:wa,channel:"WHATSAPP",botEnabled:true,status:"REQUIERE_ASESOR",contact:{create:{name:"Demo",channel:"WHATSAPP"}}}});
+  await db.conversation.create({data:{id:wa,channel:"WHATSAPP",botEnabled:true,status:"REQUIERE_ASESOR",contact:{create:{externalId:"test-"+wa,name:"Demo",channel:"WHATSAPP"}}}});
   for (const id of [web,wa]){
     await updateConversation(id,{markAsRead:true});
     const get=()=>db.conversation.findUniqueOrThrow({where:{id}});
@@ -39,10 +39,18 @@ test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales"
     assert.equal(results.filter(x=>x.status==="fulfilled").length,1);
     const owner=(await get()).assignedUserId!;
     assert.equal((await get()).botEnabled,false);
+    const filtered=getConversationsSchema.parse({channel:id===web?"WEB":"WHATSAPP",openConversationId:id,unreadOnly:true,botEnabled:true});
+    assert.equal((await getConversations(filtered,{advisorId:owner})).openConversation?.id,id);
+    assert.equal((await getConversations(filtered,{advisorId:ids.find(x=>x!==owner)!})).openConversation,undefined);
     await assert.rejects(resumeChat(id,ids.find(x=>x!==owner)!));
     await resumeChat(id,owner);
     assert.equal((await get()).botEnabled,true);
     assert.equal((await get()).assignedUserId,null);
+    // An advisor may return a chat before Superbot's very first reply.
+    assert.equal(await isAdvisorConversationAccessible(id,owner),true);
+    await claimConversation(id,owner);
+    assert.equal(await isAdvisorConversationAccessible(id,ids.find(x=>x!==owner)!),false);
+    await resumeChat(id,owner);
   }
   process.env.SOCIAL_INBOX_API_TOKEN="mock";
   for(const channel of ["messenger","tiktok"] as const){

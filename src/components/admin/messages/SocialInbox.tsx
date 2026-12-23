@@ -100,6 +100,7 @@ export function SocialInbox({
   const [conversations, setConversations] = useState<Conversation[]>(initialPage?.data ?? []);
   const [selected, setSelected] = useState<Conversation | null>(null);
   const [owned,setOwned]=useState<{id:string;mine:boolean;other:boolean}>();
+  const [controlError,setControlError]=useState<{id:string;message:string}>();
   const now = useReplyClock();
   const activeRow = selected && (conversations.find(row => row.id === selected.id) ?? selected);
   const activeOverdue = activeRow ? isReplyOverdue(activeRow, now) : false;
@@ -420,7 +421,8 @@ export function SocialInbox({
     const { intent, fresh } = historyIntent.consume(conversation.id);
     if (conversation.id === selectedId.current && !error) return;
     releaseTypingLease();
-    setOwned(undefined);
+    if(selectedId.current!==conversation.id) setOwned(undefined);
+    setControlError(undefined);
     pagedBack.current = false;
     const version = ++messageVersion.current;
     const cached = messageCache.current.get(conversation.id) || [];
@@ -553,6 +555,7 @@ export function SocialInbox({
     if (!selected || reactivatingBot || sendLock.current) return;
     ++controlVersion.current;
     const id = selected.id;
+    setControlError(undefined);
     setReactivatingBot(true);
     setError("");
     try {
@@ -560,12 +563,13 @@ export function SocialInbox({
       if (selectedId.current !== id) return;
       if ("error" in result)throw new Error(result.error);
       messageVersion.current++;
+      setMessageLoading(false);
       setOwned({id,mine:result.mine,other:false});
       setSelected(current => current?.id === id ? { ...current, botEnabled: resume } : current);
       setConversations(current => current.map(conversation => conversation.id === id ? { ...conversation, botEnabled: resume } : conversation));
       void loadMessages(id, undefined, true).catch(error => setError((error as Error).message));
     } catch (error) {
-      setError(error instanceof Error ? error.message : "No se pudo confirmar la atención.");
+      if(selectedId.current===id)setControlError({id,message:error instanceof Error ? error.message : "No se pudo confirmar la atención."});
     } finally {
       setReactivatingBot(false);
     }
@@ -762,10 +766,11 @@ export function SocialInbox({
             )} />
           <div className="chat-count">{messages.length} mensajes cargados
             {messages.length > HISTORY_WINDOW_SIZE && <button className="messages-latest" type="button" onClick={() => timeline.current?.showLatest()}>Ir al último</button>} · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
+          {controlError?.id===selected.id && <p role="alert" className="desk-error">{controlError.message}</p>}
           <div className="desk-line">
             <DeskControl manual={manual} automatic={selected.botEnabled}
               owner={!selected.botEnabled&&owned?.id===selected.id&&owned.other?"otra persona":undefined}
-              busy={!configured||sending||uploading||messageLoading||uncertain||reactivatingBot}
+              busy={!configured||sending||uploading||uncertain||reactivatingBot}
               onTake={()=>void changeControl(false)} onReturn={()=>void changeControl(true)}/>
           </div>
           {uncertain && <p className={styles.notice}>Comprueba el envío antes de repetirlo. <button className="btn btn-outline" onClick={async () => { try { await loadMessages(selected.id); setUncertain(false); setError(""); } catch (e) { setError((e as Error).message); } }}>Revisar conversación</button></p>}
