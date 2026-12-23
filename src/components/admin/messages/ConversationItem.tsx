@@ -110,7 +110,7 @@ export function ConversationItem({ conversation, isActive, now, isSelected = fal
   const { contact, channel, unreadCount, status, botEnabled, lastMessageAt } = conversation;
   const ChannelIcon = channel === "WEB" ? Globe : MessageSquare;
   const OwnerIcon = botEnabled ? Bot : UserRound;
-  const ownerLabel = botEnabled ? "Bot" : conversation.assignedUser?.name || "Sin asignar";
+  const ownerLabel = botEnabled ? "Superbot" : conversation.assignedUser?.name || "Sin asignar";
   const pending = localReplyWait(conversation.replyPendingSince);
   const overdue = isReplyOverdue(pending, now);
   const webCode = channel === "WEB" ? contact.name.match(/WEB-[A-F0-9]{10}$/)?.[0] : undefined;
@@ -164,7 +164,7 @@ export function ConversationItem({ conversation, isActive, now, isSelected = fal
           <WaitTime chat={pending} now={now} />
         </div>}
         <div className="conversation-tags">
-          <span className={`conversation-badge badge-${status.toLowerCase()}`}>{getStatusLabel(status)}</span>
+          {(!botEnabled || status !== "REQUIERE_ASESOR") && <span className={`conversation-badge badge-${status.toLowerCase()}`}>{getStatusLabel(status)}</span>}
           <span className="conversation-owner">
             <OwnerIcon size={11} />
             {ownerLabel}

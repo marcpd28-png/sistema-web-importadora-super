@@ -455,7 +455,7 @@ export function AdvisorCatalog({
                             }
                             aria-pressed={picked}
                             disabled={
-                              disabled ||
+                              busy ||
                               p.stock < 1 ||
                               p.price <= 1 ||
                               (!picked && selected.length >= 10)
@@ -576,7 +576,6 @@ export function AdvisorCatalog({
                 className={styles.primary}
                 type="button"
                 disabled={
-                  disabled ||
                   busy ||
                   photo.p.stock < 1 ||
                   photo.p.price <= 1 ||

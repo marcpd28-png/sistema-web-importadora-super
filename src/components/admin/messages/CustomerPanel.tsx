@@ -1,3 +1,4 @@
+import { DeskTabs } from "./DeskControls";
 import { useMemo } from "react";
 import { CrmDesk, PrivateNote } from "./CrmDesk";
 import type { ChatMessage, Conversation } from "@/types/messages";
@@ -66,7 +67,7 @@ export function CustomerPanel({ conversation, messages, children }: Props) {
   const chat={channel,conversationId:conversation.id};
   return (
     <div className="messages-customer-panel">
-      {children}
+      <DeskTabs products={children} customer={<>
       <CustomerInfo contact={contact} channel={channel} status={status} assignedUser={assignedUser}/>
       {productContext && (
         <div className="panel-section">
@@ -75,6 +76,8 @@ export function CustomerPanel({ conversation, messages, children }: Props) {
         </div>
       )}
 
+      {(channel==="WEB"||channel==="WHATSAPP")&&<PrivateNote chat={chat} contactId={contact.id}/>}
+      </>} sale={
       <div className="panel-section">
         <h4 className="panel-section-title">Pedidos y posventa</h4>
         {(channel==="WEB"||channel==="WHATSAPP")&&<CrmDesk chat={chat}/>}
@@ -87,7 +90,7 @@ export function CustomerPanel({ conversation, messages, children }: Props) {
           </details>
         ))}
       </div>
-      {(channel==="WEB"||channel==="WHATSAPP")&&<PrivateNote chat={chat} contactId={contact.id}/>}
+      }/>
     </div>
   );
 }

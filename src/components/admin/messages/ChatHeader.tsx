@@ -129,7 +129,7 @@ export function ChatHeader({
         ) : null}
       </div>
 
-      <ConversationStatus conversation={conversation} />
+      {(!botEnabled || readOnly) && <ConversationStatus conversation={conversation} />}
 
       {!readOnly && conversation.channel === "WEB" && (
         <AdvisorDial key={conversation.id + ":" + conversation.assignedUserId}
@@ -147,7 +147,7 @@ export function ChatHeader({
           </button>
         ) : null}
 
-        {viewer.isMessagingOwner && !isCurrentAdvisor ? (
+        {viewer.isMessagingOwner && !isCurrentAdvisor && conversation.channel !== "WHATSAPP" ? (
           <button className="btn btn-primary" disabled={assignmentBusy} onClick={onTakeConversation} type="button">
             <UserPlus size={14} /> Tomar
           </button>

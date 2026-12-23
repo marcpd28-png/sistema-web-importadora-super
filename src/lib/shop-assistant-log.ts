@@ -25,7 +25,7 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
     // Serialize first-contact creation too. Never hold locks during inference.
     if (id) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
     const state = id ? await lockWebChat(tx, id) : null;
-    const auto = id && !contact && !state?.assignedUserId && (!state || state.botEnabled)
+    const auto = id && !state?.assignedUserId && (!state || state.botEnabled)
       ? !!(await tx.astraDeliveryChannel.findUnique({where:{channel:"WEB"}}))?.enabledFrom : false;
     const row = await tx.shopAssistantLog.create({ data: {
       createdAt: new Date(), sessionId: input.sessionId, userMessage: input.userMessage,
@@ -44,7 +44,7 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
     if(id&&!contact&&await flagPickup(tx,{channel:"WEB",conversationId:id},row.userMessage,row.createdAt))
       return {answered:false,queued:true,createdAt:row.createdAt};
     if(id && !contact && cartonRequest(row.userMessage)) await webHandoff(tx,id,row.id,auto);
-    else if (id && auto) await confirmFromChat(tx, id, row.userMessage, row.createdAt);
+    else if (id && auto && !contact) await confirmFromChat(tx, id, row.userMessage, row.createdAt);
     return { answered: false, queued: !state?.assignedUserId, createdAt: row.createdAt };
   });
   if (id && result.queued) notifyWebChat(id);

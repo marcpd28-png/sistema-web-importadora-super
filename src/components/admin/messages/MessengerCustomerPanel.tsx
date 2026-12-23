@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ShoppingBag, NotebookPen, Package } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { DeskTabs } from "./DeskControls";
+import { CrmDesk } from "./CrmDesk";
 import { CustomerInfo } from "./CustomerPanel";
 import { soles } from "@/lib/advisor-quote";
 import styles from "./SocialInbox.module.css";
@@ -45,9 +46,6 @@ export function MessengerCustomerPanel({
   const [draft, setDraft] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
-  const rail = useRef<HTMLElement>(null);
-  const recent = useRef<HTMLDivElement>(null);
-  const notes = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const ctrl = new AbortController();
     async function load() {
@@ -98,41 +96,9 @@ export function MessengerCustomerPanel({
   return (
     <aside
       className={"messages-customer-panel " + styles.customerRail}
-      ref={rail}
       aria-label="Cliente de Messenger"
     >
-      <nav className={styles.customerNav} aria-label="Herramientas del cliente">
-        <button
-          type="button"
-          onClick={() => {
-            rail.current?.scrollTo(0, 0);
-            rail.current
-              ?.querySelector<HTMLInputElement>("input[type=search]")
-              ?.focus({ preventScroll: true });
-          }}
-        >
-          <ShoppingBag size={15} />
-          Productos
-        </button>
-        <button
-          type="button"
-          onClick={() => recent.current?.scrollIntoView({ block: "start" })}
-        >
-          <Package size={15} />
-          Pedidos
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            notes.current?.scrollIntoView({ block: "center" });
-            notes.current?.focus({ preventScroll: true });
-          }}
-        >
-          <NotebookPen size={15} />
-          Notas
-        </button>
-      </nav>
-      {children}
+      <DeskTabs products={children} customer={<>
       <CustomerInfo
         contact={{ name: chat.name, tags: [] }}
         channel="MESSENGER"
@@ -145,8 +111,35 @@ export function MessengerCustomerPanel({
         }
         assignedUser={advisor ? { name: advisor } : null}
       />
-      <div ref={recent} className="panel-section">
+      <div className={"panel-section " + styles.customerNotes}>
+        <h4 className="panel-section-title">Notas</h4>
+        <textarea
+          disabled={!data || saving || error}
+          aria-label="Nota interna de Messenger"
+          maxLength={2500}
+          rows={4}
+          value={note}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setNotice("");
+          }}
+          placeholder="Añadir una nota interna…"
+        />
+        <div>
+          <small role="status">{notice || "Solo visible para ti"}</small>
+          <button
+            type="button"
+            className="button button-primary"
+            disabled={saving || !data || error || draft === undefined}
+            onClick={save}
+          >
+            {saving ? "Guardando…" : "Guardar nota"}
+          </button>
+        </div>
+      </div>
+      </>} sale={<div className="panel-section">
         <h4 className="panel-section-title">Pedidos recientes</h4>
+        <CrmDesk chat={{channel:"MESSENGER",conversationId:chat.id}}/>
         {error ? (
           <button type="button" onClick={() => setRetry((n) => n + 1)}>
             Volver a cargar los datos
@@ -177,34 +170,7 @@ export function MessengerCustomerPanel({
         ) : (
           <small>No hay pedidos registrados en este chat.</small>
         )}
-      </div>
-      <div className={"panel-section " + styles.customerNotes}>
-        <h4 className="panel-section-title">Notas</h4>
-        <textarea
-          ref={notes}
-          disabled={!data || saving || error}
-          aria-label="Nota interna de Messenger"
-          maxLength={2500}
-          rows={4}
-          value={note}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            setNotice("");
-          }}
-          placeholder="Añadir una nota interna…"
-        />
-        <div>
-          <small role="status">{notice || "Solo visible para ti"}</small>
-          <button
-            type="button"
-            className="button button-primary"
-            disabled={saving || !data || error || draft === undefined}
-            onClick={save}
-          >
-            {saving ? "Guardando…" : "Guardar nota"}
-          </button>
-        </div>
-      </div>
+      </div>}/>
     </aside>
   );
 }

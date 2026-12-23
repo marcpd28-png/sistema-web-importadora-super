@@ -184,6 +184,14 @@ jobs:
           pm2 save
           trap - ERR
 
+          # Enable only future turns on first rollout. Respect subsequent operator pauses.
+          if [[ ! -f "$previous/src/components/admin/messages/DeskControls.tsx" && ! -f "$release_root/.desk-superbot-v1" ]]; then
+            node --env-file=.env scripts/astra-verified-channels.mjs activate WEB MESSENGER WHATSAPP WHATSAPP_VENTAS
+            touch "$release_root/.desk-superbot-v1"
+          else
+            node --env-file=.env scripts/astra-verified-channels.mjs status
+          fi
+
           # Read-only integration checks. A provider outage is not a reason to
           # undo a healthy application deployment.
           node --env-file=.env --import tsx <<'CHECK'

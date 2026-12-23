@@ -4,9 +4,9 @@ const [action = "status", ...channels] = process.argv.slice(2);
 if (
   !["status", "activate", "pause"].includes(action) ||
   (action !== "status" && !channels.length) ||
-  channels.some((c) => !["MESSENGER", "WEB", "MESSENGER_VENTAS", "WHATSAPP_VENTAS"].includes(c))
+  channels.some((c) => !["MESSENGER", "WEB", "WHATSAPP", "MESSENGER_VENTAS", "WHATSAPP_VENTAS"].includes(c))
 ) {
-  throw new Error("Uso: astra-verified-channels.mjs status | activate o pause con WEB, MESSENGER, MESSENGER_VENTAS o WHATSAPP_VENTAS");
+  throw new Error("Uso: astra-verified-channels.mjs status | activate o pause con WEB, MESSENGER, WHATSAPP, MESSENGER_VENTAS o WHATSAPP_VENTAS");
 }
 const db = new PrismaClient();
 try {
@@ -26,7 +26,6 @@ try {
   });
   for (const channel of ["MESSENGER", "WEB", "WHATSAPP", "MESSENGER_VENTAS", "WHATSAPP_VENTAS"]) {
     const active = state.find((row) => row.channel === channel)?.enabledFrom;
-    if (active && channel === "WHATSAPP") throw new Error("Canal fuera de la lista permitida");
     console.log(channel, active ? "verificado desde " + active.toISOString() : "manual");
   }
 } finally {

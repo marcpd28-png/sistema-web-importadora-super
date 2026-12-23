@@ -18,6 +18,8 @@ import { MessageInput } from "./MessageInput";
 import { TransferMenu } from "./TransferMenu";
 import {AdvisorCatalog} from "./AdvisorCatalog";
 import {MessengerCustomerPanel} from "./MessengerCustomerPanel";
+import {socialControl} from "@/app/admin/mensajes/social-control";
+import {DeskControl} from "./DeskControls";
 import {AdvisorTools} from "./AdvisorTools";
 import { DynamicAvatar } from "./ConversationItem";
 import { DocumentAttachment } from "./DocumentAttachment";
@@ -97,6 +99,7 @@ export function SocialInbox({
   const base = `${apiBase}/${channel}`;
   const [conversations, setConversations] = useState<Conversation[]>(initialPage?.data ?? []);
   const [selected, setSelected] = useState<Conversation | null>(null);
+  const [owned,setOwned]=useState<{id:string;mine:boolean;other:boolean}>();
   const now = useReplyClock();
   const activeRow = selected && (conversations.find(row => row.id === selected.id) ?? selected);
   const activeOverdue = activeRow ? isReplyOverdue(activeRow, now) : false;
@@ -417,6 +420,7 @@ export function SocialInbox({
     const { intent, fresh } = historyIntent.consume(conversation.id);
     if (conversation.id === selectedId.current && !error) return;
     releaseTypingLease();
+    setOwned(undefined);
     pagedBack.current = false;
     const version = ++messageVersion.current;
     const cached = messageCache.current.get(conversation.id) || [];
@@ -532,28 +536,36 @@ export function SocialInbox({
       }
     }
   }
-  async function reactivateSuperBot() {
-    if (!canManageBot || !selected || selected.botEnabled || reactivatingBot) return;
+  const controlVersion=useRef(0);
+  useEffect(()=>{
+    if(!activeConversationId)return;
+    const seq=++controlVersion.current;
+    const id=activeConversationId;
+    void socialControl({channel,id,action:"read"}).then(result=>{
+      if(seq!==controlVersion.current||selectedId.current!==id)return;
+      if("error" in result){setError(result.error);return;}
+      setOwned({id,mine:result.mine,other:result.other});
+    }).catch(()=>{if(selectedId.current===id)setError("No se pudo consultar la atención.");});
+    return ()=>{controlVersion.current++};
+  },[activeConversationId,channel]);
+  const manual=!!selected && !selected.botEnabled && owned?.id===selected.id && owned.mine;
+  async function changeControl(resume:boolean) {
+    if (!selected || reactivatingBot || sendLock.current) return;
+    ++controlVersion.current;
     const id = selected.id;
     setReactivatingBot(true);
     setError("");
     try {
-      const response = await fetch(base, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId: id, requestId: crypto.randomUUID() }),
-      });
-      const result = await readInboxResponse(response) as { botEnabled?: boolean; error?: string };
-      if (!response.ok || result.botEnabled !== true) {
-        throw new Error(result.error || "No se pudo reactivar Super Bot.");
-      }
+      const result=await socialControl({channel,id,action:resume?"resume":"take"});
       if (selectedId.current !== id) return;
+      if ("error" in result)throw new Error(result.error);
       messageVersion.current++;
-      setSelected(current => current?.id === id ? { ...current, botEnabled: true } : current);
-      setConversations(current => current.map(conversation => conversation.id === id ? { ...conversation, botEnabled: true } : conversation));
+      setOwned({id,mine:result.mine,other:false});
+      setSelected(current => current?.id === id ? { ...current, botEnabled: resume } : current);
+      setConversations(current => current.map(conversation => conversation.id === id ? { ...conversation, botEnabled: resume } : conversation));
       void loadMessages(id, undefined, true).catch(error => setError((error as Error).message));
     } catch (error) {
-      setError(error instanceof Error ? error.message : "No se pudo reactivar Super Bot.");
+      setError(error instanceof Error ? error.message : "No se pudo confirmar la atención.");
     } finally {
       setReactivatingBot(false);
     }
@@ -607,7 +619,7 @@ export function SocialInbox({
   const customerPanel=channel==="messenger"&&selected&&activeRow&&(
     <MessengerCustomerPanel key={selected.id} chat={activeRow}>
       <AdvisorCatalog customer={selected.name}
-        disabled={!configured || sending || uploading || uncertain || reactivatingBot || messageLoading} upload={upload}
+        disabled={!manual || !configured || sending || uploading || uncertain || reactivatingBot || messageLoading} upload={upload}
         send={async(text,media)=>{
           if(selectedId.current!==selected.id||sendLock.current)throw Error("Comprueba la conversación activa.");
           await send(text,media);
@@ -697,7 +709,7 @@ export function SocialInbox({
                 <div className="conversation-preview"><span className="conversation-last-msg">{c.preview}</span></div>
                 <span className={wait.owner}>
                   {channel === "tiktok" ? (c.botEnabled ? "Bot activo" : "Pendiente") : c.assignedAdvisorName ? <strong className={wait.advisor}>{c.assignedAdvisorName}</strong> : "Messenger"}
-                  {c.needsReply ? <WaitTime chat={c} now={now} /> : channel === "messenger" && <span>· Envío manual</span>}
+                  {c.needsReply ? <WaitTime chat={c} now={now} /> : channel === "messenger" && <span>· {c.botEnabled?"Superbot":"Atención manual"}</span>}
                 </span>
               </div>
             </button>;
@@ -721,7 +733,7 @@ export function SocialInbox({
                   {channel === "messenger"
                     ? activeRow?.assignedAdvisorName ? <strong className={wait.advisor}>{activeRow.assignedAdvisorName}</strong> : title
                     : `${title} · ${selected.botEnabled ? "Super Bot activo" : "Atención humana"}`}
-                  {activeRow?.needsReply ? <ReplyBadge overdue={activeOverdue} /> : channel === "messenger" && " · Envío manual"}
+                  {activeRow?.needsReply ? <ReplyBadge overdue={activeOverdue} /> : channel === "messenger" && (selected.botEnabled?" · Superbot":" · Atención manual")}
                   {activeRow?.needsReply && <WaitTime chat={activeRow} now={now} />}
                 </div>
               </div>
@@ -750,8 +762,14 @@ export function SocialInbox({
             )} />
           <div className="chat-count">{messages.length} mensajes cargados
             {messages.length > HISTORY_WINDOW_SIZE && <button className="messages-latest" type="button" onClick={() => timeline.current?.showLatest()}>Ir al último</button>} · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
-          {channel !== "messenger" && !selected.botEnabled && canManageBot && <div className={styles.notice} role="status"><strong>Atención humana activa.</strong> {canManageBot ? <><span>La atención humana no lo reactiva automáticamente. </span><button className="btn btn-outline" type="button" disabled={!configured || sending || uploading || messageLoading || uncertain || reactivatingBot} onClick={() => void reactivateSuperBot()}>{reactivatingBot ? "Reactivando…" : "Reactivar Super Bot"}</button></> : null}</div>}
+          <div className="desk-line">
+            <DeskControl manual={manual} automatic={selected.botEnabled}
+              owner={!selected.botEnabled&&owned?.id===selected.id&&owned.other?"otra persona":undefined}
+              busy={!configured||sending||uploading||messageLoading||uncertain||reactivatingBot}
+              onTake={()=>void changeControl(false)} onReturn={()=>void changeControl(true)}/>
+          </div>
           {uncertain && <p className={styles.notice}>Comprueba el envío antes de repetirlo. <button className="btn btn-outline" onClick={async () => { try { await loadMessages(selected.id); setUncertain(false); setError(""); } catch (e) { setError((e as Error).message); } }}>Revisar conversación</button></p>}
+          {manual&&<>
           {channel==="messenger" && !canManageBot && <ChatPaymentReview key={"payment-"+selected.id} channel="MESSENGER"
             conversationId={selected.id} lastId={messages.at(-1)?.id}/>}
           {channel==="messenger" && <QuoteTask key={"quote-"+selected.id} channel="MESSENGER" conversationId={selected.id}/>}
@@ -765,7 +783,8 @@ export function SocialInbox({
               && !lastTurn.deletedAt
               ? { channel: "MESSENGER", conversationId: selected.id, messageId: lastTurn.id, advisor: !canManageBot } : undefined}
             initialDraft={drafts.get(`${channel}:${selected.id}`).text} initialAttachment={drafts.get(`${channel}:${selected.id}`).attachment} onDraftChange={text => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), text })} onAttachmentChange={attachment => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), attachment })} disabled={sending || uploading || uncertain || reactivatingBot} onSendMessage={send} onUploadFile={upload} onDraftActivity={canManageBot ? handleDraftActivity : undefined} releaseDraftOnSend={channel !== "tiktok"} maxFileSizeMB={5} maxLength={1000} attachmentsEnabled={channel === "messenger"} accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" />
-          <div className={styles.help}>{channel === "messenger" ? "Adjunta imágenes, PDF, documentos, videos o audio (hasta 5 MB). Tú revisas y envías cada respuesta." : "Mientras un asesor escribe, el bot espera unos segundos antes de responder."}</div>
+          <div className={styles.help}>{channel==="messenger"?"Adjunta imágenes, PDF, documentos, videos o audio (hasta 5 MB).":"Devuelve el chat a Superbot al terminar."}</div>
+          </>}
         </>}
       </section>
       {customerPanel&&(narrow?

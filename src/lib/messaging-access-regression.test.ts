@@ -24,7 +24,7 @@ test("los controles sensibles de mensajería continúan bajo el guard de adminis
   }
 });
 
-test("Messenger bloquea la reactivación y conserva los controles de acceso", () => {
+test("La devolución a Superbot exige una acción explícita y conserva la autorización por cola", () => {
   const handler = readFileSync(new URL("../app/api/admin/social/[channel]/route.ts", import.meta.url), "utf8");
   const patchHandler = handler.slice(handler.indexOf("export async function PATCH"));
   const inbox = readFileSync(new URL("../components/admin/messages/SocialInbox.tsx", import.meta.url), "utf8");
@@ -32,11 +32,14 @@ test("Messenger bloquea la reactivación y conserva los controles de acceso", ()
   assert.match(patchHandler, /getMessagingOwnerSession/);
   assert.match(patchHandler, /sameOrigin\(request\)/);
   assert.match(patchHandler, /if \(channel === "messenger"\) return .*409/);
-  assert.match(inbox, /channel !== "messenger" && !selected.botEnabled/);
-  assert.match(patchHandler, /enableSocialBot/);
-  assert.match(inbox, /method: "PATCH"/);
-  assert.match(inbox, /Reactivar Super Bot/);
-  assert.match(inbox, /no lo reactiva automáticamente/);
+  const control = readFileSync(new URL("./social-control.ts", import.meta.url), "utf8");
+  const native = readFileSync(new URL("../components/admin/messages/MessagesWorkspace.tsx", import.meta.url), "utf8");
+  assert.match(inbox,/onTake=\{\(\)=>void changeControl\(false\)\}/);
+  assert.match(inbox,/onReturn=\{\(\)=>void changeControl\(true\)\}/);
+  assert.match(control,/await requireSocialQueueAccess/);
+  assert.match(control,/if\(action==="read"\)/);
+  assert.match(control,/enableSocialBot:disableSocialBot/);
+  assert.doesNotMatch(native.slice(native.indexOf("const handleSelectConversation"),native.indexOf("const handleBackToConversations")),/claimConversation/);
 });
 
 test("Super Bot es el único motor local publicable desde el centro de mensajes", () => {

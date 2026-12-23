@@ -24,9 +24,11 @@ const navItems: ChannelLink[] = [
 export function MessagesSidebar() {
   const pathname = usePathname();
   const unread = useUnreadCounts();
+  const tools=useRef<HTMLDialogElement>(null);
   const activeLink = useRef<HTMLAnchorElement>(null);
 
   useEffect(() => {
+    tools.current?.close();
     activeLink.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [pathname]);
 
@@ -42,7 +44,7 @@ export function MessagesSidebar() {
         </div>
       </div>
       <nav aria-label="Secciones del Centro de Mensajes" className="messages-app-sidebar-nav">
-        {navItems.map((item) => {
+        {navItems.slice(0,5).map((item) => {
           const isActive = pathname === item.href || (item.href !== "/admin/mensajes" && pathname.startsWith(item.href + "/"));
           const count = item.unreadKey ? unread[item.unreadKey] : 0;
 
@@ -61,6 +63,17 @@ export function MessagesSidebar() {
           );
         })}
       </nav>
+      <button className="desk-options" type="button" aria-haspopup="dialog" aria-label="Superbot y administración" onClick={()=>tools.current?.showModal()}>
+        <Settings size={17}/><span>Herramientas</span>
+      </button>
+      <dialog className="desk-settings" aria-label="Herramientas" ref={tools}>
+        <div><h2>Herramientas</h2><button type="button" className="btn btn-outline" onClick={()=>tools.current?.close()}>Cerrar</button></div>
+        {["Superbot","Administración"].map((name,i)=><section key={name}>
+          <h3>{name}</h3>
+          {navItems.slice(5).filter(item=>["astra","automatizaciones","correcciones","simulador"].includes(item.href.split("/").at(-1)!)===(i===0)).map(item=>
+            <Link key={item.href} href={item.href} onClick={()=>tools.current?.close()} aria-current={pathname===item.href?"page":undefined}><item.icon size={18}/>{item.label}</Link>)}
+        </section>)}
+      </dialog>
     </header>
   );
 }

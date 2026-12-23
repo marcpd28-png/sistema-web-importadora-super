@@ -4,6 +4,7 @@ import { requireMessagingOwner } from "@/lib/auth";
 import { MessagesSidebar } from "@/components/admin/messages/layout/MessagesSidebar";
 import "./messages.css";
 import "./messages-compact.css";
+import "./desk.css";
 
 export const metadata: Metadata = {
   title: "Plataforma Conversacional | Importadora Super",

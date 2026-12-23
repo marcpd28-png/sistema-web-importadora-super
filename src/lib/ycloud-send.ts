@@ -57,7 +57,7 @@ export async function sendWhatsAppMessage(
   const reserved = await prisma.$transaction(async tx => {
     await lockWhatsApp(tx, address);
     const current = await tx.conversation.findUniqueOrThrow({ where: { id: conversationId } });
-    if (expectedAssigneeId && current.assignedUserId !== expectedAssigneeId) {
+    if (expectedAssigneeId && (current.assignedUserId !== expectedAssigneeId || current.botEnabled)) {
       throw new ConversationAssignmentError("Toma esta conversación antes de responder.", 409);
     }
     const previous = await tx.chatMessage.findUnique({ where: { id } });

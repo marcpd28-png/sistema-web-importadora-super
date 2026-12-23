@@ -472,8 +472,7 @@ function requireCustomerConversation<T extends { contact: { externalId: string |
 }
 
 /**
- * Taking a web chat is an explicit intervention. Other transports retain
- * their existing control rules.
+ * Opening history never takes ownership. An explicit claim pauses automation.
  */
 export async function claimConversation(
   id: string,
@@ -482,11 +481,11 @@ export async function claimConversation(
 ) {
   const existing = requireCustomerConversation(await assignmentConversation(id));
   const web = existing.channel === "WEB";
-  if (existing.assignedUserId === advisorId && !(web && existing.botEnabled)) return existing;
+  if (existing.assignedUserId === advisorId && !existing.botEnabled) return existing;
   if (web && !canReassign && existing.assignedUserId !== advisorId && !await isAdvisorConversationAccessible(id,advisorId,"WEB")) {
     throw new ConversationAssignmentError("Chat web no disponible.");
   }
-  if (existing.assignedUserId && !canReassign) {
+  if (existing.assignedUserId && existing.assignedUserId !== advisorId && !canReassign) {
     throw new ConversationAssignmentError("Otro asesor acaba de tomar esta conversación.", 409);
   }
 
@@ -495,7 +494,7 @@ export async function claimConversation(
     where: { id, assignedUserId: existing.assignedUserId, ...(web ? { status: existing.status } : {}),
       ...(web && !canReassign ? { AND: [advisorConversationScope(advisorId)] } : {}) },
     data: {
-      ...(web ? { botEnabled: false, status: "ATENDIENDO" as const } : {}),
+      ...((web || existing.channel==="WHATSAPP") ? { botEnabled: false, status: "ATENDIENDO" as const } : {}),
       assignedUserId: advisorId,
       unreadCount: 0,
       lastReadAt: new Date(),
@@ -510,6 +509,22 @@ export async function claimConversation(
 
   if (web) notifyWebChat(id);
   return requireCustomerConversation(await assignmentConversation(id));
+}
+
+export async function resumeChat(id:string,agentId:string) {
+  const chat = requireCustomerConversation(await assignmentConversation(id));
+  if (!["WEB","WHATSAPP"].includes(chat.channel) || chat.assignedUserId !== agentId || chat.botEnabled)
+    throw new ConversationAssignmentError("Ya no tienes asignado este chat.",409);
+  const required = chat.channel==="WEB" ? ["WEB"] : ["WHATSAPP","WHATSAPP_VENTAS"];
+  const active = await prisma.astraDeliveryChannel.count({where:{channel:{in:required},enabledFrom:{lte:new Date()}}});
+  if (active!==required.length) throw new ConversationAssignmentError("Activa primero Superbot para este canal en el centro de entrenamiento.",409);
+  const result = await prisma.conversation.updateMany({
+    where:{id,channel:chat.channel,assignedUserId:agentId,botEnabled:false,lastMessageAt:chat.lastMessageAt},
+    data:{assignedUserId:null,botEnabled:true,status:"ESPERANDO_CLIENTE"}
+  });
+  if(!result.count)throw new ConversationAssignmentError("El chat cambió. Revísalo antes de devolverlo.",409);
+  if(chat.channel==="WEB") notifyWebChat(id);
+  return {id,assignedUser:null,assignedUserId:null,botEnabled:true,status:"ESPERANDO_CLIENTE"};
 }
 
 export async function releaseWebChat(id: string, agentId: string) {

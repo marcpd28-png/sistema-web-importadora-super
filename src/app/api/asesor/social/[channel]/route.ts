@@ -1,3 +1,4 @@
+import { assertSocialOwner } from "@/lib/social-control";
 import { socialListPage, listAdvisorQueue, requireSocialQueueAccess, markQueueHumanReply } from "@/lib/social-advisor-queue";
 import { NextRequest, NextResponse } from "next/server";
 import { getMessageCenterSession } from "@/lib/auth";
@@ -145,6 +146,7 @@ export async function POST(request: NextRequest, context: Context) {
     if (!parsed.success) return NextResponse.json({ error: "Escribe hasta 1000 caracteres o adjunta un archivo." }, { status: 400 });
     await requireSocialQueueAccess(session, channel, parsed.data.conversationId);
     const { conversationId, text, requestId, mediaFileId } = parsed.data;
+    await assertSocialOwner(session,channel,conversationId);
     const message = await sendSocialReply(channel, conversationId, text, requestId, mediaFileId,
       messageId => saveSocialAuthor(channel, conversationId, messageId, session.name));
     await markQueueHumanReply(conversationId, message, channel);

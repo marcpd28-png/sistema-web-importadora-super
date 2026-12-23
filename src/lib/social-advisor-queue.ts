@@ -192,6 +192,7 @@ export async function transferQueueConversations(ids: string[], sourceId: string
     const count = await tx.$executeRaw`UPDATE "SocialAdvisorQueue" SET "advisorId"=${advisorId}, "assignedAt"=now()
       WHERE "channel"='messenger' AND "advisorId"=${sourceId} AND "conversationId"=ANY(${uniqueIds}::text[])`;
     if (count !== uniqueIds.length) throw new SocialInboxError("La asignación cambió. Actualiza la bandeja.", 409);
+    await tx.advisorTool.deleteMany({where:{kind:"desk-owner",channel:"messenger",conversationId:{in:uniqueIds}}});
     return count;
   });
 }

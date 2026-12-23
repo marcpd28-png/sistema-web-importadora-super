@@ -4,6 +4,7 @@ import { canUseMessageCenter, requireAdvisor } from "@/lib/auth";
 import { AdvisorMessageChannelNav } from "@/components/advisor/advisor-message-channel-nav";
 import "../../admin/mensajes/messages.css";
 import "../../admin/mensajes/messages-compact.css";
+import "../../admin/mensajes/desk.css";
 
 export default async function AdvisorMessagesLayout({ children }: { children: React.ReactNode }) {
   const session = await requireAdvisor();

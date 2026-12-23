@@ -1,7 +1,8 @@
+import { assertSocialOwner, controlSocial } from "@/lib/social-control";
 import { socialListPage, listAdvisorQueue, markQueueHumanReply } from "@/lib/social-advisor-queue";
 import { after, NextRequest, NextResponse } from "next/server";
 import { getMessagingOwnerSession } from "@/lib/auth";
-import { enableSocialBot, parseSocialChannel, refreshSocialConversationProfiles, socialRequest, socialConnectionStatus, sendSocialReply, SocialInboxError, type SocialPage, type SocialConversation } from "@/lib/social-inbox";
+import { parseSocialChannel, refreshSocialConversationProfiles, socialRequest, socialConnectionStatus, sendSocialReply, SocialInboxError, type SocialPage, type SocialConversation } from "@/lib/social-inbox";
 import { socialConversationHistory } from "@/lib/social-inbox-history";
 import { saveSocialAuthor } from "@/lib/social-message-authors";
 import { z } from "zod";
@@ -78,6 +79,7 @@ export async function POST(request: NextRequest, context: Context) {
     const parsed = sendSchema.safeParse(await request.json());
     if (!parsed.success) return NextResponse.json({ error: "Escribe hasta 1000 caracteres o adjunta un archivo." }, { status: 400 });
     const { conversationId, text, requestId, mediaFileId } = parsed.data;
+    await assertSocialOwner(session,channel,conversationId);
     const message = await sendSocialReply(channel, conversationId, text, requestId, mediaFileId,
       messageId => saveSocialAuthor(channel, conversationId, messageId, session.name));
     await markQueueHumanReply(conversationId, message, channel);
@@ -97,7 +99,7 @@ export async function PATCH(request: NextRequest, context: Context) {
     if (channel === "messenger") return NextResponse.json({ error: "Messenger requiere revisión humana." }, { status: 409 });
     const parsed = enableBotSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: "Solicitud de reactivación no válida." }, { status: 400 });
-    await enableSocialBot(channel, parsed.data.conversationId, parsed.data.requestId);
+    await controlSocial(session,channel,parsed.data.conversationId,"resume");
     return NextResponse.json({ botEnabled: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return failure(error); }
 }
