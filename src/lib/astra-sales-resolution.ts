@@ -61,6 +61,7 @@ export type SalesPlan = {
   order?: OrderReference;
   alternatives?: Alternatives;
   groups: Group[];
+  recall?: "stock"|"price"|"details"|"photo";
   photos?: boolean;
   availabilityReply?: boolean;
   bulk?: boolean;
@@ -350,6 +351,27 @@ function line(c: Card, kind: Kind, volume: boolean, policy?:Policy) {
 export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   const p = ev.resolution;
   if (!p || !policy.enabled || p.guidance) return;
+  if(p.recall){
+    const codes=p.groups[0]?.codes;
+    if(!policy.interpretNames || !policy.history || p.type!=="products" || p.groups.length!==1 ||
+       !cards.length || cards.length>policy.products || cards.length!==codes?.length ||
+       (p.recall==="photo" && !policy.matchPhoto) ||
+       cards.some((c,i)=>c.code!==codes[i] || c.stockUnits<1 || c.unitPriceValue<=1 ||
+         c.artwork?.conflict || !safeTitle(c) || isAdultAssistantProduct(c)))return;
+    if(cards.length>1){
+      const question=p.recall==="photo"?"¿De cuál quieres ver la foto?":p.recall==="details"?
+        "¿De cuál quieres conocer las características?":"¿Cuál quieres cotizar?";
+      return cards.map((c,i)=>(i+1)+". "+line(c,"code",false,policy)).join("\n")+"\n"+question+" Dime el número de opción.";
+    }
+    const c=cards[0];
+    const facts=p.recall==="details" ? verifiedDetails(c).filter(v=>
+      /^(?:Potencia(?: declarada)?|Velocidad|Capacidad|Montaje|Control|Iluminación|Conexión|Dimensiones|Diámetro|Material|Batería|Incluye|Característica \d+) [·:]? ?/i.test(v) &&
+      !/[!?]/.test(v)).slice(0,3) : [];
+    const feature=p.recall==="details"?facts.join("\n")||sellingPoint(c):"";
+    const ask=p.recall==="details"&&!feature?"¿Qué dato te interesa, medidas, funciones o qué incluye?":"¿Cuántas unidades te gustaría llevar?";
+    return line(c,"code",true,policy)+" "+(c.stockUnits===1?"Queda 1 unidad.":"Quedan "+c.stockUnits+" unidades.")+
+      (feature?"\n"+feature:"")+"\n"+ask;
+  }
   if (p.contents === "clarify") {
     if (!policy.interpretNames || cards.length || ev.products.length) return;
     return policy.tone === "formal"
@@ -689,7 +711,9 @@ function followsDispatch(turns: Turn[], batch: Turn[], raw: string, history: num
 
 import {pricePrompt,locationQuestion,hoursQuestion} from "./astra-commerce";
 import {priority,closingQuestion} from "./astra-training";
-import {quoteSubject,bulkHeadset} from "./astra-sales-context";
+import {quoteSubject,bulkHeadset,recentOfferContext} from "./astra-sales-context";
+import {sellingPoint} from "./astra-selling-points";
+import {verifiedDetails} from "./astra-question";
 import {resumeQuote} from "./astra-brief-offer";
 export async function resolveSales(
   channel: AstraChannel,
@@ -825,6 +849,10 @@ export async function resolveSales(
     : undefined;
   let plan: SalesPlan | undefined,
     rows: Row[] = [];
+  const recall=plain && !reply && !contents && !pair && !directCatalog && batch.length<=3 &&
+    batch.every(t=>!t.unverifiedAttachment && plainCustomer(t).trim()) &&
+    !policy.rules.some(r=>(" "+words(raw)+" ").includes(" "+words(r.phrase)+" ")) ?
+    recentOfferContext(turns,policy.history,batch.length,raw) : undefined;
   // The buyer supplied the model independently. Keep the attachment in the
   // batch digest, but make no claim about what is depicted in it.
   let files = namedAfterImage ? [] : albumFiles(batch);
@@ -880,7 +908,25 @@ export async function resolveSales(
   }
   if (!files || (count && files.length !== count)) return;
   if (files.length && /\b(?:fotos?|imagenes?)\b/.test(q) && wantsPhotos(q)) return;
-  if(namedAfterImage){
+  if(recall && recall.codes.length<=policy.products && (recall.goal!=="photo" || policy.matchPhoto)){
+    const inventory=await io.identities();
+    for(const code of recall.codes){
+      const item=offeredItem(code,inventory);
+      if(!item || !safeTitle(item) || isAdultAssistantProduct(item))return;
+      if(!sellable(item)){
+        if(recall.codes.length!==1 || item.stockUnits>0)return;
+        plan={type:"products",groups:[unavailableGroup(item)]};
+        break;
+      }
+      rows.push(item);
+    }
+    if(!plan){
+      const quantity=rows.length===1?recall.quantity:undefined;
+      plan={type:"products",groups:[{kind:"code",codes:rows.map(r=>r.code)}],
+        ...(quantity?{brief:{query:rows[0].code,quantity}}:{recall:recall.goal}),
+        photos:recall.goal==="photo"};
+    }
+  } else if(namedAfterImage){
     plan={type:"products",visual:true,groups:[unavailableGroup(namedAfterImage)]};
   } else if (files.length) {
     const caption = !follows && !formal ? photoCaption(q, raw) : undefined;
@@ -1386,7 +1432,7 @@ export async function resolveSales(
       rows = [...rows, pick];
     }
   }
-  if(plan.type==="products" && plan.groups.length===1 && !plan.groups[0].unavailable && !plan.visual &&
+  if(plan.type==="products" && !plan.recall && plan.groups.length===1 && !plan.groups[0].unavailable && !plan.visual &&
      !plan.photos && !contents && !plan.comparedWith && !plan.screenSizes && !plan.requestedInches && !plan.brief?.alternative){
     const group=plan.groups[0];
     group.codes=priority(group.codes.map(code=>({code})),raw,policy).map(r=>r.code);
@@ -1404,7 +1450,7 @@ export async function resolveSales(
   const evidence: Evidence = {
     writer: "Datos verificados de la tienda",
     history: policy.history,
-    reason: plan.contents ? "Contenido del producto"
+    reason: recall ? "Continuación de una cotización reciente" : plan.contents ? "Contenido del producto"
       : plan.brief?.photoOption ? "Opción disponible para confirmar con el cliente"
       : plan.groups.some(g => g.unavailable && g.codes.length) ? "Producto agotado · Alternativa con stock verificado"
       : plan.groups.some(g => g.kind === "reel" && (g.codes.length || g.unavailable))

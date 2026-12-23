@@ -414,7 +414,8 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     if (!policy.config.enabled || policy.revision !== job.policyRevision || !(await io.enabled())) return;
     const check = async () =>
       currentBatch(key, await io.read(target, policy.config.history), since, ev, policy.config.history,Date.now(),salesSince ?? undefined);
-    const raw = (await check()) ?? "";
+    const initial=await io.read(target,policy.config.history);
+    const raw=currentBatch(key,initial,since,ev,policy.config.history,Date.now(),salesSince ?? undefined) ?? "";
     const askReference=async()=>missingReference(key,await io.read(target,policy.config.history),since,ev,policy.config);
     const prompt=!raw && channel==="MESSENGER" && ["Análisis visual no disponible","Verificación de catálogo"].includes(ev.reason)
       ? await askReference() : undefined;
@@ -423,6 +424,13 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
       await prisma.astraSale.findFirst({where:{channel,conversationId,order:{status:"PENDING"}}})))return;
     const answer = raw ? await verifiedText(ev, policy.config, raw) : undefined;
     const base = prompt || answer || (raw && clarification(raw, ev, policy.config));
+    if(base && raw && !answer && !prompt && policy.config.history && initial){
+      // Never send the same fallback in a loop. Keep the review state so
+      // an adviser can see the unresolved question instead.
+      const prior=initial.slice(1,policy.config.history+1).find(t=>t.direction==="OUTBOUND");
+      if(prior?.astraReply && prior.status!=="failed" && prior.status!=="deleted" &&
+        +initial[0].createdAt- +prior.createdAt<=windowMs && words(prior.content)===words(base))return;
+    }
     const text = base && channel==="WEB" && !ev.products.length && !ev.medium && !matchRule(policy.config,raw)
       ? await learnedClosing(channel,policy.config,base) : base;
     if (!text || text.length > 1000) {

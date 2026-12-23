@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defaults, channels } from "./astra-policy";
-import { inquiryDigest, modelQuestion, protectedInquiry, reelQuestion } from "./astra-sales-context";
+import { inquiryDigest, modelQuestion, protectedInquiry, reelQuestion,recentOfferContext } from "./astra-sales-context";
 import { messengerTurns } from "./astra-review";
 import { storeStatus, writtenTopic } from "./astra-sales-continuity";
 import { DEFAULT_STORE_HOURS, storeHoursAnswer } from "./store-hours";
@@ -95,6 +95,40 @@ test("Diámetro tras stock insuficiente o código escrito, sin convertir potenci
   assert.match((await ask(q,[last],[fan],"WEB"))?.text??"",/No tengo confirmado el diámetro/);
   assert.match((await ask(explicit,[],[fan],"WEB"))?.text??"",/No tengo confirmado el diámetro/);
   assert.match((await ask(q,[last],[product("N2544",fan.name,1,"Diámetro","38 cm")],"WEB"))?.text??"",/diámetro es de 38 cm/);
+});
+for(const channel of channels)test(channel+" mantiene el modelo tras una pregunta de envío y separa las opciones",async()=>{
+  const first=turn("1. Ventilador de pedestal (V12) · S/ 999.00 por unidad.",true);
+  const second=turn("2. Estación de energía (A22) · S/ 998.00 por unidad.",true);
+  const shipping=await ask("Quisiera saber si hace envíos",[second,first],catalog,channel);
+  assert.match(shipping?.text??"",/asesora cotiza.*distrito/);
+  const bridge=[turn(shipping!.text,true),turn("Hace envíos"),second,first];
+  const options=await ask("Más información",bridge,catalog,channel);
+  assert.deepEqual(options?.evidence.products.map(p=>p.code),["V12","A22"]);
+  assert.doesNotMatch(options!.text,/999|998/);
+  assert.match(options!.text,/número de opción/);
+  const chosen=await ask("la segunda",bridge,catalog,channel);
+  assert.deepEqual(chosen?.evidence.products.map(p=>p.code),["A22"]);
+  const previous=turn("Ventilador (V12) a S/ 999.00 por unidad.",true);
+  const quote=await ask("y por 3",[turn(shipping!.text,true),turn("Hace envíos"),previous],catalog,channel);
+  assert.match(quote?.text??"",/3 unidades.*75\.00/);
+  assert.match((await ask("hay stock",[previous],catalog,channel))?.text??"",/7 unidades/);
+  assert.match((await ask("más información",[previous],catalog,channel))?.text??"",/Pedestal/);
+  assert.match((await ask("por tres",[turn("Y"),previous],catalog,channel))?.text??"",/75\.00/);
+  assert.match((await ask("Sí por favor",[turn("Necesito validar este código con la tienda antes de cotizar. ¿Te muestro otras opciones disponibles?",true)],catalog,channel))?.text??"",/alternativas disponibles/);
+  assert.match((await ask("Si puede cargar laptop y parlante",[],catalog,channel))?.text??"",/watts/);
+  assert.match((await ask("A qué número puedo hacer pedido",[],catalog,channel))?.text??"",/WhatsApp/);
+});
+test("Los cambios de tema, listas incompletas y agentes interrumpen la memoria de la oferta",()=>{
+  const item=turn("Ventilador (V12) a S/ 30.00",true);
+  const q="precio";
+  for(const t of [turn("ahora una tablet"),turn("ya pagué"),turn("precio",true,{astraReply:false}),
+    {...item,status:"failed"},{...item,createdAt:new Date(Date.now()-1000000)},
+    turn("2. Estación de energía (A22) · S/ 30.00",true)]){
+    assert.equal(recentOfferContext([turn(q),t,item],12,1,q),undefined);
+  }
+  assert.equal(recentOfferContext([turn(q),item],0,1,q),undefined);
+  for(const input of ["sí","pagué","asesora","otro producto","no quiero","reclamo","y precio del parlante"])
+    assert.equal(recentOfferContext([turn(input),item],12,1,input),undefined);
 });
 test("No convierte una aprobación fuera de contexto, una queja o una referencia ambigua en venta", async () => {
   for (const last of [{ ...offer(robot), astraReply: false }, { ...offer(robot), status: "failed" },

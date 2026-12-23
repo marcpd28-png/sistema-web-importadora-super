@@ -1,7 +1,8 @@
 import { selected } from "./astra-options";
 import {cartonRequest,cartonPrompt,shippingQuestion,shippingTerms,wholesalePrompt,wholesaleQuestion,provinceInquiry,provincePrompt,wholesaleCatalog,locationQuestion} from "./astra-commerce";
 import {behavior} from "./astra-training";
-import { normalizeRequest, protectedInquiry, catalogAnswer } from "./astra-sales-context";
+import { normalizeRequest, protectedInquiry, catalogAnswer, powerUse } from "./astra-sales-context";
+import {asksShipping,shippingAnswer} from "./astra-commerce";
 import { asksWallet, walletReply } from "./astra-wallet";
 import { whatsappContact } from "./super-bot";
 import { catalogPortalUrl } from "./web-assistant-shortcuts";
@@ -28,8 +29,12 @@ export const formalQuote =
 
 import {modelClarification} from "./astra-sales-context";
 export function shoppingInquiry(raw: string, policy?: Policy) {
+  const text=normalizeRequest(raw);
+  if(asksShipping(text))return shippingAnswer(policy);
+  if(/^(?:a |en )?que (?:numero|whatsapp) (?:puedo |para )?(?:hacer|realizar) (?:el |mi |un )?pedidos?$/.test(text))
+    return whatsappContact.replace("; ", ". ")+"\nTambién puedes pedir por aquí. ¿Qué modelo y cantidad necesitas?";
   if(policy?.interpretNames!==false && policy?.training?.behavior?.clarification!=="review"){
-    const ask=modelClarification(raw);
+    const ask=powerUse(raw) ?? modelClarification(raw);
     if(ask)return ask;
   }
   const q = normalizeRequest(raw);
@@ -158,6 +163,14 @@ export function clarification(raw: string, ev: Evidence, p: Policy) {
   if(mode==="review")return;
   if(mode==="photo")return "¿Puedes enviarme una foto o el modelo para identificar el producto?";
   if(mode==="usage")return "¿Qué producto buscas y para qué lo necesitas?";
-  return p.tone === "formal" ? "Con gusto le ayudo. ¿Podría contarme un poco más sobre su consulta?" :
-    "¡Con gusto te ayudo! ¿Me cuentas un poquito más sobre lo que necesitas?";
+  if(/\b(?:stock|disponible|agotado|quedan)\b/.test(q))
+    return "¿Qué modelo o variante quieres que revise en el inventario? También me sirve una foto.";
+  if(/\b(?:precio|cuanto|cuesta|cotizar|cotizacion)\b/.test(q))
+    return "¿Qué producto y cuántas unidades necesitas? Así puedo revisar el precio que te corresponde.";
+  if(/\b(?:incluye|trae|viene con|medidas|potencia|diametro|caracteristicas)\b/.test(q))
+    return "¿Tienes el modelo o una foto de la caja? Así reviso la ficha correcta.";
+  if(/^(?:si|claro|okey|dale|de acuerdo)$/.test(q))
+    return "¿Quieres ver otra opción o continuar con una cotización?";
+  return p.tone === "formal" ? "¿Busca un producto, desea cotizar o necesita ayuda con el envío?" :
+    "¿Buscas un producto, quieres cotizar o necesitas ayuda con el envío?";
 }

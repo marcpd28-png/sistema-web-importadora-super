@@ -63,6 +63,15 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     })),
   });
   await db.storeSettings.create({ data: { id: 1, botMasterSwitch: true } });
+  for (const channel of ["MESSENGER","WHATSAPP"] as const){
+    const prior={choices:["VM120","VM121"],asking:true};
+    const shipping=await planCart(db,channel,"Hace envíos","test",prior);
+    assert.match(shipping?.text??"",/asesora cotiza.*distrito/);
+    assert.deepEqual(shipping?.cart.choices,prior.choices);
+    const use=await planCart(db,channel,"Si puede cargar laptop y parlante","test");
+    assert.match(use?.text??"",/watts/);
+    assert.equal(use?.cart.webOrder,undefined);
+  }
   await db.product.createMany({data:[180,130].map(n=>({
     code:"PQ"+n,name:"(PQ"+n+") PISCINA INFLABLE "+n+"*85*55CM",slug:"piscina"+n,
     stockUnits:n===180?0:9,isVisible:n!==180,unitPrice:75,wholesaleMinQty:3,wholesalePrice:60,

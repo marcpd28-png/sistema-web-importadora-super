@@ -30,7 +30,8 @@ import { webDeliveryCents, webMoney, orderUnitPrice, storedWebOrder, type WebOrd
 import { matchesProductQuery, productQueryTerms } from "./catalog-query";
 import { identities } from "./astra-catalog-retrieval";
 import {purchaseDetails} from "./astra-brief-offer";
-import { quoteSubject, modelClarification } from "./astra-sales-context";
+import { quoteSubject, modelClarification, powerUse } from "./astra-sales-context";
+import {asksShipping,shippingAnswer} from "./astra-commerce";
 import { matchesCatalogProductFamily } from "./catalog-product-family";
 import { contextualModel, fanPosition, quoteFragment, quoteIdentity, variedOptions } from "./astra-quote-context";
 import { verifyOrder, WebOrderConflict } from "./web-order-service";
@@ -173,6 +174,8 @@ export async function planCart(
   // and look up the current price; never interpret it as a quantity.
   if (raw.length > 240) return;
   if(!last.webOrder && !last.box && policy?.interpretNames!==false){
+    const use=powerUse(raw);
+    if(use)return policy?.training?.behavior?.clarification!=="review"?result("ask",use,last):undefined;
     const ask=modelClarification(raw);
     if(ask && policy?.training?.behavior?.clarification!=="review")
       return result("ask",ask,{});
@@ -192,6 +195,8 @@ export async function planCart(
   const choices = last.choices?.length ? last.choices : offerCodes;
   const remembered = prev ? last : { ...last, ...(choices.length ? { choices } : {}) };
   const original = normalizeRequest(raw);
+  if(!prev && !last.box && asksShipping(original))
+    return result("notice",shippingAnswer(policy),remembered);
   if (!prev && choices.length>1 && /^(?:quiero |prefiero |me interesa )?(?:ese|esa|el otro|la otra|el anterior|la anterior)$/.test(original))
     return result("ask","¿Cuál de estos modelos? "+choices.map((code,i)=>(i+1)+". "+code).join(" · ")+". Dime el número de opción.",remembered);
   const handling=policy?.training?.objection;

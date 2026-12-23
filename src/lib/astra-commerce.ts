@@ -77,9 +77,17 @@ export function cartonRequest(raw: string) {
 
 export function shippingQuestion(raw: string) {
   const q = normalizeRequest(raw);
+  if(asksShipping(q))return true;
   if (protectedRequest.test(q) || !/\b(?:envios?|flete|delivery|despacho|enviar|envian)\b/.test(q))
     return false;
   return /^(?:y )?(?:(?:cuanto|que precio|que costo|a cuanto|cual es|costo|costos|precio|cuanto me)(?: (?:me|el|del|de|de los|los|por|es|esta|sale|vale|cuesta|costaria|cuestan|cobra|cobran|cobrarian|seria|con|para|costo|precio|un|hacer)){0,5} |(?:hacen|hay|realizan|tienen) )?(?:envios?|delivery|flete|despacho|envian|enviar)(?: (?:a|hasta|para|en|cuanto|que|es|a que|gratis|precio|costo|incluido|por|domicilio)\b.*)?$/.test(
     q,
   );
+}
+export function asksShipping(q:string){
+  return /^(?:y )?(?:(?:quisiera|quiero|deseo) saber si |una consulta )?(?:ustedes )?(?:hacen?|realizan?|tienen?|cuentan con) (?:el servicio de )?(?:envios?|delivery|despachos?)$/.test(q);
+}
+export function shippingAnswer(p?:Policy){
+  const details=p?.shipping || "Sí, hacemos envíos a todo el Perú.";
+  return details+(details.includes(shippingTerms)?"":" "+shippingTerms)+" ¿En qué distrito o ciudad lo recibirías?";
 }

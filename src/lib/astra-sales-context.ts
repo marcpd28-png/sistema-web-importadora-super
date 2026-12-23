@@ -42,6 +42,8 @@ export function modelClarification(raw:string) {
     return "Para cotizar el foco ventilador, ¿necesitas exactamente 24 pulgadas y 40 W o te sirve otra potencia?";
   if(/^ventilador o aire acondicionado$/.test(q))
     return "¿Para qué ambiente lo necesitas y qué presupuesto tienes? Así te muestro opciones de ventiladores o aire acondicionado.";
+  if(/^(?:el |busco |tienen )?ventilador doble(?: no lo veo en el catalogo)?$/.test(q))
+    return "¿Buscas el ventilador de dos cabezales o el de doble aspa? Si tienes una captura, puedo comparar el modelo.";
   if(/^(?:lentes|gafas|visor) de realidad virtual$/.test(q))
     return "Para cotizar los lentes de realidad virtual, ¿los necesitas para celular o buscas un visor independiente?";
   if(/^robot (?:asistente )?aspirador(?:a)?(?: (?:trajeados|trapeador|trapeadora))?(?: inteligente)?(?: 3 en 1)?$/.test(q))
@@ -107,7 +109,8 @@ export function plainCustomer(t: Turn) {
 export function normalizeRequest(text: string) {
   return catalogSpelling(productSpelling(words(customerSpelling(text))))
     .replace(/^vuenas\b/, "buenas")
-    .replace(/^(?:jola+|hols|ola+) /, "hola ")
+    .replace(/^(?:jola+|hols|ola+)(?= |$)/, "hola")
+    .replace(/^bnas\b/,"buenas")
     .replace(/^bs (dias|tardes|noches)\b/, (_, part) => part === "dias" ? "buenos dias" : "buenas " + part)
     .replace(/\b(?:porfa(?:vor|bor)?|porfvaor|xfa|x favor)\b/g, "por favor")
     .replace(/\bbuena stardes\b/g, "buenas tardes")
@@ -140,3 +143,72 @@ export const protectedInquiry = (raw: string) =>
   /\b(?:asesor(?:a|as|es)?|persona|humano|operador|reclamo|pague|pagado|pagar|pago|pedido|voucher|comprobante|transferencia|deposito|tarjeta|devolucion|reembolso|cancelar|denuncia|estafa|dni|ruc|ya compre|ya pague|yapee|yapie|plinee|plinie|plin|garantia|factura|boleta|fallo|falla)\b/.test(
     words(raw),
   ) || /\d{8,}|@[\w.-]+|https?:\/\//i.test(raw);
+
+// A use case is not a list of products to sell. Never infer electrical
+// compatibility from a device name, or quote an accessory in its place.
+export function powerUse(raw:string){
+  if(raw.length>180 || protectedInquiry(raw) || /[<>$@:]/.test(raw))return;
+  const q=normalizeRequest(raw);
+  if(!/^(?:(?:quiero|necesito|busco|lo quiero|es) para |(?:si |se )?(?:puede|sirve para|puedo) cargar )(?:(?:una?|mi|el|la) )?(?:parlante|laptop|computadora|televisor|celular)(?: para (?:la )?playa)?(?: y (?:una? |mi |el |la )?(?:parlante|laptop|computadora|televisor|celular))?$/.test(q))return;
+  if(!q.includes("cargar") && !q.includes(" y "))return;
+  return q.includes("cargar") ?
+    "Para verificar si puede cargar tus equipos, ¿cuántos watts (W) indica cada cargador? Puedes enviarme una foto de las etiquetas." :
+    "¿Buscas una estación de energía para alimentar ambos equipos? ¿Qué potencia en watts (W) indica cada cargador?";
+}
+
+// Keep only a recent, contiguous offer made by Superbot in this thread.
+// Prices, stock, links and customer text are never carried into the answer.
+export function recentOfferContext(turns:Turn[], history:number, batchSize:number, question:string):
+  {codes:string[];goal:"stock"|"price"|"details"|"photo";quantity?:number}|undefined{
+  if(!history || !batchSize || !turns.length || protectedInquiry(question))return;
+  const q=normalizeRequest(question).replace(/^(?:y |quisiera |quiero |me das |me puedes dar )/,"")
+    .replace(/^(por|para) (dos|tres|cuatro|cinco)(?= |$)/,(_,prefix,n)=>prefix+" "+(["dos","tres","cuatro","cinco"].indexOf(n)+2));
+  const goal=/^(?:mas )?(?:informacion|info|detalles|caracteristicas|especificaciones)(?: del producto| de ese modelo)?$/.test(q)?"details":
+    /^(?:el )?(?:cuanto (?:esta|cuesta|vale)|precios?|costo|a cuanto)(?: de ese| tiene| del producto)?$/.test(q)?"price":
+    /^(?:hay|tienen|tiene|queda|aun hay|esta|sigue|sigue estando)(?: en)? (?:stock|disponible|disponibilidad)$/.test(q)?"stock":
+    /^(?:(?:me )?(?:envias|mandas|muestras|pasas) )?(?:una |la |las )?(?:fotos?|imagen|imagenes)(?: del producto)?$/.test(q)?"photo":undefined;
+  const qty=/^(?:y )?(?:por |para |cuanto (?:por|seria por|sale por) )([1-9]\d?)(?: unidades| unds| piezas)?$/.exec(q);
+  const option=/^(?:el |la |opcion |la opcion )([1-5]|primer[ao]|segund[ao]|tercer[ao])(?: precio| cuanto cuesta)?$/.exec(q);
+  if(!goal && !qty && !option)return;
+  const codes:string[]=[];
+  let expected=0,bridge=false;
+  for(const t of turns.slice(batchSize,history+1)){
+    const age=+turns[0].createdAt- +t.createdAt;
+    if(age<0 || age>windowMs || t.status==="failed" || t.status==="deleted" || t.media || t.unverifiedAttachment)break;
+    const s=normalizeRequest(t.content);
+    if(t.direction==="INBOUND"){
+      if(bridge && !codes.length && validCustomer(t) && !t.productContextCode && !option && !protectedInquiry(t.content)){
+        const exact=/^(?:precio (?:de |del )?|codigo |modelo )?([a-z]{1,5}\d{2,6}(?:-[a-z0-9]+)?)$/i.exec(t.content.trim());
+        if(exact){codes.push(exact[1].toUpperCase());break;}
+      }
+      if(codes.length || !bridge || !validCustomer(t) || t.productContextCode ||
+          !/^(?:gracias|ok|hola|precio|mas informacion|informacion|hay stock|(?:hacen?|realizan) envios|(?:y )?el envio|horarios?)$/.test(s))break;
+      bridge=false;
+      continue;
+    }
+    if(!t.astraReply)break;
+    if(t.outgoingPhoto && !t.content.includes("S/"))continue;
+    if(!codes.length && /^(?:con gusto te ayudo me cuentas|con gusto te ayudo con los precios|sobre que producto|si hacemos envios|una asesora cotiza|atendemos de|gracias por escribirnos|soy superbot|a que distrito|te hacemos envios|buscas un producto quieres cotizar)/.test(s)){
+      bridge=true;
+      continue;
+    }
+    if(protectedInquiry(t.content) || /\b(?:agotado|no disponible|alternativa|reemplazo|descuento|cajon|reserva|pagar|subtotal)\b/.test(s))break;
+    const lines=t.content.replace(/\)\s*\n(?=S\/)/g,") ").split("\n").filter(l=>/S\/\s*\d/.test(l) && /\([A-Z0-9_-]{2,30}\)/i.test(l));
+    if(!lines.length)break;
+    const found:string[]=[];
+    for(const line of lines){
+      const ids=[...line.matchAll(/\(([a-z0-9_-]{2,30})\)\s*(?:·|a |[-–] )?\s*S\//gi)];
+      if(ids.length!==1)return;
+      found.push(ids[0][1]);
+    }
+    const pos=/^\s*([1-5])\.\s/.exec(lines[0]);
+    if(expected && (!pos || Number(pos[1])!==expected))return;
+    codes.unshift(...found);
+    if(!pos || Number(pos[1])===1){expected=0;break;}
+    expected=Number(pos[1])-1;
+  }
+  if(!codes.length || codes.length>5 || new Set(codes).size!==codes.length || expected)return;
+  const index=option?({primero:1,primera:1,segundo:2,segunda:2,tercero:3,tercera:3} as Record<string,number>)[option[1]]??Number(option[1]):0;
+  if(index && (!codes[index-1] || codes.length<2))return;
+  return {codes:index?[codes[index-1]]:codes,goal:goal??"price",quantity:qty?Number(qty[1]):undefined};
+}

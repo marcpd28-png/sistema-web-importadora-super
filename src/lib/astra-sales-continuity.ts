@@ -7,7 +7,7 @@ import { DEFAULT_STORE_HOURS, storeHoursAnswer } from "./store-hours";
 import { draftServices, type Turn } from "./whatsapp-draft";
 
 export type WrittenTopic = "iceMaker" | "promotion" | "hours";
-export type Guidance = "promotion" | "hours" | "location" | "brandWait" | "unknownPhoto" | "oldLink" | "screenHours";
+export type Guidance = "promotion" | "hours" | "location" | "brandWait" | "unknownPhoto" | "oldLink" | "screenHours" | "alternativeUse";
 
 // Only the adapter can mark an unreadable attachment. Check the same
 // bounded request again before delivery. Never treat the file as evidence.
@@ -43,6 +43,8 @@ export function guidanceFor(q: string, turns: Turn[], count: number, history: nu
     return "oldLink";
   if (!text) return;
   const prior = words(text);
+  if(prior==="necesito validar este codigo con la tienda antes de cotizar te muestro otras opciones disponibles" &&
+    /^(?:si|claro|dale|ok|de acuerdo)$/.test(q))return "alternativeUse";
   if (prior.startsWith("no pude identificar el modelo con seguridad ")) {
     if (/^(?:y )?(?:(?:cual es|cuanto es) )?(?:el |su )?precio$/.test(q)) return "unknownPhoto";
     if (/^(?:[a-z]+ ){1,4}ubicacion$/.test(q) && !/\b(?:pedido|paquete|tracking|mi|gps|entrega|envio|reparto|despacho|chofer|agencia)\b/.test(q))
@@ -83,6 +85,7 @@ export function requestedProduct(text: string) {
 export async function guidanceText(kind: Guidance, policy: Policy) {
   if (!policy.enabled || !policy.interpretNames) return;
   switch (kind) {
+    case "alternativeUse":return "Para mostrarte alternativas disponibles, ¿qué función necesitas y cuánto quieres invertir?";
     case "promotion": return selected(policy,"unreadable") ? "No pude verificar el adjunto. ¿Puedes reenviar una captura donde se lean el producto y el precio de la promoción?" : "No pude verificar el adjunto. ¿Qué producto y precio viste en la promoción? Así puedo compararlos con la oferta vigente.";
     case "unknownPhoto": return "Aún no identifico el producto de la foto. " + productQuestions.unknownPhoto;
     case "oldLink": return "No pude verificar el producto del enlace. " + productQuestions.oldLink;
