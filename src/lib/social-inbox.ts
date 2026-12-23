@@ -745,6 +745,10 @@ export async function enableSocialBot(channel: SocialChannel, conversationId: st
   // before changing the provider state. Re-enabling itself is not a reply, so
   // it deliberately does not require an active 24-hour messaging window.
   await socialConversation(conversationId, channel);
+  await enableSocialBotAfterVerification(conversationId, requestId);
+}
+
+async function enableSocialBotAfterVerification(conversationId: string, requestId: string) {
   const result = await socialRequest<{ success?: boolean }>(
     `/conversations/${conversationId}/enable-bot`,
     {},
@@ -752,6 +756,18 @@ export async function enableSocialBot(channel: SocialChannel, conversationId: st
   );
   if (result?.success !== true) {
     throw new SocialInboxError("El canal no confirmó la reactivación de Super Bot.");
+  }
+}
+
+/** Verify the inbox once before the mutation, then confirm the provider's actual state. */
+export async function setDeskAutomation(channel: SocialChannel, id: string, enabled: boolean, requestId: string) {
+  const current = await socialConversation(id, channel);
+  if (current.conversation.botEnabled === enabled) return;
+  const change = enabled ? enableSocialBotAfterVerification : disableSocialBotAfterVerification;
+  await change(id, requestId);
+  const confirmed = await socialConversation(id, channel);
+  if (confirmed.conversation.botEnabled !== enabled) {
+    throw new SocialInboxError("El canal aún no confirmó el cambio. Actualiza la conversación.", 409);
   }
 }
 

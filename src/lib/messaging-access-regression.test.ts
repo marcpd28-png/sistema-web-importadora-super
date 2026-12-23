@@ -38,7 +38,9 @@ test("La devolución a Superbot exige una acción explícita y conserva la autor
   assert.match(inbox,/onReturn=\{\(\)=>void changeControl\(true\)\}/);
   assert.match(control,/await requireSocialQueueAccess/);
   assert.match(control,/if\(action==="read"\)/);
-  assert.match(control,/enableSocialBot:disableSocialBot/);
+  assert.match(control,/await setDeskAutomation\(channel,id,resume,/);
+  assert.ok(control.indexOf("queue?.advisorId!==actor.userId") >= 0 &&
+    control.indexOf("queue?.advisorId!==actor.userId") < control.indexOf("await setDeskAutomation"));
   assert.doesNotMatch(native.slice(native.indexOf("const handleSelectConversation"),native.indexOf("const handleBackToConversations")),/claimConversation/);
 });
 

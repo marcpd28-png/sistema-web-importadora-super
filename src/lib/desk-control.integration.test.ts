@@ -67,11 +67,14 @@ test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales"
     await assert.rejects(assertSocialOwner(a,channel,uid));
     assert.equal(calls,0);
     await controlSocial(a,channel,uid,"take");
+    assert.equal(calls,3,"Validar canal, pausar y confirmar");
     assert.equal(enabled,false);
     await assertSocialOwner(a,channel,uid);
     await assert.rejects(controlSocial(b,channel,uid,"take"));
     await assert.rejects(controlSocial(b,channel,uid,"resume"));
+    const beforeResume=calls;
     await controlSocial(a,channel,uid,"resume");
+    assert.equal(calls-beforeResume,3,"Validar canal, reactivar y confirmar");
     assert.equal(enabled,true);
     await assert.rejects(assertSocialOwner(a,channel,uid));
   }

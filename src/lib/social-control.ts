@@ -1,7 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {prisma} from "./prisma";
 import {requireSocialQueueAccess} from "./social-advisor-queue";
-import {disableSocialBot,enableSocialBot,socialConversation,SocialInboxError,type SocialChannel} from "./social-inbox";
+import {setDeskAutomation,socialConversation,SocialInboxError,type SocialChannel} from "./social-inbox";
 
 type Actor={userId:string;role:string};
 const key=(channel:SocialChannel,id:string)=>"desk-owner:"+channel+":"+id;
@@ -14,9 +14,9 @@ export async function assertSocialOwner(actor:Actor,channel:SocialChannel,id:str
 }
 
 export async function controlSocial(actor:Actor,channel:SocialChannel,id:string,action:"read"|"take"|"resume"){
-  await requireSocialQueueAccess(actor,channel,id);
   const token=key(channel,id);
   if(action==="read"){
+    await requireSocialQueueAccess(actor,channel,id);
     const row=await prisma.advisorTool.findUnique({where:{id:token}});
     return {mine:row?.ownerId===actor.userId,other:!!row&&row.ownerId!==actor.userId};
   }
@@ -32,12 +32,7 @@ export async function controlSocial(actor:Actor,channel:SocialChannel,id:string,
     const resume=action==="resume";
     if(resume && previous?.ownerId!==actor.userId && actor.role!=="ADMIN")
       throw new SocialInboxError("Solo puedes devolver tus chats.",409);
-    const {conversation}=await socialConversation(id,channel);
-    if(conversation.botEnabled!==resume){
-      await (resume?enableSocialBot:disableSocialBot)(channel,id,randomUUID());
-      const check=await socialConversation(id,channel);
-      if(check.conversation.botEnabled!==resume)throw new SocialInboxError("El canal aún no confirmó el cambio. Actualiza la conversación.",409);
-    }
+    await setDeskAutomation(channel,id,resume,randomUUID());
     if(resume)await tx.advisorTool.deleteMany({where:{id:token}});
     else await tx.advisorTool.upsert({
       where:{id:token},update:{ownerId:actor.userId},
