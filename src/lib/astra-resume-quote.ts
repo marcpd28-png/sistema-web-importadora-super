@@ -19,6 +19,8 @@ import { planCart, type Answer, type Cart } from "./astra-chat-cart";
 import { salesPhotos } from "./astra-sales-photos";
 import { words } from "./astra-policy";
 import { preference } from "./astra-selling-points";
+import {lockWebChat,notifyWebChat} from "./web-chat";
+import {policySchema,defaults} from "./astra-policy";
 
 const minute = 60000;
 const day = 1440 * minute;
@@ -177,7 +179,7 @@ async function eligible(
 }
 
 async function compose(
-  chat: Destination,
+  chat: Destination | {channel:"WEB";conversationId:string},
   prior: Cart,
   intent: string | undefined,
   review?: Review,
@@ -493,10 +495,71 @@ export async function resumeQuote(
   }
 }
 
+// A web reminder stays in the originating session. Only an unanswered
+// request or a reminder explicitly requested by this visitor is eligible.
+export async function resumeWebQuote(conversationId:string,now=new Date()){
+  const chat={channel:"WEB" as const,conversationId};
+  const change=await prisma.$transaction(async tx=>{
+    const state=await lockWebChat(tx,conversationId);
+    if(!state?.botEnabled || state.assignedUserId ||
+      !(await tx.storeSettings.findUnique({where:{id:1}}))?.botMasterSwitch)return false;
+    const enabled=(await tx.astraDeliveryChannel.findUnique({where:{channel:"WEB"}}))?.enabledFrom;
+    const saved=await tx.astraPolicy.findFirst({where:{channel:"WEB"},orderBy:{revision:"desc"}});
+    const p=saved?policySchema.safeParse(saved.config).data:defaults;
+    if(!enabled || !p?.enabled || !p.history || !p.interpretNames || behavior(p).followup==="off")return false;
+    const quote=await tx.astraCheckout.findFirst({where:chat,orderBy:{createdAt:"desc"}});
+    if(!quote || quote.createdAt<enabled || +now- +quote.createdAt>=day || quote.status!=="accepted" ||
+      !["ask","select","reminder"].includes(quote.kind) || !quote.outgoingId)return false;
+    const cart=quote.payload as Cart;
+    if(cart.webOrder || !cart.choices?.length || cart.box || cart.technicalChoice)return false;
+    const messages=await tx.chatMessage.findMany({where:{conversationId},orderBy:[{createdAt:"desc"},{id:"desc"}],take:8});
+    const last=messages[0],requested=quote.kind==="reminder";
+    if(!last || last.status==="failed" || last.status==="deleted" || last.messageType!=="TEXT")return false;
+    const intent=requested?"reminder":pendingIntent([last.content],cart.choices.length);
+    if(!intent || !followupWindow(+now- +last.createdAt,now,intent==="reminder",p))return false;
+    if(requested){
+      if(last.id!==quote.outgoingId || state.status!=="ESPERANDO_CLIENTE" || last.senderType!=="BOT")return false;
+    }else{
+      const prior=messages.slice(1).find(m=>m.messageType!=="IMAGE" || m.senderType!=="BOT");
+      if(last.senderType!=="CUSTOMER" || state.status!=="REQUIERE_ASESOR" || prior?.id!==quote.outgoingId ||
+        !await tx.astraDraft.findFirst({where:{...chat,messageId:last.id,state:"ready"}}))return false;
+    }
+    if(await tx.astraHandoff.findFirst({where:{...chat,closedAt:null}}) ||
+       await tx.astraSale.findFirst({where:{...chat,order:{status:"PENDING"}}}))return false;
+    const answer=await compose(chat,cart,intent,undefined,p);
+    if(!answer || answer.cart.webOrder || answer.kind!=="ask")return false;
+    const id=receiptKey("WEB",conversationId,last.id,"followup"),outgoingId="astra-web-"+id;
+    const photos=p.matchPhoto && p.images && behavior(p).attachReminder?
+      await salesPhotos(answer,"foto",cart,tx):[];
+    await tx.chatMessage.create({data:{id:outgoingId,conversationId,externalMessageId:outgoingId,createdAt:now,
+      senderType:"BOT",direction:"OUTBOUND",status:"sent",messageType:"TEXT",content:answer.text,metadata:{astra:true}}});
+    for(const [i,photo]of photos.entries()){
+      const key=outgoingId+"-photo-"+i;
+      await tx.chatMessage.create({data:{id:key,conversationId,externalMessageId:key,createdAt:now,
+        senderType:"BOT",direction:"OUTBOUND",status:"sent",messageType:"IMAGE",mediaUrl:photo.url,content:photo.code,metadata:{astra:true}}});
+    }
+    await tx.astraCheckout.create({data:{...chat,id,messageId:last.id,kind:"ask",status:"accepted",outgoingId,
+      createdAt:now,payload:JSON.parse(JSON.stringify({...answer.cart,followup:true}))}});
+    await tx.conversation.update({where:{id:conversationId},data:{lastMessageAt:now,status:"ESPERANDO_CLIENTE",unreadCount:0}});
+    return true;
+  });
+  if(change)notifyWebChat(conversationId);
+  return change;
+}
+
 export async function followupLoop() {
   if (!followupWindow(11 * minute, new Date()) || !(await salesIO.enabled()))
     return;
   const now = Date.now();
+  const web=await prisma.$queryRaw<{conversationId:string}[]>`
+    SELECT c.id AS "conversationId" FROM "Conversation" c
+    JOIN LATERAL (SELECT kind,"createdAt" FROM "AstraCheckout" a WHERE a.channel='WEB'
+      AND a."conversationId"=c.id ORDER BY "createdAt" DESC LIMIT 1) q ON true
+    WHERE c.channel='WEB' AND c."botEnabled" AND c."assignedUserId" IS NULL
+      AND c."lastMessageAt" BETWEEN ${new Date(now-90*minute)} AND ${new Date(now-10*minute)}
+      AND (q.kind='reminder' OR (q.kind IN ('ask','select') AND c.status='REQUIERE_ASESOR'))
+    ORDER BY c."lastMessageAt" LIMIT 40`.catch(()=>{console.warn("[astra] Seguimiento web pendiente");return [];});
+  for(const row of web)await resumeWebQuote(row.conversationId).catch(()=>console.warn("[astra] Revisión web pendiente"));
   const rows = await prisma.$queryRaw<Destination[]>`
     SELECT d.channel,d."conversationId" FROM "AstraDraft" d
     JOIN LATERAL (SELECT kind,status,"createdAt",payload FROM "AstraCheckout" a

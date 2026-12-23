@@ -13,6 +13,7 @@
   "Respuesta de respaldo": ["backup","Cierre del borrador de respaldo sin productos","Preguntar el producto","Pedir nombre, modelo o foto"],
   "Protección del historial": ["Evita exponer información de otras conversaciones."],
   "Separación de chats web": ["Cada visitante debe tener acceso exclusivamente a su propio chat."],
+  "Compra por mensajes en Chat Web": ["El pedido y la confirmación deben pertenecer al mismo chat. Se vuelven a comprobar el precio y las existencias antes de registrar la compra."],
   "Accesos rápidos de la web": ["Los accesos deben conservar el producto y la conversación de origen."],
   "Producto frente a accesorio": ["Evita ofrecer un accesorio como si fuera el artículo solicitado."],
   "Distinguir usos": ["usage","Cliente sin código ni modelo","Pedir descripción o uso","Pedir uso y presupuesto"],

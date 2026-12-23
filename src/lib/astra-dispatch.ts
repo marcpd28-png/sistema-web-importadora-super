@@ -132,14 +132,15 @@ export function currentBatch(
   const pending = unanswered(turns!.slice(1), history, last);
   if(ev.sequence){
     const series=photoSeries(turns!);
-    if(!history || job.channel==="WEB" || !series || series.items.length!==ev.sequence.count ||
+    if(!history || !series || series.items.length!==ev.sequence.count ||
+      (job.channel==="WEB" && series.items.some(t=>t.media?.id!==t.id || !/^shop:photo-[a-f0-9]{64}:0$/.test(t.id))) ||
       series.selected!==ev.sequence.selected || series.items.some(t=>t.createdAt<enabledFrom) ||
       supportThread(turns!) || inquiryDigest(turns!,history,ev)!==ev.batchDigest)return;
     return "serie de imagenes";
   }
   if (last.media?.kind==="image" && supportThread(turns!))return;
   if (ev.photoGuide){
-    if(job.channel==="WEB" || ev.medium!=="image" || last.media?.kind!=="image" ||
+    if((job.channel==="WEB" && (!/^shop:photo-[a-f0-9]{64}:0$/.test(last.id) || last.media?.id!==last.id)) || ev.medium!=="image" || last.media?.kind!=="image" ||
       last.media.id!==ev.photoGuide.attachmentId || last.createdAt<enabledFrom || pending.length ||
       !simplePhoto(last) || inquiryDigest(turns!,history,ev)!==ev.batchDigest ||
       (turns![1]?.direction==="INBOUND" && +last.createdAt- +turns![1].createdAt<ageLimit))return;
@@ -147,7 +148,8 @@ export function currentBatch(
   }
   if (ev.mediaQuote) {
     const previous=turns![1];
-    if (job.channel==="WEB" || !last.media || last.media.kind!==ev.medium ||
+    if ((job.channel==="WEB" && (last.media?.id!==last.id || !(ev.medium==="audio" ?
+        /^shop:voice-[a-f0-9]{64}:0$/ : /^shop:photo-[a-f0-9]{64}:0$/).test(last.id))) || !last.media || last.media.kind!==ev.medium ||
       last.media.id!==ev.mediaQuote.attachmentId || pending.length || last.createdAt<enabledFrom ||
       (previous?.direction==="INBOUND" && +last.createdAt- +previous.createdAt<ageLimit) ||
       inquiryDigest(turns!,history,ev)!==ev.batchDigest || protectedInquiry(plainCustomer(last))) return;
@@ -471,7 +473,8 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
           last.id !== messageId ||
           last.direction !== "INBOUND" ||
           last.senderType !== "CUSTOMER" ||
-          !(last.messageType === "TEXT" || (last.messageType === "IMAGE" && ev.resolution?.visual)) ||
+          !(last.messageType === "TEXT" || (last.messageType === "IMAGE" && (ev.resolution?.visual || ev.sequence || ev.mediaQuote || ev.photoGuide)) ||
+            (last.messageType==="AUDIO" && ev.medium==="audio" && ev.mediaQuote?.attachmentId===last.id)) ||
           last.status === "deleted" ||
           !messageId.startsWith("shop:")
         )

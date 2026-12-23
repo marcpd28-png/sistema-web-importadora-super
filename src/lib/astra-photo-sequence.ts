@@ -106,7 +106,7 @@ export async function renderSequence(ev:Evidence,policy:Policy,load=currentOptio
 
 export async function sequenceDraft(channel:AstraChannel,conversationId:string,turns:Turn[],policy:Policy,
   identify=localPhotoDraft,load=currentOptions){
-  if(channel==="WEB" || !policy.enabled || !policy.images || !policy.history)return;
+  if(!policy.enabled || !policy.images || !policy.history)return;
   const review={status:422 as const,error:"Revisar las fotos antes de cotizar."};
   const series=photoSeries(turns);
   if(!series){
@@ -117,6 +117,7 @@ export async function sequenceDraft(channel:AstraChannel,conversationId:string,t
     return;
   }
   const {items,selected}=series;
+  if(channel==="WEB" && items.some(t=>t.media?.id!==t.id || !/^shop:photo-[a-f0-9]{64}:0$/.test(t.id)))return review;
   if(supportThread(turns) || [turns[0],...items].some(t=>policy.rules.some(r=>(" "+words(t.content)+" ").includes(" "+words(r.phrase)+" "))))return review;
   const plan:PhotoSequence={count:items.length,selected,parts:[]};
   const evidence:Evidence={medium:"image",sequence:plan,history:items.length,products:[],reason:"Fotos consecutivas en orden de recepción",writer:"Catálogo local"};

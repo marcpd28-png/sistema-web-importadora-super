@@ -59,10 +59,12 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   const { channel, conversationId, messageId, receivedAt } = job;
   if (job.state !== "running") return false;
   if (channel === "WEB") {
-    return (
-      messageId.startsWith("shop:photo-") &&
-      !!(await prisma.astraProof.findFirst({ where: { channel, conversationId, messageId } }))
-    );
+    if(messageId.startsWith("shop:photo-"))
+      return !!(await prisma.astraProof.findFirst({where:{channel,conversationId,messageId}}));
+    if(!messageId.startsWith("shop:") || messageId.startsWith("shop:order-") ||
+      messageId.startsWith("shop:voice-") || !await io.enabled())return false;
+    const {webChatSale}=await import("./web-chat-sales");
+    return webChatSale(conversationId,messageId,receivedAt);
   }
   if (channel !== "WHATSAPP" && channel !== "MESSENGER") return false;
   const chat = { channel, conversationId } as const;

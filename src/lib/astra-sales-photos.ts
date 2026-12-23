@@ -35,12 +35,12 @@ export function photoCodes(answer: Answer) {
   ].slice(0, 5);
 }
 
-export async function salesPhotos(answer: Answer, raw: string, prior: Cart) {
+export async function salesPhotos(answer: Answer, raw: string, prior: Cart, db: import("@prisma/client").Prisma.TransactionClient=prisma) {
   const intent = photoIntent(raw);
   if (intent === "avoid" || (prior.noPhotos && intent !== "request")) return [];
   const codes = photoCodes(answer);
   if (!codes.length) return [];
-  const rows = await prisma.product.findMany({
+  const rows = await db.product.findMany({
     where: {
       AND: [buildSellableProductWhere(), salesGuard],
       code: { in: codes },

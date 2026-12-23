@@ -1,0 +1,145 @@
+import type { Prisma } from "@prisma/client";
+import { prisma } from "./prisma";
+import { lockWebChat, notifyWebChat } from "./web-chat";
+import { webIdentity } from "./web-inbox";
+import { WebOrderConflict } from "./web-order-service";
+import { storedWebOrder } from "./web-order";
+import { issuePaymentSheet,sheetPrefix } from "./astra-payment-sheet";
+import { receiptKey } from "./astra-collection";
+import { registerChatOrder } from "./astra-sale-order";
+import { webHandoff,queueAdvisor } from "./astra-handoff";
+import { planCart,orderConfirmation,type Cart,type Answer } from "./astra-chat-cart";
+import { affirmative,continueNegotiation } from "./astra-affirmative";
+import { quoteReply } from "./astra-quote-reply";
+import { technicalReply } from "./astra-negotiation";
+import { defaults,policySchema,words } from "./astra-policy";
+import { matchRule } from "./astra-training";
+import { normalizeRequest,protectedInquiry } from "./astra-sales-context";
+import { salesPhotos } from "./astra-sales-photos";
+import { isAlbumPrompt } from "./astra-photo-sequence";
+import {behavior} from "./astra-training";
+
+const channel="WEB" as const;
+const hour=3600000;
+
+// Use the existing web session and order ledger. No social provider, phone
+// number or external address is accepted from the visitor.
+export async function webChatSale(conversationId:string,messageId:string,receivedAt:Date){
+  const chat={channel,conversationId};
+  const id=receiptKey(channel,conversationId,messageId);
+  if(!/^web_[a-f0-9]{64}$/.test(conversationId) || !/^shop:[a-z0-9_-]+:0$/i.test(messageId)
+    || Date.now()- +receivedAt>=120000)return false;
+  const handled=await prisma.$transaction(async tx=>{
+    const state=await lockWebChat(tx,conversationId);
+    if(await tx.astraCheckout.findUnique({where:{id}}))return true;
+    if(!state?.botEnabled || state.assignedUserId || state.status!=="REQUIERE_ASESOR")return false;
+    const control=await tx.astraDeliveryChannel.findUnique({where:{channel}});
+    if(!control?.enabledFrom || receivedAt<control.enabledFrom ||
+      !(await tx.storeSettings.findUnique({where:{id:1},select:{botMasterSwitch:true}}))?.botMasterSwitch)return false;
+    const revision=await tx.astraPolicy.findFirst({where:{channel},orderBy:{revision:"desc"}});
+    const policy=revision?policySchema.safeParse(revision.config).data:defaults;
+    if(!policy?.enabled || !policy.interpretNames || !policy.history)return false;
+    const log=await tx.shopAssistantLog.findUnique({where:{id:messageId.slice(5,-2)},select:{sessionId:true,intent:true,userMessage:true}});
+    if(!log?.sessionId || log.intent!=="web-astra" || webIdentity(log.sessionId,"").conversationId!==conversationId)return false;
+    const messages=await tx.chatMessage.findMany({where:{conversationId},orderBy:[{createdAt:"desc"},{id:"desc"}],
+      take:policy.history+1,select:{id:true,createdAt:true,direction:true,senderType:true,status:true,content:true,messageType:true,metadata:true}});
+    const [last,...history]=messages;
+    if(!last || last.id!==messageId || last.senderType!=="CUSTOMER" || last.direction!=="INBOUND" ||
+      last.messageType!=="TEXT" || ["failed","deleted"].includes(last.status??"") || last.metadata ||
+      last.content!==log.userMessage || last.createdAt<control.enabledFrom || Date.now()- +last.createdAt>=120000)return false;
+    const raw=last.content.trim(),q=normalizeRequest(raw);
+    const confirming=orderConfirmation(raw);
+    if(!raw || !q || matchRule(policy,raw) || (!confirming && protectedInquiry(raw) && !/^(?:cancelar|cancela|anula) (?:el |mi )?pedido$/.test(q)) ||
+      /\b(?:yape|plin|deposito|abono|asesora?|posventa|garantia|reclamo|voucher|comprobante|transferencia)\b/.test(q))return false;
+    if(await tx.astraHandoff.findFirst({where:{...chat,closedAt:null}}) ||
+      await tx.astraSale.findFirst({where:{...chat,order:{status:"PENDING"}}}))return false;
+    const before=history.find(m=>m.messageType!=="IMAGE" || m.senderType!=="BOT" || !m.id.startsWith("astra-") || m.id.startsWith(sheetPrefix));
+    if(before?.direction==="INBOUND" && +last.createdAt- +before.createdAt<120000)return false;
+    const bot=before?.senderType==="BOT" && before.direction==="OUTBOUND" && before.status==="sent" &&
+      before.id.startsWith("astra-") && before.messageType==="TEXT" && before.createdAt>=control.enabledFrom &&
+      +last.createdAt- +before.createdAt<hour?before:undefined;
+    if(bot && isAlbumPrompt(bot.content))return false;
+    const prior=bot && await tx.astraCheckout.findFirst({where:{...chat,outgoingId:bot.id,status:"accepted"}});
+    const cart:Cart=prior && ["ask","select","summary","notice","reminder"].includes(prior.kind)?prior.payload as Cart:{};
+    if(confirming && (!prior || prior.kind!=="summary" || !storedWebOrder(cart)))return false;
+    const offered=bot && !prior && +last.createdAt- +bot.createdAt<900000 && /S\//.test(bot.content) &&
+      !/\b(?:agotado|alternativa|pedido|pago)\b/.test(words(bot.content)) ?
+      [...new Set([...bot.content.matchAll(/\(([A-Z0-9_-]{2,36})\)(?=\s*(?:a|·)?\s*S\/)/gi)].map(m=>m[1]))]:[];
+    // Leave questions, ambiguous references and multimedia to the verified
+    // resolver. Start a cart only for commercial intent or an existing offer.
+    if(!prior && !offered.length && !/\b(?:quiero|deseo|llevo|comprar|necesito|cotizar|unidades|agrega|anade|precio|cuanto|tienen|busco|[a-z]{1,5}\d{2,6})\b/.test(q))return false;
+    if(!prior && /^(?:quiero|deseo|busco|necesito|cotizar)?\s*\d+ ventiladores? (?:de )?(techo|pared|mesa|torre|pedestal)$/.test(q))return false;
+    const number=cart.webOrder?.number ?? "P-"+id.slice(0,10).toUpperCase();
+    let answer:Answer|undefined;
+    let reminder=false;
+    if(bot && prior && !cart.webOrder && cart.choices?.length===1 && !cart.box &&
+      /^(?:por favor )?(?:recuerdame|avisame|escribeme) (?:la cotizacion |el precio )?(?:en una hora|en 1 hora)$/.test(q)){
+      const {followupWindow}=await import("./astra-resume-quote");
+      reminder=behavior(policy).followup!=="off" && followupWindow(hour,new Date(Date.now()+hour),true,policy);
+      answer={kind:"notice",cart,text:reminder?"Te recordaré la cotización en este chat en aproximadamente una hora.":
+        "No puedo programar ese aviso para esa hora. Puedes volver a este chat y pedirme el precio actualizado."};
+    }
+    try{
+      if(!answer && prior && bot && ["ask","select"].includes(prior.kind)){
+        answer=await technicalReply(tx,channel,number,bot.content,[raw],cart,policy);
+        if(!answer && affirmative(raw))answer=await continueNegotiation(tx,channel,raw,number,cart,bot.content,policy);
+        if(!answer)answer=await quoteReply(tx,chat,raw,bot.content,number,cart,policy);
+      }
+      if(!answer)answer=await planCart(tx,channel,raw,number,cart,offered,policy);
+    }catch(e){
+      if(!(e instanceof WebOrderConflict))throw e;
+      answer={kind:"stop",text:e.message+" No pagues todavía. Revisemos la cotización.",cart:{}};
+    }
+    if(!answer || (answer.text.includes("/catalogo") && policy.catalog==="advisor"))return false;
+    if(!prior && !answer.cart.choices?.length && !answer.cart.webOrder && !answer.cart.technicalChoice &&
+        !["technical","carton"].includes(answer.kind))return false;
+    if(answer.kind==="summary" && cart.technicalChoice && !cart.webOrder)return false;
+    const createdAt=new Date(Math.max(Date.now(),+last.createdAt+1));
+    const outgoingId="astra-web-"+id;
+    let sentId=outgoingId;
+    if(answer.kind==="pay"){
+      const order=answer.cart.webOrder;
+      if(!confirming || !order || !cart.deliverySet || !prior || prior.kind!=="summary" ||
+        !order.items.length || order.items.some(i=>i.mode==="box"||i.priceCents<=100))return false;
+      await tx.chatMessage.update({where:{id:messageId},data:{metadata:{webOrder:order}}});
+      const sale=await registerChatOrder(tx,conversationId,messageId,order,createdAt);
+      if(order.shippingPending){
+        await webHandoff(tx,conversationId,id,true,{id:sale.id,number:order.number});
+        sentId="astra-handoff-"+id;
+      }else{
+        await issuePaymentSheet(tx,conversationId,sheetPrefix+sale.id,order,createdAt);
+        sentId=sheetPrefix+sale.id;
+        if(!await tx.chatMessage.findUnique({where:{id:sentId}})){
+          sentId=outgoingId;
+          await sendText(tx,conversationId,sentId,"Pedido "+order.number+" registrado. Espera a que una asesora confirme los datos de pago antes de pagar.",createdAt);
+          await tx.conversation.update({where:{id:conversationId},data:{botEnabled:false,status:"REQUIERE_ASESOR",lastMessageAt:createdAt}});
+        }
+      }
+    }else if(answer.kind==="carton"){
+      await webHandoff(tx,conversationId,id,true);
+      sentId="astra-handoff-"+id;
+    }else{
+      if(!answer.text || answer.text.length>1800)return false;
+      const photos=policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
+      await sendText(tx,conversationId,outgoingId,answer.text,createdAt);
+      for(const [index,photo] of photos.entries()){
+        const key=outgoingId+"-photo-"+index;
+        await tx.chatMessage.create({data:{id:key,externalMessageId:key,conversationId,createdAt,
+          messageType:"IMAGE",mediaUrl:photo.url,content:photo.code,direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true}}});
+      }
+      if(photos.length)answer.cart.shown=photos.map(p=>p.url);
+      if(answer.kind==="technical")await queueAdvisor(tx,{...chat,id,kind:"technical"});
+      else await tx.conversation.update({where:{id:conversationId},data:{status:"ESPERANDO_CLIENTE",lastMessageAt:createdAt,unreadCount:0}});
+    }
+    await tx.astraCheckout.create({data:{...chat,id,messageId,kind:reminder?"reminder":answer.kind,payload:JSON.parse(JSON.stringify(answer.cart)),
+      outgoingId:sentId,createdAt,status:"accepted"}});
+    return true;
+  },{timeout:10000});
+  if(handled)notifyWebChat(conversationId);
+  return handled;
+}
+
+async function sendText(tx:Prisma.TransactionClient,conversationId:string,id:string,content:string,createdAt:Date){
+  await tx.chatMessage.create({data:{conversationId,id,externalMessageId:id,content,createdAt,messageType:"TEXT",
+    direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true}}});
+}

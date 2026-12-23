@@ -252,7 +252,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered }: {
         ))}
       </div>}
       {(file || uploadError) && <section className={styles.photoConfirm}>
-        {file && <small>¿Enviar «{file.name}» para identificar el producto? Evita compartir datos personales y comprobantes.</small>}
+        {file && <small>¿Enviar «{file.name}»? Si es un comprobante, verifica que estés en el chat del pedido y oculta los datos personales innecesarios.</small>}
         {uploadError && <small role="alert">{uploadError}</small>}
         {file && <button type="button" disabled={busy} onClick={async()=>{
           setUploadError("");
@@ -413,6 +413,11 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
   const carton = items.some(i=>i.mode==="box");
   const grandTotal = money(totalCents / 100, currencySymbol);
   const busy = loading || sendingVoice || sendingOrder || !sessionId;
+  const lastText=[...timeline].reverse().find(m=>!m.agent || !m.catalogPhoto);
+  const activeQuote=lastText?.agent && /^astra-web-[a-f0-9]{64}$/.test(lastText.id) && !label ? lastText.text : "";
+  const orderNumber=/^Pedido (P-[A-F0-9]{10})\n/.exec(activeQuote)?.[1];
+  const choices=activeQuote.startsWith("¿Cuál prefieres?") ?
+    [...activeQuote.matchAll(/^([1-5])\. /gm)].map(m=>m[1]):[];
 
   async function send(text: string) {
     const message = text.trim();
@@ -744,6 +749,19 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
               {(message.meta?.intent === "web-advisor" || message.meta?.intent === "human-assistance") && !hasContact && contactButton}
             </Fragment>
           ))}
+          {orderNumber && <div className={styles.prompts} aria-label="Continuar pedido">
+            {activeQuote.includes("«Confirmo mi pedido»") ?
+              <button type="button" disabled={busy} onClick={()=>void send("Confirmo mi pedido "+orderNumber)}>
+                {activeQuote.includes("solicitar la cotización")?"Confirmar y cotizar envío":"Confirmar pedido y ver QR"}
+              </button> : activeQuote.includes("¿Recojo en tienda o envío?") && <>
+                <button type="button" disabled={busy} onClick={()=>void send("Recojo en tienda")}>Recojo en tienda</button>
+                <button type="button" disabled={busy} onClick={()=>void send("Quiero envío")}>Envío por cotizar</button>
+              </>}
+            <button type="button" disabled={busy} onClick={()=>void send("Cancelar mi pedido")}>Descartar resumen</button>
+          </div>}
+          {choices.length>1 && <div className={styles.prompts} aria-label="Elegir producto">
+            {choices.map(n=><button key={n} type="button" disabled={busy} onClick={()=>void send(n)}>Opción {n}</button>)}
+          </div>}
           {sessionId && !alerts.current?.messages && (!timeline.length || label) && (
             <button type="button" className={styles.contactButton} onClick={() => showAlerts(true)}>
               <Bell size={17} /> {alerts.enabled ? "Activar avisos de mensajes" : "Activar notificaciones"}

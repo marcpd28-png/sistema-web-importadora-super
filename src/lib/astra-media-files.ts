@@ -47,14 +47,15 @@ export async function downloadIncoming({ channel, conversationId, source }: Medi
   }
   if (channel==="WEB" && kind==="audio" && id===source.id) {
     const voice=id.match(/^shop:(voice-[a-f0-9]{64}):0$/)?.[1];
-    if (!voice || !await prisma.chatMessage.findFirst({where:{conversationId,id,direction:"INBOUND",senderType:"CUSTOMER",messageType:"AUDIO",NOT:{status:"deleted"},conversation:{channel:"WEB"}},select:{id:true}}))
+    if (!voice || !await prisma.chatMessage.findFirst({where:{conversationId,id,direction:"INBOUND",senderType:"CUSTOMER",messageType:"AUDIO",OR:[{status:null},{status:{notIn:["deleted","failed"]}}],conversation:{channel:"WEB"}},select:{id:true}}))
       throw new Error("Nota no disponible");
     const {voiceResponse}=await import("./web-voice");
     return readBounded(await voiceResponse(voice,new Request("http://localhost/voice")));
   }
   if (channel==="WEB" && kind==="image" && id===source.id) {
     const photo=/^shop:(photo-[a-f0-9]{64}):0$/.exec(id);
-    if (!photo || !await prisma.chatMessage.findFirst({where:{conversationId,id,direction:"INBOUND",senderType:"CUSTOMER",messageType:"IMAGE",conversation:{channel:"WEB"}},select:{id:true}}))
+    if (!photo || await prisma.astraProof.findFirst({where:{channel:"WEB",conversationId,messageId:id},select:{id:true}}) ||
+      !await prisma.chatMessage.findFirst({where:{conversationId,id,direction:"INBOUND",senderType:"CUSTOMER",messageType:"IMAGE",conversation:{channel:"WEB"},OR:[{status:null},{status:{notIn:["deleted","failed"]}}]},select:{id:true}}))
       throw new Error("Imagen no disponible");
     const {webPhoto}=await import("./web-voice");
     return webPhoto(photo[1]);

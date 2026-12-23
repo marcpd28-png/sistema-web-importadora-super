@@ -31,7 +31,7 @@ export function BehaviorSettings({channel,p,active,update,example}:Props){
   const current=behavior(p),saved=behavior(active);
   const matches=sections.map(([name,keys])=>({name,keys:keys.filter(k=>{
     const row=controls[k];
-    return !(row.scope==="wa" && channel!=="WHATSAPP" || row.scope==="social" && channel==="WEB") &&
+    return !(row.scope==="wa" && channel!=="WHATSAPP") &&
       words(query).split(" ").every(t=>words([name,row.label,row.note,row.example,...row.options.map(x=>x[1])].join(" ")).includes(t));
   })})).filter(x=>x.keys.length);
   const change=(k:keyof Behavior,value:Behavior[keyof Behavior])=>{

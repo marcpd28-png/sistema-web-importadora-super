@@ -431,6 +431,21 @@
   },
   {
     "topic": "Conversación y memoria",
+    "title": "Compra por mensajes en Chat Web",
+    "description": "Conserva la selección dentro del chat y comprueba precio, cantidad y forma de entrega. Solo la confirmación explícita del último resumen registra el pedido pendiente de pago.",
+    "example": "Con recojo muestra el QR. Con envío espera la cotización de la asesora antes de cobrar.",
+    "edit": "",
+    "sources": [
+      "web-chat-sales"
+    ],
+    "details": [],
+    "option": "",
+    "note": "El pedido y la confirmación deben pertenecer al mismo chat. Se vuelven a comprobar el precio y las existencias antes de registrar la compra.",
+    "scope": "",
+    "choices": []
+  },
+  {
+    "topic": "Conversación y memoria",
     "title": "Accesos rápidos de la web",
     "description": "Interpreta preguntas sugeridas, productos abiertos y referencias a opciones ya mostradas.",
     "example": "«Este modelo» puede referirse al producto que está viendo el visitante.",

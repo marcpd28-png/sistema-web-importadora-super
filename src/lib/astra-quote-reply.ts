@@ -73,7 +73,7 @@ export function replyTopic(raw: string, previous: string) {
 
 export async function quoteReply(
   tx: Prisma.TransactionClient,
-  chat: { channel: DirectChannel; conversationId: string },
+  chat: { channel: DirectChannel | "WEB"; conversationId: string },
   raw: string,
   previous: string,
   number: string,

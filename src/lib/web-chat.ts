@@ -5,7 +5,7 @@ import { sheetPrefix } from "./astra-payment-sheet";
 import { webIdentity } from "./web-inbox";
 import { ConversationAssignmentError } from "./conversation-assignment";
 import { MessageTransportError } from "./message-transport-error";
-import { catalogPhotoCode, catalogPhotoUrls, getTelegramProductImageUrl } from "./telegram-product-image";
+import { catalogPhotoCode, catalogPhotoUrls, getTelegramProductImageUrl, getVerifiedLocalProductImageFileName } from "./telegram-product-image";
 
 type Control = Pick<Conversation, "botEnabled" | "assignedUserId" | "status">;
 
@@ -63,7 +63,8 @@ export async function readWebAgents(sessionId: string) {
         : "Ficha de pago cerrada para este pedido.") : content,
       createdAt, role: "assistant" as const, agent: true,
       ...(number ? { paymentSheet: number } : {}),
-      ...(messageType === "IMAGE" && mediaUrl && catalogPhotoCode(mediaUrl) ? { catalogPhoto: mediaUrl } : {}),
+      ...(messageType === "IMAGE" && mediaUrl && (catalogPhotoCode(mediaUrl) ||
+        (/^astra-[a-f0-9]{64}-photo-\d+$/.test(id) && getVerifiedLocalProductImageFileName(mediaUrl))) ? { catalogPhoto: mediaUrl } : {}),
     };
   });
 }

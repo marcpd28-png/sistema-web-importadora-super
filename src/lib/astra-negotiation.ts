@@ -178,7 +178,7 @@ export function batteryDetail(texts: string[], cart: Cart): Cart | undefined {
 
 export async function technicalReply(
   tx: Prisma.TransactionClient,
-  channel: DirectChannel,
+  channel: DirectChannel | "WEB",
   number: string,
   previous: string,
   texts: string[],

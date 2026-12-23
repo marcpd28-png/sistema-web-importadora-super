@@ -54,7 +54,7 @@ const cards=[
 const load=async (records:{code:string}[])=>records.map(r=>cards.find(c=>c.code===r.code)!);
 const identify:Parameters<typeof sequenceDraft>[4]=async(_channel,_chat,turns)=>{
   const id=turns[0].media!.id;
-  const i=Number(id.slice(1))-1;
+  const i=Number(id.startsWith("shop:photo-")?id.slice(-3,-2):id.slice(1))-1;
   if(i===0)await new Promise(resolve=>setTimeout(resolve,15));
   const card=cards[i];
   if(!card)return;
@@ -64,6 +64,13 @@ const identify:Parameters<typeof sequenceDraft>[4]=async(_channel,_chat,turns)=>
 };
 test("Tres respuestas conservan el orden y el precio de cada imagen aunque la primera tarde",async()=>{
   const turns=shots(3);
+  const web=turns.map(t=>{
+    const id="shop:photo-"+t.id.padStart(64,"0")+":0";
+    return {...t,id,media:{kind:"image" as const,id}};
+  });
+  const webDraft=await sequenceDraft("WEB","c",web,defaults,identify,load);
+  assert.ok(webDraft?.status===200);
+  assert.equal(webDraft.evidence.sequence?.parts.length,3);
   const draft=await sequenceDraft("WHATSAPP","c",turns,defaults,identify,load);
   assert.ok(draft?.status===200);
   const ev:Evidence=draft.evidence;

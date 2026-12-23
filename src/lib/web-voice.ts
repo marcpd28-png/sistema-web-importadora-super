@@ -47,7 +47,7 @@ export async function saveWebAttachment(sessionId:string,requestId:string,bytes:
     const row = await prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${conversationId}, 0))`;
       const state = await lockWebChat(tx, conversationId);
-      const auto = photo && !state?.assignedUserId && (!state || state.botEnabled) &&
+      const auto = !state?.assignedUserId && (!state || state.botEnabled) &&
         !!(await tx.astraDeliveryChannel.findUnique({where:{channel:"WEB"}}))?.enabledFrom;
       const previous = await tx.shopAssistantLog.findUnique({ where: { id } });
       if (previous) return previous;

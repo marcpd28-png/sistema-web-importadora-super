@@ -112,7 +112,7 @@ export async function reviewThread(target: DraftTarget, history = 0,
       { externalId: null }, { externalId: { not: { startsWith: "SIMULATOR:" } } },
     ] } } },
     select: { messages: {
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: channel==="WHATSAPP" && history ? 34 : 13,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: history ? 34 : 13,
       select: { id: true, direction: true, senderType: true, messageType: true, content: true,
         status: true, createdAt: true, metadata: true },
     } },

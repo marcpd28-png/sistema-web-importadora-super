@@ -48,7 +48,7 @@ export function cameraChoice(text: string) {
 
 async function alternative(
   tx: Prisma.TransactionClient,
-  channel: DirectChannel,
+  channel: DirectChannel | "WEB",
   number: string,
   kind: "watch" | "remote" | "offline" | "both",
   policy?: import("./astra-policy").Policy,
@@ -153,7 +153,7 @@ async function alternative(
 
 export async function continueNegotiation(
   tx: Prisma.TransactionClient,
-  channel: DirectChannel,
+  channel: DirectChannel | "WEB",
   raw: string,
   number: string,
   prior: Cart,

@@ -163,7 +163,7 @@ export function cartSummary(order: WebOrder, deliverySet: boolean) {
 // Ignore numbers in model names and power ratings when extracting quantities.
 export async function planCart(
   tx: Prisma.TransactionClient,
-  channel: DirectChannel,
+  channel: DirectChannel | "WEB",
   raw: string,
   number: string,
   last: Cart = {},
@@ -744,7 +744,7 @@ export async function planCart(
       quantity: qty,
     });
   if (!intent && !choices.length && /\b(?:direccion|ubicacion|envias?|envian|envios?|provincia|horarios?|delivery|flete|garantia|abren|cierran|atienden|atiende|pagar|plin|yape|bcp|interbank|cuenta|reclamo)\b/.test(q))return;
-  if (!intent && channel === "MESSENGER" && !last.choices?.length) return;
+  if (!intent && channel !== "WHATSAPP" && !last.choices?.length) return;
   if (!intent && !last.choices?.length && q.split(" ").length > 10) return;
   if (/^(?:hola|ok|ya|si|gracias|listo|buenas|todo bien|muchas gracias|ok gracias)$/.test(q)) return;
   if (amount && !qty && !selected) return;
@@ -846,7 +846,7 @@ export async function planCart(
   } else if (!code) {
     if (!prev && !choices.length && q==="precio de robot eilik")return;
     if (!intent || (!sales && !newItem && !choices.length && !prev)) return;
-    if (terms.length && channel === "MESSENGER" && !prev && !newItem && !last.asking) return;
+    if (terms.length && channel !== "WHATSAPP" && !prev && !newItem && !last.asking) return;
     return result(
       "ask",
       choices.length > 1
