@@ -23,9 +23,11 @@ export function isAdvisorSupportedChannel(channel: Channel) {
 export function advisorConversationScope(advisorId: string): Prisma.ConversationWhereInput {
   return {
     OR: [
-      // Only explicit web handoffs join the shared queue. Other histories stay private.
+      // Active Superbot quotes are shared until an advisor takes the chat.
       { assignedUserId: null, channel: { not: "WEB" } },
       { assignedUserId: null, channel: "WEB", status: "REQUIERE_ASESOR", id: { startsWith: "web_" } },
+      { assignedUserId: null, channel: "WEB", status: "ESPERANDO_CLIENTE", botEnabled: true, id: { startsWith: "web_" },
+        messages: { some: { senderType: "BOT", direction: "OUTBOUND", status: "sent", id: { startsWith: "astra-web-" } } } },
       { assignedUserId: advisorId },
     ],
   };

@@ -127,7 +127,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         await tx.chatMessage.create({data:{id:key,externalMessageId:key,conversationId,createdAt,
           messageType:"IMAGE",mediaUrl:photo.url,content:photo.code,direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true}}});
       }
-      if(photos.length)answer.cart.shown=photos.map(p=>p.url);
+      if(answer.kind!=="stop")answer.cart.shown=[...new Set([...(cart.shown??[]),...photos.map(p=>p.url)])].slice(-10);
       if(answer.kind==="technical")await queueAdvisor(tx,{...chat,id,kind:"technical"});
       else await tx.conversation.update({where:{id:conversationId},data:{status:"ESPERANDO_CLIENTE",lastMessageAt:createdAt,unreadCount:0}});
     }

@@ -399,7 +399,11 @@ export async function getConversations(
     WHERE c.id IN (${Prisma.join(conversations.map(row => row.id))})
     ${scope.advisorId ? Prisma.sql`AND (c."assignedUserId" = ${scope.advisorId}
       OR (c."assignedUserId" IS NULL AND (c.channel <> 'WEB'
-        OR (c.status = 'REQUIERE_ASESOR' AND starts_with(c.id, 'web_')))))` : Prisma.empty}
+        OR (starts_with(c.id, 'web_') AND (c.status = 'REQUIERE_ASESOR' OR
+          (c.status = 'ESPERANDO_CLIENTE' AND c."botEnabled" AND EXISTS (
+            SELECT 1 FROM "ChatMessage" q WHERE q."conversationId"=c.id AND q."senderType"='BOT'
+            AND q.direction='OUTBOUND' AND q.status='sent' AND starts_with(q.id,'astra-web-')
+          )))))))` : Prisma.empty}
   `) : [];
   const latest = new Map(previews.map(({ conversationId, lastInbound, ...lastMessage }) =>
     [conversationId, { lastInbound, lastMessage }]));
@@ -436,8 +440,8 @@ export async function getConversation(id: string) {
  * can apply the same scope even when a conversation ID is guessed directly.
  */
 export async function isAdvisorConversationAccessible(id: string, advisorId: string, channel?: Channel) {
-  const conversation = await prisma.conversation.findUnique({
-    where: { id },
+  const conversation = await prisma.conversation.findFirst({
+    where: { id, AND: [advisorConversationScope(advisorId)] },
     select: { channel: true, status: true, assignedUserId: true, contact: { select: { externalId: true } } },
   });
 
@@ -446,8 +450,6 @@ export async function isAdvisorConversationAccessible(id: string, advisorId: str
       (!channel || conversation.channel === channel) &&
       conversation.channel !== "TELEGRAM" &&
       !conversation.contact.externalId?.startsWith("SIMULATOR:") &&
-      (conversation.channel !== "WEB" || conversation.assignedUserId === advisorId ||
-       (id.startsWith("web_") && conversation.status === "REQUIERE_ASESOR")) &&
       isConversationAssignedToAdvisor(conversation.assignedUserId, advisorId),
   );
 }
@@ -480,7 +482,7 @@ export async function claimConversation(
   const existing = requireCustomerConversation(await assignmentConversation(id));
   const web = existing.channel === "WEB";
   if (existing.assignedUserId === advisorId && !(web && existing.botEnabled)) return existing;
-  if (web && !canReassign && existing.assignedUserId !== advisorId && existing.status !== "REQUIERE_ASESOR") {
+  if (web && !canReassign && existing.assignedUserId !== advisorId && !await isAdvisorConversationAccessible(id,advisorId,"WEB")) {
     throw new ConversationAssignmentError("Chat web no disponible.");
   }
   if (existing.assignedUserId && !canReassign) {
@@ -489,7 +491,8 @@ export async function claimConversation(
 
   if (web) await requireWebSession(id);
   const claimed = await prisma.conversation.updateMany({
-    where: { id, assignedUserId: existing.assignedUserId, ...(web ? { status: existing.status } : {}) },
+    where: { id, assignedUserId: existing.assignedUserId, ...(web ? { status: existing.status } : {}),
+      ...(web && !canReassign ? { AND: [advisorConversationScope(advisorId)] } : {}) },
     data: {
       ...(web ? { botEnabled: false, status: "ATENDIENDO" as const } : {}),
       assignedUserId: advisorId,
@@ -725,6 +728,16 @@ export async function getConversationMessages(input: GetConversationMessagesInpu
   const hasMore = rows.length > limit;
   const pageRows = rows.slice(0, limit);
   const items = after ? pageRows : pageRows.reverse();
+  const receipts=items.filter(m=>m.senderType==="CUSTOMER" && m.externalMessageId?.startsWith("shop:") &&
+    m.metadata && typeof m.metadata==="object" && "webOrder" in m.metadata);
+  const sales=receipts.length?await prisma.astraSale.findMany({
+    where:{channel:"WEB",conversationId,receiptId:{in:receipts.map(m=>m.id)}},
+    select:{receiptId:true,paymentReportedAt:true,order:{select:{status:true,isTest:true}}}
+  }):[];
+  const labels=new Map(sales.map(({receiptId,order,paymentReportedAt})=>[receiptId,
+    order.isTest?"Prueba interna · No despachar":order.status==="CANCELED"?"Cancelado":
+    order.status==="PENDING"?(paymentReportedAt?"Abono por verificar":"Pendiente de pago"):
+    ({FAILED:"Fallido",PAID:"Pagado",SHIPPED:"Enviado",DELIVERED:"Entregado"})[order.status]]));
   const codes=Array.from(new Set(items.flatMap(m=>{
     const data=inboxCase(m);
     return data?[data.code]:[];
@@ -732,7 +745,8 @@ export async function getConversationMessages(input: GetConversationMessagesInpu
   const products=codes.length?await prisma.product.findMany({where:{code:{in:codes,mode:"insensitive"}},select:{name:true,code:true}}):[];
 
   return historyPageResponse({
-    items:products.length?items.map(m=>{
+    items:products.length || sales.length?items.map(m=>{
+      if(labels.has(m.id))return {...m,orderLabel:labels.get(m.id)};
       const data=inboxCase(m);
       return data?{...m,caseProduct:products.find(p=>p.code.toUpperCase()===data.code.toUpperCase())?.name}:m;
     }):items,

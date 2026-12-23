@@ -57,10 +57,10 @@ export function CustomerPanel({ conversation, messages, children }: Props) {
   const orders = useMemo(() => {
     if (channel !== "WEB" || !messages) return [];
     return messages.filter(item => item.conversationId === conversation.id && item.senderType === "CUSTOMER" &&
-      item.externalMessageId?.startsWith("shop:order-")).slice(-3).reverse().flatMap(item => {
+      item.externalMessageId?.startsWith("shop:") && item.direction==="INBOUND").reverse().flatMap(item => {
       const order = storedWebOrder(item.metadata);
-      return order ? [order] : [];
-    });
+      return order ? [{...order,label:item.orderLabel}] : [];
+    }).slice(0,3);
   }, [channel, conversation.id, messages]);
   const [note, setNote] = useState(() =>
     typeof window === "undefined" ? "" : localStorage.getItem(`customer_note_${contact.id}`) ?? ""
@@ -88,7 +88,9 @@ export function CustomerPanel({ conversation, messages, children }: Props) {
         <h4 className="panel-section-title">Pedidos Recientes</h4>
         {orders.length ? orders.map(order => (
           <details key={order.number} className="web-recent-order">
-            <summary>{order.number} · {webMoney(order.totalCents, order.currency)}</summary>
+            <summary>{order.number} · {webMoney(order.totalCents, order.currency)}
+              {order.label && <div>{order.label}</div>}
+            </summary>
             <WebOrderReceipt order={order} />
           </details>
         )) : <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>

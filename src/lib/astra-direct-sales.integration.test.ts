@@ -524,6 +524,10 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   }
   const webSummary=await webTurn("Quiero 3 VM120");
   assert.ok(webSummary.handled,"web summary");
+  const svc=await import("./messages-service");
+  const list=()=>svc.getConversations(svc.getConversationsSchema.parse({channel:"WEB"}),{advisorId:advisor.userId});
+  assert.ok(await svc.isAdvisorConversationAccessible(chatId,advisor.userId));
+  assert.ok((await list()).items.some(c=>c.id===chatId && c.lastMessage));
   assert.match(webSummary.reply?.text??"",/120\.00/);
   assert.equal(await db.astraSale.count({where:{channel:"WEB"}}),0);
   const pickup=await webTurn("recojo en tienda");
@@ -538,6 +542,11 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal(webSale.order.status,"PENDING");
   assert.equal(Number(webSale.order.total),120);
   assert.equal(webSale.webOffer,true);
+  const page=await (await svc.getConversationMessages({conversationId:chatId,limit:20},null)).json();
+  assert.equal(page.items.find((m:{id:string})=>m.id===confirm.job.messageId)?.orderLabel,"Pendiente de pago");
+  assert.equal(page.items.filter((m:{metadata?:{webOrder?:{number:string}}})=>m.metadata?.webOrder?.number===orderNumber).length,1);
+  await svc.claimConversation(chatId,advisor.userId);
+  assert.equal(await svc.isAdvisorConversationAccessible(chatId,randomUUID()),false);
   const {sheetOrder}=await import("./astra-payment-sheet");
   assert.equal((await sheetOrder(db,chatId,orderNumber))?.orderId,webSale.order.id);
   assert.equal(await sheetOrder(db,webIdentity(randomUUID(),"").conversationId,orderNumber),undefined);

@@ -49,7 +49,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
   const [isMediaOpen, setIsMediaOpen] = useState(false);
   const isCustomer = message.senderType === "CUSTOMER";
   const afterSales=message.status!=="deleted" && inboxCase(message);
-  const order = isCustomer && message.externalMessageId?.startsWith("shop:order-") ? storedWebOrder(message.metadata) : undefined;
+  const order = isCustomer && message.direction==="INBOUND" && message.externalMessageId?.startsWith("shop:") ? storedWebOrder(message.metadata) : undefined;
   const isBot = message.senderType === "BOT";
   const isAgent = message.senderType === "AGENT";
   const isSending = message.status === "sending" || message.status === "pending";
@@ -78,7 +78,11 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
     )}
     {reply ? <div className="message-quoted-reply"><strong>{reply.senderType === "CUSTOMER" ? "Cliente" : "Asesor"}</strong><span>{reply.content}</span></div> : null}
     <div className="message-content">
-      {afterSales?<AfterSalesCard data={afterSales} name={message.caseProduct}/>:order ? <WebOrderReceipt order={order} /> : isTextLike ? <span>{message.content}</span> : null}
+      {afterSales?<AfterSalesCard data={afterSales} name={message.caseProduct}/>:order ? <>
+        {!message.externalMessageId?.startsWith("shop:order-") && <span>{message.content}</span>}
+        {message.orderLabel && <strong style={{display:"block"}}>{message.orderLabel}</strong>}
+        <WebOrderReceipt order={order} />
+      </> : isTextLike ? <span>{message.content}</span> : null}
       {isBot && message.externalMessageId?.startsWith("shop:") && <WebProducts metadata={message.metadata} />}
       {message.messageType === "IMAGE" && thumbnail ? <div className="message-media-attachment"><button aria-label="Ampliar imagen" className="message-image-preview" onClick={() => setIsMediaOpen(true)} type="button"><ChatThumbnail key={thumbnail} url={thumbnail} alt={message.content || "Imagen enviada"} recent /><span aria-hidden="true"><Expand size={16} /></span></button>{message.content ? <span>{message.content}</span> : null}</div> : null}
       {message.messageType === "IMAGE" && !mediaSource ? isBot && (message.id.startsWith("astra-payment-") ||

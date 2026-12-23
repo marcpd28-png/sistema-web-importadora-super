@@ -416,6 +416,9 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
   const lastText=[...timeline].reverse().find(m=>!m.agent || !m.catalogPhoto);
   const activeQuote=lastText?.agent && /^astra-web-[a-f0-9]{64}$/.test(lastText.id) && !label ? lastText.text : "";
   const orderNumber=/^Pedido (P-[A-F0-9]{10})\n/.exec(activeQuote)?.[1];
+  const chatReceipt=lastText?.agent && (orderNumber || lastText.paymentSheet ||
+    /^astra-(?:handoff|payment)-/.test(lastText.id) && /pedido P-[A-F0-9]{10}/i.test(lastText.text))
+    ? lastText.text : "";
   const choices=activeQuote.startsWith("¿Cuál prefieres?") ?
     [...activeQuote.matchAll(/^([1-5])\. /gm)].map(m=>m[1]):[];
 
@@ -636,7 +639,15 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
       {!items.length ? (
         <div className={styles.empty}>
           <Package size={36} />
-          <strong>Tu pedido está vacío</strong>
+          {chatReceipt ? <>
+            <strong>{orderNumber?"Resumen por confirmar":"Pedido en el chat"}</strong>
+            <p style={{whiteSpace:"pre-line",overflowWrap:"anywhere"}}>{chatReceipt}</p>
+            <button type="button" onClick={()=>{
+              closeOverlay();
+              const body=chatBody.current;
+              if(body)body.scrollTop=body.scrollHeight;
+            }}>Ver en la conversación</button>
+          </> : <strong>Tu carrito del catálogo está vacío</strong>}
           <button type="button" onClick={openCatalog}><BookOpen size={18} /> Comprar por categoría</button>
         </div>
       ) : <fieldset disabled={sendingOrder} className={styles.fields}>
@@ -709,7 +720,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
               setChatCode(code);
               setMessages(current => [...current, message]);
             }} />
-          <button type="button" className={styles.cart} onClick={() => setOverlay("order")} aria-label={`Mi pedido, ${count} ${count === 1 ? "unidad" : "unidades"}`}>
+          <button type="button" className={styles.cart} onClick={() => setOverlay("order")} aria-label={!count && chatReceipt?"Ver pedido en el chat":`Mi pedido, ${count} ${count === 1 ? "unidad" : "unidades"}`}>
             <ShoppingCart size={23} />
             {count > 0 && <b>{count}</b>}
           </button>
