@@ -55,7 +55,7 @@ function PaymentCard({ session, number, caption, report, busy, retry }:Props & {
         <div className={styles.actions}>
           <a download={"Pago-" + number + ".jpeg"} href={src}><Download size={16} /> Guardar imagen</a>
         </div>
-        <small>¿Ya pagaste? Elige cómo hiciste el pago. El equipo verificará el abono.</small>
+        <small>¿Ya pagaste? Indica el medio y adjunta la foto del comprobante con el botón de imagen del chat. El equipo verificará el abono.</small>
         <div className={styles.actions}>{["Yape","Plin","Transferencia"].map(method=>
           <button key={method} type="button" disabled={busy} onClick={()=>report("Ya pagué por "+method+" "+number)}>{method}</button>)}</div>
         <dialog aria-label="QR y cuentas bancarias" ref={modal} className={styles.dialog}>

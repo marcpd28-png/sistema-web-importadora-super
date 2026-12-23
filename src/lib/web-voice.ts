@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { collectProof } from "./astra-collection";
+import { defaults,policySchema } from "./astra-policy";
 import { prisma } from "./prisma";
 import { lockWebChat, notifyWebChat } from "./web-chat";
 import { syncWebTurn, webIdentity } from "./web-inbox";
@@ -55,8 +56,24 @@ export async function saveWebAttachment(sessionId:string,requestId:string,bytes:
         id, sessionId, intent: photo?"web-photo":"web-voice", userMessage: photo?"Foto de producto":"Nota de voz", createdAt: new Date(),
       } });
       await syncWebTurn(tx, log);
-      if (photo) await collectProof(tx,{channel:"WEB",conversationId,messageId:"shop:"+id+":0",
-        receivedAt:log.createdAt,text:"",files:[{attachmentId:"",kind:"IMAGE"}]});
+      if (photo) {
+        const messageId="shop:"+id+":0";
+        const proof=await collectProof(tx,{channel:"WEB",conversationId,messageId,
+          receivedAt:log.createdAt,text:"",files:[{attachmentId:"",kind:"IMAGE"}]});
+        if(proof){
+          log.userMessage=proof.orderId?"Archivo para verificar el pago":"Archivo pendiente de asociar a un pedido";
+          await tx.shopAssistantLog.update({where:{id},data:{userMessage:log.userMessage}});
+          await tx.chatMessage.update({where:{id:messageId},data:{content:log.userMessage}});
+          const revision=auto && await tx.astraPolicy.findFirst({where:{channel:"WEB"},orderBy:{revision:"desc"}});
+          const policy=revision?policySchema.safeParse(revision.config).data:defaults;
+          if(auto && policy?.enabled && process.env.SUPER_BOT_LIVE_AI_ENABLED==="true" &&
+            (await tx.storeSettings.findUnique({where:{id:1}}))?.botMasterSwitch){
+            const ack="astra-proof-"+id;
+            await tx.chatMessage.create({data:{id:ack,externalMessageId:ack,conversationId,createdAt:new Date(+log.createdAt+1),
+              direction:"OUTBOUND",senderType:"BOT",messageType:"TEXT",status:"sent",content:proof.text,metadata:{astra:true}}});
+          }
+        }
+      }
       await tx.conversation.update({
         where: { id: conversationId },
         data: { botEnabled: auto, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" },

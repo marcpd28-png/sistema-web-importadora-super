@@ -50,7 +50,9 @@ export async function readWebAgents(sessionId: string) {
   });
   const sheetIds = rows.filter(m => m.id.startsWith(sheetPrefix)).map(m => m.id.slice(sheetPrefix.length));
   const sheets = sheetIds.length ? await prisma.astraSale.findMany({ where: { conversationId, orderId: { in: sheetIds } },
-    select: { orderId: true, paymentReportedAt: true, confirmedAt: true, order: { select: { orderNumber: true, status: true, isTest: true } } },
+    select: { orderId: true, paymentReportedAt: true, confirmedAt: true,
+      proofs:{where:{kind:"IMAGE"},orderBy:{receivedAt:"desc"},take:1,select:{detectedMethod:true}},
+      order: { select: { orderNumber: true, status: true, isTest: true } } },
   }) : [];
   return rows.reverse().map(({ id, content, createdAt, messageType, mediaUrl }) => {
     const sheet = id.startsWith(sheetPrefix);
@@ -59,7 +61,9 @@ export async function readWebAgents(sessionId: string) {
       sale.order.status === "PENDING" ? sale.order.orderNumber : undefined;
     return {
       id, text: sheet && !number ? (sale?.paymentReportedAt && sale.order.status === "PENDING"
-        ? "Abono en revisión para el pedido " + sale.order.orderNumber + ". No vuelvas a pagar."
+        ? "Abono en revisión para el pedido " + sale.order.orderNumber + "." +
+          (sale.proofs[0]?.detectedMethod?" La foto parece de "+sale.proofs[0].detectedMethod+".":"")+
+          " No vuelvas a pagar."
         : "Ficha de pago cerrada para este pedido.") : content,
       createdAt, role: "assistant" as const, agent: true,
       ...(number ? { paymentSheet: number } : {}),

@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { paymentNotice } from "./astra-wallet";
+import { collectProof } from "./astra-collection";
 
 export const reviewQueue: Prisma.OrderWhereInput = {
   status: "PENDING", isTest: false, currencySymbol: "PEN",
@@ -18,7 +19,8 @@ export async function registerPaymentNotice(tx: Prisma.TransactionClient, conver
   const notice = paymentNotice(raw);
   if (!notice) return;
   const sales = await tx.astraSale.findMany({
-    where: notice.number ? { conversationId, order: { orderNumber: notice.number } } : recentOrders(conversationId, +at),
+    where: {channel:"WEB",...(notice.number ? { conversationId, order: { orderNumber: notice.number } } :
+      {...recentOrders(conversationId, +at),order:{isTest:false}})},
     select: { orderId: true, receiptId: true, order: { select: { status: true, isTest: true, currencySymbol: true } } },
     take: 2,
   });
@@ -28,8 +30,5 @@ export async function registerPaymentNotice(tx: Prisma.TransactionClient, conver
   const receipt = await tx.chatMessage.findFirst({ where: { id: sale.receiptId, conversationId,
     direction: "INBOUND", senderType: "CUSTOMER" }, select: { status: true } });
   if (!receipt || receipt.status === "deleted" || receipt.status === "failed") return;
-  if(notice.method) await tx.astraSale.updateMany({where:{channel:"WEB",orderId:sale.orderId,confirmedAt:null,settlementKey:null,
-    reportedMethod:null,paymentReportedAt:{not:null},order:{status:"PENDING"}},data:{reportedMethod:notice.method}});
-  await tx.astraSale.updateMany({ where: { orderId: sale.orderId, confirmedAt: null,
-    settlementKey: null, paymentReportedAt: null }, data: { paymentReportedAt: at, reportedMethod: notice.method } });
+  await collectProof(tx,{channel:"WEB",conversationId,messageId:sale.receiptId,text:raw,receivedAt:at,files:[]});
 }

@@ -733,12 +733,17 @@ export async function getConversationMessages(input: GetConversationMessagesInpu
     m.metadata && typeof m.metadata==="object" && "webOrder" in m.metadata);
   const sales=receipts.length?await prisma.astraSale.findMany({
     where:{channel:"WEB",conversationId,receiptId:{in:receipts.map(m=>m.id)}},
-    select:{receiptId:true,paymentReportedAt:true,order:{select:{status:true,isTest:true,orderNumber:true,total:true}},
+    select:{receiptId:true,paymentReportedAt:true,reportedMethod:true,
+      proofs:{where:{kind:"IMAGE"},select:{detectedMethod:true,messageId:true},orderBy:{receivedAt:"desc"},take:5},
+      order:{select:{status:true,isTest:true,orderNumber:true,total:true}},
       handoff:{select:{kind:true,shippingCents:true,closedAt:true}}}
   }):[];
-  const labels=new Map(sales.map(({receiptId,order,paymentReportedAt})=>[receiptId,
+  const labels=new Map(sales.map(({receiptId,order,paymentReportedAt,proofs,reportedMethod,handoff})=>[receiptId,
     order.isTest?"Prueba interna · No despachar":order.status==="CANCELED"?"Cancelado":
-    order.status==="PENDING"?(paymentReportedAt?"Abono por verificar":"Pendiente de pago"):
+    order.status==="PENDING"?(paymentReportedAt?"Abono por verificar"+
+      (reportedMethod?" · Cliente indica "+reportedMethod:"")+
+      (proofs[0]?.detectedMethod?" · Posible "+proofs[0].detectedMethod+" en la foto":""):
+      handoff?.kind==="shipping"&&!handoff.closedAt?"Envío por cotizar":"Pendiente de pago"):
     ({FAILED:"Fallido",PAID:"Pagado",SHIPPED:"Enviado",DELIVERED:"Entregado"})[order.status]]));
   const codes=Array.from(new Set(items.flatMap(m=>{
     const data=inboxCase(m);
@@ -748,6 +753,11 @@ export async function getConversationMessages(input: GetConversationMessagesInpu
 
   return historyPageResponse({
     items:products.length || sales.length?items.map(m=>{
+      const linked=m.messageType==="IMAGE" && sales.find(s=>s.proofs.some(p=>p.messageId===m.id));
+      if(linked){
+        const method=linked.proofs.find(p=>p.messageId===m.id)?.detectedMethod;
+        return {...m,content:"Archivo del pedido "+linked.order.orderNumber+(method?" · Posible "+method:"")};
+      }
       if(labels.has(m.id)){
         const sale=sales.find(s=>s.receiptId===m.id);
         const order=sale?.handoff?.kind==="shipping"?quotedOrder(storedWebOrder(m.metadata),sale.handoff):undefined;

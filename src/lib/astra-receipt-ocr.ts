@@ -58,7 +58,7 @@ export async function readReceipt(bytes: Buffer) {
   });
 }
 // Evidence only. Never write to the order, the reported method or the settlement.
-export async function inspectReceipt() {
+export async function inspectReceipt(read=readReceipt) {
   const f = await prisma.astraProof.findFirst({
     where: {
       kind: "IMAGE",
@@ -76,7 +76,18 @@ export async function inspectReceipt() {
     data: { inspectedAt: new Date() },
   });
   if (!claimed.count) return;
-  const bytes = await downloadIncoming({
+  // Web proofs are deliberately unavailable to the catalog recognizer.
+  // Read only a claimed proof whose source belongs to the same conversation.
+  let bytes: Buffer;
+  if(channel==="WEB"){
+    const photo=/^shop:(photo-[a-f0-9]{64}):0$/.exec(messageId);
+    if(!photo || attachmentId || !await prisma.chatMessage.findFirst({where:{
+      id:messageId,conversationId,senderType:"CUSTOMER",direction:"INBOUND",messageType:"IMAGE",
+      conversation:{channel:"WEB"},OR:[{status:null},{status:{notIn:["deleted","failed"]}}]
+    },select:{id:true}}))return;
+    const {webPhoto}=await import("./web-voice");
+    bytes=await webPhoto(photo[1]);
+  }else bytes = await downloadIncoming({
     channel,
     conversationId,
     source: {
@@ -84,7 +95,7 @@ export async function inspectReceipt() {
       media: { id: attachmentId || messageId, kind: "image" },
     },
   });
-  const detectedMethod = await readReceipt(bytes);
+  const detectedMethod = await read(bytes);
   if (detectedMethod)
     await prisma.astraProof.updateMany({
       where: { id: f.id, detectedMethod: null },

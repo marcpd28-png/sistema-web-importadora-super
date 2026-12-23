@@ -271,7 +271,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered }: {
           }
           setUploadError("");setFile(selected);
         }}/>
-        {!draft.trim() && <button type="button" disabled={busy} aria-label="Adjuntar foto de producto" onClick={()=>{setEmojisOpen(false);attachment.current?.click();}}><ImagePlus size={21}/></button>}
+        {!draft.trim() && <button type="button" disabled={busy} aria-label="Adjuntar foto de producto o comprobante" onClick={()=>{setEmojisOpen(false);attachment.current?.click();}}><ImagePlus size={21}/></button>}
         <button type="button" aria-label="Emojis" aria-expanded={emojisOpen}
           onPointerDown={event => { if (input.current === document.activeElement) event.preventDefault(); }}
           onClick={() => setEmojisOpen(!emojisOpen)}><Smile size={25} /></button>

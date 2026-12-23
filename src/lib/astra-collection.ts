@@ -36,7 +36,8 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
   const sales = await tx.astraSale.findMany({
     where: {
       ...chat,
-      ...(number ? { order: { orderNumber: number }, createdAt: { lte: receivedAt } } : { createdAt: recent }),
+      ...(number ? { order: { orderNumber: number }, createdAt: { lte: receivedAt } } :
+        { createdAt: recent, ...(channel==="WEB"?{order:{isTest:false}}:{}) }),
     },
     select: {
       orderId: true,
@@ -65,14 +66,17 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
       })),
     });
   if (!pending)
-    return { text: "Para ubicar tu abono, escribe «Ya pagué» y el número de pedido P-. No vuelvas a pagar." };
+    return { text: "Para ubicar tu abono, escribe «Ya pagué» seguido del código de tu pedido, que empieza con P-. No vuelvas a pagar." };
   if (number && notice && !files.length) {
     // Bind only the still-unmatched file immediately preceding the answer in this chat.
     const unlinked = await tx.astraProof.findMany({
       where: { ...chat, orderId: null, receivedAt: { gte: new Date(+receivedAt - 600000), lt: receivedAt } },
       take: 2,
     });
-    if (unlinked.length === 1)
+    if (unlinked.length === 1 && (channel!=="WEB" || (await tx.chatMessage.findFirst({
+      where:{conversationId,direction:"INBOUND",senderType:"CUSTOMER",createdAt:{lt:receivedAt}},
+      orderBy:[{createdAt:"desc"},{id:"desc"}],select:{id:true}
+    }))?.id===unlinked[0].messageId))
       await tx.astraProof.updateMany({
         where: { id: unlinked[0].id, orderId: null },
         data: { orderId: pending.orderId },
