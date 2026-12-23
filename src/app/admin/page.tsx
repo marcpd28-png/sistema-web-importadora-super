@@ -1,19 +1,13 @@
+import { canManageMessaging, requireAdmin } from "@/lib/auth";
+import { CommercialHome } from "./commercial-home";
 import Link from "next/link";
 import {
   Boxes,
-  CalendarClock,
   DatabaseZap,
   ImageOff,
   FolderTree,
   Layers3,
   TriangleAlert,
-  TrendingDown,
-  TrendingUp,
-  QrCode,
-  ShoppingCart,
-  MessageCircle,
-  FileText,
-  MousePointerClick
 } from "lucide-react";
 import type { DashboardPeriod } from "@/lib/store";
 import { getAdminDashboardData } from "@/lib/store";
@@ -21,7 +15,7 @@ import { prisma } from "@/lib/prisma";
 
 import { CustomizableDashboard } from "@/components/admin/customizable-dashboard";
 import { CHANGE_CODES } from "@/lib/change-codes";
-import { cn, formatCompactNumber } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -50,22 +44,6 @@ function parsePeriod(value: string | string[] | undefined): DashboardPeriod {
   return "MONTH";
 }
 
-function formatDelta(deltaPercent: number | null) {
-  if (deltaPercent === null) {
-    return "Sin base";
-  }
-
-  return `${deltaPercent > 0 ? "+" : ""}${deltaPercent.toFixed(1)}%`;
-}
-
-function getDeltaTone(deltaPercent: number | null) {
-  if (deltaPercent === null) {
-    return "is-neutral";
-  }
-
-  return deltaPercent >= 0 ? "is-positive" : "is-negative";
-}
-
 function buildProductsHref(extra: Record<string, string> = {}) {
   const params = new URLSearchParams();
 
@@ -80,6 +58,11 @@ function buildProductsHref(extra: Record<string, string> = {}) {
 
 export default async function AdminHomePage({ searchParams }: AdminHomePageProps) {
   const params = searchParams ? await searchParams : undefined;
+  const session = await requireAdmin();
+  if (session.requirePasswordChange) return null;
+  if (canManageMessaging(session) && !params?.period && params?.view !== "reportes") {
+    return <CommercialHome />;
+  }
   const selectedPeriod = parsePeriod(params?.period);
   const data = await getAdminDashboardData(selectedPeriod);
   const lastSyncDate = data.dataFreshness.lastSyncAt
@@ -112,7 +95,7 @@ export default async function AdminHomePage({ searchParams }: AdminHomePageProps
     discount: p.discountType === "PERCENTAGE" ? `${Number(p.discountValue)}%` : `S/ ${Number(p.discountValue)}`,
     commission: p.commissionType === "PERCENTAGE" ? `${Number(p.commissionValue)}%` : `S/ ${Number(p.commissionValue)}`,
     uses: p._count.orders,
-    totalGenerated: p.orders.reduce((sum: number, order: any) => sum + Number(order.commissionAmount), 0),
+    totalGenerated: p.orders.reduce((sum: number, order) => sum + Number(order.commissionAmount), 0),
   }));
 
   // ── Charts data ─────────────────────────────────────────────────────────────
@@ -120,7 +103,7 @@ export default async function AdminHomePage({ searchParams }: AdminHomePageProps
   const couponBars = promosData.map(p => ({
     code: p.code,
     usos: p._count.orders,
-    comisiones: p.orders.reduce((s: number, o: any) => s + Number(o.commissionAmount), 0),
+    comisiones: p.orders.reduce((s: number, o) => s + Number(o.commissionAmount), 0),
   }));
 
   // 2. Donut: ventas por método de pago
@@ -138,7 +121,7 @@ export default async function AdminHomePage({ searchParams }: AdminHomePageProps
   const influencerMap: Record<string, number> = {};
   for (const p of promosData) {
     const creatorName = p.creator ? p.creator.name : "Sin promotor";
-    const totalSales = p.orders.reduce((s: number, o: any) => s + Number(o.total), 0);
+    const totalSales = p.orders.reduce((s: number, o) => s + Number(o.total), 0);
     influencerMap[creatorName] = (influencerMap[creatorName] || 0) + totalSales;
   }
   const influencers = Object.entries(influencerMap).map(([name, value]) => ({ name, value }));
@@ -171,11 +154,11 @@ export default async function AdminHomePage({ searchParams }: AdminHomePageProps
   const chartsData = { couponBars, paymentMethods, influencers, discountVsNet, exportRows };
 
   return (
-    <CustomizableDashboard chartsData={chartsData} promoStats={promoStats as any} storeData={data}>
+    <CustomizableDashboard chartsData={chartsData} promoStats={promoStats} storeData={data}>
       
       <section className="panel admin-hero-panel">
         <div className="admin-hero-copy">
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}><p className="eyebrow" style={{ margin: 0 }}>Dashboard operativo</p><span id="dashboard-settings-portal"></span></div>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}><p className="eyebrow" style={{ margin: 0 }}>Reportes</p><span id="dashboard-settings-portal"></span></div>
           <h1>Resumen del negocio</h1>
           <p className="panel-copy">
             Inventario, ventas y atención al cliente.
@@ -183,6 +166,7 @@ export default async function AdminHomePage({ searchParams }: AdminHomePageProps
         </div>
 
         <div className="admin-hero-actions">
+          <Link className="button button-secondary button-chip" href="/admin">Inicio comercial</Link>
           <Link className="button button-primary button-chip" href="/admin/erp">
             <DatabaseZap size={16} />
             Sincronizar ERP

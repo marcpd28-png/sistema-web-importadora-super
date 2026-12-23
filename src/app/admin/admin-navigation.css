@@ -1,4 +1,14 @@
 /* Explicitly constrain every grid track so badges cannot widen the sidebar. */
+@media (min-width:921px) {
+  body:not(.admin-sidebar-collapsed) .admin-sidebar .admin-nav .admin-nav-link { min-height:42px; padding-block:5px; font-size:14px; }
+  body:not(.admin-sidebar-collapsed) .admin-sidebar .admin-nav .admin-nav-links { gap:2px; }
+  body:not(.admin-sidebar-collapsed) .admin-sidebar .admin-nav { gap:10px; }
+  body:not(.admin-sidebar-collapsed) .admin-sidebar .admin-mobile-nav-search { display:block; }
+  .admin-sidebar .admin-mobile-nav-search input {
+    width:100%; min-height:40px; padding:8px 11px; border-radius:12px;
+    border:1px solid var(--line); background:var(--surface-strong); color:var(--foreground);
+  }
+}
 .admin-sidebar :is(.admin-sidebar-main, .admin-nav, .admin-nav-section, .admin-nav-links) {
   min-width: 0;
   max-width: 100%;

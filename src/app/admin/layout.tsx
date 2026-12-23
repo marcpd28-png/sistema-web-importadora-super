@@ -61,7 +61,7 @@ export default async function AdminLayout({
               </span>
               <div className="admin-profile-body">
                 <div className="stack-xs">
-                  <p className="eyebrow">Control center</p>
+                  <p className="eyebrow">Administración</p>
                   <h2>{session.name}</h2>
                 </div>
               </div>

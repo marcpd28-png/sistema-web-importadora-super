@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import {
-  ChartNoAxesCombined,
+  Bot, House, ChartNoAxesCombined,
   DatabaseZap,
   FileText,
   FolderTree,
@@ -53,51 +53,59 @@ type AdminNavSection = {
 
 const sections: AdminNavSection[] = [
   {
-    title: "Principal",
+    title: "Inicio",
     links: [
-      { href: "/admin", label: "Dashboard", icon: ChartNoAxesCombined },
+      { href: "/admin", label: "Inicio comercial", icon: House },
+      { href: "/admin/mensajes", label: "Mensajes", icon: MessageCircle, unreadKey: "total", requiresMessagingAccess: true, exact: true },
+      { href: "/admin?view=reportes", label: "Reportes y gráficos", icon: ChartNoAxesCombined },
       { href: "/", label: "Ver catálogo", icon: Store },
       { href: "/qr", label: "QR tienda", icon: QrCode },
     ],
   },
   {
-    title: "Catálogo e Inventario",
+    title: "Conversaciones",
     links: [
-      { href: "/admin/products", label: "Productos", icon: PackageSearch, badgeKey: "lowStockProductsCount" },
-      { href: "/admin/atencion", label: "Requiere atención", icon: TriangleAlert, badgeKey: "productsNeedingPhotoCount" },
-      { href: "/admin/products/new", label: "Nuevo producto", icon: PackagePlus },
-      { href: "/admin/categories", label: "Categorías", icon: FolderTree },
-      { href: "/admin/fichas", label: "Fichas digitales / QR", icon: QrCode },
-    ],
-  },
-  {
-    title: "Ventas y Marketing",
-    links: [
-      { href: "/admin/analitica", label: "Visitas y mapas de calor", icon: ChartNoAxesCombined },
-      { href: "/admin/orders", label: "Órdenes / Pagos", icon: ShoppingBag, badgeKey: "pendingOrdersCount" },
-      { href: "/admin/mensajes/astra/ventas", label: "Canal de ventas", icon: ChartNoAxesCombined, unreadKey: "paymentReviews", requiresMessagingAccess: true },
-      { href: "/admin/orders?status=REVIEW", label: "Abonos por verificar", icon: ClipboardCheck, unreadKey: "paymentReviews", requiresMessagingAccess: true },
-      { href: "/admin/quotes", label: "Cotizaciones", icon: FileText, badgeKey: "pendingQuotesCount" },
-      { href: "/admin/cupones", label: "Cupones de Descuento", icon: Tag },
-      { href: "/admin/banners", label: "Banners y campañas", icon: ImagePlus },
-      { href: "/admin/collections", label: "Ofertas y preventa", icon: Tag },
-    ],
-  },
-  {
-    title: "Clientes y Atención",
-    links: [
-      { href: "/admin/users", label: "Usuarios", icon: UsersRound },
       ...messageChannelLinks("admin").map(channel => ({ ...channel, requiresMessagingAccess: true })),
-      { href: "/admin/mensajes", label: "Centro Mensajes", icon: MessageCircle, unreadKey: "total", requiresMessagingAccess: true, exact: true },
       { href: "/admin/mensajes/correcciones", label: "Correcciones", icon: ListChecks, unreadKey: "corrections", requiresMessagingAccess: true },
       { href: "/admin/opiniones", label: "Opiniones", icon: MessageSquareHeart },
-      { href: "/admin/reclamos", label: "Libro Reclam.", icon: ShieldAlert, badgeKey: "newComplaintsCount" },
+      { href: "/admin/reclamos", label: "Libro de reclamaciones", icon: ShieldAlert, badgeKey: "newComplaintsCount" },
     ],
   },
   {
-    title: "Integraciones y Sistema",
+    title: "Ventas y posventa",
     links: [
+      { href: "/admin/orders", label: "Pedidos y pagos", icon: ShoppingBag, badgeKey: "pendingOrdersCount" },
+      { href: "/admin/orders?status=REVIEW", label: "Abonos por verificar", icon: ClipboardCheck, unreadKey: "paymentReviews", requiresMessagingAccess: true },
+      { href: "/admin/quotes", label: "Cotizaciones", icon: FileText, badgeKey: "pendingQuotesCount" },
+      { href: "/admin/mensajes/astra/ventas", label: "Canal de ventas", icon: ChartNoAxesCombined, unreadKey: "paymentReviews", requiresMessagingAccess: true },
+    ],
+  },
+  {
+    title: "Catálogo",
+    links: [
+      { href: "/admin/products", label: "Productos", icon: PackageSearch, badgeKey: "lowStockProductsCount" },
+      { href: "/admin/products/new", label: "Nuevo producto", icon: PackagePlus },
+      { href: "/admin/atencion", label: "Requiere atención", icon: TriangleAlert, badgeKey: "productsNeedingPhotoCount" },
+      { href: "/admin/categories", label: "Categorías", icon: FolderTree },
+      { href: "/admin/fichas", label: "Fichas digitales / QR", icon: QrCode },
+      { href: "/admin/collections", label: "Ofertas y preventa", icon: Tag },
+      { href: "/admin/cupones", label: "Cupones de Descuento", icon: Tag },
+      { href: "/admin/banners", label: "Banners y campañas", icon: ImagePlus },
+    ],
+  },
+  {
+    title: "Superbot",
+    links: [
+      { href: "/admin/mensajes/astra", label: "Entrenar Superbot", icon: Bot, requiresMessagingAccess: true, exact: true },
+      { href: "/admin/mensajes/astra/calidad", label: "Monitor de calidad", icon: ListChecks, requiresMessagingAccess: true },
+    ],
+  },
+  {
+    title: "Reportes y sistema",
+    links: [
+      { href: "/admin/analitica", label: "Visitas y mapas de calor", icon: ChartNoAxesCombined },
       { href: "/admin/erp", label: "Sincronización ERP", icon: DatabaseZap },
+      { href: "/admin/users", label: "Usuarios", icon: UsersRound },
       { href: "/admin/settings", label: "Configuración general", icon: Settings },
     ],
   },
@@ -110,20 +118,31 @@ type AdminNavProps = {
 
 export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) {
   const pathname = usePathname();
+  const params = useSearchParams();
+  const current = pathname === "/admin" && (params.has("period") || params.get("view")==="reportes")
+    ? "/admin?view=reportes" : pathname === "/admin/orders" && params.get("status")==="REVIEW"
+    ? "/admin/orders?status=REVIEW" : pathname;
   const router = useRouter();
   const mobile = useAdminMobile();
   const unread = useUnreadCounts();
   const [search, setSearch] = useState("");
   const [mobileSection, setMobileSection] = useState<string | null>(null);
   const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const query = mobile ? normalize(search.trim()) : "";
+  const query = normalize(search.trim());
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setSearch(""));
+    return () => cancelAnimationFrame(frame);
+  }, [current]);
   const visibleSections = sections
     .map((section) => ({
       ...section,
       links: section.links.filter((link) => !link.requiresMessagingAccess || canAccessMessaging),
     }))
     .filter((section) => section.links.length > 0);
-  const activeSection = visibleSections.find(section => section.links.some(link => link.href === pathname || (link.href !== "/admin" && link.href !== "/" && link.href && pathname.startsWith(link.href + "/"))))?.title;
+  const activeHref = visibleSections.flatMap(s => s.links)
+    .filter(l => l.href && (l.href === current || (!l.exact && l.href !== "/admin" && current.startsWith(l.href + "/"))))
+    .sort((a,b) => (b.href?.length ?? 0) - (a.href?.length ?? 0))[0]?.href;
+  const activeSection = visibleSections.find(s => s.links.some(l => l.href === activeHref))?.title;
   const [tooltip, setTooltip] = useState<{ label: string; left: number; top: number } | null>(null);
   const showTooltip = (element: HTMLElement, label: string) => {
     if (window.matchMedia("(max-width: 920px)").matches || !document.body.classList.contains("admin-sidebar-collapsed")) return;
@@ -144,11 +163,7 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
   }, []);
 
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
-    "Principal": true,
-    "Catálogo e Inventario": true,
-    "Ventas y Marketing": true,
-    "Clientes y Atención": true,
-    "Integraciones y Sistema": true
+    "Catálogo": false, "Superbot": false, "Reportes y sistema": false
   });
   
   useEffect(() => {
@@ -156,7 +171,8 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
       const saved = localStorage.getItem("admin-nav-expanded");
       if (saved) {
         try {
-          setExpandedSections(JSON.parse(saved));
+          const preferences = JSON.parse(saved);
+          setExpandedSections(prev => ({ ...prev, ...preferences }));
         } catch {
           localStorage.removeItem("admin-nav-expanded");
         }
@@ -171,7 +187,7 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
       setMobileSection((mobileSection ?? activeSection) === title ? "" : title);
       return;
     }
-    const newState = { ...expandedSections, [title]: !expandedSections[title] };
+    const newState = { ...expandedSections, [title]: expandedSections[title] === false };
     setExpandedSections(newState);
     localStorage.setItem("admin-nav-expanded", JSON.stringify(newState));
   };
@@ -186,12 +202,12 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
     <nav className="admin-nav" aria-label="Navegación administrativa">
       <label className="admin-mobile-nav-search">
         <span className="sr-only">Buscar una sección</span>
-        <input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar una sección…" />
+        <input type="search" value={search} onChange={event => setSearch(event.target.value)} onKeyDown={e=>{if(e.key==="Escape")setSearch("")}} placeholder="Buscar en el menú…" />
       </label>
       {visibleSections.map((section) => {
         const links = section.links.filter(link => !query || normalize(link.label + " " + section.title).includes(query));
         if (!links.length) return null;
-        const isExpanded = mobile ? Boolean(query) || (mobileSection ?? activeSection) === section.title : expandedSections[section.title] !== false;
+        const isExpanded = Boolean(query) || (mobile ? (mobileSection ?? activeSection ?? "Inicio") === section.title : expandedSections[section.title] !== false);
         
         return (
           <section className="admin-nav-section" key={section.title}>
@@ -213,10 +229,7 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
               {links.map((link) => {
                 const Icon = link.icon;
                 const isLink = link.kind !== "action" && Boolean(link.href);
-                const isActive =
-                  isLink &&
-                  (pathname === link.href ||
-                    (!link.exact && link.href !== "/admin" && link.href !== "/" && pathname.startsWith(`${link.href}/`)));
+                const isActive = isLink && link.href === activeHref;
                 const badgeCount = link.unreadKey ? unread[link.unreadKey] : link.badgeKey && badges ? badges[link.badgeKey] : 0;
 
                 if (link.kind === "action") {
@@ -252,7 +265,7 @@ export function AdminNav({ badges, canAccessMessaging = false }: AdminNavProps) 
                     onMouseEnter={event => { handlePrefetch(link.href); showTooltip(event.currentTarget, link.label); }}
                     onMouseLeave={() => setTooltip(null)}
                     onBlur={() => setTooltip(null)}
-                    onClick={() => setTooltip(null)}
+                    onClick={() => { setTooltip(null); setSearch(""); }}
                     onTouchStart={() => handlePrefetch(link.href)}
                   >
                     <span className="admin-nav-icon">
