@@ -1,9 +1,11 @@
 import type { OrderStatus, PrismaClient } from "@prisma/client";
 import { confirmSale, loadOrder, messengerAssistance, staffPayment, SettlementError, updateReceipt } from "./astra-settlement";
-import { lockWebChat, notifyWebChat } from "./web-chat";
+import { ownsPaymentChat, paymentChannel, validPaymentProof, type PaymentChannel } from "./advisor-payment";
+import { notifyWebChat } from "./web-chat";
 import { z } from "zod";
 
 const advisorReview = z.object({
+  channel: paymentChannel.default("WEB"),
   conversationId: z.string().min(1).max(200),
   orderId: z.string().min(1).max(200),
   proofId: z.string().min(1).max(300),
@@ -11,12 +13,12 @@ const advisorReview = z.object({
   payment: staffPayment,
 }).strict();
 
-export async function reviewWebPayment(db: PrismaClient, actorId: string, data: unknown) {
+export async function reviewChatPayment(db: PrismaClient, actorId: string, data: unknown) {
   const parsed = advisorReview.safeParse(data);
   if (!parsed.success) throw new OrderReviewError("Verifica el abono en la app e ingresa el medio, el importe y la operación de 6 a 64 caracteres.");
-  const { conversationId, orderId, proofId, payment } = parsed.data;
+  const { channel, conversationId, orderId, proofId, payment } = parsed.data;
   return reviewOrder(db, { actorId, orderId, payment, action: "PAYMENT_CONFIRMED",
-    advisor: { conversationId, proofId }, note: "Asesora asignada · Abono comprobado en la app de la tienda" });
+    advisor: { channel, conversationId, proofId }, note: "Asesora asignada · Abono comprobado en la app de la tienda" });
 }
 
 type ReviewAction = "PAYMENT_CONFIRMED" | "SHIPPED" | "DELIVERED" | "CANCELED" | "NOTE";
@@ -31,7 +33,7 @@ const transitions: Record<Exclude<ReviewAction, "NOTE">, { from: OrderStatus[]; 
 /** Human review only: no bank verification or inventory movement is implied. */
 export async function reviewOrder(db: PrismaClient, input: {
   orderId: string; actorId: string; action: ReviewAction; note?: string;
-  advisor?: { conversationId: string; proofId: string };
+  advisor?: { channel: PaymentChannel; conversationId: string; proofId: string };
   payment?: { method: string; reference: string; amountCents: number };
 }) {
   const parsed = staffPayment.safeParse(input.payment);
@@ -44,7 +46,7 @@ export async function reviewOrder(db: PrismaClient, input: {
   }
   const origin = review ? await db.astraSale.findUnique({ where: { orderId: input.orderId }, include: { referral: true } }) : null;
   const direct = origin?.channel === "MESSENGER" ? await db.astraCheckout.findUnique({where:{id:origin.receiptId}}) : null;
-  const messenger = origin?.referral ? await messengerAssistance(origin.referral) : direct ?
+  const messenger = input.advisor?.channel==="MESSENGER" ? "agent" : origin?.referral ? await messengerAssistance(origin.referral) : direct ?
     direct.outgoingId ? await messengerAssistance({conversationId:direct.conversationId,outboundId:direct.outgoingId,
       from:direct.createdAt}) : "unknown" : undefined;
   const changed = await db.$transaction(async tx => {
@@ -61,25 +63,20 @@ export async function reviewOrder(db: PrismaClient, input: {
     const nextStatus = transition?.to ?? order.status;
     const sale = order.astraSale;
     if (input.advisor) {
-      const { conversationId, proofId } = input.advisor;
-      if (!review || sale?.channel !== "WEB" || sale.conversationId !== conversationId ||
+      const { channel, conversationId, proofId } = input.advisor;
+      if (!review || sale?.channel !== channel || sale.conversationId !== conversationId ||
           !sale.paymentReportedAt || sale.settlementKey || sale.confirmedAt)
         throw new OrderReviewError("El pedido no tiene un abono pendiente de revisión en este chat.");
-      const chat = await lockWebChat(tx, conversationId);
-      if (!chat || chat.assignedUserId !== input.actorId || chat.botEnabled || chat.status !== "ATENDIENDO" ||
+      if (!await ownsPaymentChat(tx,channel,conversationId,input.actorId,true) ||
           !await tx.user.findFirst({where:{id:input.actorId,role:"ASESOR"},select:{id:true}}))
         throw new OrderReviewError("Solo la asesora que atiende este chat puede confirmar el abono.");
-      const proof = await tx.astraProof.findFirst({where:{id:proofId,orderId:order.id,conversationId,
-        channel:"WEB",kind:"IMAGE"},select:{messageId:true}});
-      if (!proof || !/^shop:photo-[a-f0-9]{64}:0$/.test(proof.messageId) ||
-          !await tx.chatMessage.findFirst({where:{id:proof.messageId,conversationId,senderType:"CUSTOMER",
-            direction:"INBOUND",messageType:"IMAGE",OR:[{status:null},{status:{notIn:["deleted","failed"]}}]},select:{id:true}}))
-        throw new OrderReviewError("Falta la foto del comprobante vinculada al pedido.");
+      if (!await validPaymentProof(tx,channel,conversationId,order.id,proofId))
+        throw new OrderReviewError("Falta la foto o el PDF del comprobante vinculado al pedido.");
     }
     if (sale && input.action === "PAYMENT_CONFIRMED") {
       if (!review) throw new OrderReviewError("Completa el medio, el importe y la operación verificados en la cuenta receptora.");
       try {
-        await confirmSale(tx, order, review, "STAFF", new Date(), messenger);
+        await confirmSale(tx, order, review, "STAFF", new Date(), messenger, input.advisor ? input.actorId : undefined);
       } catch (error) {
         if (error instanceof SettlementError) throw new OrderReviewError(error.message);
         throw error;
@@ -99,17 +96,15 @@ export async function reviewOrder(db: PrismaClient, input: {
   if (changed) notifyWebChat(changed);
 }
 
-export async function listWebPayments(db: PrismaClient, actorId: string, conversationId: string) {
+export async function listChatPayments(db: PrismaClient, actorId: string, conversationId: string, channel: PaymentChannel = "WEB") {
   return db.$transaction(async tx => {
-    const chat = await tx.conversation.findFirst({where:{id:conversationId,channel:"WEB",
-      assignedUserId:actorId,botEnabled:false,status:"ATENDIENDO"},select:{id:true}});
-    if (!chat) return [];
+    if (!await ownsPaymentChat(tx,channel,conversationId,actorId)) return [];
     const rows = await tx.astraSale.findMany({
-      where:{channel:"WEB",conversationId,confirmedAt:null,settlementKey:null,paymentReportedAt:{not:null},
+      where:{channel,conversationId,confirmedAt:null,settlementKey:null,paymentReportedAt:{not:null},
         order:{status:"PENDING",isTest:false,currencySymbol:"PEN"}},
       select:{orderId:true,order:{select:{orderNumber:true,total:true}},
         handoff:{select:{kind:true,shippingCents:true}},
-        proofs:{where:{kind:"IMAGE",channel:"WEB",conversationId},orderBy:{receivedAt:"desc"},take:1,select:{id:true}}},
+        proofs:{where:{kind:{in:channel==="WEB"?["IMAGE"]:["IMAGE","PDF"]},channel,conversationId},orderBy:{receivedAt:"desc"},take:1,select:{id:true}}},
       orderBy:{createdAt:"desc"},
     });
     return rows.flatMap(row => !row.proofs.length || (row.handoff?.kind==="shipping" && row.handoff.shippingCents==null)

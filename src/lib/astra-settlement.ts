@@ -56,7 +56,7 @@ type LinkedOrder = NonNullable<Awaited<ReturnType<typeof loadOrder>>>;
 // The caller holds the order lock. Keep the unique bank reference, the paid
 // state, attribution and the customer-visible update in one transaction.
 export async function confirmSale(tx: Tx, order: LinkedOrder, details: z.infer<typeof staffPayment>,
-  source: "BANK" | "STAFF", confirmedAt: Date, messenger?: Assistance) {
+  source: "BANK" | "STAFF", confirmedAt: Date, messenger?: Assistance, advisorId?: string) {
   const sale = order.astraSale;
   const cents = Math.round(Number(order.total) * 100);
   if (!sale || order.status !== "PENDING" || sale.confirmedAt || order.isTest || order.currencySymbol !== "PEN" ||
@@ -96,14 +96,14 @@ export async function confirmSale(tx: Tx, order: LinkedOrder, details: z.infer<t
   await tx.order.update({ where: { id: order.id }, data: { status: "PAID", paymentMethod: details.method } });
   const change=order.deliveryType==="PICKUP"&&await tx.astraHandoff.findFirst({where:{channel:sale.channel,conversationId:sale.conversationId,kind:"pickup_shipping",OR:[{orderId:sale.orderId},{orderId:null,closedAt:null}]}});
   await updateReceipt(tx, sale, "Pago confirmado por " + webMoney(cents, "S/") + " para tu pedido " +
-    order.orderNumber + ". " + (change?"Coordina el envío y su costo con la asesora.":order.deliveryType === "PICKUP" ? "Falta coordinar el recojo." : "Falta coordinar la entrega."), "paid");
+    order.orderNumber + ". " + (change?"Coordina el envío y su costo con la asesora.":order.deliveryType === "PICKUP" ? "Falta coordinar el recojo." : "Falta coordinar la entrega."), "paid", advisorId);
 }
 
-export async function updateReceipt(tx: Tx, sale: { orderId: string; conversationId: string; channel:string }, content: string, action: "paid" | "cancel") {
+export async function updateReceipt(tx: Tx, sale: { orderId: string; conversationId: string; channel:string }, content: string, action: "paid" | "cancel", advisorId?: string) {
   const id = "shop-status-" + action + "-" + sale.orderId;
   if (sale.channel !== "WEB") {
     await tx.astraCheckout.create({data:{id,channel:sale.channel,conversationId:sale.conversationId,
-      messageId:id,kind:action,payload:{content,orderId:sale.orderId},status:"queued"}});
+      messageId:id,kind:action,payload:{content,orderId:sale.orderId,...(advisorId?{advisorId}:{})},status:"queued"}});
     return;
   }
   const createdAt = new Date();

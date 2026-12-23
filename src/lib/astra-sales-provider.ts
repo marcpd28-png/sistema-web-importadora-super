@@ -188,16 +188,18 @@ export async function sendSalesAnswer(
   key: string,
   attachment?: Upload,
   http = fetch,
-  staffQuote?: { assignedUserId: string | null },
+  staffQuote?: { assignedUserId: string | null; paidOrder?: string },
 ) {
   const { conversationId, incoming, address } = thread;
   const notification = key.startsWith("shop-status-");
   const continuation = thread.previousOptionKey;
-  if (continuation && (notification || staffQuote || thread.previousId !== thread.lastId ||
+  if (continuation && !staffQuote?.paidOrder && (notification || staffQuote || thread.previousId !== thread.lastId ||
     !thread.canNotify || thread.incoming.length || (attachment && !attachment.products))) return;
   if (attachment?.products && (notification || staffQuote || !attachment.products.length)) return;
-  // Only the authenticated freight action may send a sheet on a human-owned chat.
-  if (staffQuote && (!key.startsWith("shop-status-quote-") || !attachment)) return;
+  // Human-owned chats allow only a freight sheet or the recorded payment notification.
+  if (staffQuote?.paidOrder) {
+    if (!staffQuote.assignedUserId || key !== "shop-status-paid-"+staffQuote.paidOrder || attachment) return;
+  } else if (staffQuote && (!key.startsWith("shop-status-quote-") || !attachment)) return;
   const owner = staffQuote
     ? { assignedUserId: staffQuote.assignedUserId }
     : { assignedUserId: null, botEnabled: true };
@@ -237,7 +239,7 @@ export async function sendSalesAnswer(
     });
     const last = c?.messages[0];
     if (!last || last.id !== thread.lastId) return false;
-    if (continuation) {
+    if (continuation && !staffQuote?.paidOrder) {
       if (last.senderType !== "BOT" || record(last.metadata).checkout !== continuation ||
         !["accepted","sent","delivered","read"].includes(last.status || "")) return false;
     } else if (!notification && last.senderType !== "CUSTOMER") return false;

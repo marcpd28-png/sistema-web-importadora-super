@@ -13,6 +13,7 @@ import { SocialImageAttachment } from "./SocialImageAttachment";
 import { ChatTimeline } from "./ChatTimeline";
 import { HISTORY_WINDOW_SIZE } from "@/lib/history-window";
 import {QuoteTask} from "./QuoteTask";
+import {ChatPaymentReview} from "./WebPaymentReview";
 import { MessageInput } from "./MessageInput";
 import { TransferMenu } from "./TransferMenu";
 import {AdvisorCatalog} from "./AdvisorCatalog";
@@ -749,6 +750,8 @@ export function SocialInbox({
             {messages.length > HISTORY_WINDOW_SIZE && <button className="messages-latest" type="button" onClick={() => timeline.current?.showLatest()}>Ir al último</button>} · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
           {channel !== "messenger" && !selected.botEnabled && canManageBot && <div className={styles.notice} role="status"><strong>Atención humana activa.</strong> {canManageBot ? <><span>La atención humana no lo reactiva automáticamente. </span><button className="btn btn-outline" type="button" disabled={!configured || sending || uploading || messageLoading || uncertain || reactivatingBot} onClick={() => void reactivateSuperBot()}>{reactivatingBot ? "Reactivando…" : "Reactivar Super Bot"}</button></> : null}</div>}
           {uncertain && <p className={styles.notice}>Comprueba el envío antes de repetirlo. <button className="btn btn-outline" onClick={async () => { try { await loadMessages(selected.id); setUncertain(false); setError(""); } catch (e) { setError((e as Error).message); } }}>Revisar conversación</button></p>}
+          {channel==="messenger" && !canManageBot && <ChatPaymentReview key={"payment-"+selected.id} channel="MESSENGER"
+            conversationId={selected.id} lastId={messages.at(-1)?.id}/>}
           {channel==="messenger" && <QuoteTask key={"quote-"+selected.id} channel="MESSENGER" conversationId={selected.id}/>}
           {channel==="messenger"&&<AdvisorTools key={"tools-"+selected.id} chat={{channel:"MESSENGER",conversationId:selected.id,customer:selected.name,
             incoming:messages.findLast(m=>m.messageType==="incoming"&&!m.deletedAt)?.text||"",

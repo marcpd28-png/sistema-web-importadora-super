@@ -15,6 +15,7 @@ import { disableSocialBot } from "./social-inbox";
 import type { AstraDraft, Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { collectProof, receiptKey } from "./astra-collection";
+import { ownsPaymentChat } from "./advisor-payment";
 import { orderConfirmation, planCart, type Answer, type Cart, type DirectChannel } from "./astra-chat-cart";
 import {
   salesKey,
@@ -483,7 +484,7 @@ export async function notifySales(io = salesIO) {
   for (const row of rows) {
     const { channel, conversationId, id } = row;
     if (channel !== "MESSENGER" && channel !== "WHATSAPP") continue;
-    const payload = row.payload as { orderId: string; content: string };
+    const payload = row.payload as { orderId: string; content: string; advisorId?: string };
     const claimed = await prisma.astraCheckout.updateMany({
       where: { id, status: "queued" },
       data: { status: "checking" },
@@ -502,7 +503,8 @@ export async function notifySales(io = salesIO) {
       )
         continue;
       const thread = await io.read({ channel, conversationId });
-      if (!thread?.canNotify || !thread.lastCustomer || Date.now() - +thread.lastCustomer >= day) continue;
+      const advisorId = row.kind==="paid" && id==="shop-status-paid-"+payload.orderId ? payload.advisorId : undefined;
+      if (!thread || (!advisorId && !thread.canNotify) || !thread.lastCustomer || Date.now() - +thread.lastCustomer >= day) continue;
       const valid = await prisma.order.findFirst({
         where: {
           id: payload.orderId,
@@ -516,8 +518,11 @@ export async function notifySales(io = salesIO) {
         },
       });
       if (!valid) continue;
+      if (advisorId && (!await ownsPaymentChat(prisma,channel,conversationId,advisorId) ||
+        !await prisma.orderReview.findFirst({where:{orderId:payload.orderId,actorId:advisorId,action:"PAYMENT_CONFIRMED"}}))) continue;
       status = "unknown";
-      outgoingId = await io.post(thread, payload.content, id);
+      outgoingId = advisorId ? await io.post(thread,payload.content,id,undefined,undefined,
+        {assignedUserId:advisorId,paidOrder:payload.orderId}) : await io.post(thread, payload.content, id);
       if (outgoingId) status = "accepted";
     } catch {
       /* Leave uncertain notifications visible to staff. */

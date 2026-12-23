@@ -1,21 +1,24 @@
 "use server";
 
 import { getMessageCenterSession } from "@/lib/auth";
+import { paymentChannel } from "@/lib/advisor-payment";
 import { prisma } from "@/lib/prisma";
-import { listWebPayments, OrderReviewError, reviewWebPayment } from "@/lib/order-review";
+import { listChatPayments, OrderReviewError, reviewChatPayment } from "@/lib/order-review";
 import { revalidatePath } from "next/cache";
 
-export async function pendingWebPayments(conversationId: string) {
+export async function pendingChatPayments(conversationId: string, channel: string) {
+  const parsed = paymentChannel.safeParse(channel);
+  if (!parsed.success) return [];
   const actor = await getMessageCenterSession();
   if (actor?.role !== "ASESOR" || typeof conversationId !== "string" || !conversationId) return [];
-  return listWebPayments(prisma, actor.userId, conversationId);
+  return listChatPayments(prisma, actor.userId, conversationId, parsed.data);
 }
 
-export async function closeWebSale(data: unknown) {
+export async function closeChatSale(data: unknown) {
   const actor = await getMessageCenterSession();
   if (actor?.role !== "ASESOR") return {error:"Inicia sesión como asesora asignada."};
   try {
-    await reviewWebPayment(prisma, actor.userId, data);
+    await reviewChatPayment(prisma, actor.userId, data);
   } catch (e) {
     if (e instanceof OrderReviewError) return {error:e.message};
     throw e;

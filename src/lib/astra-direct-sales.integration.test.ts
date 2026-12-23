@@ -7,7 +7,7 @@ import { prisma } from "./prisma";
 import { decodeYCloudEvent, saveYCloudEvent } from "./ycloud-events";
 import { directSales, notifySales, salesIO } from "./astra-direct-sales";
 import { salesReport } from "./astra-sales-report";
-import { listWebPayments, reviewOrder, reviewWebPayment } from "./order-review";
+import { listChatPayments, reviewOrder, reviewChatPayment } from "./order-review";
 import { readSalesThread, sendSalesAnswer, uploadSheet, type Thread } from "./astra-sales-provider";
 import { collectProof } from "./astra-collection";
 import { salesChat, proofLink } from "./astra-sales-links";
@@ -233,7 +233,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     (await planCart(db, "MESSENGER", "precio de los ventiladores al por mayor y menor", number))?.kind,
     "select",
   );
-  const messenger = "1234567";
+  let messenger = "1234567";
   for(const channel of ["MESSENGER","WHATSAPP"] as const){
     const qty=await planCart(db,channel,"quiero tres con envío a Huánuco",number);
     assert.equal(qty?.cart.pendingUnits,3);
@@ -373,7 +373,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   const wa: typeof salesIO = {
     ...io,
     read: readSalesThread,
-    post: (a, b, c, d) => sendSalesAnswer(a, b, c, d, http),
+    post: (a, b, c, d, _, owner) => sendSalesAnswer(a, b, c, d, http, owner),
     upload: async () => (process.env.ASTRA_TEST_SHEET_DIR ? uploadSheet("WHATSAPP", http) : { wa: "999" }),
   };
   async function incoming(text: string, pdf = false, customer=sender) {
@@ -546,7 +546,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal(page.items.find((m:{id:string})=>m.id===confirm.job.messageId)?.orderLabel,"Pendiente de pago");
   assert.equal(page.items.filter((m:{metadata?:{webOrder?:{number:string}}})=>m.metadata?.webOrder?.number===orderNumber).length,1);
   await svc.claimConversation(chatId,advisor.userId);
-  assert.deepEqual(await listWebPayments(db,advisor.userId,chatId),[]);
+  assert.deepEqual(await listChatPayments(db,advisor.userId,chatId),[]);
   assert.equal(await svc.isAdvisorConversationAccessible(chatId,randomUUID()),false);
   const {sheetOrder}=await import("./astra-payment-sheet");
   assert.equal((await sheetOrder(db,chatId,orderNumber))?.orderId,webSale.order.id);
@@ -581,23 +581,23 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   await assert.rejects(reviewOrder(db,{...manual,payment:{...manual.payment,amountCents:500}}));
   await assert.rejects(reviewOrder(db,{...manual,payment}));
   const payload={conversationId:chatId,orderId:webSale.orderId,proofId:proofs[0].id,verifiedInBank:true,payment:manual.payment};
-  assert.deepEqual(await listWebPayments(db,advisor.userId,chatId),[
+  assert.deepEqual(await listChatPayments(db,advisor.userId,chatId),[
     {orderId:webSale.orderId,proofId:payload.proofId,number:orderNumber,total:"120.00"}]);
-  const settle=(extra:object={})=>reviewWebPayment(db,advisor.userId,{...payload,...extra});
+  const settle=(extra:object={})=>reviewChatPayment(db,advisor.userId,{...payload,...extra});
   await assert.rejects(settle({verifiedInBank:false}),/Verifica/);
   await assert.rejects(settle({conversationId:randomUUID()}),/este chat/);
   await assert.rejects(settle({proofId:randomUUID()}),/Falta la foto/);
   await assert.rejects(settle({payment}),/ya se registró/);
   await assert.rejects(settle({payment:{...manual.payment,amountCents:500}}),/no coincide/);
   const secondAdvisor=await db.user.create({data:{role:"ASESOR",name:"Otra",email:"other@example.invalid",passwordHash:"disabled"}});
-  await assert.rejects(reviewWebPayment(db,secondAdvisor.id,payload),/atiende este chat/);
-  assert.deepEqual(await listWebPayments(db,secondAdvisor.id,chatId),[]);
+  await assert.rejects(reviewChatPayment(db,secondAdvisor.id,payload),/atiende este chat/);
+  assert.deepEqual(await listChatPayments(db,secondAdvisor.id,chatId),[]);
   await db.conversation.update({where:{id:chatId},data:{assignedUserId:secondAdvisor.id}});
   await assert.rejects(settle(),/atiende este chat/);
   await db.conversation.update({where:{id:chatId},data:{assignedUserId:advisor.userId}});
   const attempts=await Promise.allSettled([settle(),settle()]);
   assert.equal(attempts.filter(x=>x.status==="fulfilled").length,1);
-  assert.deepEqual(await listWebPayments(db,advisor.userId,chatId),[]);
+  assert.deepEqual(await listChatPayments(db,advisor.userId,chatId),[]);
   assert.equal((await db.order.findUniqueOrThrow({where:{id:webSale.orderId}})).paymentMethod,"YAPE");
   const closedPage=await (await svc.getConversationMessages({conversationId:chatId,limit:20},null)).json();
   assert.equal(closedPage.items.find((m:{id:string})=>m.id===confirm.job.messageId)?.orderLabel,"Pagado");
@@ -660,4 +660,52 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal(await resumeWebQuote(conversationId,due),true);
   assert.equal(await resumeWebQuote(conversationId,due),false);
   assert.equal(calls.length,before+2);
+
+  async function closeAssigned(channel:"WHATSAPP"|"MESSENGER", conversationId:string, amountCents:number, reference:string) {
+    const rows=await listChatPayments(db,advisor.userId,conversationId,channel);
+    assert.equal(rows.length,1,channel+" debe mostrar un pago");
+    const [{orderId,proofId,total}]=rows;
+    assert.equal(total,(amountCents/100).toFixed(2));
+    const data={channel,conversationId,orderId,proofId,verifiedInBank:true,payment:{method:"YAPE",amountCents,reference}};
+    const pay=(extra:object={})=>reviewChatPayment(db,advisor.userId,{...data,...extra});
+    assert.deepEqual(await listChatPayments(db,secondAdvisor.id,conversationId,channel),[]);
+    await assert.rejects(reviewChatPayment(db,secondAdvisor.id,data),/atiende este chat/);
+    await assert.rejects(pay({channel:"WEB"}),/este chat/);
+    await assert.rejects(pay({proofId:payload.proofId}),/Falta la foto/);
+    await assert.rejects(pay({verifiedInBank:false}),/Verifica/);
+    await assert.rejects(pay({payment:{...data.payment,amountCents:100}}),/no coincide/);
+    await assert.rejects(pay({payment:{...data.payment,reference:"TEST0001"}}),/ya se registró/);
+    const results=await Promise.allSettled([pay(),pay()]);
+    assert.equal(results.filter(r=>r.status==="fulfilled").length,1,JSON.stringify(results));
+    assert.deepEqual(await listChatPayments(db,advisor.userId,conversationId,channel),[]);
+    const paid=await db.order.findUniqueOrThrow({where:{id:orderId},include:{astraSale:true}});
+    assert.equal(paid.status,"PAID");
+    assert.equal(paid.paymentMethod,"YAPE");
+    assert.equal(paid.astraSale?.attribution,"ASSISTED");
+    assert.equal(await db.orderReview.count({where:{orderId,actorId:advisor.userId,action:"PAYMENT_CONFIRMED"}}),1);
+    assert.ok(paid.orderNumber);
+    return paid.orderNumber;
+  }
+  await incoming("Ya pagué por Yape "+task!.number,true);
+  const waNumber=await closeAssigned("WHATSAPP",key.conversationId,10875,"WAQA00001");
+  await notifySales(wa);
+  await notifySales(wa);
+  assert.equal(calls.filter(c=>c.text?.body.includes("Pago confirmado") && c.text.body.includes(waNumber)).length,1);
+  assert.equal(calls.at(-1)?.to,sender);
+  assert.equal((await db.conversation.findUniqueOrThrow({where:{id:key.conversationId}})).botEnabled,false);
+
+  messenger="7654321";
+  ms={...ms,conversationId:messenger,enabled:true,canNotify:true,previousBot:false,previousText:"",previousId:"",lastId:"",incoming:[]};
+  assert.match(await step("Quiero 3 ventiladores de techo Opalux 30w para recojo"),/120\.00/);
+  assert.match(await step("Confirmo mi pedido"),/Yape/);
+  await db.socialAdvisorQueue.create({data:{channel:"messenger",conversationId:messenger,advisorId:advisor.userId,
+    name:"Demo",botEnabled:false,lastActivityAt:new Date(),createdAt:new Date()}});
+  ms.enabled=false;
+  ms.canNotify=false;
+  await step("Ya pagué por Yape",true);
+  const msNumber=await closeAssigned("MESSENGER",messenger,12000,"MSQA00001");
+  await notifySales(io);
+  await notifySales(io);
+  assert.equal(sent.filter(text=>text.includes("Pago confirmado")&&text.includes(msNumber)).length,1);
+  assert.equal((await salesReport(db,"todas",1,"paid",new Date(),"MESSENGER")).total,1);
 });
