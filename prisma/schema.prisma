@@ -1338,6 +1338,19 @@ model AstraDraft {
   @@index([receivedAt])
 }
 
+model AstraAdvisorStep {
+  workspaceId    String
+  conversationId String
+  messageId      String
+  askedAt        DateTime
+  topic          String
+  action         String
+  continued      Boolean
+
+  @@id([workspaceId, conversationId, messageId])
+  @@index([askedAt])
+}
+
 model AstraQuality {
   id String @id @default(cuid())
   channel String

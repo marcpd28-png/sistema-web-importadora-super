@@ -1228,12 +1228,13 @@
   {
     "topic": "Precios y ventas",
     "title": "Preguntas comerciales aprendidas",
-    "description": "En WhatsApp puede seleccionar una pregunta aprobada para continuar la conversación. No aprende importes ni instrucciones de pago de otros chats.",
+    "description": "Cada canal evalúa sus propias conversaciones y elige entre preguntas aprobadas. Los importes siguen saliendo del catálogo. Requiere tres chats con respuesta útil y al menos el 50 % de aciertos.",
     "example": "Después de enviar el catálogo puede preguntar por el modelo.",
     "edit": "Reglas del canal",
     "sources": [
       "astra-coaching",
-      "astra-direct-sales"
+      "astra-direct-sales",
+      "astra-quality-worker"
     ],
     "details": [],
     "option": "",

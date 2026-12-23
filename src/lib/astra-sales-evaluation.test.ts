@@ -1,4 +1,7 @@
 import { measureSteps, chooseStep, stepText } from "./astra-coaching";
+import {advisorSignals} from "./astra-coaching";
+import {purchaseDetails,resumeQuote} from "./astra-brief-offer";
+import type {Turn} from "./whatsapp-draft";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { planCart, orderConfirmation, type Cart } from "./astra-chat-cart";
@@ -9,6 +12,34 @@ import { cartonRequest, shippingQuestion } from "./astra-commerce";
 import type { Prisma } from "@prisma/client";
 
 // Fully offline. Never call a messaging provider or a production database.
+const moment=Date.now();
+function turn(id:string,content:string,age:number,who:"BOT"|"CUSTOMER"|"AGENT"="CUSTOMER"):Turn{
+  return {id,content,createdAt:new Date(moment-age),senderType:who,
+    astraReply:who==="BOT",direction:who==="CUSTOMER"?"INBOUND":"OUTBOUND",status:"sent",messageType:"TEXT"};
+}
+test("Retoma una sola cotización tras un horario y combina cantidad y destino",()=>{
+  const history=[turn("d","A Huánuco",0),turn("s","Con envío",1000),turn("q","Quiero tres",2000),
+    turn("h","Atendemos hasta las 7",6000,"BOT"),turn("t","¿Qué horario tienen?",7000),
+    turn("p","Tablet (O843) a S/ 419.00 por unidad. ¿Cuántas unidades deseas?",7200000,"BOT")];
+  assert.deepEqual(resumeQuote(history,12,3),{code:"O843",quantity:3,destination:"Huánuco",fulfillment:"shipping"});
+  assert.equal(resumeQuote(history,2,3),undefined);
+  for(const text of ["sí","3","-3 unidades","ya pagué","confirmo","no quiero tres","3 cajas","3 o 4","quiero 3.5 unidades"])
+    assert.equal(purchaseDetails([text]),undefined);
+  for(const replace of [turn("t","Tengo otro producto",7000),turn("t","Ya pagué",7000),turn("t","Cambié de idea",7000)])
+    assert.equal(resumeQuote([...history.slice(0,4),replace,history[5]],12,3),undefined);
+  for(const replace of [turn("p",history[5].content,86400001,"BOT"),turn("p",history[5].content,8000,"AGENT"),
+    turn("p",history[5].content+" Otro (O102) a S/ 60",8000,"BOT")])
+    assert.equal(resumeQuote([...history.slice(0,5),replace],12,3),undefined);
+});
+test("Solo aprende el tipo de pregunta de una intervención atribuida",()=>{
+  const turns=[turn("1","quiero comprar",3000),turn("2","¿Qué cantidad necesitas?",2000,"AGENT"),turn("3","tres unidades",1000)];
+  assert.deepEqual(advisorSignals(turns,new Set(),"chat",moment),[]);
+  const signals=advisorSignals(turns,new Set(["2"]),"chat",moment);
+  assert.equal(signals[0].continued,true);
+  assert.equal(signals[0].action,"cantidad");
+  assert.doesNotMatch(JSON.stringify(signals),/necesitas|comprar|tres/);
+  assert.equal(advisorSignals([turns[0],{...turns[1],astraReply:true},turns[2]],new Set(["2"]),"chat",moment).length,0);
+});
 const data = {
   code: "V123",
   name: "Foco ventilador de techo 30W",
@@ -25,6 +56,18 @@ const tx = {
 } as unknown as Prisma.TransactionClient;
 const code = "P-1234567890";
 const context: Cart = { choices: ["V123"], asking: true };
+test("Recalcula la tarifa publicada al cambiar la cantidad sin exceder el presupuesto",async()=>{
+  for(const channel of ["WHATSAPP","MESSENGER"] as const){
+    const limit={...context,budgetCents:14000};
+    const high=await planCart(tx,channel,"quiero cuatro",code,limit);
+    assert.equal(high?.kind,"ask");
+    assert.match(high!.text,/presupuesto/);
+    assert.equal(high?.cart.webOrder,undefined);
+    const three=await planCart(tx,channel,"quiero tres",code,high?.cart);
+    assert.equal(three?.cart.webOrder?.subtotalCents,13500);
+    assert.equal(three?.kind,"summary");
+  }
+});
 const quantities = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
 const patterns = [
   "quiero #",

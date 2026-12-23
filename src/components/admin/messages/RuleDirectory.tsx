@@ -17,7 +17,6 @@ function scope(title:string,channel:AstraChannel,limit=""){
   if(limit==="social"&&channel==="WEB")return "WhatsApp o Messenger";
   if(limit==="messenger"&&channel!=="MESSENGER")return "Messenger";
   if(limit==="notWA"&&channel==="WHATSAPP")return "Messenger o Chat web";
-  if(title==="Preguntas comerciales aprendidas"&&channel!=="WHATSAPP")return "WhatsApp";
   if(title==="Usar correcciones de Messenger"&&channel!=="MESSENGER")return "Messenger";
   if(social.includes(title)&&channel==="WEB")return "WhatsApp o Messenger";
 }

@@ -905,6 +905,18 @@
   ],
   [
     "Pedidos y seguimiento",
+    "Retoma una sola cotización tras un horario y combina cantidad y destino"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Solo aprende el tipo de pregunta de una intervención atribuida"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Recalcula la tarifa publicada al cambiar la cantidad sin exceder el presupuesto"
+  ],
+  [
+    "Pedidos y seguimiento",
     "No interpretar variantes, presupuestos, referencias ni rangos como unidades"
   ],
   [

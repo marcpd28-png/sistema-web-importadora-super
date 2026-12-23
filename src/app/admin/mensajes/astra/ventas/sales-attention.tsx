@@ -16,7 +16,7 @@ export async function SalesAttention({ channel }: { channel: string }) {
           <summary style={{cursor:"pointer"}}>{backlog.stages.length} chats con cotización directa sin pedido posterior registrado</summary>
           <p>Último paso de Superbot hace al menos 30 minutos. Revisa las respuestas posteriores antes de contactar al cliente.</p>
           <nav>{backlog.stages.map(t=><Link key={t.channel+t.conversationId} href={salesChat(t).href}>
-            {t.kind==="select"?"Elegir modelo":t.kind==="summary"?"Revisar resumen":"Indicar cantidad"} · {salesChat(t).label} ↗
+            {t.stage} · {salesChat(t).label} ↗
           </Link>)}</nav>
         </details>
         <details>
@@ -71,33 +71,28 @@ export async function SalesAttention({ channel }: { channel: string }) {
           Astra excluye los códigos inactivos {inactiveCodes.join(", ")} de sus cotizaciones. Requieren revisión
           de precio si figuran a S/ 1 o menos {reviewPrices.join(", ")}.
         </p>
-        {channel === "MESSENGER" ? (
-          <small>Los ejemplos de atención se extraen de los mensajes locales de WhatsApp y web.</small>
-        ) : (
-          <>
             <small>
-              Últimos 30 días · Hasta 3.000 intercambios locales de{" "}
-              {channel === "WEB" ? "web" : channel === "WHATSAPP" ? "WhatsApp" : "WhatsApp y web"}. La cifra
+              Últimos 30 días · Hasta 3.000 intercambios por canal. Messenger acumula ejemplos desde la activación del monitor de aprendizaje. La cifra
               indica en cuántos chats el cliente aportó el dato solicitado en la hora siguiente. Las preguntas
               se agrupan por intención.
             </small>
             {lessons.length === 0 && <p>Sin ejemplos suficientes en esta ventana.</p>}
-            {lessons.slice(0, 6).map((step) => (
-              <p key={step.topic + "-" + step.action}>
+            {lessons.map((step) => (
+              <p key={step.example.channel+"-"+step.topic + "-" + step.action}>
                 <strong>
+                  {salesChat(step.example).name} · {" "}
                   Consulta de{" "}
                   {step.topic === "catalogo" ? "catálogo" : step.topic === "envio" ? "envío" : step.topic}
                 </strong>{" "}
                 · Preguntar por {step.action} · {step.continued} de {step.chats} chats con respuesta útil ·{" "}
+                {step.continued>=3 && step.continued*2>=step.chats?"Alcanza el mínimo":"En observación"} · {" "}
                 <Link href={salesChat(step.example).href}>Ver ejemplo ↗</Link>
               </p>
             ))}
             <small>
-              En WhatsApp, Astra puede priorizar una pregunta verificada cuando al menos tres chats aportaron el
+              Superbot puede priorizar una pregunta aprobada si el ajuste del canal está activo y al menos tres chats aportaron el
               dato y representan la mitad o más de los casos. Los precios siempre salen del catálogo.
             </small>
-          </>
-        )}
       </details>
     </section>
   );

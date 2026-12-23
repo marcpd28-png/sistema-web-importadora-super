@@ -87,15 +87,23 @@ export async function salesBacklog(channel:string, now=new Date()){
   const from=new Date(+now-30*86400000);
   const scope=channel?{channel}:{};
   const [stages,proofs,review,pending]=await Promise.all([
-    prisma.$queryRaw<{channel:string;conversationId:string;kind:string;createdAt:Date}[]>`
+    prisma.$queryRaw<{channel:string;conversationId:string;kind:string;createdAt:Date;stage:string}[]>`
       WITH latest AS (
         SELECT DISTINCT ON (channel,"conversationId") channel,"conversationId",kind,"createdAt",status,payload
         FROM "AstraCheckout" WHERE "createdAt">=${from} AND "createdAt"<=${now}
           AND (${channel}='' OR channel=${channel})
         ORDER BY channel,"conversationId","createdAt" DESC,id DESC
       )
-      SELECT channel,"conversationId",kind,"createdAt" FROM latest c
-      WHERE status='accepted' AND (kind IN ('select','summary') OR (kind='ask' AND payload->>'quoted'='true'))
+      SELECT channel,"conversationId",kind,"createdAt",
+        CASE WHEN kind='summary' AND payload->>'deliverySet' IS DISTINCT FROM 'true' THEN 'Elegir entrega'
+          WHEN kind='summary' AND payload->'webOrder'->>'shippingPending'='true' THEN 'Confirmar cotización de envío'
+          WHEN kind='summary' THEN 'Confirmar pedido'
+          WHEN kind='select' OR jsonb_array_length(CASE WHEN jsonb_typeof(payload->'choices')='array' THEN payload->'choices' ELSE '[]'::jsonb END)>1 THEN 'Elegir modelo'
+          WHEN payload->>'budgetCents' IS NOT NULL THEN 'Revisar presupuesto'
+          ELSE 'Indicar cantidad' END AS stage
+      FROM latest c
+      WHERE status='accepted' AND (kind IN ('select','summary') OR (kind='ask' AND
+        (payload->>'quoted'='true' OR (payload->>'quantity' IS NOT NULL AND payload->'choices'->>1 IS NOT NULL))))
         AND "createdAt"<=${new Date(+now-1800000)}
         AND NOT EXISTS(SELECT FROM "AstraSale" s JOIN "Order" o ON s."orderId"=o.id
           WHERE s.channel=c.channel AND s."conversationId"=c."conversationId"

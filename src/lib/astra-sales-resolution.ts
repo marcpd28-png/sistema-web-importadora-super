@@ -690,6 +690,7 @@ function followsDispatch(turns: Turn[], batch: Turn[], raw: string, history: num
 import {pricePrompt,locationQuestion,hoursQuestion} from "./astra-commerce";
 import {priority,closingQuestion} from "./astra-training";
 import {quoteSubject,bulkHeadset} from "./astra-sales-context";
+import {resumeQuote} from "./astra-brief-offer";
 export async function resolveSales(
   channel: AstraChannel,
   conversationId: string,
@@ -799,9 +800,9 @@ export async function resolveSales(
   const reminder = batch.length === 2 && batch.every(t => !t.media && !t.productContextCode) &&
     /^[1-9]\d{0,2}$/.test(batch[0].content.trim()) && /^[?¿]{1,5}$/.test(batch[1].content.trim());
   const joined = splitQuantity || reminder;
-  const reply = policy.interpretNames && !formal && !turns[0].productContextCode && (batch.length === 1 || joined) && !batch[0].media
+  const reply = (policy.interpretNames && !formal && !turns[0].productContextCode && (batch.length === 1 || joined) && !batch[0].media
     ? offerReply(q, joined ? [{ ...turns[0], content: raw }, ...turns.slice(2)] : turns, policy.history - Number(joined))
-    : undefined;
+    : undefined) ?? (policy.interpretNames && !formal ? resumeQuote(turns,policy.history,batch.length) : undefined);
   const pair = !formal && !reply && !contents && policy.interpretNames && policy.products >= 2 &&
     batch.every(t => !t.media && !t.productContextCode) ? pairReply(q, raw, turns, batch.length, policy.history) : undefined;
   const directCatalog = plain ? catalogRequest(q) : undefined;

@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { observeAdvisor } from "./astra-coaching";
 import { socialConversationHistory } from "./social-inbox-history";
 import { messengerTurns } from "./astra-review";
 import {
@@ -48,6 +49,7 @@ async function discover(now: number) {
     create: { channel: "quality", since: new Date(now) },
     update: { since: new Date(now) },
   });
+  await prisma.astraAdvisorStep.deleteMany({where:{askedAt:{lt:new Date(now-30*day)}}});
   lastScan = now;
 }
 
@@ -81,6 +83,7 @@ async function history({
           receivedAt: t.createdAt,
         })),
     );
+    await observeAdvisor(turns,conversationId).catch(()=>console.warn("[quality] Aprendizaje de Messenger pendiente"));
     return turns.map((t) => ({
       id: t.id,
       content: t.unverifiedAttachment ? "" : t.content,

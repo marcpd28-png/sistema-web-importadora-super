@@ -1,5 +1,6 @@
 import {inactiveCodes} from "./astra-eligibility";
 import {publicationId} from "./astra-publication";
+import {learnedClosing} from "./astra-coaching";
 import { createHash } from "node:crypto";
 import type { AstraDraft } from "@prisma/client";
 import { prisma } from "./prisma";
@@ -421,7 +422,9 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     if(prompt && (await prisma.astraHandoff.findFirst({where:{channel,conversationId,closedAt:null}}) ||
       await prisma.astraSale.findFirst({where:{channel,conversationId,order:{status:"PENDING"}}})))return;
     const answer = raw ? await verifiedText(ev, policy.config, raw) : undefined;
-    const text = prompt || answer || (raw && clarification(raw, ev, policy.config));
+    const base = prompt || answer || (raw && clarification(raw, ev, policy.config));
+    const text = base && channel==="WEB" && !ev.products.length && !ev.medium && !matchRule(policy.config,raw)
+      ? await learnedClosing(channel,policy.config,base) : base;
     if (!text || text.length > 1000) {
       if (job.attempts < 2) status = "deferred";
       return;

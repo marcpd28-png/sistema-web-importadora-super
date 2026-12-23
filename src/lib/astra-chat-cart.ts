@@ -29,6 +29,7 @@ import { getPublicProductName } from "./product-name";
 import { webDeliveryCents, webMoney, orderUnitPrice, storedWebOrder, type WebOrder } from "./web-order";
 import { matchesProductQuery, productQueryTerms } from "./catalog-query";
 import { identities } from "./astra-catalog-retrieval";
+import {purchaseDetails} from "./astra-brief-offer";
 import { quoteSubject, modelClarification } from "./astra-sales-context";
 import { matchesCatalogProductFamily } from "./catalog-product-family";
 import { contextualModel, fanPosition, quoteFragment, quoteIdentity, variedOptions } from "./astra-quote-context";
@@ -58,6 +59,8 @@ export type Cart = {
   extra?: string;
   compare?: boolean;
   choices?: string[];
+  budgetCents?: number;
+  pendingUnits?: number;
   quantity?: number;
   box?: boolean;
   webOrder?: WebOrder;
@@ -342,13 +345,24 @@ export async function planCart(
   if (/(?:^|\s)[−+-]\s*\d|\d\s*[-−+%]\s*(?:\d|$)/.test(raw)) return;
   const current = prev?.items.length === 1 ? prev.items[0] : undefined;
   const active = current?.code ?? (choices.length === 1 ? choices[0] : undefined);
+  if(!active && !choices.length && !prev && !last.box && !last.technicalChoice && !last.cameraChoice &&
+      !last.detailChoice && !orderConfirmation(raw)){
+    const request=purchaseDetails([raw]);
+    if(request)return result("ask","¿De qué producto necesitas "+request.quantity+
+      (request.quantity===1?" unidad":" unidades")+"? Dime el modelo o envíame una foto.",{
+        pendingUnits:request.quantity,asking:true,budgetCents:last.budgetCents,
+        ...(request.fulfillment?{delivery:request.fulfillment==="shipping"?"delivery" as const:"pickup" as const,
+          deliverySet:true,destination:request.destination}:{})
+      });
+  }
   if(limit){
+    const capped={...remembered,budgetCents:limit};
     if(!active || (prev&&!current) || last.box || last.detailChoice || current?.mode==="box")
-      return result("ask","¿Qué modelo y cuántas unidades necesitas con ese presupuesto?",remembered);
+      return result("ask","¿Qué modelo y cuántas unidades necesitas con ese presupuesto?",capped);
     const count=current?.quantity??last.quantity??1;
     const deal=await withinBudget(tx,active,count,limit);
-    if(!deal)return result("ask","No encontré una opción comparable para esa cantidad dentro de "+money(limit)+(opted("budget")?". ¿Qué característica es indispensable para ti?":". ¿Qué característica podrías cambiar?"),remembered);
-    return result("ask",deal.text,{choices:[deal.code],proposedQty:count,quantity:count,delivery:last.delivery,deliverySet:last.deliverySet,destination:last.destination});
+    if(!deal)return result("ask","No encontré una opción comparable para esa cantidad dentro de "+money(limit)+(opted("budget")?". ¿Qué característica es indispensable para ti?":". ¿Qué característica podrías cambiar?"),capped);
+    return result("ask",deal.text,{choices:[deal.code],budgetCents:limit,proposedQty:count,quantity:count,delivery:last.delivery,deliverySet:last.deliverySet,destination:last.destination});
   }
   if(active && !prev && !last.detailChoice){
     const bulk=/^(?:y )?si (?:me )?llevo ([1-9]\d{0,3})(?: unidades)? (?:a cuanto (?:sale|salen|queda|quedan)|cuanto (?:sale|salen|cuesta|cuestan)|cuanto seria)$/.exec(q);
@@ -768,8 +782,9 @@ export async function planCart(
         optionText(options,policy),
         {
           choices: options.map((o) => o.code),
+          ...(last.budgetCents && !choices.length ? {budgetCents:last.budgetCents}:{}),
           ...(!exact.length && /^(?:(?:focos? )?ventilador(?:es)?(?: (?:de )?(?:pared|techo|mesa|piso|pedestal|pie|opalux))?|robots?|tablets?|parlantes?|aires? acondicionados?|camaras?|audifonos?)$/.test(query) ? {search:query} : {}),
-          quantity: qty ?? 1,
+          quantity: qty ?? last.pendingUnits ?? 1,
           box,
           delivery,
           deliverySet,
@@ -803,7 +818,7 @@ export async function planCart(
   }));
   if (code) {
     const mode = "unit" as const;
-    const quantity = qty ?? (last.choices?.includes(code) ? last.quantity : undefined) ?? 1;
+    const quantity = qty ?? (last.choices?.includes(code) ? last.quantity : undefined) ?? last.pendingUnits ?? 1;
     const same = inputs.find((i) => i.code === code && i.mode === mode);
     if (same) same.quantity = newItem || selected ? same.quantity + quantity : quantity;
     else inputs.push({ code, quantity, mode });
@@ -838,7 +853,15 @@ export async function planCart(
   );
   const note = delivery === "delivery" && destination ? "Destino solicitado · " + destination : "";
   const order = await verifyOrder(tx, { items, delivery, note, totalCents }, number);
-  if ((priceAsk || !intent || /^(?:tienen|tienes|hay|venden)\b/.test(q) || /\b(?:informacion|(?:quiero|quisiera) saber|consulta por)\b/.test(q)) && !qty && !selected && !newItem && !lineChange && order.items.length === 1) {
+  const ceiling=last.budgetCents && (!choices.length || (code && choices.includes(code))) && !newItem
+    ? last.budgetCents : undefined;
+  if(ceiling && order.subtotalCents>ceiling && order.items.length===1){
+    const item=order.items[0];
+    return result("ask",item.quantity+" × "+item.code+" suman "+money(order.subtotalCents)+
+      " en productos. Tu presupuesto es "+money(ceiling)+". ¿Prefieres menos unidades o una alternativa más económica?",
+      {choices:[item.code],quantity:item.quantity,budgetCents:ceiling,delivery,deliverySet,destination});
+  }
+  if ((priceAsk || !intent || /^(?:tienen|tienes|hay|venden)\b/.test(q) || /\b(?:informacion|(?:quiero|quisiera) saber|consulta por)\b/.test(q)) && !qty && !last.pendingUnits && !selected && !newItem && !lineChange && order.items.length === 1) {
     const item = order.items[0],
       stock = rows[0].stockUnits;
     const low = !!item.wholesaleMin && stock < item.wholesaleMin;
@@ -856,11 +879,12 @@ export async function planCart(
         (low ? (stock===1?" Queda 1 unidad.":" Quedan "+stock+" unidades.") : "") +
         (point?"\n"+point+".":"")+
         "\n"+closingQuestion(policy,suggestOne?"¿Te preparo una unidad de "+item.code+"?":"¿Cuántas unidades deseas?"),
-      { choices: [item.code], ...(suggestOne && (!policy?.training || policy.training.closing==="auto")?{proposedQty:1}:{}), delivery, deliverySet, ...(destination ? { destination } : {}) },
+      { choices: [item.code], ...(ceiling?{budgetCents:ceiling}:{}), ...(suggestOne && (!policy?.training || policy.training.closing==="auto")?{proposedQty:1}:{}), delivery, deliverySet, ...(destination ? { destination } : {}) },
     );
   }
   return result("summary", cartSummary(order, deliverySet), {
     webOrder: order,
+    ...(ceiling?{budgetCents:ceiling}:{}),
     deliverySet,
     ...(note ? { destination } : {}),
   });

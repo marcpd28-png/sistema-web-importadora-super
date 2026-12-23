@@ -208,6 +208,16 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     "select",
   );
   const messenger = "1234567";
+  for(const channel of ["MESSENGER","WHATSAPP"] as const){
+    const qty=await planCart(db,channel,"quiero tres con envío a Huánuco",number);
+    assert.equal(qty?.cart.pendingUnits,3);
+    assert.equal(qty.cart.destination,"Huánuco");
+    const purchase=await planCart(db,channel,"VM120",number,qty.cart);
+    assert.equal(purchase?.kind,"summary");
+    assert.equal(purchase.cart.webOrder?.subtotalCents,12000);
+    assert.match(purchase.text,/Huánuco/);
+    assert.equal(await db.order.count(),0);
+  }
   let mid = 0,
     ms: Thread = {
       channel: "MESSENGER",
@@ -247,7 +257,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
       return out;
     },
   };
-  const step = async (text: string, photo = false) => {
+  const step = async (text: string, photo = false, priorText?:string) => {
     const msg = {
       channel: "MESSENGER" as const,
       conversationId: messenger,
@@ -256,7 +266,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
       text,
       files: photo ? [{ attachmentId: "adj" + mid, kind: "IMAGE" as const }] : [],
     };
-    ms = { ...ms, lastId: msg.messageId, lastCustomer: msg.receivedAt, incoming: [msg] };
+    ms = { ...ms, lastId: msg.messageId, lastCustomer: msg.receivedAt, incoming: priorText?[msg,{...msg,messageId:msg.messageId+"first",text:priorText}]:[msg] };
     const n = sent.length;
     const job = { ...msg, state: "running" };
     await directSales(job, io);
@@ -280,7 +290,10 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.match(sent.at(-2)!,/^1\. .*\(VM120\)/);
   assert.match(sent.at(-1)!,/^2\. .*\(VM121\)/);
   assert.match(await step("Siiiiii por favor"), /1\. VM120.*\n2\. VM121/);
+  assert.match(await step("con envío a Huánuco",false,"quiero dos"),/Qué modelo quieres para 2 unidades/);
+  assert.equal(await db.order.count(),0);
   assert.match(await step("1"), /100\.00/);
+  assert.match(sent.at(-1)!,/Huánuco/);
   assert.equal(visuals.length, 2);
   assert.match(await step("Agrega una lampara de escritorio"), /150\.00/);
   assert.deepEqual(visuals.at(-1), ["VM122"]);

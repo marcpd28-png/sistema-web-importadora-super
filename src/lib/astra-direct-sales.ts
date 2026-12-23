@@ -5,8 +5,9 @@ import { cartFromReceipt, quoteReply } from "./astra-quote-reply";
 import { technicalReply } from "./astra-negotiation";
 import { affirmative, continueNegotiation } from "./astra-affirmative";
 import { photoIntent } from "./astra-photo-request";
+import {purchaseDetails,resumeQuote} from "./astra-brief-offer";
 import { astraGreeting, isGreeting } from "./astra-sales-context";
-import { salesLessons, chooseStep } from "./astra-coaching";
+import { salesLessons, chooseStep, learnedClosing } from "./astra-coaching";
 import { followQuantity } from "./astra-sales-followup";
 import { normalizeRequest, quoteSubject, modelClarification, tradeOffer, protectedInquiry, splitStockQuery } from "./astra-sales-context";
 import { queueAdvisor, deliveryReply } from "./astra-handoff";
@@ -141,6 +142,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     answer = { kind: "notice", cart: {}, text: policy.config.greeting || astraGreeting };
   }
   const confirming = orderConfirmation(raw);
+  let recheckMemory:(()=>Promise<boolean>)|undefined;
   if (!answer && confirming) {
     const pending = await prisma.astraSale.findFirst({
       where: { ...chat, order: { status: "PENDING" }, confirmedAt: null },
@@ -173,6 +175,37 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         ? thread.incoming.map(m=>m.text).reverse() : [];
       const camera = recentOffer && thread.previousBot && !prior.webOrder && !prior.choices?.length &&
         kidsCameraFollowup(thread.previousText,batch);
+      const details=purchaseDetails(batch);
+      if(details && !prior.webOrder && !prior.box && !prior.technicalChoice && !prior.cameraChoice &&
+        !prior.detailChoice && !confirming && policy.config.history>=batch.length && thread.previousBot &&
+        !thread.hadAgent && policy.config.interpretNames){
+        let codes=prior.choices?.length?prior.choices:offered;
+        if(!codes.length && io===salesIO){
+          const {reviewThread}=await import("./astra-review");
+          const recover=async()=>{
+            const turns=await reviewThread({...chat,messageId},policy.config.history);
+            if(!turns || thread.incoming.some((m,i)=>turns[i]?.id!==m.messageId) ||
+              turns[batch.length]?.id!==thread.previousId)return;
+            return resumeQuote(turns.filter(t=>+t.createdAt>=since),policy.config.history,batch.length);
+          };
+          const recalled=await recover();
+          if(recalled && !await prisma.astraSale.findFirst({where:{...chat,order:{status:"PENDING"}}})){
+            codes=[recalled.code];
+            recheckMemory=async()=>JSON.stringify(await recover())===JSON.stringify(recalled);
+          }
+        }
+        if(codes.length && (batch.length>1 || recheckMemory || details.fulfillment || codes.length>1)){
+          const stored:Cart={...prior,choices:codes,quantity:details.quantity};
+          if(details.fulfillment){
+            stored.delivery=details.fulfillment==="shipping"?"delivery":"pickup";
+            stored.deliverySet=true;
+            stored.destination=details.destination;
+          }
+          if(codes.length>1)answer={kind:"ask",cart:stored,
+            text:"¿Qué modelo quieres para "+details.quantity+" "+(details.quantity===1?"unidad":"unidades")+"? "+codes.map((c,i)=>(i+1)+". "+c).join(" · ")};
+          else answer=await planCart(prisma,channel,details.quantity+" unidades",number,stored,[],policy.config);
+        }
+      }
       const refinement = !prior.webOrder && (prior.choices?.length || offered.length) && batch.length>1
         ? quoteFollowup(batch) : undefined;
       const contextual = isLast && thread.previousBot && !prior.webOrder && !prior.box &&
@@ -257,12 +290,13 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   if (!answer) return false;
   // Only a verified question can change. Never learn prices, links, transfer
   // instructions or confirmations from a previous conversation.
-  if (channel === "WHATSAPP" && policy.config.training?.behavior?.coaching!==false && !prior.webOrder && !prior.choices?.length && !offered.length) {
+  if (policy.config.training?.behavior?.coaching!==false && !prior.webOrder && !prior.choices?.length && !offered.length && policy.config.tone!=="formal") {
+    if(answer.kind==="ask")answer.text=await learnedClosing(channel,policy.config,answer.text);
     if (answer.kind === "notice" && (answer.text.startsWith("Aquí tienes el catálogo ") || answer.text.startsWith("Aquí tienes nuestro catálogo "))) {
-      const prompt = chooseStep(await salesLessons(channel), "catalogo", ["modelo", "cantidad"]);
+      const prompt = chooseStep(await salesLessons(channel), "catalogo", ["modelo"]);
       if (prompt) answer.text = answer.text.startsWith("Aquí tienes nuestro catálogo ")
         ? answer.text.replace(/¿Qué producto buscas\?$/,()=>prompt)
-        : answer.text.split("\n")[0] + "\n" + prompt;
+        : answer.text.replace(/¿Qué (?:producto|modelo) (?:buscas|quieres cotizar)\?$/,()=>prompt);
     } else if (
       answer.kind === "ask" &&
       !answer.cart.choices?.length &&
@@ -314,6 +348,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     ) ||
     again.previousId !== thread.previousId ||
     again.previousRequest !== thread.previousRequest ||
+    (recheckMemory && !await recheckMemory()) ||
     Date.now() - +latest.receivedAt >= 120000 ||
     (await currentPolicy(channel)).revision !== policy.revision ||
     (await enabledFrom(channel)) !== since ||

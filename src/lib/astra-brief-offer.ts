@@ -272,6 +272,47 @@ function shortFact(card: Card, fact: Fact) {
 
 type Reply = { code: string; compareWith?: string } & Pick<ShortOffer, "quantity" | "fact" | "chosenPower" | "fulfillment" | "wholesale" | "carton" | "destination">;
 
+// A number standing alone may be a menu choice. A delayed return requires
+// an explicit quantity, never just a confirmation or an option number.
+export function purchaseDetails(messages:string[]){
+  if(!messages.length || messages.length>3 || messages.some(m=>!m.trim()||m.length>90||/[-+%$/@<>?¿]|\d[.,]\d/.test(m)))return;
+  const text=words(messages.join(" ")).replace(/^(?:entonces |al final |de ese |de esa |mejor )/,"").replace(/ por favor$/,"");
+  const match=/^((?:quiero|necesito|deseo|me llevo|voy a llevar|dame|quisiera|serian|llevare) )?([1-9]\d{0,2}|una?|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce)( unidades?| piezas?| unds?)?(?: (?:y |con |para )?(envio|delivery|recojo(?: en tienda)?)(?: (?:a |para )?([a-z]+(?: [a-z]+){0,3}))?)?$/.exec(text);
+  if(!match || (!match[1] && !match[3]))return;
+  const quantity=offerQuantity(match[2]+" unidades");
+  const pickup=match[4]?.startsWith("recojo");
+  const destination=match[5]?deliveryDestination(match[5]):undefined;
+  if(!quantity || (match[5]&&(!destination||pickup)))return;
+  return {quantity,destination,fulfillment:!match[4]?undefined:pickup?"pickup" as const:"shipping" as const};
+}
+
+export function resumeQuote(turns:Turn[],history:number,count:number):Reply|undefined {
+  if(count<1||count>3||count>history||!turns[0])return;
+  const at=+turns[0].createdAt;
+  const incoming=turns.slice(0,count);
+  if(incoming.some(t=>t.direction!=="INBOUND"||t.senderType!=="CUSTOMER"||t.media||t.productContextCode||
+    t.unverifiedAttachment||at- +t.createdAt>120000||["deleted","failed"].includes(t.status||"")))return;
+  const details=purchaseDetails(incoming.reverse().map(t=>t.content));
+  if(!details)return;
+  const prior=turns.slice(count,history+1);
+  for(let i=0;i<prior.length;i+=2){
+    const bot=prior[i],question=prior[i+1];
+    if(at- +bot.createdAt>86400000||at< +bot.createdAt||bot.direction!=="OUTBOUND"||
+      !bot.astraReply||["deleted","failed"].includes(bot.status||""))return;
+    const text=bot.content.trim();
+    if(/\b(pedido|pago|abono|yape|plin|transferencia|comprobante|agente|reclamo|garantia|cajon|cancelar|agotado|alternativa|sin stock|opcion|opciones)\b/.test(words(text)))return;
+    if(text.includes("S/")){
+      const codes=[...text.matchAll(/\(([A-Z0-9_-]{2,36})\)\s*(?:a |· )?S\/\s*\d/g)];
+      if(codes.length!==1||!/\d/.test(codes[0][1])||!/\b(unidad|unidades|cantidad)\b/.test(words(text))||
+        (question?.direction==="OUTBOUND" && question.content.includes("S/")))return;
+      return {code:codes[0][1],...details};
+    }
+    if(!question||question.direction!=="INBOUND"||question.senderType!=="CUSTOMER"||question.media||
+      ["deleted","failed"].includes(question.status||"")||
+      !/^(?:hola|buenas tardes|buenos dias|gracias|su direccion|donde estan|donde quedan|cual es su direccion|que horario tienen|horario|a que hora abren|hacen envios|envian a provincia|hacen envios a provincia)$/.test(words(question.content)))return;
+  }
+}
+
 export function ordinalOption(q: string) {
   if (/^(?:el |la )?(?:primer[oa]|primer modelo|primera opcion|opcion (?:1|uno|una))$/.test(q)) return 0;
   if (/^(?:el |la )?(?:segund[oa](?: modelo| opcion)?|opcion (?:2|dos))$/.test(q)) return 1;
