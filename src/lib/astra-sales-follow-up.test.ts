@@ -87,6 +87,15 @@ test("Conserva cantidad y montaje, sin exigir código, y entiende la solicitud d
   assert.equal((await ask("Deseo 8 ventiladores de techo",[],[wall,fan],"WEB"))?.evidence.products.length??0,0);
   assert.match((await ask("Por WhatsApp nos podemos comunicar?"))?.text??"",/atención por WhatsApp/);
 });
+test("Diámetro tras stock insuficiente o código escrito, sin convertir potencia en medida",async()=>{
+  const fan=product("N2544","Mini ventilador con luz 50W",1,"Potencia declarada","50 W");
+  const last=turn("Mini ventilador con luz 50W (N2544). Solo queda 1 unidad. ¿Te sirve esa cantidad?",true);
+  const q="Cuántos centímetros tiene de diámetro ese ventilador";
+  const explicit="N2544 es un ventilador de techo deseo saber cuánto mide el diámetro del ventilador";
+  assert.match((await ask(q,[last],[fan],"WEB"))?.text??"",/No tengo confirmado el diámetro/);
+  assert.match((await ask(explicit,[],[fan],"WEB"))?.text??"",/No tengo confirmado el diámetro/);
+  assert.match((await ask(q,[last],[product("N2544",fan.name,1,"Diámetro","38 cm")],"WEB"))?.text??"",/diámetro es de 38 cm/);
+});
 test("No convierte una aprobación fuera de contexto, una queja o una referencia ambigua en venta", async () => {
   for (const last of [{ ...offer(robot), astraReply: false }, { ...offer(robot), status: "failed" },
     { ...offer(robot), createdAt: new Date(Date.now() - 920000) }, turn(offer(robot).content),

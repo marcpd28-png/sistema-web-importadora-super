@@ -941,6 +941,10 @@
   ],
   [
     "Pedidos y seguimiento",
+    "Diámetro tras stock insuficiente o código escrito, sin convertir potencia en medida"
+  ],
+  [
+    "Pedidos y seguimiento",
     "No convierte una aprobación fuera de contexto, una queja o una referencia ambigua en venta"
   ],
   [

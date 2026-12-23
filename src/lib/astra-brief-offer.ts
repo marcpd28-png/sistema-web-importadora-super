@@ -26,7 +26,7 @@ const fan = /^ventilador(?:es)?\b/;
 const mount = /^(?:(?:para|de|del|en|con|tipo) )?(?:(?:la|el) )?(pared|muro|techo|pedestal|pie|piso|torre|mesa|escritorio|mano|carro|auto|industrial(?:es)?|portatil(?:es)?|recargables?|control(?: remoto)?|luz)(?: (?:con )?(luz|control(?: remoto)?))?$/;
 const detail = /^(?:bluetooth|inalambric[oa]s?|con (?:microfonos?|luces|cable)|recargables?|portatil(?:es)?|de (?:vincha|diadema|seguridad|vigilancia|aire|mano|agua|mesa|pared)|para (?:ninos|ninas|carro|karaoke)|karaoke|gamer|led|wifi|solar(?:es)?|inteligentes?)$/;
 type Inquiry = { query: string; types?: string[]; quantity?:number; cheap: boolean; clarify?: boolean; party?: boolean; max?: number; catalog?: boolean; delivery?: boolean };
-type Fact = "speed" | "power" | "runtime";
+type Fact = "speed" | "power" | "runtime" | "fanDiameter";
 type Fulfillment = "shipping" | "pickup";
 export type ShortOffer = {
   filter?: string;
@@ -258,6 +258,7 @@ function label(card: Card) {
 // verified offer. Never infer this from a buyer's pasted text or an old chat.
 function factQuestion(q: string): Fact | undefined {
   const question = q.replace(/^y /, "").replace(/ por favor$/, "");
+  if(/^(?:deseo saber |quiero saber )?(?:cuantos centimetros tiene de diametro|cuanto mide el diametro|cual es el diametro|que diametro tiene)(?: (?:del|de ese|ese|el|este) ventilador)?$/.test(question))return "fanDiameter";
   if (/^cuantas velocidades(?: tiene| trae)?$/.test(question)) return "speed";
   if (/^(?:que potencia|cuantos (?:watts|vatios))(?: tiene| trae)?$/.test(question)) return "power";
   if (/^(?:cuanto (?:le )?dura (?:la|su) bateria|que autonomia tiene)$/.test(question)) return "runtime";
@@ -266,6 +267,13 @@ function factQuestion(q: string): Fact | undefined {
 // The verified offer carries a field selector only. Re-read the published record
 // on refresh and reject duplicate, missing, inconsistent or free-form values.
 function shortFact(card: Card, fact: Fact) {
+  if(fact==="fanDiameter" && card.published && card.technicalSpecs && card.specifications){
+    const diameter=singleField(card.technicalSpecs,"diámetro");
+    const fields=card.specifications.filter(s=>words(s.name)==="diametro");
+    if(fields.length===1 && fields[0].value.toLowerCase()===diameter && /^[1-9]\d{0,2}(?:[.,]\d{1,2})? (?:cm|mm|pulgadas)$/.test(diameter))
+      return "El diámetro es de "+diameter;
+    return;
+  }
   if (!card.published || !card.technicalSpecs || !card.specifications) return;
   const field = fact === "speed" ? "Velocidad" : fact === "power" ? "Potencia declarada" : "Autonomía máxima";
   const values = card.specifications.filter(s => s.name.toLowerCase() === field.toLowerCase());
@@ -410,6 +418,8 @@ function quantityReply(code: string, q: string, raw: string, prior?: number): Re
 }
 
 export function offerReply(q: string, turns: Turn[], history: number): Reply | undefined {
+  const fan=/^([a-z]{1,5}\d{2,6}) (?:es un ventilador(?: de techo)? )?(.+)$/.exec(q);
+  if(fan && factQuestion(fan[2])==="fanDiameter")return {code:fan[1].toUpperCase(),fact:"fanDiameter"};
   const fact = factQuestion(q);
   const explicit = /\b([a-z]{1,5}\d{2,6}(?:-[a-z0-9]{1,15})?)[?.! ]*$/i.exec(turns[0].content);
   if (explicit) {
@@ -438,6 +448,7 @@ export function offerReply(q: string, turns: Turn[], history: number): Reply | u
       return quantityReply(quote[1], q, turns[0].content, Number(quote[2]));
     }
     const limited = remaining.exec(text);
+    if(limited && fact)return {code:limited[1],fact};
     if (limited) return accepted.test(q) ? { code: limited[1], quantity: Number(limited[2]) }
       : quantityReply(limited[1], q, turns[0].content);
     const codes = [...text.matchAll(/\(([^()\n]{1,64})\) a S\/\s*[\d.,]+(?: por unidad)?\.\s*$/gm)].map(m => m[1]);
@@ -493,6 +504,12 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
   if (offer.fact) {
     if (cards.length !== 1 || cards[0].code !== offer.query || cards[0].unitPriceValue <= 1 || cards[0].stockUnits < 1) return;
     const line = shortFact(cards[0], offer.fact);
+    if(offer.fact==="fanDiameter"){
+      const card=cards[0];
+      if(!/\bventilador\b/.test(words(card.name)) || card.artwork?.conflict)return;
+      return label(printedCard(card))+". "+(line?line+". ¿Te sirve esa medida?":
+        "No tengo confirmado el diámetro. ¿Qué espacio tienes disponible? Puedo buscarte un modelo con la medida publicada.");
+    }
     if (!line) return;
     return line + ".\n" + label(printedCard(cards[0])) + " a " + cards[0].unitPrice + ".\n" + quantityQuestion;
   }
