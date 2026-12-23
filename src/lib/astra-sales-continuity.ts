@@ -1,13 +1,13 @@
 import { selected } from "./astra-options";
 import { serviceText } from "./astra-bundle";
 import { validCustomer } from "./astra-conversation";
-import { normalizeRequest, plainCustomer, protectedInquiry, windowMs } from "./astra-sales-context";
+import { normalizeRequest, plainCustomer, protectedInquiry, windowMs, powerUse } from "./astra-sales-context";
 import { words, type Policy } from "./astra-policy";
 import { DEFAULT_STORE_HOURS, storeHoursAnswer } from "./store-hours";
 import { draftServices, type Turn } from "./whatsapp-draft";
 
 export type WrittenTopic = "iceMaker" | "promotion" | "hours";
-export type Guidance = "promotion" | "hours" | "location" | "brandWait" | "unknownPhoto" | "oldLink" | "screenHours" | "alternativeUse";
+export type Guidance = "promotion" | "hours" | "location" | "brandWait" | "unknownPhoto" | "oldLink" | "screenHours" | "alternativeUse" | "chargingUse";
 
 // Only the adapter can mark an unreadable attachment. Check the same
 // bounded request again before delivery. Never treat the file as evidence.
@@ -43,6 +43,21 @@ export function guidanceFor(q: string, turns: Turn[], count: number, history: nu
     return "oldLink";
   if (!text) return;
   const prior = words(text);
+  if(/^(?:mas )?(?:informacion|info|detalles)$/.test(q)){
+    // A previous recommendation can be off-topic. Prefer the customer's
+    // explicit compatibility question over a gallery of devices to power.
+    for(const t of turns.slice(count,history+1)){
+      if(t.direction==="OUTBOUND"){
+        if(!recentAstra(t,turns[0]) || (!t.outgoingPhoto && !t.content.includes("S/") &&
+          !/^(?:para verificar si puede cargar|buscas una estacion de energia)/.test(words(t.content))))break;
+        continue;
+      }
+      const age=+turns[0].createdAt- +t.createdAt;
+      if(age>=0 && age<=windowMs && validCustomer(t) && !t.media && !t.productContextCode && powerUse(t.content))
+        return "chargingUse";
+      break;
+    }
+  }
   if(prior==="necesito validar este codigo con la tienda antes de cotizar te muestro otras opciones disponibles" &&
     /^(?:si|claro|dale|ok|de acuerdo)$/.test(q))return "alternativeUse";
   if (prior.startsWith("no pude identificar el modelo con seguridad ")) {
@@ -85,6 +100,7 @@ export function requestedProduct(text: string) {
 export async function guidanceText(kind: Guidance, policy: Policy) {
   if (!policy.enabled || !policy.interpretNames) return;
   switch (kind) {
+    case "chargingUse":return "Para saber si una estación de energía puede alimentar tus equipos, necesito la potencia de cada cargador en watts (W) y cuántas horas quieres usarlos. ¿Me envías una foto de las etiquetas?";
     case "alternativeUse":return "Para mostrarte alternativas disponibles, ¿qué función necesitas y cuánto quieres invertir?";
     case "promotion": return selected(policy,"unreadable") ? "No pude verificar el adjunto. ¿Puedes reenviar una captura donde se lean el producto y el precio de la promoción?" : "No pude verificar el adjunto. ¿Qué producto y precio viste en la promoción? Así puedo compararlos con la oferta vigente.";
     case "unknownPhoto": return "Aún no identifico el producto de la foto. " + productQuestions.unknownPhoto;

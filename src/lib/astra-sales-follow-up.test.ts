@@ -103,6 +103,12 @@ for(const channel of channels)test(channel+" mantiene el modelo tras una pregunt
   assert.match(shipping?.text??"",/asesora cotiza.*distrito/);
   const bridge=[turn(shipping!.text,true),turn("Hace envíos"),second,first];
   const options=await ask("Más información",bridge,catalog,channel);
+  const album=[second,first].map(t=>({...t,outgoingPhoto:true,content:t.content.slice(3)}));
+  const grouped=await ask("Más información",album,catalog,channel);
+  assert.deepEqual(grouped?.evidence.products.map(p=>p.code),["V12","A22"]);
+  const charging=await ask("Más información",[...album,turn("Si puede cargar laptop y parlante")],catalog,channel);
+  assert.match(charging?.text??"",/estación de energía.*watts/);
+  assert.deepEqual(charging?.evidence.products,[]);
   assert.deepEqual(options?.evidence.products.map(p=>p.code),["V12","A22"]);
   assert.doesNotMatch(options!.text,/999|998/);
   assert.match(options!.text,/número de opción/);

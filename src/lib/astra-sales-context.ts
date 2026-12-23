@@ -171,7 +171,7 @@ export function recentOfferContext(turns:Turn[], history:number, batchSize:numbe
   const option=/^(?:el |la |opcion |la opcion )([1-5]|primer[ao]|segund[ao]|tercer[ao])(?: precio| cuanto cuesta)?$/.exec(q);
   if(!goal && !qty && !option)return;
   const codes:string[]=[];
-  let expected=0,bridge=false;
+  let expected=0,bridge=false,albumTime:number|undefined;
   for(const t of turns.slice(batchSize,history+1)){
     const age=+turns[0].createdAt- +t.createdAt;
     if(age<0 || age>windowMs || t.status==="failed" || t.status==="deleted" || t.media || t.unverifiedAttachment)break;
@@ -187,6 +187,7 @@ export function recentOfferContext(turns:Turn[], history:number, batchSize:numbe
       continue;
     }
     if(!t.astraReply)break;
+    if(albumTime!==undefined && (!t.outgoingPhoto || albumTime- +t.createdAt>30000 || +t.createdAt>albumTime))break;
     if(t.outgoingPhoto && !t.content.includes("S/"))continue;
     if(!codes.length && /^(?:con gusto te ayudo me cuentas|con gusto te ayudo con los precios|sobre que producto|si hacemos envios|una asesora cotiza|atendemos de|gracias por escribirnos|soy superbot|a que distrito|te hacemos envios|buscas un producto quieres cotizar)/.test(s)){
       bridge=true;
@@ -202,8 +203,15 @@ export function recentOfferContext(turns:Turn[], history:number, batchSize:numbe
       found.push(ids[0][1]);
     }
     const pos=/^\s*([1-5])\.\s/.exec(lines[0]);
+    if(albumTime!==undefined && pos)break;
     if(expected && (!pos || Number(pos[1])!==expected))return;
     codes.unshift(...found);
+    // A gallery sent as consecutive captions is one offer. The last
+    // attachment alone is not evidence that the buyer chose that item.
+    if(!pos && t.outgoingPhoto && lines.length===1){
+      albumTime??=+t.createdAt;
+      continue;
+    }
     if(!pos || Number(pos[1])===1){expected=0;break;}
     expected=Number(pos[1])-1;
   }
