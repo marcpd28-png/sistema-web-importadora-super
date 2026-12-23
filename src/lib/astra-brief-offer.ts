@@ -25,7 +25,7 @@ const cheap = /\b(?:(?:de (?:los|las) )?mas )?(?:barat[oa]s?|economic[oa]s?)$/;
 const fan = /^ventilador(?:es)?\b/;
 const mount = /^(?:(?:para|de|del|en|con|tipo) )?(?:(?:la|el) )?(pared|muro|techo|pedestal|pie|piso|torre|mesa|escritorio|mano|carro|auto|industrial(?:es)?|portatil(?:es)?|recargables?|control(?: remoto)?|luz)(?: (?:con )?(luz|control(?: remoto)?))?$/;
 const detail = /^(?:bluetooth|inalambric[oa]s?|con (?:microfonos?|luces|cable)|recargables?|portatil(?:es)?|de (?:vincha|diadema|seguridad|vigilancia|aire|mano|agua|mesa|pared)|para (?:ninos|ninas|carro|karaoke)|karaoke|gamer|led|wifi|solar(?:es)?|inteligentes?)$/;
-type Inquiry = { query: string; types?: string[]; cheap: boolean; clarify?: boolean; party?: boolean; max?: number; catalog?: boolean; delivery?: boolean };
+type Inquiry = { query: string; types?: string[]; quantity?:number; cheap: boolean; clarify?: boolean; party?: boolean; max?: number; catalog?: boolean; delivery?: boolean };
 type Fact = "speed" | "power" | "runtime";
 type Fulfillment = "shipping" | "pickup";
 export type ShortOffer = {
@@ -67,6 +67,8 @@ function fanType(value: string) {
 }
 
 export function briefInquiry(q: string, previous?: string): Inquiry | undefined {
+  const fans=/^(?:(?:quiero|necesito|deseo|cotizar|precio de|busco) )?([1-9]\d?) ventiladores? (?:de )?(techo|pared|pedestal|mesa|torre)$/.exec(q);
+  if(fans)return {query:"ventilador "+fans[2],types:[fans[2]],quantity:Number(fans[1]),cheap:false};
   const scope = catalogRequest(q);
   if (scope?.filter) return { query: scope.filter, cheap: false, catalog: true, max: scope.max };
   const delivery = / (?:lo |la )?quiero con (?:delivery|envio)$/.exec(q);
@@ -169,6 +171,12 @@ export function briefOptions<T extends CatalogIdentity>(request: Inquiry, availa
     !r.code.endsWith(".") && (request.max === undefined || Number(r.unitPrice) <= request.max)).sort((a, b) =>
     Number(a.unitPrice) - Number(b.unitPrice) || a.code.localeCompare(b.code));
   const count = Math.min(limit, request.cheap ? 1 : 2);
+  if(request.quantity && request.types?.length===1){
+    const type=request.types[0];
+    const item=rows.find(r=>r.stockUnits>=request.quantity! && hasType(r.name,type,r.technicalSpecs));
+    if(!item || count<1)return;
+    return {items:[item],offer:{query:item.code,quantity:request.quantity,mounts:[{code:item.code,type}]}};
+  }
   if (!request.types) {
     const items = rows.filter(r => {
       const name = words(getPublicProductName(r.name));
@@ -505,6 +513,9 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
     if (cards.length !== 1 || (!offer.attributes && offer.query !== cards[0].code) || cards[0].stockUnits < 1 ||
         cards[0].unitPriceValue <= 1 || policy?.interpretNames === false) return;
     const card = cards[0], q = offer.quantity;
+    const mount=offer.mounts?.[0];
+    if(mount && (mount.code!==card.code || card.artwork?.conflict ||
+      !/^(techo|pared|pedestal|mesa|torre)$/.test(mount.type) || !hasType(card.name,mount.type,card.technicalSpecs)))return;
     // Only price and quantity are verified for an existing quote whose
     // artwork conflicts with its title. Do not repeat the disputed title.
     const name = card.artwork?.conflict
@@ -518,7 +529,7 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
     const stock = card.stockUnits === 1 ? "Solo queda 1 unidad." : "Solo quedan " + card.stockUnits + " unidades.";
     if (q > card.stockUnits) return name + ". " + stock + " ¿Te sirve esa cantidad?";
     const price = priceForQuantity(card, q);
-    const line = name + " · " + q + (q === 1 ? " unidad" : " unidades") + " a " + price.unit + " c/u.";
+    const line = (mount?"Ventilador de "+mount.type+".\n":"")+name + " · " + q + (q === 1 ? " unidad" : " unidades") + " a " + price.unit + " c/u.";
     const formal = policy?.tone === "formal";
     // The shop still lets the buyer confirm the quantity and submit the cart.
     // Build the link only from the freshly loaded product, never from chat text.

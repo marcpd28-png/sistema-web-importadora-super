@@ -78,6 +78,15 @@ for (const channel of channels) test(channel + " acepta una alternativa y conser
   assert.match((await ask("Ya está disponible en la tienda?", [old], catalog, channel))!.text, /confirmar.*local.*\n.*V12/);
 });
 
+test("Conserva cantidad y montaje, sin exigir código, y entiende la solicitud de cambiar de canal",async()=>{
+  const fan=product("F10","Ventilador de techo 30W",5);
+  const wall=product("F11","Ventilador de pared",9);
+  const answer=await ask("Deseo 3 ventiladores de techo",[],[wall,fan],"WEB");
+  assert.match(answer?.text??"",/F10.*3 unidades.*75\.00/);
+  assert.deepEqual(answer?.evidence.products.map(p=>p.code),["F10"]);
+  assert.equal((await ask("Deseo 8 ventiladores de techo",[],[wall,fan],"WEB"))?.evidence.products.length??0,0);
+  assert.match((await ask("Por WhatsApp nos podemos comunicar?"))?.text??"",/atención por WhatsApp/);
+});
 test("No convierte una aprobación fuera de contexto, una queja o una referencia ambigua en venta", async () => {
   for (const last of [{ ...offer(robot), astraReply: false }, { ...offer(robot), status: "failed" },
     { ...offer(robot), createdAt: new Date(Date.now() - 920000) }, turn(offer(robot).content),

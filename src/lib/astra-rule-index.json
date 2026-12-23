@@ -937,6 +937,10 @@
   ],
   [
     "Pedidos y seguimiento",
+    "Conserva cantidad y montaje, sin exigir código, y entiende la solicitud de cambiar de canal"
+  ],
+  [
+    "Pedidos y seguimiento",
     "No convierte una aprobación fuera de contexto, una queja o una referencia ambigua en venta"
   ],
   [

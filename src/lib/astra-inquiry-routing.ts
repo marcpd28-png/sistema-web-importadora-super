@@ -57,6 +57,8 @@ export function serviceInquiry(raw: string, policy?: Policy) {
   const shopping = shoppingInquiry(raw, policy);
   if (shopping) return shopping;
   const q = normalizeRequest(raw);
+  if(/^(?:por (?:whats?app|wasap|wsp) (?:nos podemos comunicar|podemos hablar|podemos coordinar)|(?:nos podemos comunicar|podemos hablar|podemos coordinar) por (?:whats?app|wasap|wsp))$/.test(q))
+    return whatsappContact.replace("; ", ". ")+"\nSi prefieres, seguimos por aquí. ¿Cuántas unidades necesitas?";
   // Keep the specialised returns flow, which asks which product the
   // ambiguous name refers to and preserves the original channel.
   if (/\bpower band\b/.test(q)) return;
