@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { VoicePlayer } from "./VoicePlayer";
 import { TagButton, CoachButton } from "./InboxBotActions";
@@ -424,9 +424,11 @@ export function SocialInbox({
     try { await loadMessages(conversation.id, undefined, fresh, intent); } catch (e) { setError((e as Error).message); }
     finally { if (selectedId.current === conversation.id && messageVersion.current === version) setMessageLoading(false); }
   }
-  useEffect(() => {
+  // A background refresh must not move an adviser back to an earlier chat.
+  const openLinkedChat = useEffectEvent(() => {
     if (initialChat) void select(initialChat);
-  }, [initialChat?.id]);
+  });
+  useEffect(() => { openLinkedChat(); }, [initialChat?.id]);
   function selectView(nextView: InboxView, advisorId = sourceId) {
     if (nextView === view && advisorId === sourceId) return;
     releaseTypingLease();
@@ -754,8 +756,9 @@ export function SocialInbox({
             conversationId={selected.id} lastId={messages.at(-1)?.id}/>}
           {channel==="messenger" && <QuoteTask key={"quote-"+selected.id} channel="MESSENGER" conversationId={selected.id}/>}
           {channel==="messenger"&&<AdvisorTools key={"tools-"+selected.id} chat={{channel:"MESSENGER",conversationId:selected.id,customer:selected.name,
-            incoming:messages.findLast(m=>m.messageType==="incoming"&&!m.deletedAt)?.text||"",
-            disabled:sending||uploading||uncertain||reactivatingBot||messageLoading,upload,
+            incoming:canManageBot ? messages.findLast(m=>m.messageType==="incoming"&&!m.deletedAt)?.text||"" :
+              lastTurn?.messageType==="incoming"&&!lastTurn.deletedAt ? lastTurn.text||"" : "",
+            advisor:!canManageBot,disabled:sending||uploading||uncertain||reactivatingBot||messageLoading,upload,
             send:async(text,media)=>{if(selectedId.current!==selected.id||sendLock.current)throw Error("Revisa el chat activo.");await send(text,media)}}}/>}
           <MessageInput key={`composer:${selected.id}`}
             astraDraft={channel === "messenger" && !messageLoading && lastTurn?.messageType === "incoming"

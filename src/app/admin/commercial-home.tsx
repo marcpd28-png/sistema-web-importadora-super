@@ -4,10 +4,10 @@ import { CommercialQueue } from "./commercial-queue";
 import { MessageCircle, ChartNoAxesCombined, Bot, Boxes, ClipboardList } from "lucide-react";
 import styles from "./commercial.module.css";
 
-async function loadQueue() {
+export async function loadQueue() {
   const {orders,tickets} = await crmData();
   const rows = [...orders,...tickets].filter(r=>r.stage !== "history").map(r=>({
-    id:r.id, number:r.number, channel:r.channel, owner:r.owner, href:r.href,
+    id:r.id, number:r.number, channel:r.channel, owner:r.owner, href:r.href, mine:r.mine,
     stage:r.stage, at:r.at, action:r.action, client: "info" in r ? r.client : r.name || r.client,
     urgent:"info" in r && r.info.urgent,
     summary:"info" in r ? r.info.category : r.items.map(item=>item.name).join(" · "),

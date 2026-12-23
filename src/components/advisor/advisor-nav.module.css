@@ -5,5 +5,6 @@
 .icon { display: grid; flex: 0 0 32px; height: 32px; place-items: center; }
 @media (min-width: 921px) {
   :global(body.admin-sidebar-collapsed) .link { justify-content: center; padding-inline: 0; }
-  :global(body.admin-sidebar-collapsed) .link > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :global(body.admin-sidebar-collapsed) .link .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :global(body.admin-sidebar-collapsed) .link {flex-direction:column;gap:2px}
 }

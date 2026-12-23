@@ -1,4 +1,17 @@
 /* The advisor area has one destination for messages and one channel picker. */
+.advisor-day {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;width:100%;min-width:0;max-width:1460px;margin:0 auto}
+.advisor-day-head {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.advisor-day-head h1 {margin:0;letter-spacing:-.035em;font-size:clamp(24px,3vw,34px)}
+.advisor-day-head small{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+.advisor-day-head>div:last-child{padding:0;background:transparent;border:0;justify-content:flex-start}
+.advisor-day-head>div:last-child>button{min-height:42px;border-radius:12px;background:var(--surface-strong);color:var(--foreground);border-color:var(--line)}
+.advisor-day-head>div:last-child>button:first-child{background:#3026ce;color:white}
+.advisor-day-head>div:last-child>button:hover{border-color:var(--brand-primary)}
+@media(max-width:550px){
+  .advisor-day{gap:9px}
+  .advisor-day-head>div:last-child{width:100%;display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:4px}
+  .advisor-day-head>div:last-child>button{flex-direction:column;gap:2px;padding:5px 2px;font-size:12px}
+}
 .advisor-shell .messages-page-header { display: none; }
 .advisor-shell :is(.admin-mobile-dock a, .icon-btn, button, select):focus-visible { outline: 3px solid var(--brand-primary); outline-offset: 2px; }
 .advisor-shell .chat-send-button:not(:disabled) { background: var(--brand-primary); color: var(--surface-strong); }
@@ -29,10 +42,10 @@
 
 @media (max-width: 920px) {
   .advisor-shell > .admin-sidebar { padding-top: calc(8px + env(safe-area-inset-top)) !important; }
-  .advisor-shell .admin-mobile-dock { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
+  .advisor-shell .admin-mobile-dock { grid-template-columns: 0.82fr 1fr 1fr 1.28fr; gap: 2px; padding-inline: max(4px, env(safe-area-inset-left)) max(4px, env(safe-area-inset-right)); }
   .advisor-shell .admin-mobile-header { padding-inline: 8px; }
   .advisor-shell .admin-mobile-header > span { font-size: 1rem; }
-  .advisor-shell .admin-mobile-dock a { font-size: 0.75rem; }
+  .advisor-shell .admin-mobile-dock a { font-size: clamp(10px,3vw,12px); padding-inline:1px; }
   .advisor-shell .messages-app-shell { border: 0; border-radius: 0; box-shadow: none; }
   .advisor-shell .admin-content:has(.messages-inbox-page) { padding: 0 0 var(--admin-dock-height) !important; }
   .advisor-shell:has(.messages-inbox-page):has(input:focus, textarea:focus, select:focus) .admin-content { padding-bottom: 0 !important; }

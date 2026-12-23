@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Bell, MessagesSquare, QrCode, X } from "lucide-react";
+import Link from "next/link";
+import { Bell, House, MessagesSquare, QrCode, X } from "lucide-react";
 import { SalesReport } from "./SalesReport";
 import { CrmDesk } from "./CrmDesk";
 import { buyingIntent } from "@/lib/advisor-quote";
@@ -16,6 +17,7 @@ type Entry = {
   conversationId: string;
 };
 type Chat = {
+  advisor?: boolean;
   channel: "WHATSAPP" | "MESSENGER" | "WEB";
   conversationId: string;
   customer: string;
@@ -62,9 +64,11 @@ const defaults = [
 export function AdvisorTools({
   chat,
   admin = false,
+  day = false,
 }: {
   chat?: Chat;
   admin?: boolean;
+  day?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<Mode>("template");
@@ -189,11 +193,29 @@ export function AdvisorTools({
     dialog.current?.close();
   }
   const intent = chat && buyingIntent(chat.incoming);
+  const shortcuts = [
+    ["Confirmar pedido", "¿Me confirmas el modelo, la cantidad y si prefieres recojo en tienda o envío?"],
+    ["Cotizar envío", "¿En qué distrito y provincia recibirías tu pedido? Con esos datos puedo cotizar el envío."],
+  ];
+  function prepare([title,text]:string[]) {
+    open("template");
+    setBody(text);
+    setLabel(title);
+  }
+  function remind(minutes:number) {
+    const when = new Date(Date.now()+minutes*60000);
+    setDate(new Date(when.getTime()-when.getTimezoneOffset()*60000).toISOString().slice(0,16));
+    if (!body.trim()) setBody(intent==="Revisar abono"?"Revisar abono en la aplicación bancaria":"Retomar la cotización");
+  }
   return (
-    <div className={chat ? s.bar : s.board}>
+    <div className={chat ? s.bar : s.board} data-advisor-chat={chat?.advisor}>
       {chat ? (
         <>
-          {intent && <span className={s.intent}>{intent}</span>}
+          {intent && (chat.advisor && intent==="Intención de compra" ?
+            <button type="button" className={s.suggest} disabled={chat.disabled} onClick={()=>prepare(shortcuts[0])}>Preparar cierre</button> :
+            chat.advisor && intent==="Consulta de entrega o cantidad" && /env[ií]|llegar/i.test(chat.incoming) ?
+            <button type="button" className={s.suggest} disabled={chat.disabled} onClick={()=>prepare(shortcuts[1])}>Pedir destino</button> :
+            <span className={s.intent}>{intent}</span>)}
           <CrmDesk chat={{channel:chat.channel,conversationId:chat.conversationId}}/>
           <button type="button" onClick={() => open("template")}>
             <MessagesSquare size={15} /> Respuestas
@@ -211,12 +233,14 @@ export function AdvisorTools({
         </>
       ) : (
         <>
+          {!admin && !day && <Link className={s.home} href="/asesor" aria-label="Volver a Mi día"><House size={16}/><span>Mi día</span></Link>}
           <CrmDesk admin={admin}/>
           <button type="button" onClick={() => open("reminder")}>
             <Bell size={15} /> Seguimientos{" "}
             {due > 0 && <b aria-live="polite">{due} vencidos</b>}
           </button>
           {admin && <SalesReport admin />}
+          {day && <SalesReport inline/>}
         </>
       )}
       <dialog
@@ -270,7 +294,7 @@ export function AdvisorTools({
         {mode === "template" && chat && (
           <>
             <div className={s.row}>
-              {defaults.map(([title, text]) => (
+              {(chat.advisor ? [...defaults,...shortcuts] : defaults).map(([title, text]) => (
                 <button
                   type="button"
                   key={title}
@@ -362,6 +386,11 @@ export function AdvisorTools({
                 <p>
                   Aviso interno en tu bandeja. No envía mensajes al cliente.
                 </p>
+                {chat.advisor && <div className={s.row}>
+                  <button type="button" disabled={busy} onClick={()=>remind(30)}>En 30 min</button>
+                  <button type="button" disabled={busy} onClick={()=>remind(120)}>En 2 horas</button>
+                  <button type="button" disabled={busy} onClick={()=>remind(1440)}>En 24 horas</button>
+                </div>}
                 <input
                   aria-label="Fecha y hora local"
                   type="datetime-local"

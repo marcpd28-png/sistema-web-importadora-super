@@ -16,6 +16,9 @@
   justify-content: flex-end;
   border-bottom: 1px solid #dce3fa;
 }
+.home{display:flex;align-items:center;justify-content:center;gap:5px;margin-right:auto;color:#273980;padding:6px 9px;min-height:34px;font-size:13px;font-weight:650;border-radius:10px}
+.home:hover{background:#e4ecff}
+@media(max-width:430px){.home{min-width:36px;min-height:40px}.home span{display:none}}
 .profileSales {
   display: flex;
   align-items: center;
@@ -60,6 +63,15 @@
 .board button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+.bar[data-advisor-chat="true"]{background:var(--surface-strong);border-top:1px solid var(--line);padding:6px 10px;gap:5px}
+.bar[data-advisor-chat="true"]>button{min-height:36px;padding:7px 10px;font-size:13px;background:var(--surface-strong);color:var(--foreground);border-color:var(--line)}
+.bar[data-advisor-chat="true"]>button:hover{border-color:var(--brand-primary)}
+.bar[data-advisor-chat="true"]>button.suggest{background:#dcf8f1;color:#09664e;border-color:#a7ded0}
+@media(max-width:700px){
+  .bar[data-advisor-chat="true"]{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:3px;gap:3px}
+  .bar[data-advisor-chat="true"]>button{min-height:44px;flex-direction:column;padding:4px 1px;gap:2px;font-size:clamp(10px,2.8vw,12px)}
+  .bar[data-advisor-chat="true"]>:is(.intent,button.suggest){grid-column:1/-1;min-height:28px;text-align:center}
 }
 .board b,
 .intent {

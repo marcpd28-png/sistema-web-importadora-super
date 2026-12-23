@@ -14,13 +14,13 @@ type Stats = {
   pending: number;
 };
 
-export function SalesReport({ admin = false }: { admin?: boolean }) {
+export function SalesReport({ admin = false, inline = false }: { admin?: boolean; inline?:boolean }) {
   const [open, setOpen] = useState(false);
   const title = admin ? "Ventas por asesora" : "Mis ventas";
 
   return (
     <>
-      <button type="button" className={admin ? undefined : s.profileSales} aria-haspopup="dialog"
+      <button type="button" className={admin || inline ? undefined : s.profileSales} aria-haspopup="dialog"
         aria-label={title} title={title} onClick={() => setOpen(true)}>
         <ChartColumn size={15} aria-hidden="true" /> <span>{title}</span>
       </button>

@@ -5,7 +5,14 @@
 .link:hover, .link[aria-current="page"] { background: var(--brand-tint); color: var(--brand-ink); }
 .link:focus-visible, .channelPicker:focus-within { outline: 3px solid var(--brand-primary); outline-offset: 2px; }
 .channelPicker { display: none; }
+.navigation:has([data-home="true"]){border:1px solid var(--line);border-radius:16px;padding:8px 14px}
+.links[data-home="true"] .link{background:var(--brand-tint);font-weight:650}
+.links[data-home="true"] .link:hover{outline:1px solid var(--brand-primary)}
 @media (max-width: 920px) {
+  .navigation:has([data-home="true"]){display:block;padding:0;border:0;background:transparent}
+  .navigation:has([data-home="true"]) .title{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+  .links[data-home="true"]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  .links[data-home="true"] .link{font-size:13px;justify-content:center;gap:4px;padding:5px;flex-wrap:wrap}
   .navigation { padding: 8px 16px; gap: 8px; }
   .links { display: none; }
   .channelPicker { position: relative; display: flex; align-items: center; gap: 8px; max-width: 62%; min-height: 48px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; color: var(--brand-ink); background: var(--brand-tint); }

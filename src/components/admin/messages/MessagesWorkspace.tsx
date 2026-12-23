@@ -953,8 +953,9 @@ export function MessagesWorkspace({
             {!readOnly && !historyOnly && (whatsapp || webChat) && <QuoteTask key={"quote-"+activeConversation.id} channel={whatsapp?"WHATSAPP":"WEB"} conversationId={activeConversation.id}/>}
             <div className="advisor-compact">{products(true)}</div>
             {!historyOnly&&(webChat||whatsapp)&&<AdvisorTools key={"tools-"+activeConversation.id} chat={{channel:webChat?"WEB":"WHATSAPP",conversationId:activeConversation.id,customer:activeConversation.contact.name,
-              incoming:activeMessages.findLast(m=>m.conversationId===activeConversation.id&&m.senderType==="CUSTOMER"&&m.status!=="deleted")?.content||"",
-              disabled:assignmentBusy||whatsappExpired,uploadEndpoint,send:advisorSend}}/>}
+              incoming:viewer.isMessagingOwner ? activeMessages.findLast(m=>m.conversationId===activeConversation.id&&m.senderType==="CUSTOMER"&&m.status!=="deleted")?.content||"" :
+                lastTurn?.conversationId===activeConversation.id && lastTurn.senderType==="CUSTOMER" && lastTurn.status!=="deleted" && lastTurn.direction==="INBOUND" ? lastTurn.content||"" : "",
+              advisor:!viewer.isMessagingOwner,disabled:assignmentBusy||whatsappExpired,uploadEndpoint,send:advisorSend}}/>}
             {readOnly ? (
               <p className="messages-channel-notice" role="status">Esta conversación solo está disponible para consulta.</p>
             ) : !historyOnly && (

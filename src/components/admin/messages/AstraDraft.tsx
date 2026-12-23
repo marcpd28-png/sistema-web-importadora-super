@@ -127,7 +127,7 @@ export function AstraDraft({ channel, conversationId, messageId, advisor = false
         clearTimeout(timeout);
         setValue(response.ok || result.error ? result : { stale: true });
         if (request.action === "regenerate" && result.text && request.previous === result.text) {
-          setWarning("Astra revisó el chat y mantuvo la misma respuesta.");
+          setWarning("Superbot revisó el chat y mantuvo la misma respuesta.");
         }
       } catch {
         if (abort.signal.aborted) return;
@@ -152,12 +152,12 @@ export function AstraDraft({ channel, conversationId, messageId, advisor = false
   </button>;
   if (compact) return regenerate || null;
   return (
-    <aside className={styles.draft} aria-label="Sugerencia de Astra">
+    <aside className={styles.draft} aria-label="Sugerencia de Superbot">
       <div className={styles.top}>
         {value.pending ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Sparkles size={15} aria-hidden />}
         <strong role="status">{value.pending
-          ? request.action === "regenerate" ? "Regenerando con los últimos mensajes…" : "Astra está preparando una respuesta…"
-          : value.evidence?.writer === "Respaldo de la tienda" ? "Sugerencia de respaldo" : "Sugerencia de Astra"}</strong>
+          ? request.action === "regenerate" ? "Regenerando con los últimos mensajes…" : "Superbot está preparando una respuesta…"
+          : value.evidence?.writer === "Respaldo de la tienda" ? "Sugerencia de respaldo" : "Sugerencia de Superbot"}</strong>
         {value.text && <span>{medium === "image" ? "Foto · " : medium === "audio" ? "Audio · " : ""}Sin enviar</span>}
         <button type="button" className={styles.close} title="Descartar" aria-label="Descartar sugerencia"
           onClick={() => setHidden(true)}><X size={16} /></button>

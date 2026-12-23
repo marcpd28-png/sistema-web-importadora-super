@@ -20,9 +20,10 @@ const defaultDestinations: SidebarDestination[] = [
 ];
 
 const advisorDestinations: SidebarDestination[] = [
+  { href: "/asesor", label: "Mi día", icon: House },
+  { href: "/asesor/mensajes", label: "Mensajes", icon: MessagesSquare },
   { href: "/asesor/catalogo", label: "Catálogo", icon: BookOpenText },
   { href: "/asesor/cotizaciones", label: "Cotizaciones", icon: FileText },
-  { href: "/asesor/mensajes", label: "Mensajes", icon: MessagesSquare },
 ];
 
 export function AdminSidebar({
@@ -104,7 +105,7 @@ export function AdminSidebar({
     </aside>
     <nav className="admin-mobile-dock" aria-label="Accesos frecuentes">
       {destinations.filter(({ requiresMessagingAccess }) => !requiresMessagingAccess || canAccessMessaging).map(({ href, label, icon: Icon }) => {
-        const active = pathname === href || (href !== "/admin" && pathname.startsWith(href + "/"));
+        const active = pathname === href || (href !== "/admin" && href !== "/asesor" && pathname.startsWith(href + "/"));
         return <Link key={href} href={href} aria-current={active ? "page" : undefined} onClick={() => setOpenPath(null)}><Icon size={20} aria-hidden="true" /><span>{label}</span></Link>;
       })}
     </nav>

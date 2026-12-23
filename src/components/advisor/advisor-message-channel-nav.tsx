@@ -9,17 +9,17 @@ import styles from "./advisor-message-channel-nav.module.css";
 
 const channels = messageChannelLinks("asesor");
 
-export function AdvisorMessageChannelNav() {
+export function AdvisorMessageChannelNav({compactTitle=false}:{compactTitle?:boolean}={}) {
   const pathname = usePathname();
   const router = useRouter();
   const unread = useUnreadCounts();
   const current = channels.find(({ href }) => pathname === href || pathname.startsWith(`${href}/`)) ?? channels[0];
   return (
     <nav aria-label="Canal de mensajes" className={styles.navigation} data-channel-switcher="advisor">
-      <h1 className={styles.title}>Mensajes</h1>
-      <div className={styles.links}>
+      {compactTitle ? <h2 className={styles.title}>Abrir chat</h2> : <h1 className={styles.title}>Mensajes</h1>}
+      <div className={styles.links} data-home={compactTitle}>
         {channels.map(({ href, icon: Icon, label, unreadKey }) => (
-          <Link aria-current={current.href === href ? "page" : undefined} className={styles.link} href={href} key={href}>
+          <Link aria-current={!compactTitle && current.href === href ? "page" : undefined} className={styles.link} href={href} key={href}>
             <Icon aria-hidden="true" size={18} /><span>{label}</span>
             {unreadKey && unread[unreadKey] > 0 && (
               <span className="admin-nav-badge" aria-label={`${unread[unreadKey]} sin leer`}>{unread[unreadKey]}</span>
@@ -27,7 +27,7 @@ export function AdvisorMessageChannelNav() {
           </Link>
         ))}
       </div>
-      <label className={styles.channelPicker}>
+      {!compactTitle && <label className={styles.channelPicker}>
         <span className="sr-only">Canal de mensajes</span>
         <current.icon aria-hidden="true" size={18} />
         <select value={current.href} onChange={(event) => router.push(event.target.value)}>
@@ -36,7 +36,7 @@ export function AdvisorMessageChannelNav() {
           ))}
         </select>
         <ChevronDown aria-hidden="true" size={16} />
-      </label>
+      </label>}
     </nav>
   );
 }
