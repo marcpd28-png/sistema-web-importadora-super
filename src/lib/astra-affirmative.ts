@@ -184,7 +184,8 @@ export async function continueNegotiation(
     return {kind:"technical",text:"Le paso tu consulta a una asesora para que verifique esa característica en este chat.",cart:{}};
   if(prior.proposedQty && prior.choices?.length===1 && !prior.webOrder &&
       /\bte preparo (?:una unidad|\d+ unidades) de /.test(previous)){
-    return planCart(tx,channel,prior.proposedQty+" unidades",number,prior, [], policy);
+    const single=/^(?:si )?(?:quiero|dame) (?:uno|una)$/.test(words(raw));
+    return planCart(tx,channel,(single?1:prior.proposedQty)+" unidades",number,prior, [], policy);
   }
   if (
     !prior.webOrder &&

@@ -830,11 +830,36 @@ export async function planCart(
   const rows = await tx.product.findMany({
     where: { AND: [filter(), { code: { in: inputs.map((i) => i.code) } }] },
   });
+  // A smaller quantity may lose the wholesale price. Recalculate before
+  // proposing it and require a reply before creating even a summary.
+  const available=rows.length===1 && inputs.length===1 && !prev && !newItem &&
+    inputs[0].mode==="unit" && inputs[0].code===rows[0].code ? rows[0] : undefined;
+  if(available && available.stockUnits>0 && available.stockUnits<inputs[0].quantity &&
+     Number(available.unitPrice)>1 && available.stockUnits<=999){
+    const quantity=available.stockUnits;
+    const each=Math.round(100*orderUnitPrice({mode:"unit",quantity,
+      unitPrice:Number(available.unitPrice),boxPrice:Number(available.boxPrice),
+      wholesaleMinQty:available.wholesaleMinQty,
+      wholesalePrice:available.wholesalePrice===null?null:Number(available.wholesalePrice)}));
+    const total=each*quantity;
+    if(!Number.isSafeInteger(total)||each<=100)throw new WebOrderConflict("Precio pendiente de revisión.");
+    const count=quantity===1?"una unidad":quantity+" unidades";
+    const over=last.budgetCents && total>last.budgetCents;
+    const offer=quantity===1?"Queda una unidad a "+money(each):
+      "Quedan "+quantity+" unidades a "+money(each)+" c/u. Total de productos "+money(total);
+    const ask=over?"Supera tu presupuesto. ¿Buscamos otra opción?":
+      policy?.training?.closing==="interest"?closingQuestion(policy,"¿Te interesa este modelo?"):
+      opted("units")||policy?.training?.closing==="quantity"?"¿Cuántas unidades deseas?":
+      "¿Te preparo "+count+" de "+available.code+"?";
+    return result("ask",safeName(available.name)+" ("+available.code+")\n"+offer+". "+ask,
+      {choices:[available.code],delivery,deliverySet,destination,budgetCents:last.budgetCents,
+       ...(!over && ask.startsWith("¿Te preparo")?{proposedQty:quantity}:{})});
+  }
   const items = inputs.map((i) => {
     const p = rows.find((r) => r.code === i.code);
     if (!p) throw new WebOrderConflict("Producto no disponible.");
     if (i.quantity > p.stockUnits)
-      throw new WebOrderConflict("Solo hay " + p.stockUnits + " unidades de " + p.code + ".");
+      throw new WebOrderConflict("Solo hay " + p.stockUnits + (p.stockUnits===1?" unidad de ":" unidades de ") + p.code + ".");
     const priceCents = Math.round(
       100 *
         orderUnitPrice({

@@ -1,5 +1,6 @@
 import { measureSteps, chooseStep, stepText } from "./astra-coaching";
 import {advisorSignals} from "./astra-coaching";
+import {continueNegotiation} from "./astra-affirmative";
 import {purchaseDetails,resumeQuote} from "./astra-brief-offer";
 import type {Turn} from "./whatsapp-draft";
 import { test } from "node:test";
@@ -56,6 +57,22 @@ const tx = {
 } as unknown as Prisma.TransactionClient;
 const code = "P-1234567890";
 const context: Cart = { choices: ["V123"], asking: true };
+test("Ofrece menos unidades solo al precio publicado y espera una decisión",async()=>{
+  for(const stockUnits of [1,2]){
+    const client={...tx,product:{findMany:async()=>[{...data,stockUnits}]}} as unknown as Prisma.TransactionClient;
+    const answer=await planCart(client,"WHATSAPP","quiero tres",code,context);
+    assert.equal(answer?.kind,"ask");
+    assert.equal(answer.cart.webOrder,undefined);
+    assert.equal(answer.cart.proposedQty,stockUnits);
+    assert.match(answer.text,/59\.00/);
+    assert.doesNotMatch(answer.text,/45\.00/);
+    const yes=await continueNegotiation(client,"WHATSAPP","sí",code,answer.cart,answer.text);
+    assert.equal(yes?.kind,"summary");
+    assert.equal(yes.cart.webOrder?.subtotalCents,5900*stockUnits);
+    const one=await continueNegotiation(client,"WHATSAPP","quiero uno",code,answer.cart,answer.text);
+    assert.equal(one?.cart.webOrder?.subtotalCents,5900);
+  }
+});
 test("Recalcula la tarifa publicada al cambiar la cantidad sin exceder el presupuesto",async()=>{
   for(const channel of ["WHATSAPP","MESSENGER"] as const){
     const limit={...context,budgetCents:14000};

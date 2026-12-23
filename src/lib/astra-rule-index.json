@@ -913,6 +913,10 @@
   ],
   [
     "Pedidos y seguimiento",
+    "Ofrece menos unidades solo al precio publicado y espera una decisión"
+  ],
+  [
+    "Pedidos y seguimiento",
     "Recalcula la tarifa publicada al cambiar la cantidad sin exceder el presupuesto"
   ],
   [
