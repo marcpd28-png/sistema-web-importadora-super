@@ -17,6 +17,7 @@ import {AdvisorTools} from "./AdvisorTools";
 import { MessageBubble } from "./MessageBubble";
 import { AstraDraft } from "./AstraDraft";
 import {QuoteTask} from "./QuoteTask";
+import {WebPaymentReview} from "./WebPaymentReview";
 import { MessageInput } from "./MessageInput";
 import type { ChatMessage, Conversation, MessageType } from "@/types/messages";
 import { createMessageReply, readMessageReply, type MessageReply } from "@/lib/message-reply";
@@ -946,6 +947,8 @@ export function MessagesWorkspace({
                 </button>
               </div>
             )}
+            {webOwner && !historyOnly && !viewer.isMessagingOwner && <WebPaymentReview key={activeConversation.id}
+              conversationId={activeConversation.id} lastId={activeMessages.at(-1)?.id}/>}
             {!readOnly && !historyOnly && (whatsapp || webChat) && <QuoteTask key={"quote-"+activeConversation.id} channel={whatsapp?"WHATSAPP":"WEB"} conversationId={activeConversation.id}/>}
             <div className="advisor-compact">{products(true)}</div>
             {!historyOnly&&(webChat||whatsapp)&&<AdvisorTools key={"tools-"+activeConversation.id} chat={{channel:webChat?"WEB":"WHATSAPP",conversationId:activeConversation.id,customer:activeConversation.contact.name,
