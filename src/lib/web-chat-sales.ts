@@ -104,7 +104,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       await tx.chatMessage.update({where:{id:messageId},data:{metadata:{webOrder:order}}});
       const sale=await registerChatOrder(tx,conversationId,messageId,order,createdAt);
       if(order.shippingPending){
-        await webHandoff(tx,conversationId,id,true,{id:sale.id,number:order.number});
+        await webHandoff(tx,conversationId,id,true,{id:sale.id,number:order.number,destination:cart.destination});
         sentId="astra-handoff-"+id;
       }else{
         await issuePaymentSheet(tx,conversationId,sheetPrefix+sale.id,order,createdAt);

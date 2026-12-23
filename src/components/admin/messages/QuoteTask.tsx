@@ -73,7 +73,7 @@ export function QuoteTask({ channel, conversationId }: { channel: string; conver
         <>
           <strong>
             {change ? "Marcó recojo y pidió envío · "+task.destination+" · "+(task.number||"Confirma qué pedido corresponde")+(task.reported?" · Pago reportado, no volver a cobrar":"") :shipping
-              ? task.number + " · Productos " + webMoney(task.subtotal!, "S/")
+              ? task.number + (task.destination?" · Destino "+task.destination:"") + " · Productos " + webMoney(task.subtotal!, "S/")
               : task.kind==="technical" ? "Consulta técnica · Verifica la función solicitada" : "Venta por cajón · Cotiza en este chat"}
           </strong>
           {shipping && (

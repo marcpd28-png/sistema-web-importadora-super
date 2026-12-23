@@ -1,4 +1,5 @@
 import { notifyWebChat, requireWebSession, sendWebMessage } from "./web-chat";
+import { quotedOrder,storedWebOrder } from "./web-order";
 import { z } from "zod";
 import type { ConversationLastMessage } from "@/types/messages";
 import { historyPageResponse } from "./history-page-response";
@@ -732,7 +733,8 @@ export async function getConversationMessages(input: GetConversationMessagesInpu
     m.metadata && typeof m.metadata==="object" && "webOrder" in m.metadata);
   const sales=receipts.length?await prisma.astraSale.findMany({
     where:{channel:"WEB",conversationId,receiptId:{in:receipts.map(m=>m.id)}},
-    select:{receiptId:true,paymentReportedAt:true,order:{select:{status:true,isTest:true}}}
+    select:{receiptId:true,paymentReportedAt:true,order:{select:{status:true,isTest:true,orderNumber:true,total:true}},
+      handoff:{select:{kind:true,shippingCents:true,closedAt:true}}}
   }):[];
   const labels=new Map(sales.map(({receiptId,order,paymentReportedAt})=>[receiptId,
     order.isTest?"Prueba interna · No despachar":order.status==="CANCELED"?"Cancelado":
@@ -746,7 +748,13 @@ export async function getConversationMessages(input: GetConversationMessagesInpu
 
   return historyPageResponse({
     items:products.length || sales.length?items.map(m=>{
-      if(labels.has(m.id))return {...m,orderLabel:labels.get(m.id)};
+      if(labels.has(m.id)){
+        const sale=sales.find(s=>s.receiptId===m.id);
+        const order=sale?.handoff?.kind==="shipping"?quotedOrder(storedWebOrder(m.metadata),sale.handoff):undefined;
+        const finalOrder=order && order.shippingPending===false && order.number===sale?.order.orderNumber &&
+          order.totalCents===Math.round(Number(sale.order.total)*100) ? order : undefined;
+        return {...m,orderLabel:labels.get(m.id),...(finalOrder?{metadata:{...m.metadata as Prisma.JsonObject,webOrder:finalOrder}}:{})};
+      }
       const data=inboxCase(m);
       return data?{...m,caseProduct:products.find(p=>p.code.toUpperCase()===data.code.toUpperCase())?.name}:m;
     }):items,

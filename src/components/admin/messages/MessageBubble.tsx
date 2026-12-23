@@ -87,7 +87,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
       {message.messageType === "IMAGE" && thumbnail ? <div className="message-media-attachment"><button aria-label="Ampliar imagen" className="message-image-preview" onClick={() => setIsMediaOpen(true)} type="button"><ChatThumbnail key={thumbnail} url={thumbnail} alt={message.content || "Imagen enviada"} recent /><span aria-hidden="true"><Expand size={16} /></span></button>{message.content ? <span>{message.content}</span> : null}</div> : null}
       {message.messageType === "IMAGE" && !mediaSource ? isBot && (message.id.startsWith("astra-payment-") ||
         (message.id.startsWith("waout:") && !!message.metadata && (message.metadata as {paymentSheet?:boolean}).paymentSheet))
-        ? <span>Ficha oficial de pago enviada por Astra · {message.content}</span>
+        ? <span>Ficha oficial de pago enviada por Superbot · {message.content}</span>
         : <span className="message-media-unavailable">Imagen sin URL disponible</span> : null}
       {["VIDEO", "AUDIO", "DOCUMENT"].includes(message.messageType) ? <MediaAttachment message={message} onOpen={() => setIsMediaOpen(true)} /> : null}
     </div>

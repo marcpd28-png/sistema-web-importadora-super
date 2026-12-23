@@ -6,7 +6,7 @@ import {policySchema} from "./astra-policy";
 
 type Tx = Prisma.TransactionClient;
 type Request = { id: string; channel: AstraChannel; conversationId: string; name?: string } & (
-  { kind: "carton" | "technical"; orderId?: undefined } | { kind: "shipping"; orderId: string } |
+  { kind: "carton" | "technical"; orderId?: undefined } | { kind: "shipping"; orderId: string; destination?:string } |
   { kind:"pickup_shipping";orderId?:string;destination:string }
 );
 
@@ -46,7 +46,7 @@ export async function queueAdvisor(tx: Tx, request: Request) {
   const advisorId = owner || nextQueueAdvisor(advisors, previous?.advisorId ?? null)?.id || null;
   await tx.astraHandoff.upsert({
     where: { id },
-    create: { id, channel, conversationId, kind, orderId, advisorId, ...(request.kind==="pickup_shipping"?{destination:request.destination}:{}) },
+    create: { id, channel, conversationId, kind, orderId, advisorId, ...("destination" in request?{destination:request.destination}:{}) },
     update: { advisorId },
   });
   if (channel === "MESSENGER") {
@@ -83,13 +83,13 @@ export async function webHandoff(
   conversationId: string,
   id: string,
   auto: boolean,
-  order?: { id: string; number: string },
+  order?: { id: string; number: string; destination?:string },
 ) {
   await queueAdvisor(tx, {
     id,
     channel: "WEB",
     conversationId,
-    ...(order ? { kind: "shipping", orderId: order.id } : { kind: "carton" }),
+    ...(order ? { kind: "shipping", orderId: order.id, destination:order.destination } : { kind: "carton" }),
   });
   if (!auto || process.env.SUPER_BOT_LIVE_AI_ENABLED !== "true") return;
   const settings = await tx.storeSettings.findUnique({ where: { id: 1 }, select: { botMasterSwitch: true } });
@@ -104,7 +104,7 @@ export async function webHandoff(
       messageType: "TEXT",
       status: "sent",
       metadata: { astra: true },
-      content: order ? deliveryReply(order.number) : cartonPrompt(policySchema.safeParse(policy?.config).data),
+      content: order ? deliveryReply(order.number,!!order.destination) : cartonPrompt(policySchema.safeParse(policy?.config).data),
     },
   });
 }
