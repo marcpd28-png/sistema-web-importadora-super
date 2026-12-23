@@ -115,7 +115,7 @@ export function savedProductPhotos(value: unknown): ProductPhoto[] {
 export async function salesPhotoFile(photos: ProductPhoto[], read = catalogFile) {
   const verified = savedProductPhotos(photos);
   if (!verified.length) throw Error("Galería inválida");
-  if (verified.length === 1) return read(verified[0].code, verified[0].url);
+  if (verified.length === 1) return read(verified[0].code, verified[0].url, photos[0].reference);
   const cols = verified.length === 2 || verified.length === 4 ? 2 : 3;
   const size = cols === 2 ? 700 : 510;
   const overlays: { input: Buffer; left: number; top: number }[] = [];

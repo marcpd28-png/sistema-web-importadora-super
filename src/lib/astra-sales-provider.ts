@@ -1,3 +1,4 @@
+import {deliveryFailure} from "./ycloud-events";
 import { salesPhotoFile } from "./astra-sales-photos";
 import type { ProductPhoto } from "./astra-product-delivery";
 import { randomUUID } from "node:crypto";
@@ -270,6 +271,7 @@ export async function sendSalesAnswer(
     return true;
   });
   if (!reserved) return;
+  let httpStatus=0;
   let status = "uncertain",
     data: Record<string, unknown> = {};
   try {
@@ -288,6 +290,7 @@ export async function sendSalesAnswer(
       }),
     });
     data = record(await response.json().catch(() => null));
+    httpStatus=response.status;
     if (response.ok && (data.id || data.wamid))
       status = ["sent", "failed", "delivered", "read"].includes(String(data.status))
         ? String(data.status)
@@ -317,6 +320,7 @@ export async function sendSalesAnswer(
             ? { productPhotos: attachment.products.map(({ code, url }) => ({ code, url })) }
             : {}),
           providerId: String(data.id || record(msg.metadata).providerId || ""),
+          ...(status==="failed"?deliveryFailure(httpStatus,data):{}),
           wamid: String(data.wamid || record(msg.metadata).wamid || ""),
         },
       },

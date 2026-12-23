@@ -25,7 +25,7 @@ export function provinceInquiry(q:string){
   return /^(?:(?:(?:hacen|realizan|tienen|hay) )?(?:envios?|envias?|envian|despachan|delivery)|(?:para|lo quiero|quiero|deseo|quisiera)(?: (?:un )?envio)?)(?: a| para)? (?:las? )?(?:provincias?|todo (?:el )?peru)(?: (?:deseo|desearia|quiero|quisiera) (?:1|una) unidad)?$/.test(q);
 }
 export const locationQuestion=(q:string)=>/^(?:(?:cual es|me das|me pasas|me envia|me envias) )?(?:(?:la|tu|su) )?(?:ubicacion|direccion)(?: de (?:la|su) tienda)?$|^(?:donde estan(?: ubicados)?|donde se ubican|donde queda (?:la|su) tienda)$/.test(q);
-export const hoursQuestion=(q:string)=>/^(?:que horario tienen|horarios?|horario de atencion|a que hora abren|a que hora cierran|cual es (?:el|su) horario)$/.test(q);
+export const hoursQuestion=(q:string)=>/^(?:hasta (?:q|que) hora (?:atienden?|abren|estan abiertos)|que horario tienen|horarios?|horario de atencion|a que hora abren|a que hora cierran|cual es (?:el|su) horario)$/.test(q);
 export function pricePrompt(policy?:Policy){
   return selected(policy,"price") ? "¿Qué producto y cuántas unidades quieres cotizar?" : "¡Con gusto te ayudo con los precios! ¿Qué productos te interesan? Puedes enviarme sus nombres o fotos.";
 }

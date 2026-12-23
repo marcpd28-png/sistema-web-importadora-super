@@ -218,7 +218,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
           !policy.config.rules.some(r=>(" "+words(previousText)+" ").includes(" "+words(r.phrase)+" ")) &&
           /^(?:ya te dije|ya le dije|ya te lo dije)$/.test(words(raw));
         const recovered=repeat ? quoteSubject(previousText!) :
-          splitStockQuery(batch) ?? (batch.length===2 ? quoteSubject(batch.join(" ")) : undefined);
+          splitStockQuery(batch) ?? (batch.length>=2 && batch.length<=3 ? quoteSubject(batch.join(" ")) : undefined);
         if(recovered)answer=await planCart(prisma,channel,recovered,number,{},[],policy.config);
         if(!answer && repeat && policy.config.training?.behavior?.clarification!=="review")
           answer={kind:"ask",cart:{},text:"Disculpa, no pude identificar el modelo con certeza. ¿Me compartes una foto de la etiqueta para verificarlo?"};

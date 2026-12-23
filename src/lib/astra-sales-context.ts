@@ -17,7 +17,10 @@ export function quoteSubject(raw:string) {
   if(/^(?:vengo de parte de tik ?tok )?(?:tienen? (?:aun )?)?(?:los? )?game sticks? en stock$/.test(q))return "precio de game stick";
   if(/^(?:en su |el |un )?scooter (?:electrico )?navee? kids$/.test(q))return "precio de scooter navee kids";
   if(/^(?:robot (?:mascota )?)?emo(?: con ia)?$/.test(q))return "precio de robot emo";
-  if(/^(?:robot )?eilik$/.test(q))return "precio de robot eilik";
+  if(/^(?:este |ese |el |tienen |hay |foto de |foto del )?(?:mini )?(?:robot (?:inteligente )?)?eilik(?: precio| hay stock)?$/.test(q))return "precio de robot eilik";
+  if(/^(?:la )?consola r36 ultra(?: tiene[n]?)?(?: precio)?$/.test(q))return "precio de consola r36 ultra";
+  if(/^(?:cuentan con |tienen |busco )?(?:scotter|scooter) electrico para ninos?$/.test(q))return "precio de scooter electrico para ninos";
+  if(/^(?:el )?aire acondicionado(?: el producto)?$/.test(q))return "precio de aire acondicionado";
   if(/^(?:quiero )?(?:el producto |robot )?e[bv]o se(?: 1 producto| quiero solamente un producto)?$/.test(q))return "precio de ebo se";
 }
 
@@ -35,6 +38,10 @@ export function splitStockQuery(messages:string[]){
 export function modelClarification(raw:string) {
   if(raw.length>140 || protectedInquiry(raw) || /[<>$@:/]/.test(raw))return;
   const q=normalizeRequest(raw).replace(/^(?:el )?precio (?:de |del )?(?:los )?/,"");
+  if(/^(?:el )?foco ventilador de 24 pulgadas de 40 ?w(?: de potencia)?(?: cuanto esta)?$/.test(q))
+    return "Para cotizar el foco ventilador, ¿necesitas exactamente 24 pulgadas y 40 W o te sirve otra potencia?";
+  if(/^ventilador o aire acondicionado$/.test(q))
+    return "¿Para qué ambiente lo necesitas y qué presupuesto tienes? Así te muestro opciones de ventiladores o aire acondicionado.";
   if(/^(?:lentes|gafas|visor) de realidad virtual$/.test(q))
     return "Para cotizar los lentes de realidad virtual, ¿los necesitas para celular o buscas un visor independiente?";
   if(/^robot (?:asistente )?aspirador(?:a)?(?: (?:trajeados|trapeador|trapeadora))?(?: inteligente)?(?: 3 en 1)?$/.test(q))
@@ -99,6 +106,7 @@ export function plainCustomer(t: Turn) {
 }
 export function normalizeRequest(text: string) {
   return catalogSpelling(productSpelling(words(customerSpelling(text))))
+    .replace(/^vuenas\b/, "buenas")
     .replace(/^(?:jola+|hols|ola+) /, "hola ")
     .replace(/^bs (dias|tardes|noches)\b/, (_, part) => part === "dias" ? "buenos dias" : "buenas " + part)
     .replace(/\b(?:porfa(?:vor|bor)?|porfvaor|xfa|x favor)\b/g, "por favor")

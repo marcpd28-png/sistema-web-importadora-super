@@ -80,5 +80,13 @@ export async function whatsAppUsage(now = new Date()) {
     by: ["pricing"], _count: true, where: { sender, deliveredAt: { gte: start, lt: end } },
   });
   const counts = Object.fromEntries(groups.map(row => [row.pricing, row._count]));
-  return { ...summarizeUsage(initial, counts), month: label, resetsAt: end.toISOString() };
+  const recent = await prisma.chatMessage.findMany({
+    where:{direction:"OUTBOUND",conversation:{channel:"WHATSAPP"},createdAt:{gte:new Date(+now-86400000)},
+      status:{in:["failed","sent","delivered","read","accepted"]},metadata:{path:["provider"],equals:"ycloud"}},
+    orderBy:[{createdAt:"desc"},{id:"desc"}],select:{status:true,metadata:true},take:50,
+  });
+  const firstSuccess=recent.findIndex(row=>row.status!=="failed");
+  const failures=firstSuccess<0?recent.length:firstSuccess;
+  const billing=recent.slice(0,failures).some(row=>record(row.metadata).billingFailure===true);
+  return { ...summarizeUsage(initial, counts), month: label, resetsAt: end.toISOString(), failures,billing };
 }

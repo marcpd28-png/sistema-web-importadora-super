@@ -1,3 +1,4 @@
+import {deliveryFailure} from "./ycloud-events";
 import type { Conversation, ChatContact, Prisma } from "@prisma/client";
 import type { SendMessageInput } from "./messages-service";
 import { MessageTransportError } from "./message-transport-error";
@@ -103,6 +104,7 @@ export async function sendWhatsAppMessage(
 
   // A timeout can mean the request was accepted. Only an explicit rejection is retryable.
   let status = "uncertain";
+  let httpStatus=0;
   let result: Record<string, unknown> = {};
   try {
     const response = await fetch("https://api.ycloud.com/v2/whatsapp/messages/sendDirectly", {
@@ -110,6 +112,7 @@ export async function sendWhatsAppMessage(
       body: JSON.stringify(reserved.payload), redirect: "error", cache: "no-store", signal: AbortSignal.timeout(20_000),
     });
     result = record(await response.json().catch(() => null));
+    httpStatus=response.status;
     if (response.ok && (result.id || result.wamid)) {
       status = typeof result.status === "string" && ["sent", "delivered", "read", "failed"].includes(result.status)
         ? result.status : "accepted";
@@ -133,7 +136,7 @@ export async function sendWhatsAppMessage(
         ...(typeof externalId === "string" && externalId.length <= 120 ? { externalMessageId: externalId } : {}),
         metadata: {
           ...metadata, providerId, wamid,
-          ...(status === "failed" ? { error: "YCloud rechazó el mensaje. Revisa la ventana de atención y el formato." } : {}),
+          ...(status === "failed" ? {...deliveryFailure(httpStatus,result),error:"YCloud rechazó el mensaje. Revisa el estado de la línea y el saldo."} : {}),
         } as Prisma.InputJsonObject,
       },
     });

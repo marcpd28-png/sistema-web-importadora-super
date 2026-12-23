@@ -50,7 +50,7 @@ export async function whatsappDelivery(
     if (!sent) return i ? "partial" : "unknown";
     lastId=sent;
   }
-  const choices=photos.map(p=>p.code);
+  const choices=photos.filter(p=>!p.reference).map(p=>p.code);
   if (choices.length && choices.every(code=>text.includes("("+code+")")) && /S\//.test(text)) {
     await provider.store({
       id,...chat,messageId,kind:choices.length>1?"select":"ask",status:"accepted",outgoingId:lastId,

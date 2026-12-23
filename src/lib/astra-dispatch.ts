@@ -494,7 +494,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
             metadata: { astra: true },
           },
         });
-        for (const [i, { code, url }] of photos.entries()) {
+        for (const [i, { code, url, reference }] of photos.entries()) {
           const photoId = id + "-photo-" + i;
           await tx.chatMessage.create({
             data: {
@@ -503,7 +503,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
               conversationId,
               createdAt,
               messageType: "IMAGE",
-              mediaUrl: url,
+              mediaUrl: reference ?? url,
               content: code,
               direction: "OUTBOUND",
               senderType: "BOT",
@@ -531,11 +531,11 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     const uploads: CatalogUpload[] = [];
     for (const photo of photos) {
       try {
-        uploads.push(await io.upload(photo.code, photo.url));
+        uploads.push(await io.upload(photo.code, photo.url, photo.reference));
       } catch {
         // The upload step cannot contact the recipient. Retry it once, never retry a post.
         try {
-          uploads.push(await io.upload(photo.code, photo.url));
+          uploads.push(await io.upload(photo.code, photo.url, photo.reference));
         } catch {
           console.warn("[astra] Foto de catálogo no disponible para la entrega.");
         }

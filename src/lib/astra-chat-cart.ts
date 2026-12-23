@@ -199,6 +199,44 @@ export async function planCart(
   const opted=(key:import("./astra-options").OptionKey)=>hasOption(policy,key);
   const cartonReply=cartonPrompt(policy);
   const volumeReply=wholesalePrompt(policy);
+  if (!prev && !last.box && policy?.interpretNames!==false && controls.clarification!=="review") {
+    const pool=/^(?:(?:que precio tiene|precio de|tienen|busco) )?(?:la |una )?piscina (?:de )?([1-9]\d{2})(?: ?cm)?$/.exec(original);
+    const size=/^la de ([1-9]\d{2})(?: ?cm)?$/.exec(original);
+    const plane=/^(?:precio de |tienen |[1-9] )?(?:aviones|avion) (?:de )?(?:maniobras|mabiobras)(?: anti ?choque)?$/.test(original);
+    const mini=/^(?:precio de |tienen )?mini aire acondicionado$/.test(original);
+    const knownPool=size && choices.length===1 && await tx.product.findFirst({
+      where:{code:choices[0], name:{contains:"piscina",mode:"insensitive"}},select:{id:true}});
+    const cm=pool?.[1] ?? (knownPool ? size?.[1] : undefined);
+    if (cm || plane || mini) {
+      const term=cm?"piscina":plane?"avion":"aire acondicionado";
+      const candidates=await tx.product.findMany({
+        where:{...filter(),name:{contains:term,mode:"insensitive"},stockUnits:{gt:0},unitPrice:{gt:1}},
+        select:ASSISTANT_PRODUCT_SELECT,orderBy:{code:"asc"},take:50,
+      });
+      const valid=candidates.filter(p=>!isAdultAssistantProduct(p) && /^[A-Z0-9_-]{2,36}$/i.test(p.code) &&
+        !/[@<>\n]|https?:|s\s*\//i.test(p.name) &&
+        (cm ? /^(?:sq )?piscina (?:inflable )?(?:medida )?\d{3}\b/i.test(safeName(p.name)) :
+          plane ? /^(?:juguete )?avion drone\b/i.test(safeName(p.name)) : /^aire acondicionado\b/i.test(safeName(p.name))));
+      const fits=(name:string)=>cm ? new RegExp("\\b"+cm+"\\s*(?:cm\\b|[x*×])","i").test(name) :
+        plane ? /\bmaniobras\b/i.test(name) && /\banti ?choque\b/i.test(name) : /\bmini\b/i.test(name);
+      const exact=valid.find(p=>fits(p.name));
+      let lead=cm?"No tengo confirmada la piscina de "+cm+" cm.":plane?
+        "No tengo confirmadas las maniobras ni la protección antichoque.":"No tengo confirmada la versión mini.";
+      if(cm && !exact){
+        const history=await tx.product.findMany({where:{...salesGuard,name:{contains:"piscina",mode:"insensitive"}},
+          select:{name:true,stockUnits:true}});
+        const matching=history.filter(p=>/^piscina\b/i.test(safeName(p.name))&&fits(p.name));
+        if(matching.length && matching.every(p=>p.stockUnits<=0))lead="La piscina de "+cm+" cm está agotada.";
+      }
+      const item=exact ?? valid[0];
+      if(!item || (!exact && (controls.alternatives==="ask" || opted("stock"))))
+        return result("ask",lead+" ¿Te muestro otras opciones?",{});
+      const price=priceText(Math.round(Number(item.unitPrice)*100),item.stockUnits>=item.wholesaleMinQty && item.wholesaleMinQty>=3?
+        Math.round(Number(item.wholesalePrice)*100):undefined,item.wholesaleMinQty);
+      return result("ask",(exact?"":lead+"\nComo alternativa tengo ")+safeName(item.name)+" ("+item.code+")\n"+price+
+        (exact?" ¿Cuántas unidades deseas?":cm?" ¿Te sirve esta medida?":" ¿Te interesa este modelo?"),{choices:[item.code]});
+    }
+  }
   if (fixed) {
     const current = prev?.items.length===1 ? prev.items[0] : undefined;
     const code = prev ? current?.code : choices.length===1 ? choices[0] : undefined;
@@ -345,6 +383,8 @@ export async function planCart(
   if (/(?:^|\s)[−+-]\s*\d|\d\s*[-−+%]\s*(?:\d|$)/.test(raw)) return;
   const current = prev?.items.length === 1 ? prev.items[0] : undefined;
   const active = current?.code ?? (choices.length === 1 ? choices[0] : undefined);
+  if(active && !last.box && /^(?:y )?es la mejor(?: que hay)?(?: en su genero)?$/.test(original))
+    return result("ask","Depende de lo que necesites. ¿Qué valoras más para comparar este modelo con otros, el precio o el rendimiento?",remembered);
   if(!active && !choices.length && !prev && !last.box && !last.technicalChoice && !last.cameraChoice &&
       !last.detailChoice && !orderConfirmation(raw)){
     const request=purchaseDetails([raw]);

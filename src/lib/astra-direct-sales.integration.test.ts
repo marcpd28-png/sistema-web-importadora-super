@@ -63,6 +63,23 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     })),
   });
   await db.storeSettings.create({ data: { id: 1, botMasterSwitch: true } });
+  await db.product.createMany({data:[180,130].map(n=>({
+    code:"PQ"+n,name:"(PQ"+n+") PISCINA INFLABLE "+n+"*85*55CM",slug:"piscina"+n,
+    stockUnits:n===180?0:9,isVisible:n!==180,unitPrice:75,wholesaleMinQty:3,wholesalePrice:60,
+    localImageUrl:"/uploads/products/prueba"+n+".webp",imageUrl:"/uploads/products/prueba"+n+".webp",
+  }))});
+  for(const ch of ["MESSENGER","WHATSAPP"] as const){
+    const offer=await planCart(db,ch,"Hola la piscina de 180","test");
+    assert.match(offer?.text??"",/180 cm está agotada[\s\S]+alternativa[\s\S]+130/);
+    const repeat=await planCart(db,ch,"La de 180 cm","test",offer?.cart);
+    assert.match(repeat?.text??"",/180 cm está agotada/);
+    assert.deepEqual(repeat?.cart.choices,["PQ130"]);
+  }
+  await db.product.update({where:{code:"PQ180"},data:{stockUnits:3,isVisible:true}});
+  const returned=await planCart(db,"MESSENGER","Precio de piscina de 180 cm","test");
+  assert.deepEqual(returned?.cart.choices,["PQ180"]);
+  assert.doesNotMatch(returned?.text??"",/agotada|alternativa/);
+  await db.product.deleteMany({where:{code:{in:["PQ130","PQ180"]}}});
   for (const [i, name] of [
     "Ventilador de techo Opalux 30W",
     "Ventilador de pared Opalux 50W",

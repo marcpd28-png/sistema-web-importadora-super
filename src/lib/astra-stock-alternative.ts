@@ -14,9 +14,10 @@ const notForSale = (r: Row) => !r.isVisible || r.stockUnits <= 0;
 
 // Only identify an actual catalog entry, never infer a shortage from an empty search.
 export function unavailableByName(q: string, rows: Row[]) {
-  const subject = q.replace(/^(?:(?:precio|cuanto|cuesta|esta|tienen|tienes|hay|de|del|el|la|stock|disponible|busco|quiero|me interesa|codigo|modelo|foto|fotos|y) )+/, "")
+  const subject = q.replace(/^(?:(?:este|ese|esa|precio|cuanto|cuesta|esta|tienen|tienes|hay|de|del|el|la|stock|disponible|busco|quiero|me interesa|codigo|modelo|foto|fotos|y) )+/, "")
     .replace(/ (?:sin fotos?|solo texto|por mayor|al mayor|precio|hay stock|esta disponible|disponible|cuanto cuesta)$/, "");
-  if (!/[a-z]/.test(subject) || !/\d/.test(subject) || subject.length > 120) return;
+  if (!/[a-z]/.test(subject) || subject.length > 120) return;
+  if (!/\d/.test(subject) && !/^[a-z]{3,}(?: [a-z]{2,}){2,}$/.test(subject)) return;
   const exact = rows.filter(r => words(r.code) === subject);
   const named = exact.length ? exact : rows.filter(r => {
     const name = words(publicName(r));

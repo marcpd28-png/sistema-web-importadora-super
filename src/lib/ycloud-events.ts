@@ -216,3 +216,10 @@ export async function saveYCloudEvent(event: YCloudEvent, historical = false) {
     return { duplicate: false };
   });
 }
+export function deliveryFailure(httpStatus:number, body:Record<string,unknown>){
+  const error=record(body.error);
+  const code=String(error.code ?? body.errorCode ?? "");
+  const billingFailure=httpStatus===402 || /insufficient.{0,20}(balance|funds|credits?)|balance.{0,20}(insufficient|low|exhausted)/i
+    .test([code,error.message,body.errorMessage].join(" "));
+  return {httpStatus,billingFailure,...(/^(?:[A-Z][A-Z_0-9]{1,60}|\d{3,8})$/.test(code)?{failureCode:code}:{})};
+}

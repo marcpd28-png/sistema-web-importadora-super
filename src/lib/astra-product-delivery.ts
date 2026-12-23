@@ -1,4 +1,4 @@
-import { currentOptions, identities } from "./astra-catalog-retrieval";
+import { currentOptions, identities, soldOutPhoto } from "./astra-catalog-retrieval";
 import { catalogCode, galleryQuery, gallerySelection, matchesVariant } from "./astra-gallery-filter";
 import { companionRequest } from "./astra-catalog-context";
 import { withinBudget } from "./astra-shopping";
@@ -11,13 +11,16 @@ import { catalogPortalUrl } from "./web-assistant-shortcuts";
 import { catalogRequest, searchLink } from "./astra-catalog-search";
 import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 
-export type ProductPhoto = { code: string; url: string };
+export type ProductPhoto = { code: string; url: string; reference?: string };
 
 // Split only unambiguous runs of product lines. The first and last cards
 // retain the introduction and closing question respectively.
 export function galleryCaptions(body:string, codes:string[]) {
   if (codes.length<2 || codes.length>5 || new Set(codes).size!==codes.length) return;
   const lines=body.split("\n");
+  if(codes.length===2 && lines.length>=2 && lines[0].endsWith("Por ahora está agotado.") &&
+    lines[1].startsWith("Como alternativa tengo en stock ") && lines[1].includes("("+codes[1]+")"))
+    return [lines[0],lines.slice(1).join("\n")];
   const positions=codes.map(code=>lines.findIndex(line=>line.includes("("+code+")")));
   if (positions.some((pos,i)=>pos<0 || pos!==positions[0]+i ||
     body.split("("+codes[i]+")").length!==2)) return;
@@ -126,12 +129,19 @@ export async function deliveryPhotos(
   raw: string,
   body: string,
   load = currentOptions,
+  reference = soldOutPhoto,
 ) {
   const photos: ProductPhoto[] = [];
-  if (!policy.matchPhoto || !ev.products.length || ev.photoIntent === "avoid" || photoIntent(raw) === "avoid")
+  if (!policy.matchPhoto || ev.photoIntent === "avoid" || photoIntent(raw) === "avoid")
     return photos;
   const text = " " + words(body) + " ";
   const groups = ev.resolution?.groups ?? [];
+  const original=groups.length===1 && groups[0].kind==="code" ? groups[0].unavailable : undefined;
+  if(original?.soldOut && body.includes("Por ahora está agotado.")){
+    const photo=await reference(original);
+    if(photo)photos.push(photo);
+  }
+  if(!ev.products.length)return photos;
   const ordered = [
     ...groups.map((g) => g.codes[0]),
     ...groups.filter((g) => g.kind !== "kids_sphere").flatMap((g) => g.codes),

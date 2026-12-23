@@ -163,6 +163,20 @@ export async function stillUnavailable(records: (Pick<Entry, "id" | "code" | "na
     catalogTitle(i).name === r.name && (!r.soldOut || i.stockUnits <= 0) && !isAdultAssistantProduct(i)));
 }
 
+// Never expose a non-saleable record as a cart option. Only its existing,
+// public local picture is eligible as a reference for the requested model.
+export async function soldOutPhoto(ref: Pick<Entry,"id"|"code"|"name">) {
+  const item = await prisma.product.findFirst({
+    where:{...salesGuard,id:ref.id,code:ref.code,stockUnits:{lte:0}},
+    select:{...ASSISTANT_PRODUCT_SELECT, ...publishedFields},
+  });
+  if(!item || catalogTitle(item).name!==ref.name || isAdultAssistantProduct(item) ||
+    reviewedArtwork(item)?.conflict || !item.localImageUrl) return;
+  const url=catalogPhotoUrls(item.code,{localImageUrl:item.localImageUrl})[0];
+  if(url && item.localImageUrl==="/uploads/products/"+url.split("/").at(-1))
+    return {code:item.code,url,reference:item.localImageUrl};
+}
+
 export async function currentOptions(records: { id?: string; code: string; name: string }[]): Promise<ShopAssistantProductCard[]> {
   const ids = records.flatMap(r => r.id ? [r.id] : []);
   if (!ids.length || ids.length !== records.length || new Set(ids).size !== ids.length) return [];

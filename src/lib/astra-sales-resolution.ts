@@ -713,7 +713,18 @@ export async function resolveSales(
   const sourceText = batch.map(plainCustomer).join(" ").trim();
   if (policy.rules.some((r) => (" " + words(sourceText) + " ").includes(" " + words(r.phrase) + " "))) return;
   const formal = channel !== "WHATSAPP" ? quotationQuery(sourceText) : undefined;
-  let canonical=policy.interpretNames && batch.length===1 && !batch[0].media && !batch[0].productContextCode
+  const writtenModel=normalizeRequest(sourceText).replace(/^(?:este|ese|esta|esa) /,"");
+  let namedAfterImage:Row|undefined;
+  if(policy.interpretNames && policy.images && batch.length===2 &&
+    batch[0].media?.kind==="image" && !plainCustomer(batch[0]).trim() && !batch[1].media &&
+    (batch[0].media.images?.length??1)<=1 && !batch.some(t=>t.productContextCode) && !formal &&
+    !protectedInquiry(sourceText) && writtenModel && !/[<>$@:/]/.test(sourceText)){
+    const inventory=await io.identities();
+    const constraint=catalogConstraint(writtenModel);
+    const row=constraint?.kind==="robot"?namedRobot(constraint.model,inventory):unavailableByName(writtenModel,inventory);
+    if(row && row.stockUnits<=0 && safeTitle(row) && !isAdultAssistantProduct(row))namedAfterImage=row;
+  }
+  let canonical=policy.interpretNames && (namedAfterImage || (batch.length<=3 && batch.every(t=>!t.media && !t.productContextCode && plainCustomer(t).trim())))
     ? (quoteSubject(sourceText) ?? (bulkHeadset(sourceText) ? "precio de auriculares p9" : undefined)) : undefined;
   if(!formal && canonical==="precio de scooter navee kids"){
     const candidates=(await io.identities()).filter(p=>{
@@ -814,7 +825,9 @@ export async function resolveSales(
     : undefined;
   let plan: SalesPlan | undefined,
     rows: Row[] = [];
-  let files = albumFiles(batch);
+  // The buyer supplied the model independently. Keep the attachment in the
+  // batch digest, but make no claim about what is depicted in it.
+  let files = namedAfterImage ? [] : albumFiles(batch);
   // Only bridge our own automatic response. Never use an unrelated
   // recommendation in place of the buyer's actual attachments.
   const subjects = [...new Set(q.match(/\b(?:alexa|robot|consola|sarten)\b/g) ?? [])];
@@ -867,7 +880,9 @@ export async function resolveSales(
   }
   if (!files || (count && files.length !== count)) return;
   if (files.length && /\b(?:fotos?|imagenes?)\b/.test(q) && wantsPhotos(q)) return;
-  if (files.length) {
+  if(namedAfterImage){
+    plan={type:"products",visual:true,groups:[unavailableGroup(namedAfterImage)]};
+  } else if (files.length) {
     const caption = !follows && !formal ? photoCaption(q, raw) : undefined;
     const photoContents = !follows && !formal && files.length === 1 && policy.interpretNames
       ? contentsInquiry(raw) : undefined;
@@ -1117,7 +1132,8 @@ export async function resolveSales(
       ? words(last.content) : "";
     const preference = !directCatalog && policy.interpretNames && !contextCode && !formal && !reply && !sizes && !alternatives
       ? customerPreference(q, lastAnswer, lastAnswer ? prior : "") : undefined;
-    const inventory = !alternatives && (followUp || preference || attributes || brief || reply || constraint || /\d/.test(q)) ? await io.identities() : [];
+    const inventory = !alternatives && (followUp || preference || attributes || brief || reply || constraint || /\d/.test(q) ||
+      (plain && q.split(" ").length>=3)) ? await io.identities() : [];
     // Filter before ranking so a cheaper disputed item cannot hide the
     // next valid match. Recheck the live card again in resolutionText.
     const available = brief || attributes || preference || followUp
