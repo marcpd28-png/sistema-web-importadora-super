@@ -53,9 +53,14 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       /\b(?:yape|plin|deposito|abono|asesora?|posventa|garantia|reclamo|voucher|comprobante|transferencia)\b/.test(q))return false;
     if(await tx.astraHandoff.findFirst({where:{...chat,closedAt:null}}) ||
       await tx.astraSale.findFirst({where:{...chat,order:{status:"PENDING"}}}))return false;
-    const before=history.find(m=>m.messageType!=="IMAGE" || m.senderType!=="BOT" || !m.id.startsWith("astra-") || m.id.startsWith(sheetPrefix));
+    let before=history.find(m=>m.messageType!=="IMAGE" || m.senderType!=="BOT" || !m.id.startsWith("astra-") || m.id.startsWith(sheetPrefix));
+    // Keep the short-message guard for real inbound messages. The first
+    // contact form is identified by its log, never by matching customer text.
+    if (history.length===1 && before?.direction==="INBOUND" && before.id.startsWith("shop:") &&
+        await tx.shopAssistantLog.findFirst({where:{id:before.id.slice(5,-2),sessionId:log.sessionId,intent:"web-contact"},select:{id:true}}))
+      before=undefined;
     if(before?.direction==="INBOUND" && +last.createdAt- +before.createdAt<120000)return false;
-    const bot=before?.senderType==="BOT" && before.direction==="OUTBOUND" && before.status==="sent" &&
+    const bot=before?.senderType==="BOT" && before.direction==="OUTBOUND" && ["sent","read"].includes(before.status ?? "") &&
       before.id.startsWith("astra-") && before.messageType==="TEXT" && before.createdAt>=control.enabledFrom &&
       +last.createdAt- +before.createdAt<hour?before:undefined;
     if(bot && isAlbumPrompt(bot.content))return false;
@@ -121,7 +126,8 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     }else{
       if(!answer.text || answer.text.length>1800)return false;
       const photos=policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
-      await sendText(tx,conversationId,outgoingId,answer.text,createdAt);
+      const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
+      await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal);
       for(const [index,photo] of photos.entries()){
         const key=outgoingId+"-photo-"+index;
         await tx.chatMessage.create({data:{id:key,externalMessageId:key,conversationId,createdAt,
@@ -139,7 +145,8 @@ export async function webChatSale(conversationId:string,messageId:string,receive
   return handled;
 }
 
-async function sendText(tx:Prisma.TransactionClient,conversationId:string,id:string,content:string,createdAt:Date){
+async function sendText(tx:Prisma.TransactionClient,conversationId:string,id:string,content:string,createdAt:Date,
+  proposal?: ReturnType<typeof storedWebOrder>){
   await tx.chatMessage.create({data:{conversationId,id,externalMessageId:id,content,createdAt,messageType:"TEXT",
-    direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true}}});
+    direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true,...(proposal ? {proposal} : {})}}});
 }

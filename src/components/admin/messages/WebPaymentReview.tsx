@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { closeChatSale, pendingChatPayments } from "@/app/admin/orders/web-payment";
+import { storePickup } from "@/lib/delivery-quote";
 
 type Row = Awaited<ReturnType<typeof pendingChatPayments>>[number];
 
@@ -64,12 +65,26 @@ export function ChatPaymentReview({channel, conversationId, lastId}: {channel:"W
       onClick={()=>{setSelected(row);setError("");dialog.current?.showModal();}}>
       Verificar {row.evidence.key==="unknown"||row.evidence.key==="conflict"?"pago":row.evidence.label} · {row.number} · S/ {row.total}
     </button>)}
-    {message && <span role="status">{message} <button type="button" onClick={()=>setMessage("")}>Cerrar</button></span>}
+    {message && <span role="status" style={{display:"flex",alignItems:"center",gap:10,color:"#08684c",fontWeight:600}}>
+      {message} <button type="button" className="btn btn-outline" onClick={()=>setMessage("")}>Cerrar</button></span>}
     <dialog ref={dialog} aria-label="Verificar pago" onClose={()=>setSelected(undefined)}
       onCancel={event=>{if(busy) event.preventDefault();}}
       style={{margin:"auto",width:"min(410px,94vw)",border:0,borderRadius:16,padding:22,color:"#18213b",background:"white"}}>
-      {selected && <form style={{display:"grid",gap:14}} onSubmit={e=>{e.preventDefault();void confirm(new FormData(e.currentTarget));}}>
+      {selected && <form style={{display:"grid",gap:14}} onChange={()=>setError("")} onSubmit={e=>{e.preventDefault();void confirm(new FormData(e.currentTarget));}}>
         <strong>Verificar pago · {selected.number} · S/ {selected.total}</strong>
+        {process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_SUPERBOT_SHALOM === "1" &&
+          <strong style={{color:"#9a3412"}}>Simulación local · Sin abono bancario real</strong>}
+        {selected.pickup && <div className="proof-preview">
+          <b>Recojo en tienda · Sin costo de envío</b>
+          <a target="_blank" rel="noreferrer" href={storePickup.map}>{storePickup.address} ↗</a>
+        </div>}
+        {selected.localDelivery && <div className="proof-preview">
+          <b>Productos S/ {selected.localDelivery.subtotal} + envío S/ {selected.localDelivery.freight}</b>
+          <span>{selected.localDelivery.address}</span>
+        </div>}
+        {selected.shalom && <div className="proof-preview">
+          <b>Verifica solo el abono de los productos.</b><br />{selected.shalom}
+        </div>}
         <p>Abre la app de la tienda y busca el ingreso. La captura del cliente por sí sola no acredita el pago.</p>
         <div className="proof-preview">
           <strong data-warning={selected.evidence.key==="conflict"}>{selected.evidence.label} · Por verificar</strong>
@@ -93,7 +108,7 @@ export function ChatPaymentReview({channel, conversationId, lastId}: {channel:"W
         </select></label>
         <label>Importe recibido en soles<input className="input" name="amount" required inputMode="decimal" autoComplete="off"/></label>
         <label>Número de operación en la app<input className="input" name="operation" required minLength={6} maxLength={64} autoComplete="off"/></label>
-        <label><input type="checkbox" name="verified" required/> Comprobé el abono en la cuenta de la tienda y corresponde a este pedido.</label>
+        <label style={{display:"flex",alignItems:"flex-start",gap:9}}><input style={{width:18,height:18,flexShrink:0}} type="checkbox" name="verified" required/> Comprobé el abono en la cuenta de la tienda y corresponde a este pedido.</label>
         {channel!=="WEB" && <small>Se intentará enviar una confirmación al cliente dentro del plazo del canal. Comprueba el envío en el chat.</small>}
         {error && <p role="alert" style={{color:"#b42318"}}>{error}</p>}
         <button disabled={busy} type="submit" className="btn btn-primary">{busy?"Registrando…":"Confirmar pago y cerrar venta"}</button>

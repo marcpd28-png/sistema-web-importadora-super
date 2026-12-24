@@ -2,6 +2,7 @@ import type { Conversation, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "./prisma";
 import { sheetPrefix } from "./astra-payment-sheet";
+import { storedWebOrder } from "./web-order";
 import { webIdentity } from "./web-inbox";
 import { quoteDocumentId } from "./quote-document";
 import { documentFields, quoteForChat } from "./erp-quote-document";
@@ -61,18 +62,31 @@ export async function readWebAgents(sessionId: string) {
   return rows.reverse().map(({ id, content, createdAt, messageType, mediaUrl, metadata }) => {
     const quoteNumber = (metadata as { quoteNumber?: string } | null)?.quoteNumber;
     const sheet = id.startsWith(sheetPrefix);
+    const proposal = id.startsWith("astra-web-") &&
+      metadata && typeof metadata === "object" && "proposal" in metadata
+      ? storedWebOrder({webOrder:metadata.proposal}) : undefined;
     const sale = sheet ? sheets.find(s => sheetPrefix + s.orderId === id) : undefined;
     const number = sale && !sale.proofs.length && !sale.confirmedAt && !sale.order.isTest &&
       sale.order.status === "PENDING" ? sale.order.orderNumber : undefined;
     return {
-      id, text: sheet && !number ? (sale?.paymentReportedAt && sale.order.status === "PENDING"
+      id, text: number && sale?.paymentReportedAt ? "Adjunta el comprobante de " + number + ". No vuelvas a pagar." :
+        sheet && !number ? (sale?.paymentReportedAt && sale.order.status === "PENDING"
         ? "Abono en revisión para el pedido " + sale.order.orderNumber + "." +
           (sale.proofs[0]?.detectedMethod?" La foto parece de "+sale.proofs[0].detectedMethod+".":"")+
           " No vuelvas a pagar."
         : "Ficha de pago cerrada para este pedido.") : content,
       createdAt, role: "assistant" as const, agent: true,
-      ...(number ? { paymentSheet: number, paymentReported: Boolean(sale?.paymentReportedAt),
-        requestErpQuote: !!sale?.requestErpQuote && !attached.has(sale.orderId) } : {}),
+      ...(proposal ? {proposal} : {}),
+      ...(sale && !number && rows.some(row => row.id === "shop-status-paid-" + sale.orderId ||
+        row.id === "shop-status-cancel-" + sale.orderId ||
+        (row.id.startsWith("astra-proof-") && sale.order.orderNumber && row.content.includes(sale.order.orderNumber) &&
+          sale.proofs.length && !sale.proofs[0]?.detectedMethod)) ? {replacedSheet:true} : {}),
+      ...(number ? {
+        paymentSheet: sale?.paymentReportedAt ? undefined : number,
+        proofFor: sale?.paymentReportedAt ? number : undefined,
+        paymentReported: Boolean(sale?.paymentReportedAt),
+        requestErpQuote: !sale?.paymentReportedAt && !!sale?.requestErpQuote && !attached.has(sale.orderId),
+      } : {}),
       ...(messageType === "DOCUMENT" && quoteDocumentId(mediaUrl) && typeof quoteNumber === "string"
         ? { erpDocument: quoteNumber } : {}),
       ...(messageType === "IMAGE" && mediaUrl && (catalogPhotoCode(mediaUrl) ||

@@ -11,7 +11,12 @@ import {
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-assistant-types";
-import { orderUnitPrice as linePrice, webDeliveryCents, type WebOrder } from "@/lib/web-order";
+import { orderUnitPrice as linePrice, limaDelivery, shalomDelivery, type WebOrder } from "@/lib/web-order";
+import type { Destination } from "@/lib/delivery-quote";
+import dynamic from "next/dynamic";
+const ShalomCheckout = dynamic(() => import("./entrega/ShalomCheckout"));
+const DistrictCheckout = dynamic(() => import("./entrega/LocalCheckout").then(m => m.DistrictCheckout));
+const PickupLocation = dynamic(() => import("./entrega/LocalCheckout").then(m => m.PickupLocation));
 import { WebOrderReceipt } from "./web-order-receipt";
 import { PaymentSheet } from "./payment-sheet";
 import { QuoteFile } from "./quote-file";
@@ -39,7 +44,8 @@ type ChatMessage = ShopAssistantReply & {
   status?: "pending" | "failed";
 };
 type AssistantWorkspaceProps = { businessName: string; currencySymbol: string; initialCatalog: boolean };
-type Overlay = "catalog" | "order" | "menu" | "social" | "prompts" | "contact" | "alerts" | PhotoDetails;
+type CheckoutMode = "pickup" | "lima" | "shalom";
+type Overlay = "catalog" | "order" | CheckoutMode | "menu" | "social" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
 const promptIcons = [BookOpen, Truck, Headset];
 const profilePhoto = "/brand/importaciones-super-dayana.png";
@@ -239,6 +245,7 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
   message: ChatMessage; sessionId?: string | null; onPreview?: (photo: PhotoDetails) => void; latest?: boolean;
 }) {
   const outgoing = message.role === "user";
+  const paymentNumber = message.proofFor ?? message.paymentSheet;
   const sender = message.id.startsWith("shop-status-") ? "Estado del pedido" :
     message.agent && !message.id.startsWith("astra-") ? "Asesor" : "Superbot";
   return (
@@ -246,15 +253,15 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
       data-message-id={message.agent ? message.id : undefined}
       data-latest-photo={latest && message.agent && (message.catalogPhoto || message.paymentSheet) ? true : undefined}>
       {message.agent && <strong className={styles.agent}>{sender}</strong>}
-      {message.agent && message.paymentSheet && sessionId && <PaymentSheet session={sessionId}
-        number={message.paymentSheet} caption={message.text} reported={message.paymentReported}
+      {message.agent && paymentNumber && sessionId && <PaymentSheet session={sessionId}
+        number={paymentNumber} caption={message.text} reported={message.paymentReported}
         requestErpQuote={message.requestErpQuote} busy={!!busy} />}
       {message.photoId && sessionId && <CustomerPhoto session={sessionId} id={message.photoId} />}
       {message.webOrder ? <WebOrderReceipt order={message.webOrder} /> : null}
       {message.voiceId && sessionId && <SentVoice sessionId={sessionId} voiceId={message.voiceId} />}
       {message.webOrder || message.voiceId ? <div className={styles.received}>
         <CheckCheck size={16} aria-label="Recibido por la tienda" /> {message.voiceId ? "Nota de voz enviada" : "Pedido enviado"} · {messageTime.format(new Date(message.createdAt))}
-      </div> : message.paymentSheet ? null : message.agent && message.erpDocument && sessionId ?
+      </div> : paymentNumber ? null : message.agent && message.erpDocument && sessionId ?
         <><QuoteFile session={sessionId} id={message.id} number={message.erpDocument}/>
           <time className={styles.stamp} dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time></>
         : <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined} onPreview={onPreview}>
@@ -431,7 +438,15 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
   const [loading, setLoading] = useState(false);
   const [startedAt, setStartedAt] = useState("");
   const [note, setNote] = useState("");
-  const [delivery, setDelivery] = useState<"pickup" | "delivery">("pickup");
+  const [delivery, setDelivery] = useState<CheckoutMode | "delivery">("pickup");
+  const [proposalId, setProposalId] = useState("");
+  const [localDistrict, setLocalDistrict] = useState<Destination>();
+  const [address, setAddress] = useState("");
+  const [reference, setReference] = useState("");
+  const [district, setDistrict] = useState<Destination>();
+  const [agency, setAgency] = useState("");
+  const [recipient, setRecipient] = useState("");
+  const [phone, setPhone] = useState("");
   const [sendingVoice, setSendingVoice] = useState(false);
   const [sendingOrder, setSendingOrder] = useState(false);
   const [orderError, setOrderError] = useState("");
@@ -569,13 +584,35 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
     };
   }, []);
 
-  const totalCents = items.reduce((sum, item) => sum + Math.round(linePrice(item) * 100) * item.quantity,
-    delivery === "delivery" ? webDeliveryCents : 0);
+  const lastText=[...timeline].reverse().find(m=>!m.agent || !m.catalogPhoto);
+  const proposal = !label && lastText?.agent && lastText.proposal?.items.every(line =>
+    line.mode === "unit" && line.priceCents > 100) ? lastText.proposal : undefined;
+  const directMode = overlay === "shalom" || overlay === "lima" || overlay === "pickup" ? overlay : undefined;
+  const direct = directMode && lastText?.id === proposalId ? proposal : undefined;
+  const mode = directMode ?? delivery;
+  const selectedLines = direct?.items ?? items;
+  const cartCents = items.reduce((sum, item) => sum + Math.round(linePrice(item) * 100) * item.quantity, 0);
+  const subtotal = direct?.subtotalCents ?? cartCents;
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
-  const carton = items.some(i=>i.mode==="box");
+  const carton = selectedLines.some(i=>i.mode==="box");
+  const usingShalom = mode === "shalom" && !carton;
+  const usingLima = mode === "lima" && !carton;
+  const totalCents = subtotal + (usingLima ? localDistrict?.price ?? 0 : 0);
+  const lima = usingLima ? limaDelivery.safeParse({
+    district:localDistrict?.name, address, reference, recipient, phone,
+  }).data : undefined;
+  const shipping = usingShalom ? shalomDelivery.safeParse({
+    district: district?.name, area: district?.area, agency, recipient, phone,
+  }).data : undefined;
   const grandTotal = money(totalCents / 100, currencySymbol);
   const busy = loading || sendingVoice || sendingOrder || !sessionId;
-  const lastText=[...timeline].reverse().find(m=>!m.agent || !m.catalogPhoto);
+  const incomplete = (usingShalom && !shipping) || (usingLima && !lima);
+  const reviewFreight = mode === "delivery" || (usingLima && localDistrict?.price === null);
+  const totalLabel = reviewFreight || (usingLima && !localDistrict) ? "Subtotal" :
+    usingLima ? "Total con envío" : usingShalom ? "Pago a Super" : "Total";
+  const submitLabel = sendingOrder ? "Enviando pedido…" : carton ? "Consultar a una asesora" :
+    reviewFreight ? "Solicitar cotización de envío" : label === "Te atiende un asesor" ? "Enviar pedido a la asesora" :
+    direct ? "Confirmar pedido y ver QR" : "Enviar pedido y ver QR";
   const activeQuote=lastText?.agent && /^astra-web-[a-f0-9]{64}$/.test(lastText.id) && !label ? lastText.text : "";
   const orderNumber=/^Pedido (P-[A-F0-9]{10})\n/.exec(activeQuote)?.[1];
   const chatReceipt=lastText?.agent && (orderNumber || lastText.paymentSheet ||
@@ -653,11 +690,23 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
     }
   };
 
+  function chooseDelivery(value: CheckoutMode, fromSummary = false) {
+    if (fromSummary) {
+      if (!lastText?.id || !proposal) return;
+      setProposalId(lastText.id);
+      setOverlay(value);
+    } else setDelivery(value);
+    setOrderError("");
+    const customer = readStoreVisitorProfile();
+    if (!recipient) setRecipient(customer?.name ?? "");
+    if (!phone) setPhone((customer?.phone ?? "").replace(/\D/g, "").replace(/^519(\d{8})$/, "9$1"));
+  }
+
   async function sendOrder() {
-    if (!sessionId || !items.length || active.current) return;
+    if (!sessionId || !selectedLines.length || active.current || (directMode && !direct) || incomplete) return;
     if(carton) {
       const detail=items.map(i=>i.quantity+(i.mode==="box"?" cajones de ":" unidades de ")+i.code).join(", ");
-      return send("Quiero cotizar por cajón. "+detail+". "+(delivery==="delivery"?"Envío":"Recojo")+(note ? ". "+note : ""));
+      return send("Quiero cotizar por cajón. "+detail+". "+(delivery==="pickup"?"Recojo":"Envío")+(note ? ". "+note : ""));
     }
     const controller = new AbortController();
     active.current = controller;
@@ -666,8 +715,11 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
     const timeout = window.setTimeout(() => controller.abort(), 30000);
     try {
       const draft = {
-        sessionId, delivery, note: note.trim(), totalCents, referral: referral.current, confirmOrder: true,
-        items: items.map(item => ({
+        sessionId, delivery: mode === "pickup" ? "pickup" : "delivery", shalom: shipping, lima,
+        note: direct ? "" : note.trim(), totalCents, referral: direct ? undefined : referral.current, confirmOrder: true,
+        summaryId: direct ? lastText?.id : undefined,
+        items: direct ? direct.items.map(({code,mode,quantity,priceCents,unitsPerBox}) =>
+          ({code,mode,quantity,priceCents,unitsPerBox})) : items.map(item => ({
           code: item.code, mode: item.mode, quantity: item.quantity, priceCents: Math.round(linePrice(item) * 100),
           unitsPerBox: item.mode === "box" ? item.unitsPerBox : null,
         })),
@@ -684,7 +736,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
       if (active.current !== controller) return;
       if (!response.ok) {
         setOrderError(result.error || "No pudimos enviar el pedido. Vuelve a intentarlo.");
-        if (response.status === 409) {
+        if (!direct && response.status === 409) {
           const latest = await currentCartProducts([...new Set(items.map(item => item.code))]);
           const store = useCartStore.getState();
           if (active.current === controller && store.items === items) store.reconcileProducts(latest.products);
@@ -696,15 +748,24 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
       setMessages(history => history.some(m => m.id === saved.id) ? history : [...history, saved]);
       if (result.chatCode) setChatCode(result.chatCode);
       pendingOrder.current = null;
-      referral.current = undefined;
-      // Do not remove other products added while the request was in flight.
-      const submitted = new Map(items.map(item => [item.key, item.quantity]));
-      useCartStore.setState(state => ({ items: state.items.flatMap(item => {
-        const quantity = item.quantity - (submitted.get(item.key) ?? 0);
-        return quantity > 0 ? [{ ...item, quantity }] : [];
-      }) }));
-      setNote("");
-      setDelivery("pickup");
+      if (!direct) {
+        referral.current = undefined;
+        // Do not remove other products added while the request was in flight.
+        const submitted = new Map(items.map(item => [item.key, item.quantity]));
+        useCartStore.setState(state => ({ items: state.items.flatMap(item => {
+          const quantity = item.quantity - (submitted.get(item.key) ?? 0);
+          return quantity > 0 ? [{ ...item, quantity }] : [];
+        }) }));
+        setNote("");
+        setDelivery("pickup");
+      }
+      setDistrict(undefined);
+      setLocalDistrict(undefined);
+      setAddress("");
+      setReference("");
+      setAgency("");
+      setRecipient("");
+      setPhone("");
       setOverlay(null);
     } catch {
       if (active.current === controller) setOrderError("No pudimos confirmar el envío. Reintenta con el mismo pedido.");
@@ -773,6 +834,13 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
     setOverlay(null);
     setCatalogKey(key => key + 1);
     setSessionId(next);
+    setLocalDistrict(undefined);
+    setAddress("");
+    setReference("");
+    setDistrict(undefined);
+    setAgency("");
+    setPhone("");
+    setRecipient("");
     setChatCode("");
     setMessages([]);
     setLoading(false);
@@ -800,6 +868,24 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
     </div>
   );
 
+  const deliveryFields = usingShalom ? <ShalomCheckout district={district} agency={agency} setAgency={setAgency}
+    setDistrict={value => { setDistrict(value); setAgency(""); setOrderError(""); }}
+    recipient={recipient} setRecipient={setRecipient} phone={phone} setPhone={setPhone} amount={subtotal} /> :
+    usingLima ? <DistrictCheckout place={localDistrict} subtotal={subtotal} onPick={value => {
+      setLocalDistrict(value);
+      setAddress("");
+      setReference("");
+      setOrderError("");
+    }} address={address} setAddress={setAddress} reference={reference} setReference={setReference}
+      recipient={recipient} setRecipient={setRecipient} phone={phone} setPhone={setPhone} /> :
+    !carton && mode === "pickup" ? <PickupLocation /> : null;
+  const checkout = <div className={styles.checkout}>
+    {orderError && <p role="alert" className={styles.orderError}>{orderError}</p>}
+    <div className={styles.total}>{totalLabel}<strong>{carton ? "Por cotizar" : grandTotal}</strong></div>
+    <button type="button" className={styles.share} disabled={busy || incomplete} onClick={() => void sendOrder()}>
+      <SendHorizontal size={19} /> {submitLabel}
+    </button>
+  </div>;
   const order = (
     <section className={styles.order} aria-label="Pedido editable">
       <h2><ShoppingCart size={21} /> Mi pedido</h2>
@@ -839,21 +925,23 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
         ))}
         <fieldset className={styles.delivery}>
           <legend>Entrega</legend>
-          <label><input type="radio" name="delivery" checked={delivery === "pickup"} onChange={() => setDelivery("pickup")} /> Recojo en tienda <b>Gratis</b></label>
-          <label><input type="radio" name="delivery" checked={delivery === "delivery"} onChange={() => setDelivery("delivery")} /> Envío <b>por cotizar</b></label>
+          <label><input type="radio" name="delivery" checked={delivery === "pickup"} onChange={() => chooseDelivery("pickup")} /> Recojo en tienda <b>Gratis</b></label>
+          {!carton && <>
+            <label><input type="radio" name="delivery" checked={usingLima}
+              onChange={() => chooseDelivery("lima")} /> Lima y Callao <b>Por distrito</b></label>
+            <label><input type="radio" name="delivery" checked={usingShalom}
+              onChange={() => chooseDelivery("shalom")} /> Shalom <b>Envío al recoger</b></label>
+          </>}
+          <label><input type="radio" name="delivery" checked={delivery === "delivery" || (carton && delivery !== "pickup")} onChange={() => { setOrderError(""); setDelivery("delivery"); }} />
+            {!carton ? "Otro envío" : "Envío"} <b>Por cotizar</b></label>
         </fieldset>
+        {deliveryFields}
         <label className={styles.note}>Nota para el pedido
           <textarea value={note} onChange={event => setNote(event.target.value)} placeholder="Ej.: entregar por la tarde" maxLength={300} rows={2} />
         </label>
         <small>{carton ? "Una asesora te cotizará por cajón en el chat." : "Al enviar confirmas tu pedido."} No se realiza ningún cobro ni se reserva stock.
           {delivery === "delivery" && " Espera el costo final del envío antes de pagar."}</small>
-        <div className={styles.checkout}>
-          {orderError && <p role="alert" className={styles.orderError}>{orderError}</p>}
-          <div className={styles.total}>{delivery === "pickup" ? "Total" : "Subtotal"} <strong>{carton ? "Por cotizar" : grandTotal}</strong></div>
-          <button type="button" className={styles.share} disabled={busy} onClick={() => void sendOrder()}>
-            <SendHorizontal size={19} /> {sendingOrder ? "Enviando pedido…" : carton ? "Consultar a una asesora" : delivery==="delivery" ? "Confirmar y cotizar envío" : "Enviar pedido y ver QR"}
-          </button>
-        </div>
+        {checkout}
       </fieldset>}
     </section>
   );
@@ -902,7 +990,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
               text: "¡Hola! Soy Superbot de Importaciones Super. ¿Qué producto buscas?" }} />
             {!messages.length && <>{promptButtons}{contactButton}</>}
           </>}
-          {timeline.map((message, i) => (
+          {timeline.map((message, i) => message.replacedSheet ? null : (
             <Fragment key={message.id}>
               {new Date(message.createdAt).toDateString() !== new Date(timeline[i - 1]?.createdAt || startedAt).toDateString()
                 && <div className={styles.day}>{dayLabel(new Date(message.createdAt))}</div>}
@@ -928,8 +1016,20 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
               {(message.meta?.intent === "web-advisor" || message.meta?.intent === "human-assistance") && !hasContact && contactButton}
             </Fragment>
           ))}
-          {orderNumber && <div className={styles.prompts} aria-label="Continuar pedido">
-            {activeQuote.includes("«Confirmo mi pedido»") ?
+          {(orderNumber || proposal) && <div className={styles.prompts} aria-label="Continuar pedido">
+            {proposal ? <>
+              <button type="button" disabled={busy} onClick={() => chooseDelivery("lima",true)}>
+                <Truck size={18} /> Lima y Callao · Cotizar por distrito
+              </button>
+              <button type="button" disabled={busy} onClick={() => chooseDelivery("pickup",true)}>
+                <Store size={18} /> Recojo en tienda · Gratis
+              </button>
+              <button type="button" disabled={busy} onClick={() => chooseDelivery("shalom",true)}>
+                <Package size={18} /> Shalom · Envío al recoger
+              </button>
+              <button type="button" disabled={busy} onClick={() => void send(proposal.shippingPending ?
+                "Confirmo mi pedido " + proposal.number : "Quiero envío")}>Otro envío por cotizar</button>
+            </> : orderNumber && activeQuote.includes("«Confirmo mi pedido»") ?
               <button type="button" disabled={busy} onClick={()=>void send("Confirmo mi pedido "+orderNumber)}>
                 {activeQuote.includes("solicitar la cotización")?"Confirmar y cotizar envío":"Confirmar pedido y ver QR"}
               </button> : activeQuote.includes("¿Recojo en tienda o envío?") && <>
@@ -945,13 +1045,13 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
         </div>
 
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>
-          <ShoppingCart size={18} /> Ver pedido ({count}) <b>{grandTotal}</b><ChevronRight size={19} />
+          <ShoppingCart size={18} /> Ver pedido ({count}) <b>{money(cartCents / 100, currencySymbol)}</b><ChevronRight size={19} />
         </button>}
         <Composer key={sessionId} send={send} sendVoice={sendVoice} covered={!!overlay || calling || !!incoming} busy={busy} showPrompts={label ? undefined : () => setOverlay("prompts")} />
       </section>
       {sessionId && <CustomerIncomingCall key={"incoming-" + sessionId} session={sessionId} incoming={incoming} />}
 
-      <aside className={styles.sidebar}>{overlay !== "order" && order}</aside>
+      <aside className={styles.sidebar}>{overlay !== "order" && !directMode && order}</aside>
 
       <AssistantCatalog key={catalogKey} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
         newReply={lastAgent !== lastReadAgent}
@@ -995,6 +1095,17 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
         </form>
       </Modal>}
       {overlay === "order" && <Modal title="Mi pedido" variant="sheet" close={closeOverlay}>{order}</Modal>}
+      {directMode && <Modal title={directMode === "lima" ? "Lima y Callao" : directMode === "pickup" ? "Recojo en tienda" : "Envío por Shalom"} variant="sheet" close={closeOverlay}>
+        {!direct ? <p role="status">El pedido cambió. Vuelve al chat para revisar el último mensaje.</p> :
+          <section className={styles.order}>
+            <h2>{directMode === "pickup" ? <Store size={21}/> : <Truck size={21}/>} Pedido {direct.number}</h2>
+            <fieldset disabled={sendingOrder} className={styles.fields}>
+              {direct.items.map(item => <p key={item.code}>{item.quantity} × {item.name} · {money(item.lineCents / 100, currencySymbol)}</p>)}
+              {deliveryFields}
+              {checkout}
+            </fieldset>
+          </section>}
+      </Modal>}
       {overlay === "prompts" && !label && <Modal title="Consultas rápidas" variant="sheet" close={closeOverlay}>
         <h2>Consultas rápidas</h2>
         {promptButtons}

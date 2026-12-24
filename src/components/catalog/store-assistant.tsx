@@ -1,6 +1,7 @@
 "use client";
 import { useWebChat } from "./use-web-chat";
 import { PaymentSheet } from "./payment-sheet";
+import { storePickup } from "@/lib/delivery-quote";
 import { QuoteFile } from "./quote-file";
 import { CatalogPhotoReply } from "./CatalogPhotoReply";
 import type { PhotoDetails } from "./product-photo";
@@ -28,7 +29,7 @@ export function MessageText({ text, photo, children, onPreview }: {
 }) {
   if (photo) return <CatalogPhotoReply photo={photo} text={text} onPreview={onPreview}>{children}</CatalogPhotoReply>;
   return <p>{text.split(/(https?:\/\/[^\s<>]+)/g).map((part, i) => /^https?:\/\//.test(part)
-    ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part)}{children}</p>;
+    ? <a key={i} href={part} target="_blank" rel="noreferrer">{part === storePickup.map ? "Abrir en Google Maps ↗" : part}</a> : part)}{children}</p>;
 }
 
 export function ProductActions({ product, carousel = false, children }: {

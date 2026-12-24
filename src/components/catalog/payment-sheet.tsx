@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Download, Expand, X } from "lucide-react";
 import styles from "./payment-sheet.module.css";
 import { QuoteFile } from "./quote-file";
+import { storePickup } from "@/lib/delivery-quote";
 
 type Props = {
   session: string; number: string; caption: string; reported?: boolean; requestErpQuote?: boolean; busy: boolean;
@@ -53,11 +54,14 @@ function PaymentCard({ session, number, caption, reported, busy, retry }:Props &
   </section>;
 
   return <section className={styles.card} aria-label={"Pago del pedido " + number}>
+    {process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_SUPERBOT_SHALOM === "1" &&
+      <strong>Prueba local · No transfieras dinero</strong>}
     {error ? <><span role="status">No se pudo abrir la ficha del pedido {number}. Verifica el estado antes de pagar.</span>
       <button type="button" onClick={retry}>Volver a consultar</button>
       <PaymentProof session={session} number={number} busy={busy} /></>
       : !src ? <span className={styles.loading} role="status">Abriendo la ficha de pago…</span> : <>
-        <small>{caption}</small>
+        <small>{caption.replace(storePickup.map, "")}</small>
+        {caption.endsWith(storePickup.map) && <a href={storePickup.map} target="_blank" rel="noreferrer">Abrir en Google Maps ↗</a>}
         <button className={styles.photo} type="button" aria-label="Ampliar QR y cuentas" aria-haspopup="dialog"
           onClick={() => modal.current?.showModal()}>
           <Image unoptimized src={src} alt={alt} width={1024} height={1536} onError={() => setError(true)} />

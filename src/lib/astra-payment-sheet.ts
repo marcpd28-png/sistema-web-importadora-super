@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Prisma } from "@prisma/client";
 import { policySchema, defaults } from "./astra-policy";
 import { quotedOrder, storedWebOrder, webMoney, type WebOrder } from "./web-order";
+import { storePickup } from "./delivery-quote";
 
 // This customer-approved JPEG lives outside public/ and the source tree.
 // Pin its exact bytes so a different upload cannot redirect a payment.
@@ -21,11 +22,21 @@ export async function paymentJPEG() {
 }
 
 export function sheetCaption(order: WebOrder) {
-  const amount = order.delivery === "pickup" ? "Total para recojo " + webMoney(order.totalCents, "S/") + "." :
+  const amount = order.shalom ? "Paga a Super solo " + webMoney(order.totalCents, "S/") +
+    " por los productos. El envío lo pagas a Shalom al recoger en " + order.shalom.agency + "." :
+    order.delivery === "pickup" ? "Total para recojo " + webMoney(order.totalCents, "S/") + "." :
     order.shippingPending !== false ? "Envío por confirmar. Espera el total final antes de pagar." :
     "Productos " + webMoney(order.subtotalCents,"S/") + " · Envío " + webMoney(order.shippingCents,"S/") + " · Total " + webMoney(order.totalCents,"S/") + ".";
   return "Pedido " + order.number + " · " + amount +
     "\nVerifica que el titular sea ORIGINAL J.J. S.A.C. antes de pagar por Yape, Plin o transferencia.";
+}
+
+export function webSheetCaption(order: WebOrder) {
+  const caption = sheetCaption(order);
+  if (order.delivery === "pickup") return caption + "\nRecojo en " + storePickup.address + "\n" + storePickup.map;
+  if (!order.lima || order.shippingPending) return caption;
+  return caption + "\nEntrega en " + order.lima.district + ". " +
+    (order.dispatchDay ? "Salida prevista para el " + order.dispatchDay + "." : "El pedido sale al día siguiente de confirmarlo.");
 }
 
 export function confirmation(text: string) {
@@ -66,14 +77,14 @@ export async function issuePaymentSheet(tx: Tx, conversationId: string, id: stri
   const createdAt = new Date(Math.max(Date.now(), time.getTime() + 2));
   const result = await tx.chatMessage.createMany({ skipDuplicates: true, data: [{
     id, externalMessageId: id, conversationId, senderType: "BOT", direction: "OUTBOUND",
-    messageType: "IMAGE", status: "sent", content: sheetCaption(order),
+    messageType: "IMAGE", status: "sent", content: webSheetCaption(order),
     metadata: { astra: true, paymentSheet: sheetVersion, orderNumber: order.number },
     createdAt,
   }] });
   if (result.count) {
     await tx.conversation.update({ where: { id: conversationId }, data: { lastMessageAt: createdAt } });
     // Keep earlier unanswered requests and delivery quotes visible to staff.
-    if (order.delivery === "pickup") await tx.conversation.updateMany({
+    if (order.delivery === "pickup" || order.shalom || order.lima) await tx.conversation.updateMany({
       where: { id: conversationId, assignedUserId: null, botEnabled: true, unreadCount: { lte: 1 } },
       data: { status: "ESPERANDO_CLIENTE", unreadCount: 0 },
     });

@@ -14,6 +14,7 @@
   font-variant-numeric: tabular-nums;
 }
 .title, .row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.receipt .map { color: #006657; text-decoration: underline; font-weight: 600; margin-bottom: 4px; }
 .title { color: var(--receipt-accent); font-weight: 700; font-size: 1rem; }
 .row { justify-content: space-between; }
 .row > :last-child { margin-left: auto; }

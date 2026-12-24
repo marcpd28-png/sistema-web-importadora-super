@@ -75,7 +75,9 @@ export async function prepareOrderDocument(
           note:
             "Pedido web " +
             number +
-            (freight
+            (order.customerAddress?.startsWith("Shalom · ") && !freight
+              ? ". Solo productos. El cliente paga el envío directamente a Shalom al recoger."
+              : freight
               ? ". El flete de S/ " +
                 (freight / 100).toFixed(2) +
                 " figura por separado. Total del pedido con envío S/ " +

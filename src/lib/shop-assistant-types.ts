@@ -72,6 +72,9 @@ export type ShopAssistantProductCard = {
 export type ShopAssistantReply = {
   /** Order number only. The private image requires the matching session. */
   paymentSheet?: string;
+  proofFor?: string;
+  proposal?: import("./web-order").WebOrder;
+  replacedSheet?: boolean;
   paymentReported?: boolean;
   requestErpQuote?: boolean;
   /** Order and advisor PDFs are downloaded with the owning chat session. */

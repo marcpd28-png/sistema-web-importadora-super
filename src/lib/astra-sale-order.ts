@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import type { WebOrder } from "./web-order";
+import { limaAddress, shalomAddress, type WebOrder } from "./web-order";
 import { catalogPortalUrl } from "./web-assistant-shortcuts";
 
 const lifetime = 24 * 60 * 60 * 1000;
@@ -58,7 +58,10 @@ export async function createChatOrder(tx:Prisma.TransactionClient,order:WebOrder
     : (await tx.conversation.findFirst({where:{id:conversationId,channel},select:{assignedUserId:true}}))?.assignedUserId;
   return tx.order.create({ select: { id: true }, data: {
     orderNumber: order.number, status: "PENDING", currencySymbol: "PEN",
-    customerName: Array.from(input.name).slice(0,180).join(""), customerPhone: input.phone,
+    customerName: order.lima?.recipient ?? order.shalom?.recipient ?? Array.from(input.name).slice(0,180).join(""),
+    customerPhone: order.lima?.phone ?? order.shalom?.phone ?? input.phone,
+    ...(order.lima ? {customerAddress:"Delivery · " + limaAddress(order.lima)}
+      : order.shalom ? {customerAddress: shalomAddress(order.shalom) + " · Envío al recoger"} : {}),
     deliveryType: order.delivery.toUpperCase(), total: (order.totalCents / 100).toFixed(2),
     createdAt, items: { create: order.items.map(line => ({
       code: line.code, name: Array.from(line.name).slice(0, 180).join(""), quantity: line.quantity,

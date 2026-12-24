@@ -1,4 +1,5 @@
 import {quotedOrder} from "./web-order";
+import {storePickup} from "./delivery-quote";
 import { createHash } from "node:crypto";
 import type { AstraReferral, Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
@@ -75,7 +76,7 @@ export async function confirmSale(tx: Tx, order: LinkedOrder, details: z.infer<t
   const receiptOrder = storedWebOrder(direct ? original?.payload : receipt?.metadata);
   const quote = receiptOrder?.shippingPending ? await tx.astraHandoff.findUnique({where:{orderId:order.id}}) : null;
   const saved = quotedOrder(receiptOrder,quote);
-  if (saved?.shippingPending || (quote && sale.shippingCents!==saved?.shippingCents))
+  if (saved?.shippingPending || ((saved?.shalom || saved?.lima || quote) && sale.shippingCents!==saved?.shippingCents))
     throw new SettlementError("Falta la cotización del envío. No confirmes solo el subtotal.");
   if (!state || !saved || saved.number !== order.orderNumber || saved.totalCents !== cents ||
       receipt?.status === "deleted" || receipt?.status === "failed")
@@ -105,7 +106,13 @@ export async function confirmSale(tx: Tx, order: LinkedOrder, details: z.infer<t
   }
   const change=order.deliveryType==="PICKUP"&&await tx.astraHandoff.findFirst({where:{channel:sale.channel,conversationId:sale.conversationId,kind:"pickup_shipping",OR:[{orderId:sale.orderId},{orderId:null,closedAt:null}]}});
   await updateReceipt(tx, sale, "Pago confirmado por " + webMoney(cents, "S/") + " para tu pedido " +
-    order.orderNumber + ". " + (change?"Coordina el envío y su costo con la asesora.":order.deliveryType === "PICKUP" ? "Falta coordinar el recojo." : "Falta coordinar la entrega."), "paid", advisorId);
+    order.orderNumber + ". " + (saved.shalom ? "Pagaste los productos. El envío se paga a Shalom al recoger en " +
+      saved.shalom.agency + ". Espera la confirmación del despacho." :
+      saved.lima ? "Incluye el envío a " + saved.lima.district + ". Te avisaremos cuando salga tu pedido." :
+      change ? "Coordina el envío y su costo con la asesora." :
+      order.deliveryType === "PICKUP" ? (sale.channel === "WEB" ?
+        "Recoge en " + storePickup.address + ". Espera el aviso de que está listo antes de ir.\n" + storePickup.map :
+        "Falta coordinar el recojo.") : "Falta coordinar la entrega."), "paid", advisorId);
 }
 
 export async function updateReceipt(tx: Tx, sale: { orderId: string; conversationId: string; channel:string }, content: string, action: "paid" | "cancel", advisorId?: string) {

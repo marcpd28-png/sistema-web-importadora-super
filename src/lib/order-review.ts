@@ -106,7 +106,7 @@ export async function listChatPayments(db: PrismaClient, actorId: string, conver
     const rows = await tx.astraSale.findMany({
       where:{channel,conversationId,confirmedAt:null,settlementKey:null,paymentReportedAt:{not:null},
         order:{status:"PENDING",isTest:false,currencySymbol:"PEN"}},
-      select:{orderId:true,reportedMethod:true,order:{select:{orderNumber:true,total:true}},
+      select:{orderId:true,reportedMethod:true,shippingCents:true,order:{select:{orderNumber:true,total:true,customerAddress:true,deliveryType:true}},
         handoff:{select:{kind:true,shippingCents:true}},
         proofs:{where:{kind:{in:channel==="WEB"?["IMAGE"]:["IMAGE","PDF"]},channel,conversationId},orderBy:{receivedAt:"desc"},
           select:{id:true,detectedMethod:true,receiptDetails:true}}},
@@ -121,6 +121,11 @@ export async function listChatPayments(db: PrismaClient, actorId: string, conver
         where:{settlementKey:operationKey(details.operation)},select:{orderId:true}
       }):false;
       return {orderId:row.orderId,number:row.order.orderNumber,proofId:proof.id,total:Number(row.order.total).toFixed(2),
+        pickup:channel === "WEB" && row.order.deliveryType === "PICKUP" && row.handoff?.kind !== "pickup_shipping",
+        localDelivery:channel === "WEB" && row.order.customerAddress?.startsWith("Delivery · ") ?
+          {address:row.order.customerAddress, freight:(row.shippingCents/100).toFixed(2),
+            subtotal:((Math.round(Number(row.order.total)*100)-row.shippingCents)/100).toFixed(2)} : undefined,
+        ...(channel==="WEB" && row.order.customerAddress?.startsWith("Shalom · ") ? {shalom:row.order.customerAddress} : {}),
         method:evidence.key==="conflict"?null:proof.detectedMethod,
         evidence,details:details?{...details,duplicate}:null};
     }));

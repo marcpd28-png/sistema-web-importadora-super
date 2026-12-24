@@ -1,4 +1,5 @@
 import {quotedOrder} from "./web-order";
+import {storePickup} from "./delivery-quote";
 import { validCustomer } from "./astra-conversation";
 import { asksWallet, paymentNotice, walletReply } from "./astra-wallet";
 import { recentOrders } from "./astra-payment-review";
@@ -88,7 +89,9 @@ export async function orderAnswer(order: WebOrder, topic: Topic,
     const units = (n: number) => n + (n === 1 ? " unidad" : " unidades");
     if (card.stockUnits < item.quantity) return "Del " + item.code + " solo hay " + units(card.stockUnits) +
       " en este momento. ¿Te sirve esa cantidad?";
-    const next = order.delivery === "pickup" ? "¿Qué día te gustaría recogerlo?" : "¿En qué distrito o ciudad lo recibirías?";
+    const next = order.lima ? "Elegiste envío a " + order.lima.district + "." :
+      order.shalom ? "Elegiste Shalom en " + order.shalom.agency + ". El envío se paga al recoger." :
+      order.delivery === "pickup" ? "¿Qué día te gustaría recogerlo?" : "¿En qué distrito o ciudad lo recibirías?";
     return "Sí, hay stock para " + units(item.quantity) + " del " + item.code +
       " de tu carrito. Aún no está reservado. " + next;
   }
@@ -103,9 +106,12 @@ export async function orderAnswer(order: WebOrder, topic: Topic,
 export function receiptReply(order: WebOrder, topic: Exclude<Topic, "box" | "panel" | "availability" | "payment" | "methods">, paid = false, sheet = false) {
   const money = (cents: number) => webMoney(cents, order.currency);
   if(order.shippingPending) return "Pedido "+order.number+" · Productos "+money(order.subtotalCents)+". Una asesora cotizará el envío. Espera el total antes de pagar.";
-  const delivery = order.delivery === "pickup" ? "Recojo en tienda sin costo." :
+  const delivery = order.delivery === "pickup" ? "Recojo sin costo en " + storePickup.address + "." :
+    order.lima ? "Envío a " + order.lima.district + " por " + money(order.shippingCents) + "." :
     order.shippingPending===false ? "Envío de "+money(order.shippingCents)+"." : "Envío estimado de " + money(order.shippingCents) + ".";
-  const summary = "Subtotal de " + money(order.subtotalCents) + ". " + delivery +
+  const summary = order.shalom ? (paid ? "Productos pagados por " : "Solo productos a Super por ") +
+    money(order.totalCents) + ". Pagas el envío a Shalom al recoger en " + order.shalom.agency + "." :
+    "Subtotal de " + money(order.subtotalCents) + ". " + delivery +
     (paid ? " Total pagado de " : (sheet && order.delivery === "pickup" || order.shippingPending===false) ? " Total de " : " Total estimado de ") + money(order.totalCents) + ".";
   const lines = [topic === "received" ? "¡Gracias por enviarme tu pedido! Recibí tu solicitud " + order.number + "." :
     "Con gusto. Este es el detalle de tu pedido " + order.number + "."];

@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { districts, storePickup } from "./delivery-quote";
 
 // Amounts crossing the chat boundary use integer minor units.
-// A delivery has no payable total until the assigned advisor quotes it.
+// A district without a rate requires a quote. Shalom collects its own freight.
 export const webDeliveryCents = 0;
 const cents = z.number().int().nonnegative().safe();
 const quantity = z.number().int().positive().max(2147483647);
@@ -11,28 +12,70 @@ const orderItem = z.object({
   quantity, priceCents: cents, unitsPerBox: quantity.nullable(),
 }).strict();
 
+const field = (max: number) => z.string().trim().min(2).max(max).regex(/^[^\p{Cc}\p{Cf}]+$/u);
+const contact = {
+  recipient: field(180).regex(/\p{L}/u), phone: z.string().regex(/^9\d{8}$/),
+};
+export const limaDelivery = z.object({
+  ...contact,
+  district: field(100).refine(name => districts.some(row => row.name === name)),
+  address: field(220).refine(text => text.length >= 5 && /\p{L}/u.test(text)),
+  reference: z.string().trim().max(140).regex(/^[^\p{Cc}\p{Cf}]*$/u).default(""),
+}).strict();
+export type LimaDelivery = z.infer<typeof limaDelivery>;
+
+export function limaAddress(place: LimaDelivery) {
+  return [place.address, place.district, place.reference && "Ref. " + place.reference].filter(Boolean).join(" · ");
+}
+
+export const shalomDelivery = z.object({
+  district: field(100), area: field(160), agency: field(250),
+  ...contact,
+}).strict();
+export type ShalomDelivery = z.infer<typeof shalomDelivery>;
+
+export function shalomAddress(place: ShalomDelivery) {
+  return "Shalom · " + [place.agency, place.district, place.area !== place.district ? place.area : ""].filter(Boolean).join(" · ");
+}
+
 export const webOrderInput = z.object({
   confirmOrder: z.literal(true).optional(),
+  summaryId: z.string().regex(/^astra-web-[a-f0-9]{64}$/).optional(),
   referral: z.string().regex(/^[a-f0-9]{48}$/).optional(),
   sessionId: z.string().uuid(), requestId: z.string().uuid(),
   items: z.array(orderItem).min(1).max(500),
   delivery: z.enum(["pickup", "delivery"]),
+  shalom: shalomDelivery.optional(),
+  lima: limaDelivery.optional(),
   note: z.string().trim().max(300).default(""),
   totalCents: cents,
 }).strict().refine(({ items }) =>
   new Set(items.map(item => item.code + ":" + item.mode)).size === items.length,
-  "El carrito contiene líneas repetidas.");
+  "El carrito contiene líneas repetidas.").refine(o => {
+    if (!o.shalom && !o.lima && !o.summaryId) return true;
+    if (!o.confirmOrder || o.items.some(i => i.mode === "box") || (o.shalom && o.lima)) return false;
+    return o.shalom || o.lima ? o.delivery === "delivery" : o.delivery === "pickup";
+  });
 
 export type WebOrderInput = z.infer<typeof webOrderInput>;
 
 const receipt = z.object({
   number: z.string().regex(/^P-[A-F0-9]{10}$/), currency: z.string().min(1).max(16),
   delivery: z.enum(["pickup", "delivery"]), note: z.string().max(300),
+  shalom: shalomDelivery.optional(),
+  lima: limaDelivery.optional(),
+  dispatchDay: z.string().max(80).optional(),
   items: z.array(orderItem.extend({
     unitCents: cents.optional(), wholesaleCents: cents.optional(), wholesaleMin: quantity.optional(),
     name: z.string().max(500), wholesale: z.boolean(), lineCents: cents,
   })).min(1).max(500),
   shippingPending: z.boolean().optional(), subtotalCents: cents, shippingCents: cents, totalCents: cents,
+}).refine(o => {
+  if (!o.shalom && !o.lima) return true;
+  if (o.delivery !== "delivery" || o.items.some(i => i.mode !== "unit") ||
+    o.totalCents !== o.subtotalCents + o.shippingCents) return false;
+  if (o.shalom) return !o.lima && o.shippingPending === false && !o.shippingCents;
+  return o.shippingPending === true ? !o.shippingCents : o.shippingPending === false;
 });
 
 export type WebOrder = z.infer<typeof receipt>;
@@ -70,8 +113,12 @@ export function webOrderText(order: WebOrder) {
         (line.wholesale ? " (mayorista)" : "") + " = " + money(line.lineCents);
     }),
     "Subtotal " + money(order.subtotalCents),
-    ...(order.shippingPending ? ["Envío por cotizar con una asesora. Espera el total antes de pagar."] : [
-      order.delivery === "delivery" ? "Envío " + money(order.shippingCents) : "Recojo en tienda · Gratis",
+    ...(order.lima ? [limaAddress(order.lima), order.lima.recipient + " · " + order.lima.phone,
+      ...(order.dispatchDay ? ["Salida prevista · " + order.dispatchDay] : [])] : []),
+    ...(order.shalom ? [shalomAddress(order.shalom), order.shalom.recipient + " · " + order.shalom.phone,
+      "Pago a Super " + money(order.totalCents) + ". El envío se paga a Shalom al recoger."] :
+      order.shippingPending ? ["Envío por cotizar con una asesora. Espera el total antes de pagar."] : [
+      order.delivery === "delivery" ? "Envío " + money(order.shippingCents) : "Recojo en tienda · Gratis · " + storePickup.address,
       "Total " + money(order.totalCents),
     ]),
     ...(order.note ? ["Nota del cliente · " + order.note] : []),

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "./prisma";
 import { readWebAgents, webChatState, webMode } from "./web-chat";
+import nextServer from "next/server";
 import { reviewQueue } from "./astra-payment-review";
 import { webIdentity } from "./web-inbox";
 import { createShopAssistantLog } from "./shop-assistant-log";
@@ -19,6 +20,9 @@ const isolated = process.env.WEB_CHAT_TEST === "1" && db.hostname === "127.0.0.1
 
 test("Solo la confirmación del cliente entrega una ficha privada y el aviso de abono la retira", { skip: !isolated }, async t => {
   assert.ok(await paymentJPEG());
+  // This test calls POST directly, without Next's request lifecycle. The ERP export
+  // runs after the response in the web app and must not contact an ERP from this test.
+  t.mock.method(nextServer, "after", () => undefined);
   const code = "QA" + randomUUID().slice(0, 8), actorId = randomUUID();
   const sessions: string[] = [];
   const env = process.env.SUPER_BOT_LIVE_AI_ENABLED;
@@ -79,6 +83,7 @@ test("Solo la confirmación del cliente entrega una ficha privada y el aviso de 
   await createShopAssistantLog({ sessionId: cart.sessionId, userMessage: "Ya pagué " + number });
   assert.equal((await read(cart.sessionId, number)).status, 404);
   assert.equal((await active(cart.sessionId)).length, 0);
+  assert.ok((await readWebAgents(cart.sessionId)).some(m=>m.proofFor===number && m.paymentReported));
   const pending = await prisma.order.findUniqueOrThrow({ where: { orderNumber: number }, include: { astraSale: true } });
   assert.equal(pending.status, "PENDING");
   assert.ok(pending.astraSale?.paymentReportedAt);

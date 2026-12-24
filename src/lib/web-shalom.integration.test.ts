@@ -1,0 +1,94 @@
+import { randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { prisma } from "./prisma";
+import { webIdentity } from "./web-inbox";
+import { createShopAssistantLog } from "./shop-assistant-log";
+import { webChatSale } from "./web-chat-sales";
+import { readWebAgents } from "./web-chat";
+import { webOrderInput, storedWebOrder, webOrderText } from "./web-order";
+import { submitWebOrder, verifyOrder } from "./web-order-service";
+import { sheetCaption } from "./astra-payment-sheet";
+
+const shalom = { district:"Huánuco", area:"Huánuco", agency:"JR MAYRO", recipient:"Prueba Local", phone:"900000001" };
+const line = { code:"QA5820", mode:"unit", priceCents:3900, quantity:3, unitsPerBox:null };
+const draft = {
+  delivery:"delivery", confirmOrder:true, shalom, sessionId: randomUUID(), requestId: randomUUID(),
+  items:[line], totalCents:11700,
+};
+
+test("Shalom requiere agencia, destinatario, celular, unidades y confirmación, sin un flete del navegador", () => {
+  assert.ok(webOrderInput.safeParse(draft).success);
+  for (const changes of [
+    {delivery:"pickup"}, {confirmOrder:undefined}, {items:[{...line,mode:"box"}]},
+    {shalom:{...shalom,phone:"1234"}}, {shalom:{...shalom,recipient:" "}}, {shalom:{...shalom,agency:""}},
+    {shalom:{...shalom,amount:2500}}, {shippingCents:500},
+  ]) assert.equal(webOrderInput.safeParse({...draft,...changes}).success,false);
+});
+
+const url = new URL(process.env.DATABASE_URL || "http://invalid");
+const local = process.env.WEB_CHAT_TEST === "1" && url.hostname === "127.0.0.1" &&
+  url.searchParams.get("schema") === "web_shalom_test" && process.env.SUPERBOT_LOCAL_SHALOM === "1";
+
+test("Shalom valida el catálogo y la agencia, conserva el resumen del chat y evita duplicados", {skip:!local}, async t => {
+  const sessions = [draft.sessionId, randomUUID()];
+  const conversations = sessions.map(id => webIdentity(id,"").conversationId);
+  const codes = [line.code,"QA5830"];
+  t.after(async () => {
+    await prisma.astraCheckout.deleteMany({where:{conversationId:{in:conversations}}});
+    await prisma.order.deleteMany({where:{astraSale:{conversationId:{in:conversations}}}});
+    await prisma.chatContact.deleteMany({where:{externalId:{in:sessions.map(id=>webIdentity(id,"").externalId)}}});
+    await prisma.shopAssistantLog.deleteMany({where:{sessionId:{in:sessions}}});
+    await prisma.product.deleteMany({where:{code:{in:codes}}});
+    await prisma.astraDeliveryChannel.deleteMany({where:{channel:"WEB"}});
+    await prisma.storeSettings.deleteMany({where:{id:1}});
+    await prisma.$disconnect();
+  });
+  await prisma.astraDeliveryChannel.create({data:{channel:"WEB",enabledFrom:new Date(0)}});
+  await prisma.storeSettings.create({data:{id:1,botMasterSwitch:true}});
+  await prisma.product.createMany({data:codes.map(code=>({
+    code,slug:code,name:"Parlante "+code,stockUnits:5,unitPrice:45,wholesalePrice:39,wholesaleMinQty:3,
+    imageUrl:"/uploads/products/qa.webp",
+  }))});
+  const lookup = t.mock.method(globalThis,"fetch",async () => { throw Error("No se requiere un servicio local"); });
+  await createShopAssistantLog({sessionId:sessions[0],userMessage:"Compartí mis datos de contacto."},
+    {name:"Demo",phone:null});
+  const cart = webOrderInput.parse({...draft,items:[line,{...line,code:codes[1],priceCents:4500,quantity:1}],totalCents:16200});
+  await assert.rejects(submitWebOrder({...cart,shalom:{...shalom,agency:"No existe"}}),/agencia/);
+  await assert.rejects(submitWebOrder({...cart,shalom:{...shalom,agency:"AV PARRA 379"}}),/agencia/);
+  await assert.rejects(submitWebOrder({...cart,totalCents:18400}),/total/);
+  await assert.rejects(submitWebOrder({...cart,items:[{...cart.items[0],quantity:6}]}),/Stock/);
+  const {message:{webOrder:order}} = await submitWebOrder(cart);
+  assert.equal(order.totalCents,16200);
+  assert.equal(order.shippingCents,0);
+  assert.equal(order.shippingPending,false);
+  assert.equal(order.items[0].wholesale,true);
+  assert.equal(storedWebOrder({webOrder:{...order,shippingCents:1}}),undefined);
+  assert.match(webOrderText(order),/JR MAYRO/);
+  assert.match(sheetCaption(order),/solo S\/ 162.00/);
+  await assert.rejects(verifyOrder(prisma,order,order.number,100),/Shalom/);
+  assert.equal((await submitWebOrder(cart)).message.webOrder.number,order.number);
+  assert.equal(lookup.mock.callCount(),0);
+  await assert.rejects(submitWebOrder({...cart,shalom:{...shalom,recipient:"Otra persona"}}),/procesado/);
+  const saved = await prisma.order.findUniqueOrThrow({where:{orderNumber:order.number},
+    include:{astraSale:{include:{handoff:true}}}});
+  assert.equal(saved.customerName,shalom.recipient);
+  assert.equal(saved.customerPhone,shalom.phone);
+  assert.match(saved.customerAddress!,/Shalom.*Huánuco/);
+  assert.equal(saved.status,"PENDING");
+  assert.equal(saved.astraSale?.handoff,null);
+  assert.equal(saved.astraSale?.confirmedAt,null);
+  const sessionId = sessions[1], conversationId = conversations[1];
+  await createShopAssistantLog({sessionId,userMessage:"Compartí mis datos de contacto."},{name:"Demo",phone:null});
+  await createShopAssistantLog({sessionId,userMessage:"Quiero 3 "+line.code});
+  const message = await prisma.chatMessage.findFirstOrThrow({where:{conversationId,content:"Quiero 3 "+line.code}});
+  assert.ok(await webChatSale(conversationId,message.id,message.createdAt));
+  const summary = (await readWebAgents(sessionId)).find(m=>m.proposal);
+  assert.ok(summary?.proposal);
+  await prisma.chatMessage.update({where:{id:summary.id},data:{status:"read"}});
+  const input = webOrderInput.parse({...draft,sessionId,summaryId:summary.id});
+  await assert.rejects(submitWebOrder({...input,items:[{...input.items[0],code:codes[1]}]}),/resumen/);
+  const fromChat = await submitWebOrder(input);
+  assert.equal(fromChat.message.webOrder.number,summary.proposal.number);
+  await assert.rejects(submitWebOrder({...input,requestId:randomUUID()}),/resumen/);
+});

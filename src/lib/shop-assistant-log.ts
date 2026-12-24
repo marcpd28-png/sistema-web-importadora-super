@@ -38,8 +38,12 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
         metadata: { productContextCode: input.productContextCode, contextCategorySlug: input.contextCategorySlug },
       } });
     }
+    // The initial name/phone form is not an unanswered sales question.
+    const welcome = contact && !state && auto && process.env.SUPER_BOT_LIVE_AI_ENABLED === "true" &&
+      (await tx.storeSettings.findUnique({where:{id:1},select:{botMasterSwitch:true}}))?.botMasterSwitch;
     if (id) await tx.conversation.update({
-      where: { id }, data: { status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR", botEnabled: auto },
+      where: { id }, data: { status: state?.assignedUserId ? "ATENDIENDO" : welcome ? "ESPERANDO_CLIENTE" : "REQUIERE_ASESOR",
+        botEnabled: auto, ...(welcome ? {unreadCount:0} : {}) },
     });
     if(id&&!contact&&await flagPickup(tx,{channel:"WEB",conversationId:id},row.userMessage,row.createdAt))
       return {answered:false,queued:true,createdAt:row.createdAt};

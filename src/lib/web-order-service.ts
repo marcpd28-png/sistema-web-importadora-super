@@ -1,4 +1,6 @@
 import {salesGuard} from "./astra-eligibility";
+import { dispatchDay, districts, quoteDelivery } from "./delivery-quote";
+import { shalomOffices } from "./shalom-directory";
 import {webHandoff} from "./astra-handoff";
 import { createHash } from "node:crypto";
 import type { Prisma, ShopAssistantLog } from "@prisma/client";
@@ -17,7 +19,14 @@ import {
 
 export class WebOrderConflict extends Error {}
 
-export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebOrderInput, "delivery" | "note" | "items" | "totalCents">, number: string, approvedFreight?: number): Promise<WebOrder> {
+export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebOrderInput, "delivery" | "note" | "items" | "totalCents" | "shalom" | "lima">, number: string, approvedFreight?: number): Promise<WebOrder> {
+  if (input.lima && (input.shalom || input.delivery !== "delivery" || input.items.some(i => i.mode !== "unit") ||
+    !districts.some(row => row.name === input.lima?.district))) {
+    throw new WebOrderConflict("Revisa el distrito y la modalidad de entrega.");
+  }
+  if (input.shalom && (input.delivery !== "delivery" || approvedFreight || input.items.some(i => i.mode !== "unit"))) {
+    throw new WebOrderConflict("El envío se paga directamente a Shalom al recoger.");
+  }
   const codes = [...new Set(input.items.map(item => item.code))];
   const rows = await tx.product.findMany({
     where: { AND: [buildSellableProductWhere(), salesGuard, { code: { in: codes } }] },
@@ -58,7 +67,10 @@ export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebO
     };
   });
   const subtotalCents = items.reduce((sum, line) => sum + line.lineCents, 0);
-  const shippingCents = input.delivery === "delivery" ? (approvedFreight ?? webDeliveryCents) : 0;
+  const districtFee = input.lima ? quoteDelivery(subtotalCents, {mode:"lima", ...input.lima}).fee : null;
+  if (districtFee !== null && approvedFreight !== undefined && districtFee !== approvedFreight)
+    throw new WebOrderConflict("El envío no coincide con la tarifa del distrito.");
+  const shippingCents = input.delivery === "delivery" ? (districtFee ?? approvedFreight ?? webDeliveryCents) : 0;
   const totalCents = subtotalCents + shippingCents;
   if (!Number.isSafeInteger(totalCents) || totalCents <= 0 || totalCents > 999999999999)
     throw new WebOrderConflict("Revisa el importe del pedido.");
@@ -68,7 +80,9 @@ export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebO
     throw new WebOrderConflict("Verifica la moneda del pedido con la tienda.");
   return {
     number, currency: store?.currencySymbol || "S/", items, delivery: input.delivery, note: input.note,
-    ...(input.delivery === "delivery" ? {shippingPending: approvedFreight===undefined} : {}),
+    ...(input.lima ? {lima:input.lima, shippingPending:districtFee === null && approvedFreight === undefined}
+      : input.shalom ? { shalom: input.shalom, shippingPending: false }
+      : input.delivery === "delivery" ? {shippingPending: approvedFreight===undefined} : {}),
     subtotalCents, shippingCents, totalCents,
   };
 }
@@ -83,6 +97,8 @@ export async function submitWebOrder(input: WebOrderInput) {
   const digest = createHash("sha256").update(conversationId + ":" + requestId).digest("hex");
   const id = "order-" + digest;
   const fingerprint = createHash("sha256").update(JSON.stringify({ ...input, referral: undefined })).digest("hex");
+  if ((input.shalom || input.lima || input.summaryId) && !input.confirmOrder)
+    throw new WebOrderConflict("Modalidad de entrega no disponible.");
   const result = await prisma.$transaction(async tx => {
     // Same lock order as customer turns, including a first-ever message.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${conversationId}, 0))`;
@@ -96,13 +112,42 @@ export async function submitWebOrder(input: WebOrderInput) {
       }
       return { chatCode: code, message: orderMessage(prior, stored) };
     }
+    if (input.shalom) {
+      const {district,area,agency} = input.shalom;
+      if (!shalomOffices(district,area).some(office => office.name === agency))
+        throw new WebOrderConflict("No pudimos validar la agencia. Vuelve a seleccionarla o pide una cotización.");
+    }
     if(input.items.some(i=>i.mode==="box")) throw new WebOrderConflict("Para cotizar por cajón, escribe a la asesora en este chat.");
-    const webOrder = await verifyOrder(tx, input, "P-" + digest.slice(0, 10).toUpperCase());
+    let number = "P-" + digest.slice(0, 10).toUpperCase();
+    if (input.summaryId) {
+      // A button on a bot proposal must never revive an old quote or replace a different cart.
+      const summary = await tx.astraCheckout.findFirst({where:{
+        channel:"WEB", conversationId, outgoingId:input.summaryId, kind:"summary", status:"accepted",
+        createdAt:{gt: new Date(Date.now()-3600000)},
+      }});
+      const proposal = storedWebOrder(summary?.payload);
+      const latest = await tx.chatMessage.findFirst({where:{conversationId,NOT:{
+        senderType:"BOT",messageType:"IMAGE",id:{startsWith:input.summaryId+"-photo-"},
+      }},orderBy:[{createdAt:"desc"},{id:"desc"}],select:{id:true,status:true}});
+      if (!state?.botEnabled || state.assignedUserId || !proposal ||
+          latest?.id !== input.summaryId || !["read","sent"].includes(latest.status ?? "") ||
+          proposal.items.length !== input.items.length ||
+          proposal.subtotalCents !== input.items.reduce((sum, line) => sum + line.priceCents * line.quantity, 0) ||
+          proposal.items.some((line,i) => line.code !== input.items[i].code || line.quantity !== input.items[i].quantity ||
+            line.mode !== "unit" || line.priceCents <= 100 || line.priceCents !== input.items[i].priceCents) ||
+          await tx.astraSale.findFirst({where:{channel:"WEB", conversationId,order:{status:"PENDING"}}}) ||
+          await tx.astraHandoff.findFirst({where:{channel:"WEB", conversationId,closedAt:null}}))
+        throw new WebOrderConflict("El resumen cambió. Vuelve al chat y revisa tu pedido antes de pagar.");
+      number = proposal.number;
+    }
+    const webOrder = await verifyOrder(tx, input, number);
+    const createdAt = new Date();
+    if (webOrder.lima && !webOrder.shippingPending) webOrder.dispatchDay = dispatchDay(createdAt);
     // A request for confirmation belongs to the chat. It neither reserves
     // inventory nor creates a charge or a paid sale.
     const row = await tx.shopAssistantLog.create({ data: {
       id, sessionId, intent: "web-order", userMessage: webOrderText(webOrder),
-      replyPayload: { webOrder, fingerprint }, createdAt: new Date(),
+      replyPayload: { webOrder, fingerprint }, createdAt,
     } });
     await syncWebTurn(tx, row, { customerText: input.note });
     const order = await registerChatOrder(tx, conversationId, "shop:" + id + ":0", webOrder, row.createdAt, input.referral);
@@ -114,7 +159,8 @@ export async function submitWebOrder(input: WebOrderInput) {
       where: { id: conversationId },
       data: { botEnabled: auto, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" },
     });
-    if(webOrder.shippingPending) await webHandoff(tx,conversationId,id,auto && !paymentConcern(webOrder.note),{id:order.id,number:webOrder.number});
+    if(webOrder.shippingPending) await webHandoff(tx,conversationId,id,auto && !paymentConcern(webOrder.note),
+      {id:order.id,number:webOrder.number,destination:webOrder.lima?.district});
     else if (auto && input.confirmOrder && !paymentConcern(webOrder.note))
       await issuePaymentSheet(tx, conversationId, sheetPrefix + order.id, webOrder, row.createdAt);
     return { chatCode: code, message: orderMessage(row, webOrder) };

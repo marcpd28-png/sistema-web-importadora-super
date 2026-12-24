@@ -965,7 +965,7 @@ export function MessagesWorkspace({
               viewer={viewer}
             />
 
-            {!viewer.isMessagingOwner && <ChatBrief key={activeConversation.id} brief={activeConversation.brief}
+            {!viewer.isMessagingOwner && <ChatBrief key={"brief-"+activeConversation.id} brief={activeConversation.brief}
               turns={activeMessages.slice(-35).filter(m=>m.conversationId===activeConversation.id&&m.status!=="deleted"&&m.status!=="failed")
                 .map(m=>({text:m.content,kind:m.messageType,incoming:m.senderType==="CUSTOMER"}))}/>}
             <ChatTimeline key={`history:${activeConversation.id}`} ref={timeline} rows={activeMessages}
@@ -1019,7 +1019,7 @@ export function MessagesWorkspace({
               <p className="messages-channel-notice" role="status">Esta conversación solo está disponible para consulta.</p>
             ) : !historyOnly && (
               <MessageInput
-                key={activeId}
+                key={"composer-"+activeId}
                 astraDraft={(whatsapp || webChat) && !whatsappExpired && lastTurn?.conversationId === activeConversation.id
                   && lastTurn.direction === "INBOUND" && lastTurn.senderType === "CUSTOMER"
                   && lastTurn.status !== "deleted"
