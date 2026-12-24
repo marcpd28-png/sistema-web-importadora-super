@@ -25,12 +25,25 @@ export function catalogKey(value: string) {
 }
 
 export function groupWebProducts(products: WebProduct[]) {
-  const groups = new Map<string, WebProduct[]>();
+  // The picker and the shared URL must distinguish exactly the same groups.
+  const groups = new Map<string, { name: string; items: WebProduct[] }>();
   for (const product of products) {
-    const group = groups.get(product.category);
-    if (group) group.push(product);
-    else groups.set(product.category, [product]);
+    const name = product.category.trim() || "Otros productos";
+    const key = catalogKey(name) || name;
+    const group = groups.get(key);
+    if (group) {
+      group.items.push(product);
+      if (group.name === group.name.toUpperCase() && name !== name.toUpperCase()) group.name = name;
+    } else groups.set(key, { name, items: [product] });
   }
-  return Array.from(groups, ([name, items]) => ({ name, items }))
+  return Array.from(groups.values())
     .sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name, "es"));
+}
+
+export function catalogScope(products: WebProduct[], shared: string[]) {
+  const groups = groupWebProducts(products);
+  if (!shared.length) return { groups, products };
+  const keys = new Set(shared);
+  const included = groups.filter(group => keys.has(catalogKey(group.name)));
+  return { groups: included, products: included.flatMap(group => group.items) };
 }

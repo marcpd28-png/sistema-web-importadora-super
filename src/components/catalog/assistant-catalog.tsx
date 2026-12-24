@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, MessageCircle, Minus, Package, Plus, Search, ShoppingBag, ShoppingCart, X } from "lucide-react";
 import { currentCartProducts } from "./current-cart-products";
 import { ProductPhoto } from "./product-photo";
-import { catalogKey, catalogLine, groupWebProducts, type WebProduct } from "@/lib/web-catalog";
+import { catalogKey, catalogLine, catalogScope, type WebProduct } from "@/lib/web-catalog";
 import { catalogQuery, matchesFilter } from "@/lib/astra-catalog-search";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import styles from "./assistant-catalog.module.css";
@@ -38,18 +38,16 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const cart = useCartStore(state => state.items);
-  const groups = useMemo(() => groupWebProducts(products), [products]);
+  const { groups, products: scopedProducts } = useMemo(() => catalogScope(products, shared), [products, shared]);
+  const isShared = shared.length > 0;
   const selected = products.filter(p => amounts[p.id] > 0);
   const money = (n: number) => symbol + " " + format.format(n);
   const terms = query.trim().split(/\s+/).map(catalogKey).filter(Boolean);
   const matches = (value: string) => terms.every(term => catalogKey(value).includes(term));
-  const sharedGroups = groups.filter(group => shared.includes(catalogKey(group.name)));
-  const categoryList = (sharedGroups.length ? sharedGroups : groups).filter(g => matches(g.name));
+  const categoryList = groups.filter(g => matches(g.name));
   const filter = useMemo(() => catalogQuery(query), [query]);
   const hits = useMemo(() => {
-    const scoped = groups.filter(group => shared.includes(catalogKey(group.name)));
-    const pool = category ? groups.find(g => g.name === category)?.items || [] :
-      scoped.length ? scoped.flatMap(group => group.items) : products;
+    const pool = category ? groups.find(g => g.name === category)?.items || [] : scopedProducts;
     if (filter) return pool.filter(p => (!filter.max || p.price <= filter.max) &&
       (filter.codes ? filter.codes.includes(p.code.toUpperCase()) : matchesFilter(p, filter.filter)));
     if (!query.trim()) return pool;
@@ -58,10 +56,10 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
       const key = catalogKey(p.name + " " + p.code + " " + p.category);
       return tokens.every(term => key.includes(term));
     });
-  }, [category, groups, products, filter, query, shared]);
+  }, [category, groups, scopedProducts, filter, query]);
   const visible = review ? selected : hits;
   const showCategories = !category && !review && !filter;
-  const showProducts = review || category || terms.length > 0 || sharedGroups.length > 0;
+  const showProducts = review || category || terms.length > 0 || isShared;
   const lines = selected.map(p => catalogLine(p, cart, amounts[p.id]));
   const count = lines.reduce((sum, l) => sum + l.quantity, 0);
   const total = lines.reduce((sum, l) => sum + l.subtotal, 0);
@@ -160,7 +158,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
     } finally { setSaving(false); }
   }
 
-  const title = review ? "Tu selección" : category || (sharedGroups.length ? "Catálogo compartido" : "Catálogo");
+  const title = review ? "Tu selección" : category || (isShared ? "Catálogo compartido" : "Catálogo");
   const totalLabel = (n: number) => n === 1 ? "1 producto" : n + " productos";
   return (
     <dialog ref={dialog} className={styles.catalog} aria-label="Catálogo de la tienda"
@@ -169,8 +167,9 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
       {open && <div className={styles.frame}>
         <header className={styles.header}>
           <button type="button" onClick={back} disabled={saving} aria-label="Volver"><ArrowLeft /></button>
-          <div><h2>{title}</h2><small>{review ? "Confirma las cantidades" :
-            category || terms.length ? totalLabel(hits.length) : groups.length + " categorías · " + totalLabel(products.length)}</small></div>
+          <div><h2>{title}</h2><small role="status">{review ? "Confirma las cantidades" :
+            category || terms.length ? totalLabel(hits.length) :
+              (groups.length === 1 ? "1 categoría" : groups.length + " categorías") + " · " + totalLabel(scopedProducts.length)}</small></div>
           <button type="button" onClick={exit} aria-label="Cerrar catálogo" disabled={saving}><X /></button>
         </header>
         {newReply && <button className={styles.alert} type="button" onClick={exit}>
@@ -182,7 +181,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
             onChange={e => { setQuery(e.target.value); setLimit(pageSize); }} />
         </div>}
         {notice && <p role="alert" className={styles.notice}>{notice}</p>}
-        {!review && sharedGroups.length > 0 && <button className={styles.more} type="button"
+        {!review && isShared && <button className={styles.more} type="button"
           onClick={() => { setShared([]); setCategory(""); setQuery(""); setLimit(pageSize); }}>Ver todas las categorías</button>}
         <div ref={body} className={styles.body}>
           {loadError ? <div className={styles.empty}>No hay productos disponibles ahora.
@@ -208,7 +207,9 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
               {review && <button className={styles.more} type="button" onClick={() => { setReview(false); setCategory(""); setQuery(""); }}>
                 <Plus size={18} /> Elegir más productos
               </button>}
-              {!visible.length && <p className={styles.empty}>No encontramos productos. Prueba con otro nombre o código.</p>}
+              {!visible.length && <p className={styles.empty}>{isShared && !scopedProducts.length
+                ? "Las categorías compartidas ya no tienen productos disponibles. Puedes ver todas las categorías."
+                : "No encontramos productos. Prueba con otro nombre o código."}</p>}
               {(review ? visible : visible.slice(0, limit)).map(p => {
                 const line = catalogLine(p, cart, amounts[p.id] || 0);
                 return <article className={styles.item} key={p.id} data-selected={line.quantity > 0}>
