@@ -32,7 +32,7 @@ const local = process.env.WEB_CHAT_TEST === "1" && url.hostname === "127.0.0.1" 
   url.searchParams.get("schema") === "web_shalom_test" && process.env.SUPERBOT_LOCAL_SHALOM === "1";
 
 test("Shalom valida el catálogo y la agencia, conserva el resumen del chat y evita duplicados", {skip:!local}, async t => {
-  const sessions = [draft.sessionId, randomUUID()];
+  const sessions = [draft.sessionId, randomUUID(), randomUUID()];
   const conversations = sessions.map(id => webIdentity(id,"").conversationId);
   const codes = [line.code,"QA5830"];
   t.after(async () => {
@@ -52,6 +52,17 @@ test("Shalom valida el catálogo y la agencia, conserva el resumen del chat y ev
     imageUrl:"/uploads/products/qa.webp",
   }))});
   const lookup = t.mock.method(globalThis,"fetch",async () => { throw Error("No se requiere un servicio local"); });
+  await t.test("Una categoría sin código ni verbo ofrece modelos sin iniciar un pedido", async () => {
+    const sessionId = sessions[2], conversationId = conversations[2];
+    await createShopAssistantLog({sessionId,userMessage:"Compartí mis datos de contacto."},{name:"Demo",phone:null});
+    await createShopAssistantLog({sessionId,userMessage:"parlantes"});
+    const message = await prisma.chatMessage.findFirstOrThrow({where:{conversationId,content:"parlantes"}});
+    assert.ok(await webChatSale(conversationId,message.id,message.createdAt));
+    const replies = await readWebAgents(sessionId);
+    assert.ok(replies.some(m => codes.every(code => m.text.includes(code))));
+    assert.ok(replies.every(m => !m.proposal));
+    assert.equal(await prisma.astraSale.count({where:{conversationId}}),0);
+  });
   await createShopAssistantLog({sessionId:sessions[0],userMessage:"Compartí mis datos de contacto."},
     {name:"Demo",phone:null});
   const cart = webOrderInput.parse({...draft,items:[line,{...line,code:codes[1],priceCents:4500,quantity:1}],totalCents:16200});

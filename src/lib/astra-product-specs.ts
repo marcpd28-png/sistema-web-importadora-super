@@ -3,6 +3,22 @@ import { words } from "./astra-policy";
 import { verifiedDetails } from "./astra-question";
 import type { ShopAssistantProductCard } from "./shop-assistant-types";
 
+// A short question about a selected item is not a request for another SKU.
+// Match the entire turn, so "quiero una pantalla para proyector" still starts a search.
+export function followUpField(query: string) {
+  const q = query.replace(/^(?:y |ese modelo |este modelo |el producto )+/, "");
+  if (/^(?:hace (?:mucho )?(?:ruido|bulla)|es (?:muy )?ruidos[oa]|que tan ruidos[oa] es|cuanto ruido hace|es silencios[oa])$/.test(q))
+    return {label:"el nivel de ruido",match:/^(?:nivel de ruido|ruido|nivel sonoro|funcionamiento silencioso|motor silencioso|silencios[oa])\b/};
+  if (/^(?:(?:de )?(?:cuanto|cuantas pulgadas|que tamano) (?:es|tiene|mide) (?:la |su )?pantalla|(?:cuanto mide|como es) (?:la |su )?pantalla|tamano de (?:la )?pantalla)$/.test(q))
+    return {label:"el tamaño de pantalla",match:/^(?:pantalla|tamano de pantalla|diagonal de pantalla)(?: de)?(?: \d|$)/};
+  if (q !== "memoria" && /^(?:(?:de )?(?:cuant[ao]|que)(?: de)? |de cuantos (?:gb|gigas) (?:de )?)?(?:memoria ram|ram|memoria|memoria interna|almacenamiento(?: interno)?)(?: tiene| trae| es)?$/.test(q))
+    return /\bram\b/.test(q) ? {label:"la memoria RAM",match:/^(?:memoria )?ram\b/} :
+      /\b(?:interna|almacenamiento)\b/.test(q) ? {label:"el almacenamiento",match:/^(?:almacenamiento|memoria interna)\b/} :
+      {label:"la memoria",match:/^(?:ram|memoria(?: ram| interna)?|almacenamiento(?: interno)?)$/};
+  if (/^(?:cuanto (?:tiempo )?(?:le )?dura (?:la |su )?(?:bateria|carga)|cuantas horas (?:dura|funciona)(?: (?:la |su )?bateria)?|que autonomia tiene)$/.test(q))
+    return {label:"cuántas horas dura la batería",match:/^(?:autonomia(?: maxima)?|duracion de (?:la )?bateria|tiempo de (?:uso|reproduccion))$/,duration:true};
+}
+
 // Exact follow-ups, with a single optional product code. Do not infer a
 // different reference from a power rating, a quantity or a price.
 export function specificFeature(q: string) {

@@ -6,8 +6,58 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { Prisma } from "@prisma/client";
 import { planCart } from "./astra-chat-cart";
-import { photoQuestion } from "./astra-product-specs";
+import { followUpField, photoQuestion } from "./astra-product-specs";
 import { getPhotoTranscripts } from "./catalog-photo-text";
+
+test("Superbot conserva el modelo y la pregunta al elegir entre varias fichas", async () => {
+  const rows = [
+    { code: "N2564", name: "Masajeador", specifications: [
+      { name: "Característica 4", value: "Funcionamiento silencioso." },
+      { name: "Batería", value: "Recargable de larga duración" },
+    ] },
+    { code: "O843", name: "Tablet", specifications: [
+      { name: "Pantalla", value: "10,1 pulgadas HD+ IPS" },
+      { name: "Memoria RAM", value: "4 GB físicos y hasta 8 GB de ampliación virtual" },
+      { name: "Almacenamiento", value: "64 GB" },
+    ] },
+  ].map(row => ({
+    ...row, id: row.code, unitPrice: 77, stockUnits: 5, documents: [],
+    digitalProfile: { status: "PUBLICADA" },
+    technicalSpecs: row.specifications.map(s => "- **" + s.name + ":** " + s.value).join("\n"),
+  }));
+  const tx = { product: { findFirst: async ({where}: {where: {code: string}}) =>
+    rows.find(row => row.code === where.code) } } as unknown as Prisma.TransactionClient;
+  for (const channel of ["WEB", "WHATSAPP", "MESSENGER"] as const) {
+    const cart = {choices: ["N2564"]};
+    const sound = await planCart(tx, channel, "¿Hace ruido?", "P001", cart);
+    assert.match(sound?.text ?? "", /Funcionamiento silencioso\./);
+    const autonomy = await planCart(tx, channel, "¿Cuánto dura su batería?", "P001", sound?.cart);
+    assert.match(autonomy?.text ?? "", /N2564 no confirma cuántas horas/);
+    const ask = await planCart(tx, channel, "¿De cuánto es la pantalla?", "P001", {choices:["O843","N2564"]});
+    assert.equal(ask?.cart.detailChoice, true);
+    const screen = await planCart(tx, channel, "1", "P001", ask.cart);
+    assert.match(screen?.text ?? "", /Pantalla 10,1 pulgadas HD\+ IPS/);
+    assert.equal(screen?.cart.webOrder, undefined);
+    for (const choice of ["la primera", "O843"]) {
+      const picked = await planCart(tx, channel, choice, "P001", ask.cart);
+      assert.match(picked?.text ?? "", /Pantalla 10,1 pulgadas HD\+ IPS/);
+      assert.equal(picked?.cart.webOrder, undefined);
+    }
+    const memory = await planCart(tx, channel, "¿Cuánta memoria tiene?", "P001", screen?.cart);
+    assert.match(memory?.text ?? "", /4 GB físicos.*8 GB de ampliación virtual.*64 GB/);
+    assert.deepEqual(memory?.cart.choices, ["O843"]);
+  }
+  for (const q of ["memoria", "quiero una pantalla para proyector", "hace ruido el n875", "suena fuerte"]) {
+    assert.equal(followUpField(q), undefined);
+  }
+  rows[0].digitalProfile.status = "BORRADOR";
+  const draft = await planCart(tx, "WEB", "¿Hace ruido?", "P001", {choices:["N2564"]});
+  assert.doesNotMatch(draft?.text ?? "", /silencioso/);
+  rows[0].digitalProfile.status = "PUBLICADA";
+  rows[0].technicalSpecs = "- **Característica 4:** Otras características";
+  const conflict = await planCart(tx, "WEB", "¿Hace ruido?", "P001", {choices:["N2564"]});
+  assert.match(conflict?.text ?? "", /no confirma el nivel de ruido/);
+});
 
 test("Consultas breves conservan la característica impresa y exigen una cantidad explícita", async () => {
   const values = ["Tres aspas metálicas", "Altura ajustable", "Batería recargable.", "Carga rápida de 20 W", "Puertos USB laterales"];

@@ -1,6 +1,6 @@
 import { selected as hasOption } from "./astra-options";
 import { chatOrderPattern } from "./chat-order-code";
-import { productSpecs, photoQuestion, specificFeature } from "./astra-product-specs";
+import { productSpecs, photoQuestion, specificFeature, followUpField } from "./astra-product-specs";
 import { photoIntent, photoSubject } from "./astra-photo-request";
 import { verifiedContents, contentsInquiry, contentsEvidence } from "./astra-contents";
 import { ASSISTANT_PRODUCT_SELECT, mapAssistantProduct, isAdultAssistantProduct } from "./shop-assistant";
@@ -54,6 +54,7 @@ export type Cart = {
   streamingAppKnown?: boolean;
   cameraChoice?: boolean;
   detailChoice?: boolean;
+  detailQuestion?: string;
   search?: string;
   asking?: boolean;
   shown?: string[];
@@ -159,6 +160,11 @@ export function cartSummary(order: WebOrder, deliverySet: boolean) {
           money(order.totalCents) +
           ".\n¿Está bien? Escribe «Confirmo mi pedido» para recibir el QR y las cuentas.",
   ].join("\n");
+}
+
+// These short category names are valid opening messages without a verb or SKU.
+export function cartCategory(query: string) {
+  return /^(?:(?:focos? )?ventilador(?:es)?(?: (?:de )?(?:pared|techo|mesa|piso|pedestal|pie|opalux))?|robots?|tablets?|parlantes?|aires? acondicionados?|camaras?|audifonos?)$/.test(query);
 }
 
 // Ignore numbers in model names and power ratings when extracting quantities.
@@ -434,12 +440,21 @@ export async function planCart(
     return result("ask",active+(detail?" · "+detail:"")+". No puedo confirmar "+missing+
       ". ¿Quieres que revise otro modelo que indique esa función?",remembered);
   }
-  if (choices.length>1 && !prev && /^(?:y )?(?:sus |las |que )?(?:caracteristicas|especificaciones(?: tecnicas)?)(?: tienen)?$/.test(q))
-    return result("ask","¿De cuál quieres las características? "+choices.map((c,i)=>(i+1)+". "+c).join(" · "),{...remembered,detailChoice:true});
-  const detailIndex=last.detailChoice && /^(?:la |el |opcion )?[123]$/.test(q) ? Number(q.at(-1))-1 : -1;
+  const followUp = !last.box && (choices.length || prev) ? followUpField(q) : undefined;
+  if (followUp && prev && (!current || (active && choices.some(c => c !== active)))) {
+    const codes = [...new Set([...prev.items.map(item => item.code), ...choices])];
+    return result("ask", "¿De cuál modelo quieres ese dato? " + codes.join(" o ") + ".", remembered);
+  }
+  if (choices.length>1 && !prev && (followUp || /^(?:y )?(?:sus |las |que )?(?:caracteristicas|especificaciones(?: tecnicas)?)(?: tienen)?$/.test(q)))
+    return result("ask","¿De cuál quieres las características? "+choices.map((c,i)=>(i+1)+". "+c).join(" · "),{...remembered,detailChoice:true,detailQuestion:followUp ? q : undefined});
+  const ordinal = last.detailChoice && /^(?:(?:la|el|opcion) )*([123]|primer[oa]?|segund[oa]|tercer[oa]?)(?: por favor)?$/.exec(q);
+  const detailIndex = ordinal
+    ? Number(ordinal[1].replace(/^primer.*$/, "1").replace(/^segund.*$/, "2").replace(/^tercer.*$/, "3")) - 1
+    : last.detailChoice ? choices.findIndex(code => normalizeRequest(code) === q) : -1;
   if (detailIndex>=0 && choices[detailIndex] && !prev) {
-    const chosen={...remembered,detailChoice:false,choices:[choices[detailIndex]],compare:false};
-    return await planCart(tx,channel,"características",number,chosen,[],policy) ??
+    const chosen={...remembered,detailChoice:false,detailQuestion:undefined,choices:[choices[detailIndex]],compare:false};
+    const question = last.detailQuestion && followUpField(last.detailQuestion) ? last.detailQuestion : "características";
+    return await planCart(tx,channel,question,number,chosen,[],policy) ??
       result("ask","No tengo características verificadas de "+choices[detailIndex]+". ¿Qué dato necesitas confirmar?",chosen);
   }
   if (/^(?:me indica(?:s)? |me puede indicar )?a que hora (?:se puede|puedo|podria) (?:pasar|ir|recoger)(?: por| a| en)?(?: la)? tienda$/.test(q)) {
@@ -463,8 +478,8 @@ export async function planCart(
   const feature = specificFeature(q);
   const includes = contentsInquiry(raw);
   const photoAsk = youtube ? {phrase:q.endsWith("kids") ? "youtube kids" : "youtube",code:undefined,quantity:false} :
-    !specAsk && !feature && !includes ? photoQuestion(q) : undefined;
-  const specs = !!specAsk || !!feature || !!photoAsk;
+    !specAsk && !feature && !includes && !followUp ? photoQuestion(q) : undefined;
+  const specs = !!specAsk || !!feature || !!photoAsk || !!followUp;
   const requested = specAsk?.[1] ?? feature?.code ?? photoAsk?.code ?? includes?.subject;
   const explicit =
     requested && /^[a-z]{1,6}\d{1,7}[a-z]?$/.test(requested) ? requested.toUpperCase() : undefined;
@@ -482,7 +497,7 @@ export async function planCart(
     });
     if (!row || isAdultAssistantProduct(row)) return;
     const card = { ...mapAssistantProduct(row, "S/"), ...productSources(row) };
-    if (specs && !row.technicalSpecs?.trim() && !youtube) return;
+    if (specs && !row.technicalSpecs?.trim() && !youtube && !followUp) return;
     // "Tiene base estable" can refer to a property without requesting a box
     // inventory. Keep a confirmed accessory first and never infer inclusion.
     const contents =
@@ -490,12 +505,15 @@ export async function planCart(
     const property =
       !contents && includes?.possession && row.technicalSpecs?.trim() ? photoQuestion(q) : undefined;
     const list = specs
-      ? productSpecs(card, feature?.match, photoAsk?.phrase, !!specAsk && (/\b(?:todas|completas?)\b/.test(q) || (opted("specs") && !feature && !photoAsk)), photoAsk?.quantity)
+      ? productSpecs(card, followUp?.match ?? feature?.match, photoAsk?.phrase, !!specAsk && (/\b(?:todas|completas?)\b/.test(q) || (opted("specs") && !feature && !photoAsk)), photoAsk?.quantity)
       : contents || (property && productSpecs(card, undefined, property.phrase));
     if (!list && youtube) return result("ask","La ficha de "+target+
       " no confirma esa función. ¿Te interesa que YouTube venga instalado o que se pueda instalar?",remembered);
-    if (!list) return;
-    const detail = !contents
+    const missing = followUp && (!list || (followUp.duration && !/\d[\d.,]*\s*(?:horas?|h|hrs?|min(?:utos?)?)\b/i.test(list)));
+    if (!list && !missing) return;
+    const detail = missing
+      ? "La ficha de " + target + " no confirma " + followUp.label + "."
+      : !contents
       ? safeName(row.name) + " (" + target + ")\n" + list + "."
       : "Este modelo (" + target + ") incluye " + list + ".";
     if (prev) {
@@ -505,7 +523,8 @@ export async function planCart(
         webOrder: fresh,
       });
     }
-    return result("ask", detail + "\n¿Cuántas unidades deseas?", { ...remembered, choices: [target] });
+    const next = missing ? "¿Qué otro dato te gustaría revisar?" : "¿Cuántas unidades deseas?";
+    return result("ask", detail + "\n" + next, { ...remembered, choices: [target] });
   }
   if (
     last.extra &&
@@ -629,7 +648,8 @@ export async function planCart(
     if (!active && !prev) return result("ask", volumeReply, remembered);
     q = "precio por mayor";
   }
-  if (!prev && !choices.length && /^(?:soporte|funda|protector|estuche|cargador|cable) (?:de|para) (?:tablet|celular|laptop|parlante|microfono)s?$/.test(q))
+  if (!prev && !choices.length && ((channel === "WEB" && cartCategory(q)) ||
+      /^(?:soporte|funda|protector|estuche|cargador|cable) (?:de|para) (?:tablet|celular|laptop|parlante|microfono)s?$/.test(q)))
     q = "precio de "+q;
   const priceAsk =
     /\b(?:precios?|cuanto (?:esta|vale|cuesta|sale|estan|cuestan)|por mayor|al por mayor|mayorista|descuento|por unidad|al por menor|por menor)\b/.test(
@@ -829,7 +849,7 @@ export async function planCart(
         {
           choices: options.map((o) => o.code),
           ...(last.budgetCents && !choices.length ? {budgetCents:last.budgetCents}:{}),
-          ...(!exact.length && /^(?:(?:focos? )?ventilador(?:es)?(?: (?:de )?(?:pared|techo|mesa|piso|pedestal|pie|opalux))?|robots?|tablets?|parlantes?|aires? acondicionados?|camaras?|audifonos?)$/.test(query) ? {search:query} : {}),
+          ...(!exact.length && cartCategory(query) ? {search:query} : {}),
           quantity: qty ?? last.pendingUnits ?? 1,
           box,
           delivery,

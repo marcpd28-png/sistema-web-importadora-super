@@ -9,7 +9,7 @@ import { receiptKey } from "./astra-collection";
 import { numberChatSummary } from "./chat-order-series";
 import { registerChatOrder } from "./astra-sale-order";
 import { webHandoff,queueAdvisor } from "./astra-handoff";
-import { planCart,orderConfirmation,type Cart,type Answer } from "./astra-chat-cart";
+import { cartCategory,planCart,orderConfirmation,type Cart,type Answer } from "./astra-chat-cart";
 import { affirmative,continueNegotiation } from "./astra-affirmative";
 import { quoteReply } from "./astra-quote-reply";
 import { technicalReply } from "./astra-negotiation";
@@ -73,7 +73,8 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       [...new Set([...bot.content.matchAll(/\(([A-Z0-9_-]{2,36})\)(?=\s*(?:a|·)?\s*S\/)/gi)].map(m=>m[1]))]:[];
     // Leave questions, ambiguous references and multimedia to the verified
     // resolver. Start a cart only for commercial intent or an existing offer.
-    if(!prior && !offered.length && !/\b(?:quiero|deseo|llevo|comprar|necesito|cotizar|unidades|agrega|anade|precio|cuanto|tienen|busco|[a-z]{1,5}\d{2,6})\b/.test(q))return false;
+    const openingCategory = !prior && !offered.length && cartCategory(q);
+    if(!prior && !offered.length && !openingCategory && !/\b(?:quiero|deseo|llevo|comprar|necesito|cotizar|unidades|agrega|anade|precio|cuanto|tienen|busco|[a-z]{1,5}\d{2,6})\b/.test(q))return false;
     if(!prior && /^(?:quiero|deseo|busco|necesito|cotizar)?\s*\d+ ventiladores? (?:de )?(techo|pared|mesa|torre|pedestal)$/.test(q))return false;
     const number=cart.webOrder?.number ?? "P-"+id.slice(0,10).toUpperCase();
     let answer:Answer|undefined;
@@ -97,6 +98,8 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       answer={kind:"stop",text:e.message+" No pagues todavía. Revisemos la cotización.",cart:{}};
     }
     if(!answer || (answer.text.includes("/catalogo") && policy.catalog==="advisor"))return false;
+    // Naming a category alone is never an order or a checkout confirmation.
+    if(openingCategory && (!["ask","select"].includes(answer.kind) || answer.cart.webOrder))return false;
     if(!prior && !answer.cart.choices?.length && !answer.cart.webOrder && !answer.cart.technicalChoice &&
         !["technical","carton"].includes(answer.kind))return false;
     if(answer.kind==="summary" && cart.technicalChoice && !cart.webOrder)return false;
