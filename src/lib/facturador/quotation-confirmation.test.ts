@@ -35,7 +35,7 @@ test("quotation uses linked product, no fabricated payments, rejects false succe
   const client = new FacturadorClient(config);
   const input = { customer: { name: "Test", phone: "000000000", address: "Lima" }, items: [{ code: "O186", externalId: "3744", name: "Original", quantity: 2, unitPrice: 155 }] };
   try {
-    await assert.rejects(client.createQuotation({...input,checkChatStock:true}), /Stock insuficiente/);
+    await assert.rejects(client.createQuotation({...input,chatSource:"order"}), /Stock insuficiente/);
     assert.equal(posts, 0, "the selected warehouse must have enough stock before posting a chat quotation");
     await assert.rejects(client.createQuotation(input), /no confirmó/);
     assert.equal(posts, 1); assert.deepEqual(received.payments, []); assert.equal(received.shipping_address, "Lima"); assert.equal(received.total, 310);

@@ -80,7 +80,12 @@ export async function registerChatQuote({ id, customer, lines, note, delivery, a
   }
   try {
     const client = new FacturadorClient({ ...getFacturadorConfig(), maxRetries: 0, timeoutMs: 10000 });
-    const result = await client.createQuotation({ customer, items: orders, note, checkChatStock: true });
+    const result = await client.createQuotation({
+      customer,
+      items: orders,
+      note,
+      chatSource: id.startsWith("web-order-") ? "order" : "advisor",
+    });
     const confirmed = confirmQuotationResponse(result.response);
     return await prisma.quote.update({
       where: { id },

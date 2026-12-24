@@ -516,14 +516,14 @@ export class FacturadorClient {
     customer: FacturadorQuoteCustomer;
     items: FacturadorQuoteItem[];
     note?: string;
-    checkChatStock?: boolean;
+    chatSource?: "advisor" | "order";
   }): Promise<FacturadorQuotationResult> {
     if (!this.config.quotationPath) {
       throw new Error("No está configurado FACTURADOR_QUOTATION_PATH para enviar cotizaciones.");
     }
 
     const defaultCustomer = await this.getDefaultCustomer();
-    const customerResolution = await this.resolveQuotationCustomer(input.customer, defaultCustomer);
+    const customerResolution = await this.resolveQuotationCustomer(input.customer, defaultCustomer, !!input.chatSource);
     const customerId = customerResolution.customerId;
 
     if (!customerId) {
@@ -539,7 +539,9 @@ export class FacturadorClient {
         }
 
         const line = buildQuotationLine(item, erpItem);
-        if (input.checkChatStock) {
+        // A manual quotation is only a price proposal. The warehouse check
+        // gates confirmed orders that would otherwise display the payment QR.
+        if (input.chatSource === "order") {
           const warehouse = Array.isArray(erpItem.warehouses) && erpItem.warehouses.find(w =>
             isRecord(w) && getNumericRecordValue(w, ["warehouse_id", "id"]) === line.warehouse_id);
           const available = isRecord(warehouse) ? warehouse.stock ?? erpItem.stock : erpItem.stock;
@@ -646,6 +648,7 @@ export class FacturadorClient {
   private async resolveQuotationCustomer(
     input: FacturadorQuoteCustomer,
     defaultCustomer: FacturadorCustomer | null,
+    fromChat = false,
   ) {
     const warnings: string[] = [];
     const defaultCustomerId = getNumericRecordValue(defaultCustomer, ["id", "person_id", "customer_id"]);
@@ -654,6 +657,14 @@ export class FacturadorClient {
       throw new Error("El ERP no devolvió un cliente predeterminado válido para registrar la cotización.");
     }
 
+    // Display names and nicknames are not fiscal identities. Preserve the
+    // supplied contact on the document without attaching a namesake's record.
+    if (fromChat) return {
+      customerId: defaultCustomerId,
+      customerName: getFirstString(defaultCustomer, ["name", "description"]) ?? "Cliente tienda virtual",
+      mode: "default" as const,
+      warnings,
+    };
     const exactCustomer = await this.findExactCustomer(input);
 
     if (exactCustomer) {

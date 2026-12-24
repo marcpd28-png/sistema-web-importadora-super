@@ -51,6 +51,8 @@ test("ERP document is issued once, retrievable only in the recipient chat, and s
     $queryRaw: () => [{ assignedUserId: "agent", botEnabled: false }],
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
     storeSettings: { findUnique: () => null },
+    shopAssistantLog: { findUnique: () => ({ sessionId: session }) },
+    conversation: { update: () => ({}) },
     order: { findFirst: () => order, findUnique: () => order },
     astraSale: {
       findFirst: ({ where }: Filter) => (where.conversationId === conversationId ? { orderId: order.id } : null),
@@ -73,11 +75,17 @@ test("ERP document is issued once, retrievable only in the recipient chat, and s
       findUnique: ({ where }: Filter) => messages.get(where.id) ?? null,
       findFirst: ({ where }: Filter) => {
         if (where.conversationId !== conversationId) return null;
+        if (typeof where.id === "object") return { id: "shop:log:0" };
         if (where.id === "receipt") return { metadata: { webOrder } };
         if (where.id === sheet.id) return sheet;
         return messages.get(where.id) ?? null;
       },
       findMany: () => [sheet, ...messages.values()],
+      create: ({ data }: { data: Message }) => {
+        const message = { ...data, id: "agent-message" };
+        messages.set(message.id, message);
+        return message;
+      },
       createMany: ({ data: [doc] }: { data: Message[] }) => {
         if (messages.has(doc.id)) return { count: 0 };
         messages.set(doc.id, doc);
@@ -114,12 +122,15 @@ test("ERP document is issued once, retrievable only in the recipient chat, and s
     const url = new URL(String(input));
     assert.equal(url.host, "erp.invalid");
     if (url.pathname.includes("default-customer")) return Response.json({ data: { id: 1, name: "Generic" } });
-    if (url.pathname.includes("customers/records")) return Response.json({ data: [] });
+    if (url.pathname.includes("customers/records"))
+      return Response.json({ data: [{ id: 123, name: "Prueba" }] });
     if (url.pathname === "/api/items/record/3744")
       return Response.json({ data: { id: 3744, internal_id: code, stock: 10 } });
     if (url.pathname === "/api/quotations" && init?.method === "POST") {
       posts++;
       const payload = JSON.parse(String(init.body));
+      assert.equal(payload.customer_id, 1, "a nickname must not select a fiscal customer with the same name");
+      assert.equal(payload.contact, "Prueba");
       assert.equal(payload.total, 310);
       assert.deepEqual(payload.payments, []);
       return Response.json(
@@ -133,9 +144,9 @@ test("ERP document is issued once, retrievable only in the recipient chat, and s
   const { registerChatQuote, quoteResult } = await import("./chat-quote-registration");
   const { registerWebOrderQuote } = await import("./web-order-erp-quote");
   const { POST } = await import("../app/api/shop-assistant/order-quote/route");
-  const { readWebAgents } = await import("./web-chat");
+  const { readWebAgents, sendWebMessage } = await import("./web-chat");
   const { whatsAppPayload } = await import("./ycloud-send");
-  const download = (token: string) =>
+  const download = (token: string, messageId = "astra-quote-order") =>
     POST(
       new Request("https://shop.invalid/api/shop-assistant/order-quote?pdf=1", {
         method: "POST",
@@ -143,7 +154,7 @@ test("ERP document is issued once, retrievable only in the recipient chat, and s
           origin: "https://shop.invalid",
           host: "shop.invalid",
           "x-web-session": token,
-          "x-quote-message": "astra-quote-order",
+          "x-quote-message": messageId,
         },
       }),
     );
@@ -199,4 +210,19 @@ test("ERP document is issued once, retrievable only in the recipient chat, and s
   };
   for (let i = 0; i < 2; i++) assert.equal(quoteResult(await registerChatQuote(draft)).status, "IN_REVIEW");
   assert.equal(posts, 2, "an ERP reply without a reference must not be posted again");
+
+  confirmed = true;
+  const newId = deskQuoteId(chat, [line], Date.now() + 86400000);
+  const prepared = await registerChatQuote({ ...draft, id: newId });
+  assert.equal(quoteResult(prepared).number, "COTW-88");
+  assert.equal((await download(session, "agent-message")).status, 404);
+  assert.equal(await quoteForChat(global.prismaGlobal, { ...chat, conversationId: "other" }, newId), null);
+  const message = { ...input, mediaUrl: quoteDocumentPath(newId) };
+  await assert.rejects(sendWebMessage(conversationId, message, "another-agent"), /Toma/);
+  await assert.rejects(sendWebMessage(conversationId, { ...message, content: "Otra" }, "agent"), /no pertenece/);
+  const savedMessage = await sendWebMessage(conversationId, message, "agent");
+  assert.equal(savedMessage.messageType, "DOCUMENT");
+  assert.equal((await download(randomUUID(), savedMessage.id)).status, 404);
+  assert.equal(await (await download(session, savedMessage.id)).text(), bytes);
+  assert.equal(posts, 3);
 });
