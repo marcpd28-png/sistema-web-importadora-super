@@ -391,7 +391,6 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
   const [sessionId, setSessionId] = useState<string | null>(null);
   const referral = useRef<string | undefined>(undefined);
   const alerts = useChatAlerts(sessionId);
-  const [addMessages, setAddMessages] = useState(false);
   const { timeline, label, incoming } = useWebChat(sessionId, messages);
   const [chatCode, setChatCode] = useState("");
   const [calling, setCalling] = useState(false);
@@ -831,9 +830,8 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
       <UserRound size={17} /> {hasContact ? "Actualizar mis datos" : "Compartir mis datos"} <small>Opcional</small>
     </button>
   );
-  function showAlerts(messages = false) {
+  function showAlerts() {
     alerts.clear();
-    setAddMessages(messages);
     setOverlay("alerts");
   }
   function closeOverlay() { if (!showWelcome && !sendingOrder && !alerts.busy && (overlay !== "contact" || !loading)) setOverlay(null); }
@@ -915,11 +913,6 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
           {choices.length>1 && <div className={styles.prompts} aria-label="Elegir producto">
             {choices.map(n=><button key={n} type="button" disabled={busy} onClick={()=>void send(n)}>Opción {n}</button>)}
           </div>}
-          {sessionId && !alerts.current?.messages && (!timeline.length || label) && (
-            <button type="button" className={styles.contactButton} onClick={() => showAlerts(true)}>
-              <Bell size={17} /> {alerts.enabled ? "Activar avisos de mensajes" : "Activar notificaciones"}
-            </button>
-          )}
           {busy && !sendingVoice && !sendingOrder && !label && <div className={styles.thinking} role="status" aria-label={loading ? "Enviando mensaje" : "Cargando conversación"}><i /><i /><i /></div>}
         </div>
 
@@ -953,7 +946,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
         <a href="https://chat.whatsapp.com/DzC3uepgwGE5vrdMtDpPpF" target="_blank" rel="noreferrer"><MessageCircleMore size={19} /> WhatsApp</a>
       </Modal>}
       {overlay === "alerts" && <Modal title="Notificaciones" variant="sheet" close={closeOverlay}>
-        <ChatAlertSettings alerts={alerts} close={closeOverlay} addMessages={addMessages} />
+        <ChatAlertSettings alerts={alerts} close={closeOverlay} />
       </Modal>}
       {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay} dismissible={!showWelcome}>
         <h2><UserRound size={22} /> {showWelcome ? "¿Cómo te llamamos?" : "Mis datos de contacto"}</h2>

@@ -166,13 +166,13 @@ export function useChatAlerts(session: string | null) {
     reset: () => { if (session) void forget(session).catch(() => {}); setActive(null); setHint(""); } };
 }
 
-export function ChatAlertSettings({ alerts, close, addMessages }: {
-  alerts: ReturnType<typeof useChatAlerts>; close: () => void; addMessages: boolean;
+export function ChatAlertSettings({ alerts, close }: {
+  alerts: ReturnType<typeof useChatAlerts>; close: () => void;
 }) {
   const help = supportHint();
   const [choice, setChoice] = useState<Choice>({
     calls: alerts.current?.calls ?? true,
-    messages: addMessages || (alerts.current?.messages ?? true),
+    messages: alerts.current?.messages ?? true,
   });
   const any = choice.calls || choice.messages;
   const same = alerts.current?.calls === choice.calls && alerts.current.messages === choice.messages;
