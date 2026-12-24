@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { CircleCheck, CircleDashed, RefreshCw } from "lucide-react";
 import type { FacebookCommentMessage, FacebookCommentPost, FacebookCommentThread, FacebookCommentsStatus } from "@/lib/facebook-comments";
 import styles from "./FacebookCommentsInbox.module.css";
 
@@ -24,6 +25,7 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
 export function FacebookLiveInbox() {
   const [connection, setConnection] = useState<FacebookCommentsStatus>();
   const [connectionError, setConnectionError] = useState("");
+  const [checking, setChecking] = useState(true);
   const [list, setList] = useState<List>();
   const [filter, setFilter] = useState("all");
   const [page, setPage] = useState(1);
@@ -35,7 +37,8 @@ export function FacebookLiveInbox() {
     const controller = new AbortController();
     void api<FacebookCommentsStatus>("?action=status", { signal: controller.signal })
       .then(value => { if (!controller.signal.aborted) { setConnection(value); setConnectionError(""); } })
-      .catch(reason => { if (!controller.signal.aborted) setConnectionError(reason.message); });
+      .catch(reason => { if (!controller.signal.aborted) setConnectionError(reason.message); })
+      .finally(() => { if (!controller.signal.aborted) setChecking(false); });
     return () => controller.abort();
   }, [revision]);
   useEffect(() => {
@@ -47,10 +50,12 @@ export function FacebookLiveInbox() {
     return () => controller.abort();
   }, [connection?.ready, revision, page, filter]);
 
-  function refresh() { setRevision(value => value + 1); }
-  return <section className={styles.workspace}>
+  function refresh() { setChecking(true); setRevision(value => value + 1); }
+  return <section className={`${styles.workspace} ${styles.live}`}>
     <header className={styles.header}><div><h1>Comentarios de Facebook</h1><p>{connection?.pageName ?? "Importaciones Super"}</p></div>
-      <button type="button" className={styles.connectionButton} onClick={refresh}>Actualizar conexión</button>
+      <button type="button" className={styles.connectionButton} onClick={refresh} disabled={checking}>
+        <RefreshCw size={16} />{checking ? "Comprobando…" : "Actualizar conexión"}
+      </button>
     </header>
     {connectionError && <p className={styles.previewNotice} role="alert">{connectionError}</p>}
     {connection && !connectionError && !connection.ready && <div className={styles.setup} role="status">
@@ -62,8 +67,12 @@ export function FacebookLiveInbox() {
           <strong>{permissionLabels[key] ?? key}</strong> <code>{key}</code>
         </li>)}</ul>
       </>}
-      <p>Eventos de comentarios (feed) · Aplicación {connection.appFeedSubscribed ? "activa" : "pendiente"}
-        {" · "}Página {connection.pageFeedSubscribed ? "activa" : "pendiente"}</p>
+      <p className={styles.eventState}>
+        {connection.appFeedSubscribed && connection.pageFeedSubscribed ? <CircleCheck size={18}/> : <CircleDashed size={18}/>}
+        {connection.appFeedSubscribed && connection.pageFeedSubscribed
+          ? "Eventos de comentarios activos en la app y la página."
+          : `Revisa la suscripción a feed en ${[!connection.appFeedSubscribed && "la app", !connection.pageFeedSubscribed && "la página"].filter(Boolean).join(" y ")}.`}
+      </p>
       <p>Vuelve a conectar la misma página en Messenger y acepta los permisos. Si no aparecen,
         revisa el caso de uso de páginas en Meta. Después pulsa «Actualizar conexión».</p>
       <div>

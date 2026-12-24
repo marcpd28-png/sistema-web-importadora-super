@@ -130,4 +130,21 @@
 .preview .workspace{flex:1;min-height:0}
 .preview .inbox{height:auto;max-height:none;min-height:0;flex:1}
 @media(prefers-reduced-motion:reduce){.workspace button{transition:none}}
-@media(max-width:600px){.workspace .header .connectionButton{width:auto;border-radius:8px;white-space:normal}.setup{padding:16px;margin-block:14px}}
+.live .header .connectionButton{background:#f5f8ff;color:#194fcf;border-color:#dae4fd!important;font-size:14px!important;min-height:44px;width:auto;border-radius:10px;white-space:normal}
+.live .header .connectionButton:hover{background:#eaf1ff}
+.live .setup{font-size:16px;width:min(680px,calc(100% - 28px));gap:18px;padding:28px;margin-block:32px}
+.live .setup h2{font-size:22px;line-height:1.25;letter-spacing:-.025em}
+.setup code{font-size:13px}
+.setup a{display:inline-flex;align-items:center;justify-content:center;min-height:44px}
+.eventState{display:flex;align-items:center;gap:8px;color:#14634c}
+.eventState svg{flex-shrink:0}
+.live .setup small{font-size:13px}
+@media(max-width:600px){
+  .live .header{flex-direction:column;gap:12px;padding:16px}
+  .live .header .connectionButton{width:100%}
+  .live .header .connectionButton svg{display:block}
+  .live .setup{padding:16px;margin-block:14px;gap:14px}
+  .live .setup h2{font-size:20px}
+  .live .setup a{width:100%}
+  .setup ul{gap:14px}
+}
