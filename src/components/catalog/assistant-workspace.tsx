@@ -5,7 +5,7 @@ import Image from "next/image";
 import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
-  ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, Check, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
+  ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
   Clipboard, EllipsisVertical, Globe2, Headset, ImagePlus, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal, Share2,
   ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
@@ -104,6 +104,35 @@ function Modal({ title, variant, close, children, dismissible = true }: {
   );
 }
 
+function OfficialStoreName({ name }: { name: string }) {
+  const label = name.trim();
+  const lastWord = label.lastIndexOf(" ") + 1;
+  const badge = (
+    <svg className={styles.officialBadge} viewBox="0 0 26 26" width="18" height="18"
+      role="img" aria-label="Tienda oficial" focusable="false">
+      <title>{"Tienda oficial de " + label}</title>
+      <path fill="#25d366" d="M12.2 0.89Q13 -0.15 13.8 0.89L14.66 2.01Q15.45 3.05 16.64 2.5
+        L17.92 1.91Q19.11 1.36 19.33 2.65L19.57 4.04Q19.8 5.33 21.11 5.39
+        L22.51 5.46Q23.82 5.53 23.42 6.78L22.99 8.12Q22.58 9.37 23.71 10.03
+        L24.93 10.75Q26.05 11.41 25.12 12.33L24.11 13.32Q23.18 14.24 23.86 15.35
+        L24.61 16.55Q25.3 17.66 24.04 18.04L22.69 18.45Q21.44 18.82 21.53 20.13
+        L21.63 21.54Q21.72 22.84 20.43 22.59L19.05 22.33Q17.76 22.08 17.24 23.28
+        L16.67 24.57Q16.15 25.77 15.12 24.95L14.02 24.07Q13 23.25 11.98 24.07
+        L10.88 24.95Q9.85 25.77 9.33 24.57L8.76 23.28Q8.24 22.08 6.95 22.33
+        L5.57 22.59Q4.28 22.84 4.37 21.54L4.47 20.13Q4.56 18.82 3.31 18.45
+        L1.96 18.04Q0.7 17.66 1.39 16.55L2.14 15.35Q2.82 14.24 1.89 13.32
+        L0.88 12.33Q-0.05 11.41 1.07 10.75L2.29 10.03Q3.42 9.37 3.01 8.12
+        L2.58 6.78Q2.18 5.53 3.49 5.46L4.89 5.39Q6.2 5.33 6.43 4.04
+        L6.67 2.65Q6.89 1.36 8.08 1.91L9.36 2.5Q10.55 3.05 11.34 2.01Z" />
+      <path d="M7.8 13.3 11.5 17 18.3 9.8" fill="none" stroke="white" strokeWidth="2.55"
+        strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+  return <strong>
+    {label.slice(0, lastWord)}<span className={styles.nameEnd}>{label.slice(lastWord)}{badge}</span>
+  </strong>;
+}
+
 function StoreProfilePhoto({ close }: { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -115,7 +144,7 @@ function StoreProfilePhoto({ close }: { close: () => void }) {
     onCancel={event => { event.preventDefault(); close(); }}
     onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <header>
-      <strong>Importaciones Super</strong>
+      <OfficialStoreName name="Importaciones Super" />
       <button type="button" aria-label="Cerrar foto de perfil" onClick={close}><X size={24} /></button>
     </header>
     <Image unoptimized className={styles.brandPoster} src={profilePhoto}
@@ -848,14 +877,9 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
           <button className={styles.avatar} type="button" aria-haspopup="dialog" aria-label="Ver foto de perfil de Importaciones Super" onClick={() => setBrandPosterOpen(true)}>
             <Image src={profilePhoto} alt="" width={44} height={44} />
           </button>
-          <button className={styles.brand} type="button" aria-label={businessName + " · Abrir catálogo"} onClick={openCatalog}>
+          <button className={styles.brand} type="button" aria-label={businessName + " · Tienda oficial · Abrir catálogo"} onClick={openCatalog}>
             <span className={styles.identity}>
-              <span className={styles.identityName}>
-                <strong>{businessName}</strong>
-                <span className={styles.officialBadge} role="img" aria-label="Tienda oficial" title="Tienda oficial de Importaciones Super">
-                  <Check size={12} strokeWidth={3.2} aria-hidden="true" />
-                </span>
-              </span>
+              <OfficialStoreName name={businessName} />
               <span role="status">{label || (loading ? "Enviando…" : chatCode ? "Chat " + chatCode : "Atención de la tienda")}</span>
             </span>
           </button>

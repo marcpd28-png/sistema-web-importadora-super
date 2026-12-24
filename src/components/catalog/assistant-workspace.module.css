@@ -75,31 +75,26 @@
 .identity { flex: 1; min-width: 0; margin-left: 10px; }
 .topbar .brand { flex: 1; min-width: 0; gap: 0; margin-left: 4px; padding: 0; border-radius: 10px; text-align: left; font: inherit; }
 .identity strong { display: block; font-size: 1.06rem; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.identity span { display: block; font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.identity .identityName { display: flex; align-items: center; gap: 4px; }
-.identity .officialBadge {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  color: #fff;
-  background: #18784a;
-  border: 1px solid #baf5d2;
-  border-radius: 5px;
-  width: 16px;
-  height: 16px;
+.identity > span { display: block; font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nameEnd { display: inline-block; white-space: nowrap; }
+.officialBadge {
+  display: inline-block;
+  width: 1.08em;
+  height: 1.08em;
+  margin-inline-start: 4px;
+  vertical-align: -.17em;
 }
 .topbar button { flex: none; border-radius: 50%; }
-@media (max-width: 450px) {
+@media (max-width: 480px) {
   .topbar > button:not(.brand) { min-width: 40px; padding: 0; }
   .identity { margin-left: 7px; }
-  .identity strong { white-space: normal; line-height: 1.1; font-size: .94rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .identity span { font-size: .74rem; margin-top: 2px; }
+  .identity strong { white-space: normal; line-height: 1.24; font-size: .94rem; }
+  .identity > span { font-size: .74rem; margin-top: 2px; }
 }
 @media (max-width: 360px) {
   .topbar > button:not(.brand) { min-width: 36px; }
   .topbar .avatar { width: 34px; height: 34px; min-width: 34px; min-height: 34px; }
-  .identity strong { font-size: .82rem; }
-  .identity .officialBadge { margin-top: 0; }
+  .identity strong { font-size: clamp(.79rem, 4vw, .94rem); }
 }
 .cart { position: relative; }
 .cart b {
@@ -468,7 +463,6 @@
 
 @media (max-width: 360px) {
   .identity { margin-left: 6px; }
-  .identity strong { font-size: .94rem; }
   .avatar { width: 34px; height: 34px; background-size: 98px; }
   .track { grid-auto-columns: 87%; }
   .prompts { width: 94%; }
