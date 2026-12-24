@@ -939,7 +939,7 @@ export function MessagesWorkspace({
 
       {activeConversation ? (
         <>
-          <div className="messages-main">
+          <div className="messages-main" data-inbox-channel={webChat ? "web" : undefined}>
             <ChatHeader
               advisorTargets={advisorTargets}
               assignmentBusy={assignmentBusy}

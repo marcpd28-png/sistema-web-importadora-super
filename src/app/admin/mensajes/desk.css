@@ -7,8 +7,26 @@ body[data-admin-theme="dark"] .messages-app-shell{
 }
 .messages-app-shell .chat-messages{
   background-color:var(--desk-canvas)!important;
-  background-image:radial-gradient(#8795c932 .9px,transparent .9px)!important;
-  background-size:16px 16px;gap:13px;padding:16px;
+  background-image:var(--desk-wallpaper, radial-gradient(#8795c932 .9px,transparent .9px))!important;
+  background-size:var(--desk-wallpaper-size, 16px 16px);gap:13px;padding:16px;
+}
+.messages-app-shell .messages-main[data-inbox-channel="web"] {
+  --desk-canvas: #eee6d9;
+  --desk-wallpaper: url("/assistant-wallpaper.svg");
+  --desk-wallpaper-size: 340px 340px;
+  --web-chat-customer: #fffcf6;
+  --web-chat-agent: #daf2e4;
+  --web-chat-bot: #ebf6ee;
+  --web-chat-text: #142d26;
+  --web-chat-border: #cbd9cc;
+}
+body[data-admin-theme="dark"] .messages-app-shell .messages-main[data-inbox-channel="web"] {
+  --desk-canvas: #172721;
+  --web-chat-customer: #253630;
+  --web-chat-agent: #244b3e;
+  --web-chat-bot: #2a4036;
+  --web-chat-text: #f0f6f2;
+  --web-chat-border: #426156;
 }
 .messages-app-shell .message-bubble:not(.message-failed){
   font-size:14px;line-height:1.48;box-shadow:0 1px 3px #101b390e;
@@ -21,6 +39,14 @@ body[data-admin-theme="dark"] .messages-app-shell{
   background:var(--desk-bubble);color:var(--foreground);border-radius:16px 16px 4px 16px;
 }
 .messages-app-shell .message-bubble:is(.message-agent,.message-bot) :is(.message-time,.message-sender,.message-text,.message-content,.message-author){color:inherit}
+.messages-app-shell [data-inbox-channel="web"] .message-bubble:not(.message-failed) {
+  color: var(--web-chat-text);
+  border: 1px solid var(--web-chat-border);
+  background: var(--web-chat-bubble);
+}
+.messages-app-shell [data-inbox-channel="web"] .message-customer { --web-chat-bubble: var(--web-chat-customer); }
+.messages-app-shell [data-inbox-channel="web"] .message-agent { --web-chat-bubble: var(--web-chat-agent); }
+.messages-app-shell [data-inbox-channel="web"] .message-bot { --web-chat-bubble: var(--web-chat-bot); }
 .messages-app-shell .conversation-item{border:0;margin:3px 6px;width:calc(100% - 12px);border-radius:13px;padding:11px}
 .messages-app-shell .conversation-item.active{background:var(--desk-soft);box-shadow:inset 3px 0 var(--desk-blue)}
 .messages-app-shell .chat-header{background:var(--surface-strong);border-bottom:1px solid var(--line)}
