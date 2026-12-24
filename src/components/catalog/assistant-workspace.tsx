@@ -5,9 +5,9 @@ import Image from "next/image";
 import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
-  ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
+  ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, Check, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
   Clipboard, EllipsisVertical, Globe2, Headset, ImagePlus, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal, Share2,
-  ShieldCheck, ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
+  ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-assistant-types";
@@ -849,7 +849,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
               <span className={styles.identityName}>
                 <strong>{businessName}</strong>
                 <span className={styles.officialBadge} role="img" aria-label="Tienda oficial" title="Tienda oficial de Importaciones Super">
-                  <ShieldCheck size={16} strokeWidth={2.6} aria-hidden="true" />
+                  <Check size={12} strokeWidth={3.2} aria-hidden="true" />
                 </span>
               </span>
               <span role="status">{label || (loading ? "Enviando…" : chatCode ? "Chat " + chatCode : "Atención de la tienda")}</span>

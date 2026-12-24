@@ -81,11 +81,12 @@
   display: inline-grid;
   flex: none;
   place-items: center;
-  color: #064d32;
-  background: #c0f6a9;
-  border-radius: 50%;
-  width: 20px;
-  height: 20px;
+  color: #fff;
+  background: #18784a;
+  border: 1px solid #baf5d2;
+  border-radius: 5px;
+  width: 16px;
+  height: 16px;
 }
 .topbar button { flex: none; border-radius: 50%; }
 @media (max-width: 450px) {
@@ -98,8 +99,7 @@
   .topbar > button:not(.brand) { min-width: 36px; }
   .topbar .avatar { width: 34px; height: 34px; min-width: 34px; min-height: 34px; }
   .identity strong { font-size: .82rem; }
-  .identity .officialBadge { width: 17px; height: 17px; margin-top: 0; }
-  .officialBadge svg { width: 13px; height: 13px; }
+  .identity .officialBadge { margin-top: 0; }
 }
 .cart { position: relative; }
 .cart b {
