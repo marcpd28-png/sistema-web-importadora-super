@@ -408,6 +408,10 @@ export function AdminProductsWorkspace({
               <span>Exportar publicados</span>
             </button>
           </form>
+          <a className="button button-secondary" href="/api/admin/products/catalog-export" download>
+            <Download size={16} />
+            <span>Descargar catálogo</span>
+          </a>
           <Link className="button button-primary admin-products-new-button" href="/admin/products/new" aria-label="Nuevo producto">
             <Plus size={17} />
             <span className="admin-desktop-copy">Nuevo producto</span><span className="admin-mobile-copy">Nuevo</span>

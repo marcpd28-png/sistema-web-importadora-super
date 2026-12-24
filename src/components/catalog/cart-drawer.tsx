@@ -27,6 +27,11 @@ import type { StoreSettingsView } from "@/lib/store";
 import { formatCurrency } from "@/lib/utils";
 import { useCartStore } from "@/components/catalog/cart-store";
 import {
+  readStoreVisitorProfile,
+  STORE_VISITOR_PROFILE_EVENT,
+  type StoreVisitorProfile,
+} from "@/lib/store-visitor-profile";
+import {
   beginMessengerHandoff,
   cancelMessengerHandoff,
   completeMessengerHandoff,
@@ -606,6 +611,25 @@ export function CartDrawer({
 
   useEffect(() => {
     rehydrateCartStore();
+  }, []);
+
+  useEffect(() => {
+    const applyVisitorProfile = (profile: StoreVisitorProfile | null) => {
+      if (!profile) return;
+      setQuoteDraft((current) => ({
+        ...current,
+        name: current.name.trim() || profile.name,
+        phone: current.phone.trim() || profile.phone,
+        district: current.district.trim() || profile.location,
+      }));
+    };
+
+    applyVisitorProfile(readStoreVisitorProfile());
+    const handleProfileChange = (event: Event) => {
+      applyVisitorProfile((event as CustomEvent<StoreVisitorProfile>).detail ?? null);
+    };
+    window.addEventListener(STORE_VISITOR_PROFILE_EVENT, handleProfileChange);
+    return () => window.removeEventListener(STORE_VISITOR_PROFILE_EVENT, handleProfileChange);
   }, []);
 
   useEffect(() => {
