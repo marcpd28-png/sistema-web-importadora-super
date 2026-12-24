@@ -1,0 +1,33 @@
+name: Revisión de abonos y bandejas
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['scripts/review-desk.cjs']
+permissions:
+  contents: read
+concurrency:
+  group: review-desk
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.1
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+      - name: Revisar conversaciones y comprobantes sin mostrar datos personales
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -eo pipefail
+          for attempt in 1 2 3; do
+            if ssh-keyscan -T 10 -H "$VPS_HOST" >> ~/.ssh/known_hosts; then break; fi
+            sleep 3
+          done
+          ssh "$VPS_USER@$VPS_HOST" 'set -e; cd "$(readlink -e "/proc/$(pm2 pid importadora)/cwd")"; test -f scripts/receipt-page.mjs; nice -n 12 node --env-file=.env --import tsx --input-type=commonjs - 2>/dev/null' < scripts/review-desk.cjs | grep '^DESK '

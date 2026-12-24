@@ -73,6 +73,7 @@ export function OrderActions({ orderId, status, initialNotes, isTest = false, li
         <select aria-label="Medio de pago" value={method} onChange={e => setMethod(e.target.value)}>
           <option value="">Selecciona el medio verificado</option><option value="YAPE">Yape Empresa</option>
           <option value="PLIN">Plin</option>
+          <option value="DEPOSITO">Depósito en cuenta</option>
           <option value="BCP">Transferencia a BCP</option>
           <option value="INTERBANK">Transferencia a Interbank</option>
           <option value="BANCO_NACION">Transferencia al Banco de la Nación</option>

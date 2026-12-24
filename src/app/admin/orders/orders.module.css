@@ -113,3 +113,13 @@
   .evidence :is(a,span) { padding: 0 6px; font-size: 13px; }
   .evidence svg { display: none; }
 }
+.methods { display:flex;gap:7px;flex-wrap:wrap;margin:16px 0; }
+.methods a { border:1px solid var(--line-soft);border-radius:12px;padding:8px 12px;font-size:14px;color:var(--hint) }
+.methods a[aria-current],.methods a:hover { background:var(--tint);color:var(--accent);border-color:var(--accent) }
+.method { display:table;margin-top:5px;background:#e0efff;color:#174981;font-weight:700;font-size:13px;padding:3px 8px;border-radius:8px }
+.method[data-method="yape"] { background:#f4e6ff;color:#742990 }
+.method[data-method="plin"] { background:#cff7f6;color:#006267 }
+.method[data-method="deposit"] { background:#e0f5ea;color:#185b43 }
+.method[data-method="unknown"] { background:var(--subtle);color:var(--hint) }
+.method[data-method="conflict"] { background:#fff0d3;color:#893704 }
+@container (max-width:780px) { .method { margin-left:auto } .amount small {max-width:155px;white-space:normal;overflow-wrap:anywhere} }

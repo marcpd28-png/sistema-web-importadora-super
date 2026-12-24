@@ -1,0 +1,22 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {paymentEvidence} from "./payment-evidence";
+import {parseOrdersFilter,ordersHref} from "../app/admin/orders/filters";
+
+test("El medio proviene del archivo o del aviso y nunca del banco de destino",()=>{
+  const detect=(reportedMethod:string|null,...files:(string|null)[])=>paymentEvidence({reportedMethod,proofs:files.map(detectedMethod=>({detectedMethod}))});
+  assert.equal(detect(null,null,"Yape").key,"yape");
+  assert.equal(detect("Plin").detail,"Según cliente");
+  assert.equal(detect("BBVA","Yape").key,"yape");
+  assert.equal(detect("BCP").key,"unknown");
+  assert.equal(detect("Depósito","Depósito").detail,"Cliente y comprobante");
+  assert.equal(detect("Transferencia","Plin").key,"conflict");
+  assert.equal(detect(null,"Yape","Plin").key,"conflict");
+  assert.equal(detect(null).key,"unknown");
+});
+test("Los filtros de abonos sobreviven a la navegación",()=>{
+  const params={status:"REVIEW",method:"deposit",proof:"with",page:"2"};
+  assert.equal(ordersHref(parseOrdersFilter(params)),"/admin/orders?status=REVIEW&proof=with&method=deposit&page=2");
+  assert.equal(parseOrdersFilter({...params,method:"constructor"}).method,undefined);
+  assert.equal(parseOrdersFilter({...params,status:"PAID"}).method,undefined);
+});

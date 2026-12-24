@@ -2,8 +2,9 @@ import { prisma } from "@/lib/prisma";
 import type { OrderStatus, Prisma } from "@prisma/client";
 import { reviewQueue } from "./astra-payment-review";
 import { realOrders } from "./order-scope";
+import {paymentEvidence,type MethodKey} from "./payment-evidence";
 
-export async function getAdminOrders(input: { page?: number; status: OrderStatus | "all" | "REVIEW"; proof?: "with" | "without" }) {
+export async function getAdminOrders(input: { page?: number; status: OrderStatus | "all" | "REVIEW"; proof?: "with" | "without";method?:MethodKey }) {
   const pageSize = 10;
   const withProof: Prisma.OrderWhereInput = { AND: [reviewQueue, { astraSale: { is: { proofs: { some: {} } } } }] };
   const withoutProof: Prisma.OrderWhereInput = { AND: [reviewQueue, { astraSale: { is: { proofs: { none: {} } } } }] };
@@ -20,14 +21,28 @@ export async function getAdminOrders(input: { page?: number; status: OrderStatus
       stats.all += row._count;
       stats[row.status] = row._count;
     }
-    const totalResults = input.status === "REVIEW" && input.proof
+    const byMethod:Partial<Record<MethodKey,number>>={};
+    const selected:string[]=[];
+    if(input.status==="REVIEW"){
+      const queue=await tx.order.findMany({where,select:{id:true,astraSale:{select:{
+        reportedMethod:true,proofs:{select:{detectedMethod:true}}
+      }}}});
+      for(const row of queue){
+        if(!row.astraSale)continue;
+        const {key}=paymentEvidence(row.astraSale);
+        byMethod[key]=(byMethod[key]??0)+1;
+        if(key===input.method)selected.push(row.id);
+      }
+    }
+    const narrowed=input.status==="REVIEW"&&!!input.method;
+    const totalResults = narrowed?selected.length:input.status === "REVIEW" && input.proof
       ? input.proof === "with" ? stats.withProof : stats.REVIEW - stats.withProof
       : stats[input.status];
     const totalPages = Math.max(1, Math.ceil(totalResults / pageSize));
     const requested = input.page ?? 1;
     const page = Number.isSafeInteger(requested) ? Math.min(totalPages, Math.max(1, requested)) : 1;
     const orders = await tx.order.findMany({
-      where,
+      where:narrowed?{AND:[where,{id:{in:selected}}]}:where,
       orderBy: input.status === "REVIEW" ? [{ astraSale: { paymentReportedAt: "asc" } }, { id: "asc" }]
         : [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * pageSize,
@@ -36,7 +51,7 @@ export async function getAdminOrders(input: { page?: number; status: OrderStatus
         items: { select: { quantity: true } },
         astraSale: { select: { conversationId: true, channel: true, paymentReportedAt: true, reportedMethod: true,
           proofs: { orderBy: { receivedAt: "desc" }, select: {
-            id: true, conversationId: true, channel: true, messageId: true, attachmentId: true, kind: true,
+            id: true, conversationId: true, channel: true, messageId: true, attachmentId: true, kind: true,detectedMethod:true,
           } },
         } },
       },
@@ -44,7 +59,7 @@ export async function getAdminOrders(input: { page?: number; status: OrderStatus
 
     return {
       orders: orders.map(o => ({ ...o, itemCount: o.items.reduce((sum, i) => sum + i.quantity, 0) })),
-      totalResults, totalPages, page, pageSize, stats,
+      totalResults, totalPages, page, pageSize, stats,byMethod,
     };
   }, { isolationLevel: "RepeatableRead" });
 }

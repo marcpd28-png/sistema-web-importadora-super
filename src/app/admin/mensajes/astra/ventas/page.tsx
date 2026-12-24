@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { attributionLabels, salesReport } from "@/lib/astra-sales-report";
 import { creditConfig } from "@/lib/astra-credit";
 import { salesChat, proofLink } from "@/lib/astra-sales-links";
+import {paymentEvidence} from "@/lib/payment-evidence";
 import { SalesRefresh } from "./refresh";
 import s from "./sales.module.css";
 
@@ -180,7 +181,7 @@ export default async function Sales({
                           row.paymentMethod
                         ) : row.status === "PENDING" ? (
                           sale.paymentReportedAt ? (
-                            <Link href={"/admin/orders/" + row.id}>{sale.reportedMethod && sale.reportedMethod+" · "}Verificar abono →</Link>
+                            <Link href={"/admin/orders/" + row.id}>{paymentEvidence(sale).label} · Verificar abono →</Link>
                           ) : (
                             "Pendiente"
                           )

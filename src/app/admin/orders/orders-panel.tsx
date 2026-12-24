@@ -5,6 +5,7 @@ import type { getAdminOrders } from "@/lib/orders-service";
 import { proofLink, salesChat } from "@/lib/astra-sales-links";
 import { formatCurrency } from "@/lib/utils";
 import { ReviewRefresh } from "./review-refresh";
+import {paymentEvidence,methodLabels,type MethodKey} from "@/lib/payment-evidence";
 import { ordersHref, statusLabels, type OrdersFilter } from "./filters";
 import s from "./orders.module.css";
 
@@ -66,6 +67,13 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
           </Link>)}
       </nav>}
 
+      {reviewing&&<nav className={s.methods} aria-label="Filtrar por medio de pago">
+        <Link href={ordersHref({status,proof})} aria-current={!filter.method?"page":undefined} scroll={false}>Todos los medios</Link>
+        {(Object.keys(methodLabels) as MethodKey[]).map(key=>
+          <Link key={key} href={ordersHref({status,proof,method:key})} scroll={false} aria-current={filter.method===key?"page":undefined}>
+            {methodLabels[key]} · {data.byMethod[key]??0}
+          </Link>)}
+      </nav>}
       <div id="pedidos" className={s.bar} aria-live="polite">
         <h2>{label}</h2>
         <span>{totalResults ? `${start}–${Math.min(page * pageSize, totalResults)} de ${totalResults}` : "0 pedidos"}</span>
@@ -78,6 +86,7 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
           </tr></thead>
           <tbody>{orders.map(order => {
             const sale = order.astraSale;
+            const evidence=reviewing&&sale?paymentEvidence(sale):null;
             const chat = sale && salesChat(sale);
             const href = ordersHref({ ...filter, page }, order.id);
             const reported = order.status === "PENDING" && sale?.paymentReportedAt;
@@ -93,12 +102,14 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
               </td>
               <td className={s.amount}>
                 <strong>{formatCurrency(Number(order.total), order.currencySymbol === "PEN" ? "S/" : order.currencySymbol)}</strong>
-                <small>{sale?.reportedMethod || order.paymentMethod || `${order.itemCount} ${order.itemCount === 1 ? "unidad" : "unidades"}`}</small>
+                {evidence?<><span className={s.method} data-method={evidence.key}>{evidence.label}</span>
+                  <small>{evidence.detail}</small></>:
+                  <small>{order.status==="PENDING"?sale?.reportedMethod||order.paymentMethod||`${order.itemCount} unid.`:order.paymentMethod||`${order.itemCount} unid.`}</small>}
               </td>
               <td className={s.evidence}>
                 {reviewing && sale?.proofs.length ? sale.proofs.map((attachment, i) =>
                   <a key={attachment.id} href={proofLink(attachment)} target="_blank" rel="noopener noreferrer">
-                    <Paperclip size={15} /> Ver {attachment.kind === "PDF" ? "PDF" : "imagen"}{sale.proofs.length > 1 ? " " + (i + 1) : ""}
+                    <Paperclip size={15} /> Ver {attachment.kind === "PDF" ? "PDF" : "imagen"}{sale.proofs.length > 1 ? " " + (i + 1) : ""}{attachment.detectedMethod&&" · "+attachment.detectedMethod}
                   </a>) : reviewing ? <span><MessageSquare size={15} /> Solo aviso</span> :
                   reported ? <Link href={href}>Por verificar</Link> :
                   <span data-state={order.status}>{orderState[order.status]}</span>}

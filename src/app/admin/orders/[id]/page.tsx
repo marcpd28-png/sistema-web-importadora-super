@@ -1,4 +1,5 @@
 import { salesChat, proofLink } from "@/lib/astra-sales-links";
+import {paymentEvidence} from "@/lib/payment-evidence";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
@@ -127,10 +128,12 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
             <strong>Pedido del chat {salesChat(order.astraSale).label}</strong>
             {order.astraSale.proofs.map((proof,i)=><p key={proof.id}>
               <a href={proofLink(proof)} rel="noopener noreferrer" target="_blank">Ver adjunto {i+1} · {proof.kind==="PDF"?"PDF":"Imagen"} ↗</a>
+              {proof.detectedMethod&&" · Posible "+proof.detectedMethod}
               {" · "}<Link href={salesChat(proof).href}>Ir al chat</Link></p>)}
             {order.status === "PENDING" && order.astraSale.paymentReportedAt && <div role="status" style={{
               marginTop: 12, padding: 14, borderRadius: 10, background: "#fff4dc", color: "#744508" }}>
-              <strong>Abono por verificar{order.astraSale.reportedMethod ? " · " + order.astraSale.reportedMethod : ""}</strong>
+              <strong>Abono por verificar · {paymentEvidence(order.astraSale).label}</strong>
+              <p>{paymentEvidence(order.astraSale).detail}</p>
               <p>El cliente avisó el {order.astraSale.paymentReportedAt.toLocaleString("es-PE", { timeZone: "America/Lima" })}.
                 Comprueba en la app de la tienda que el movimiento corresponde a este pedido antes de marcarlo como pagado.</p>
               <Link href="/admin/orders?status=REVIEW">Ver abonos por verificar</Link>
