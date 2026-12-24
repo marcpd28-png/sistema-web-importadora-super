@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
-  EllipsisVertical, Headset, ImagePlus, Minus, Package, Plus, RotateCcw, SendHorizontal,
+  Clipboard, EllipsisVertical, Globe2, Headset, ImagePlus, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal,
   ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
@@ -223,6 +224,43 @@ function Composer({ busy, send, showPrompts, sendVoice, covered }: {
   const [emojisOpen, setEmojisOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
 
+  function setImage(file: File | null) {
+    if (!file) return;
+    if (file.size > 6 * 1024 * 1024 || !/^image\/(?:png|webp|jpeg|gif)$/.test(file.type)) {
+      setFile(null);
+      setUploadError("Elige una imagen PNG, JPG, WebP o GIF de hasta 6 MB.");
+      return;
+    }
+    setUploadError("");
+    setFile(file);
+  }
+
+  function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const item = Array.from(event.clipboardData.items).find(entry => entry.kind === "file" && entry.type.startsWith("image/"));
+    const file = item?.getAsFile();
+    if (!file) return;
+    event.preventDefault();
+    setImage(file);
+  }
+
+  async function pasteFromClipboard() {
+    try {
+      if (!navigator.clipboard?.read) throw new Error("Tu navegador no permite pegar imágenes con el botón. Usa Ctrl+V o mantén pulsado para pegar.");
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const type = item.types.find(value => value.startsWith("image/"));
+        if (type) {
+          const blob = await item.getType(type);
+          setImage(new File([blob], "imagen-pegada.png", { type: blob.type || type }));
+          return;
+        }
+      }
+      setUploadError("No hay una imagen en el portapapeles.");
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : "No se pudo leer el portapapeles.");
+    }
+  }
+
   useEffect(() => {
     const field = input.current!;
     field.style.height = "auto";
@@ -266,12 +304,10 @@ function Composer({ busy, send, showPrompts, sendVoice, covered }: {
           const selected=e.currentTarget.files?.[0];
           e.currentTarget.value="";
           if (!selected)return;
-          if (selected.size>6*1024*1024 || !/^image\/(?:png|webp|jpeg)$/.test(selected.type)){
-            setFile(null);setUploadError("Elige una foto JPG, PNG o WebP de hasta 6 MB.");return;
-          }
-          setUploadError("");setFile(selected);
+          setImage(selected);
         }}/>
         {!draft.trim() && <button type="button" disabled={busy} aria-label="Adjuntar foto de producto o comprobante" onClick={()=>{setEmojisOpen(false);attachment.current?.click();}}><ImagePlus size={21}/></button>}
+        {!draft.trim() && <button type="button" disabled={busy} aria-label="Pegar imagen" title="Pegar imagen" onClick={() => void pasteFromClipboard()}><Clipboard size={20}/></button>}
         <button type="button" aria-label="Emojis" aria-expanded={emojisOpen}
           onPointerDown={event => { if (input.current === document.activeElement) event.preventDefault(); }}
           onClick={() => setEmojisOpen(!emojisOpen)}><Smile size={25} /></button>
@@ -282,7 +318,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered }: {
               submit();
             }
           }}
-          rows={1} maxLength={1200} placeholder="Mensaje" aria-label={showPrompts ? "Mensaje para el asistente" : "Mensaje para el asesor"} enterKeyHint="send" />
+          rows={1} maxLength={1200} placeholder="Mensaje" aria-label={showPrompts ? "Mensaje para el asistente" : "Mensaje para el asesor"} enterKeyHint="send" onPaste={handlePaste} />
         {showPrompts && <button type="button" aria-label="Consultas rápidas" disabled={busy} onClick={() => { setEmojisOpen(false); showPrompts(); }}><Zap size={22} /></button>}
       </div>
       {draft.trim() ? (
@@ -324,6 +360,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
   const [orderError, setOrderError] = useState("");
   const pendingOrder = useRef<{ signature: string; requestId: string } | null>(null);
   const [overlay, setOverlay] = useState<Overlay | null>(initialCatalog ? "catalog" : null);
+  const [brandPosterOpen, setBrandPosterOpen] = useState(false);
   // Opening a shared catalog can precede history loading. Only reset the selection on a new chat.
   const [catalogKey, setCatalogKey] = useState(0);
   const [lastReadAgent, setLastReadAgent] = useState<string>();
@@ -709,7 +746,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
         <header className={styles.topbar}>
           <Link href="/" className={styles.back} aria-label="Volver a la tienda"><ArrowLeft size={24} /></Link>
           <button className={styles.brand} type="button" aria-label={businessName + " · Abrir catálogo"} onClick={openCatalog}>
-            <span className={styles.avatar} />
+            <span className={styles.avatar} role="img" tabIndex={0} aria-label="Ver presentación de Importaciones Super" onClick={event => { event.stopPropagation(); setBrandPosterOpen(true); }} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); setBrandPosterOpen(true); } }} />
             <span className={styles.identity}>
               <strong>{businessName}</strong>
               <span role="status">{label || (loading ? "Enviando…" : chatCode ? "Chat " + chatCode : "Atención de la tienda")}</span>
@@ -797,6 +834,10 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
+        <h3 className={styles.menuHeading}>Redes sociales</h3>
+        <a href="https://www.tiktok.com/@super_importaciones" target="_blank" rel="noreferrer"><Music2 size={19} /> TikTok</a>
+        <a href="https://www.facebook.com/importacionessuperoficial/?locale=es_LA" target="_blank" rel="noreferrer"><Globe2 size={19} /> Facebook</a>
+        <a href="https://tiendavirtualsuper.com/asistente" target="_blank" rel="noreferrer"><MessageCircleMore size={19} /> Canal de WhatsApp web</a>
         <button type="button" onClick={() => showAlerts()} disabled={!sessionId}>
           {alerts.enabled ? <BellRing size={19} /> : <Bell size={19} />} Notificaciones
         </button>
@@ -828,6 +869,9 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
         {promptButtons}
       </Modal>}
       {overlay && typeof overlay === "object" && <PhotoViewer photo={overlay} close={closeOverlay} />}
+      {brandPosterOpen && <Modal title="Importaciones Super" variant="sheet" close={() => setBrandPosterOpen(false)}>
+        <Image className={styles.brandPoster} src="/brand/importaciones-super-dayana.png" alt="Importaciones Super · asesora comercial Dayana" width={1254} height={1254} priority />
+      </Modal>}
     </main>
   );
 }

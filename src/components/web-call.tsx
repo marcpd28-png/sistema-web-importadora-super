@@ -15,6 +15,8 @@ type Signal = {
   id: string; message: RequestMessage; chatCode: string; chat: string; error?: string;
   waiting?: boolean; ended?: boolean; declined?: boolean; ice?: RTCIceServer; sdp?: string; incoming: Invite[];
 };
+type AudioOutputElement = HTMLVideoElement & { setSinkId?: (sinkId: string) => Promise<void> };
+type AudioOutputDevices = MediaDevices & { selectAudioOutput?: () => Promise<MediaDeviceInfo> };
 
 async function signal(session: string | undefined, body: Record<string, unknown>, closing = false): Promise<Signal> {
   const res = await fetch("/api/shop-assistant/call", {
@@ -184,6 +186,7 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
   const [muted, setMuted] = useState(false);
   const [camera, setCamera] = useState(video);
   const [needsPlay, setNeedsPlay] = useState(false);
+  const [speaker, setSpeaker] = useState(false);
   const [seconds, setSeconds] = useState<number>();
   const dialog = useRef<HTMLDialogElement>(null);
   const local = useRef<HTMLVideoElement>(null);
@@ -321,6 +324,23 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
 
   const playing = video && !done && seconds !== undefined;
   const duration = seconds === undefined ? "" : Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  async function toggleSpeaker() {
+    const output = remote.current as AudioOutputElement | null;
+    if (!output?.setSinkId) {
+      setStatus("Tu navegador controla automáticamente el altavoz. Usa el volumen del dispositivo.");
+      return;
+    }
+    try {
+      const devices = navigator.mediaDevices as AudioOutputDevices;
+      if (!speaker && devices.selectAudioOutput) {
+        const selected = await devices.selectAudioOutput();
+        await output.setSinkId(selected.deviceId);
+      } else {
+        await output.setSinkId(speaker ? "" : "default");
+      }
+      setSpeaker(value => !value);
+    } catch { setStatus("No se pudo cambiar la salida de audio. Revisa el permiso del navegador."); }
+  }
   return <dialog ref={dialog} className={styles.panel} aria-label={title} onCancel={close}>
     <video ref={remote} className={styles.remote} hidden={!playing} playsInline autoPlay onPlaying={() => setNeedsPlay(false)} />
     <div className={styles.details}>
@@ -336,6 +356,7 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
         <button type="button" aria-label="Cancelar" onClick={close}><X /></button>
         <button type="button" className={styles.accept} onClick={() => setConfirmed(true)}>{video ? <Video /> : <Phone />} Llamar</button>
       </> : done ? <button type="button" onClick={close}>Volver al chat</button> : <>
+        <button type="button" aria-label={speaker ? "Usar auricular" : "Activar altavoz"} aria-pressed={speaker} onClick={() => void toggleSpeaker()}><Volume2 />{speaker ? "Auricular" : "Altavoz"}</button>
         {needsPlay && <button type="button" aria-label="Activar sonido" onClick={() => void remote.current?.play().catch(() => {})}><Volume2 /></button>}
         <button type="button" aria-label={muted ? "Activar micrófono" : "Silenciar micrófono"} aria-pressed={muted} onClick={() => {
           if (!stream.current) return;

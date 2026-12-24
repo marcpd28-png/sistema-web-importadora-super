@@ -65,7 +65,7 @@
   width: 39px;
   height: 39px;
   border-radius: 50%;
-  background: var(--brand-primary) url("/super-logo-mark.png") 4% 50% / 111px auto no-repeat;
+  background: var(--brand-primary) url("/brand/logo-blanco.png") center / 88% auto no-repeat;
   box-shadow: 0 0 0 1px #ffffff38;
 }
 .identity { flex: 1; min-width: 0; margin-left: 10px; }
@@ -397,6 +397,8 @@
 .menu > div { padding: 6px 0; }
 .menu :is(button, a) { display: flex; justify-content: start; gap: 15px; align-items: center; width: 100%; padding: 14px 22px; }
 .menu svg, .order h2 svg { color: var(--action); }
+.menuHeading { margin: 8px 22px 0; padding-top: 10px; border-top: 1px solid var(--divider); color: var(--muted); font-size: .76rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.brandPoster { display: block; width: 100%; max-height: 70dvh; object-fit: contain; border-radius: 12px; }
 
 .order { overflow-wrap: anywhere; }
 .order small { display: block; color: var(--muted); font-size: .85rem; }
