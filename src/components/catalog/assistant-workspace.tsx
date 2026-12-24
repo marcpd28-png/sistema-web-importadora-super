@@ -7,7 +7,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ClipboardE
 import {
   ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
   Clipboard, EllipsisVertical, Globe2, Headset, ImagePlus, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal, Share2,
-  ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
+  ShieldCheck, ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-assistant-types";
@@ -848,7 +848,12 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
           </button>
           <button className={styles.brand} type="button" aria-label={businessName + " · Abrir catálogo"} onClick={openCatalog}>
             <span className={styles.identity}>
-              <strong>{businessName}</strong>
+              <span className={styles.identityName}>
+                <strong>{businessName}</strong>
+                <span className={styles.officialBadge} role="img" aria-label="Tienda oficial" title="Tienda oficial de Importaciones Super">
+                  <ShieldCheck size={16} strokeWidth={2.6} aria-hidden="true" />
+                </span>
+              </span>
               <span role="status">{label || (loading ? "Enviando…" : chatCode ? "Chat " + chatCode : "Atención de la tienda")}</span>
             </span>
           </button>

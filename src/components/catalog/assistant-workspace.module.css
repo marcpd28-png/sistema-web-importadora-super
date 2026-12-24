@@ -76,6 +76,17 @@
 .topbar .brand { flex: 1; min-width: 0; gap: 0; margin-left: 4px; padding: 0; border-radius: 10px; text-align: left; font: inherit; }
 .identity strong { display: block; font-size: 1.06rem; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .identity span { display: block; font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.identity .identityName { display: flex; align-items: center; gap: 4px; }
+.identity .officialBadge {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  color: #064d32;
+  background: #c0f6a9;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+}
 .topbar button { flex: none; border-radius: 50%; }
 @media (max-width: 450px) {
   .topbar > button:not(.brand) { min-width: 40px; padding: 0; }
@@ -87,6 +98,8 @@
   .topbar > button:not(.brand) { min-width: 36px; }
   .topbar .avatar { width: 34px; height: 34px; min-width: 34px; min-height: 34px; }
   .identity strong { font-size: .82rem; }
+  .identity .officialBadge { width: 17px; height: 17px; margin-top: 0; }
+  .officialBadge svg { width: 13px; height: 13px; }
 }
 .cart { position: relative; }
 .cart b {
