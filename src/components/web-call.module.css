@@ -50,6 +50,7 @@
 .panel video[hidden] { display: none; }
 .remote, .local { position: absolute; object-fit: cover; }
 .remote { inset: 0; width: 100%; height: 100%; }
+.remote[data-show="false"] { opacity: 0; pointer-events: none; }
 .local {
   bottom: calc(108px + env(safe-area-inset-bottom));
   right: 16px;

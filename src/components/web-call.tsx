@@ -15,7 +15,7 @@ type Signal = {
   id: string; message: RequestMessage; chatCode: string; chat: string; error?: string;
   waiting?: boolean; ended?: boolean; declined?: boolean; ice?: RTCIceServer; sdp?: string; incoming: Invite[];
 };
-type AudioOutputElement = HTMLVideoElement & { setSinkId?: (sinkId: string) => Promise<void> };
+type AudioOutputElement = HTMLMediaElement & { setSinkId?: (sinkId: string) => Promise<void> };
 type AudioOutputDevices = MediaDevices & { selectAudioOutput?: () => Promise<MediaDeviceInfo> };
 
 async function signal(session: string | undefined, body: Record<string, unknown>, closing = false): Promise<Signal> {
@@ -121,6 +121,16 @@ export function AdvisorCalls({ onAnswer }: { onAnswer: (chat: string) => void })
   const [pending, setPending] = useState<Invite[]>([]);
   const [invite, setInvite] = useState<Invite>();
   const [error, setError] = useState("");
+  const ringing = invite ? undefined : pending[0]?.id;
+  useEffect(() => {
+    window.addEventListener("click", prepareRingtone, { once: true });
+    window.addEventListener("keydown", prepareRingtone, { once: true });
+    return () => {
+      window.removeEventListener("click", prepareRingtone);
+      window.removeEventListener("keydown", prepareRingtone);
+    };
+  }, []);
+  useEffect(() => { if (ringing) return ringPhone(); }, [ringing]);
   useEffect(() => {
     if (invite) return;
     let stopped = false;
@@ -192,6 +202,7 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
   const dialog = useRef<HTMLDialogElement>(null);
   const local = useRef<HTMLVideoElement>(null);
   const remote = useRef<HTMLVideoElement>(null);
+  const remoteAudio = useRef<HTMLAudioElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const [callbacks] = useState(() => ({ onRequest, onAnswer }));
   const title = video ? "Videollamada" : "Llamada de voz";
@@ -214,12 +225,21 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
     let accepted = 0;
     let tab = "";
     let lastSuccess = Date.now();
-    const other = remote.current!;
-    document.querySelectorAll<HTMLAudioElement>("audio").forEach(audio => audio.pause());
+    const other = video ? remote.current! : remoteAudio.current!;
+    const remoteTracks = new MediaStream();
+    let stopRingback: (() => void) | undefined;
+    function stopRinging() {
+      stopRingback?.();
+      stopRingback = undefined;
+    }
+    document.querySelectorAll<HTMLAudioElement>("audio").forEach(audio => {
+      if (audio !== other) audio.pause();
+    });
     const self = local.current;
     const end = (message?: string) => {
       if (stopped) return;
       stopped = true;
+      stopRinging();
       window.clearTimeout(timer);
       window.clearInterval(clock);
       stream.current?.getTracks().forEach(t => t.stop());
@@ -245,8 +265,9 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
       peer = pc;
       pc.ontrack = event => {
         if (stopped) return;
-        if (other.srcObject === event.streams[0]) return;
-        other.srcObject = event.streams[0];
+        if (!event.streams.length && !remoteTracks.getTrackById(event.track.id)) remoteTracks.addTrack(event.track);
+        const incoming = event.streams[0] ?? remoteTracks;
+        if (other.srcObject !== incoming) other.srcObject = incoming;
         void other.play().catch(() => { if (!stopped && other.paused) setNeedsPlay(true); });
       };
       pc.onconnectionstatechange = () => {
@@ -272,7 +293,11 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
         if (res.declined) return end("El cliente no aceptó la llamada.");
         if (res.ended) return end(accepted || invite.id ? "Llamada finalizada" : "No hubo respuesta. La solicitud quedó en el chat.");
         if (!res.waiting) {
-          if (!accepted) { accepted = Date.now(); setStatus("Conectando…"); }
+          if (!accepted) {
+            stopRinging();
+            accepted = Date.now();
+            setStatus("Conectando…");
+          }
           if (!connected && Date.now() - accepted > 30000) return end("No se pudo conectar. Vuelve a llamar.");
           // The customer is always the SDP offerer, regardless of who dialed.
           if (!peer) {
@@ -310,6 +335,7 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
       if (result.ended) return leave();
       id = invite.id || result.id;
       if (stopped) { void signal(session, { action: "end", id, tab }, true).catch(() => {}); return; }
+      if (!invite.id) stopRingback = ringPhone();
       if (session && !invite.id) callbacks.onRequest?.(result.message, result.chatCode);
       if (!session && invite.id) {
         callbacks.onAnswer?.(result.chat);
@@ -326,7 +352,7 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
   const playing = video && !done && seconds !== undefined;
   const duration = seconds === undefined ? "" : Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
   async function toggleSpeaker() {
-    const output = remote.current as AudioOutputElement | null;
+    const output = (video ? remote.current : remoteAudio.current) as AudioOutputElement | null;
     if (!output?.setSinkId) {
       setAudioStatus("Selecciona el altavoz desde los controles de audio de tu dispositivo.");
       return;
@@ -353,7 +379,8 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
     } catch { setAudioStatus("No se pudo cambiar la salida. Revisa los permisos o los controles del dispositivo."); }
   }
   return <dialog ref={dialog} className={styles.panel} aria-label={title} onCancel={close}>
-    <video ref={remote} className={styles.remote} hidden={!playing} playsInline autoPlay onPlaying={() => setNeedsPlay(false)} />
+    {video ? <video ref={remote} className={styles.remote} data-show={playing} playsInline autoPlay onPlaying={() => setNeedsPlay(false)} /> :
+      <audio ref={remoteAudio} autoPlay onPlaying={() => setNeedsPlay(false)} />}
     <div className={styles.details}>
       <small>{title}</small>
       <strong>{name}</strong>
@@ -366,11 +393,13 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
     <div className={styles.actions}>
       {!confirmed ? <>
         <button type="button" aria-label="Cancelar" onClick={close}><X /></button>
-        <button type="button" className={styles.accept} onClick={() => setConfirmed(true)}>{video ? <Video /> : <Phone />} Llamar</button>
+        <button type="button" className={styles.accept} onClick={() => { prepareRingtone(); setConfirmed(true); }}>{video ? <Video /> : <Phone />} Llamar</button>
       </> : done ? <button type="button" onClick={close}>Volver al chat</button> : <>
         <button type="button" aria-label={audioOutput ? "Volver al audio del sistema" : "Seleccionar altavoz"} aria-pressed={Boolean(audioOutput)}
           onClick={() => void toggleSpeaker()}><Volume2 />{audioOutput ? "Restablecer audio" : "Altavoz"}</button>
-        {needsPlay && <button type="button" aria-label="Activar sonido" onClick={() => void remote.current?.play().catch(() => {})}><Volume2 /></button>}
+        {needsPlay && <button type="button" aria-label="Activar sonido de la llamada" onClick={() => {
+          void (video ? remote.current : remoteAudio.current)?.play().catch(() => setAudioStatus("Revisa la salida de audio de tu dispositivo."));
+        }}><Volume2 /></button>}
         <button type="button" aria-label={muted ? "Activar micrófono" : "Silenciar micrófono"} aria-pressed={muted} onClick={() => {
           if (!stream.current) return;
           stream.current.getAudioTracks().forEach(track => { track.enabled = muted; }); setMuted(!muted);
