@@ -864,6 +864,8 @@ export function MessagesWorkspace({
   const products = activeConversation && (whatsapp||webChat) && !readOnly && (
     <AdvisorCatalog key={activeConversation.id} customer={activeConversation.contact.name}
       web={webChat}
+      blockedReason={whatsappExpired ? "La ventana de WhatsApp venció. Puedes copiar el enlace."
+        : assignmentBusy ? "Actualizando la atención del chat." : "Toma el chat para enviar el catálogo."}
       disabled={historyOnly || assignmentBusy || whatsappExpired} uploadEndpoint={uploadEndpoint}
       send={advisorSend} />
   );

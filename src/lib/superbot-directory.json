@@ -1765,12 +1765,13 @@
   {
     "topic": "Pedidos, envío y posventa",
     "title": "Revisión de importes",
-    "description": "Al confirmar vuelve a revisar identidad, precios, stock y totales. Si cambiaron, pide recalcular antes de pagar.",
-    "example": "El total mostrado en una captura no sustituye el total actualizado.",
+    "description": "Al confirmar vuelve a revisar identidad, precios, stock y totales. Registra una cotización del ERP por pedido nuevo con precio validado. Un resultado incierto queda en revisión.",
+    "example": "El total mostrado en una captura no sustituye el total actualizado. Un comprobante adjunto no confirma el abono.",
     "edit": "",
     "sources": [
       "web-order-service",
-      "web-order"
+      "web-order",
+      "web-order-erp-quote"
     ],
     "details": [],
     "option": "",

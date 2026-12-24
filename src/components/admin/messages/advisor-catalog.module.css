@@ -213,5 +213,34 @@
 .full button[aria-pressed="true"] img {
   height: auto;
 }
-.categoryChoices { display: grid; max-height: 170px; overflow: auto; gap: 6px; border: 0; padding: 8px 2px; }
-.categoryChoices label { display: flex; align-items: center; gap: 8px; }
+.categoryShare { min-width: 0; border: 1px solid #dbe2f6; border-radius: 12px; }
+.categoryShare summary {
+  display: flex; align-items: center; gap: 8px; min-height: 42px;
+  padding: 8px 10px; cursor: pointer; color: #2c32b9; font-weight: 650; list-style: none;
+}
+.categoryShare summary::-webkit-details-marker { display: none; }
+.categoryShare summary svg { flex: none; }
+.categoryChevron { margin-left: auto; }
+.categoryShare[open] .categoryChevron { transform: rotate(180deg); }
+.categoryCount { border-radius: 30px; padding: 2px 6px; background: #eae9ff; }
+.categoryBody { display: grid; gap: 8px; padding: 0 9px 9px; }
+.categoryChoices { display: grid; max-height: 190px; overflow: auto; gap: 4px; padding: 2px; }
+.categoryShare .categoryChoice {
+  width: 100%; min-width: 0; min-height: 46px; justify-content: flex-start;
+  gap: 9px; padding: 6px 8px; text-align: left; background: #fff; color: #1b2750;
+}
+.categoryShare .categoryChoice[aria-pressed="true"] { background: #ededff; border-color: #5550c9; }
+.categoryChoice small { display: block; font-weight: 400; }
+.categoryChoice > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.categoryTick {
+  display: grid; place-items: center; flex: 0 0 17px; height: 17px;
+  border: 1px solid #8589b7; border-radius: 4px; color: white;
+}
+.categoryChoice[aria-pressed="true"] .categoryTick { background: #3731ba; border-color: #3731ba; }
+.categorySelected, .categoryExtras { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.categoryShare .categorySelected button { text-align: left; min-width: 0; padding: 4px 7px; border-radius: 999px; font-size: 11px; }
+.categorySelected button span { overflow-wrap: anywhere; }
+.categorySelected svg, .categoryExtras svg { flex: none; }
+.categoryExtras { justify-content: space-between; }
+.categoryExtras a { color: #2c32b9; text-decoration: underline; }
+.categoryShare .categoryExtras button { padding: 6px; font-size: 12px; }

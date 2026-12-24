@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Search, Check, Send, ShoppingBag, X, ZoomIn } from "lucide-react";
+import { Search, Check, ChevronDown, Copy, Layers, Send, ShoppingBag, X, ZoomIn } from "lucide-react";
 import styles from "./advisor-catalog.module.css";
 import { advisorQuote } from "@/lib/advisor-quote";
 import { catalogKey, groupWebProducts, type WebProduct } from "@/lib/web-catalog";
@@ -24,6 +24,7 @@ type Props = {
   textOnly?: boolean;
   web?: boolean;
   disabled: boolean;
+  blockedReason?: string;
   uploadEndpoint?: string;
   upload?: (file: File) => Promise<string>;
   send: (text: string, media?: string, type?: string) => Promise<void>;
@@ -79,21 +80,41 @@ async function imageFile(url: string, signal: AbortSignal) {
   return new File([jpg], "producto.jpg", { type: "image/jpeg" });
 }
 
-function ShareCategoryCatalog({ disabled, send }: Pick<Props, "disabled" | "send">) {
-  const [names, setNames] = useState<string[]>([]);
+function ShareCategoryCatalog({ disabled, blockedReason, send }: Pick<Props, "disabled" | "blockedReason" | "send">) {
+  const [categories, setCategories] = useState<{ name: string; count: number }[]>();
   const [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
+  const [loadError, setLoadError] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const action = useRef(false);
+  const visible = categories?.filter(category => catalogKey(category.name).includes(catalogKey(query)));
+  const link = new URL(catalogPortalUrl);
+  if (selected.length) link.searchParams.set("categorias", selected.map(catalogKey).join(","));
+
   async function load() {
+    if (loading) return;
+    setLoading(true);
+    setLoadError(false);
     try {
       const response = await fetch("/api/shop-assistant/catalog", { signal: AbortSignal.timeout(15_000) });
       if (!response.ok) throw Error();
       const data: { products: WebProduct[] } = await response.json();
-      setNames(groupWebProducts(data.products).map(group => group.name).sort((a, b) => a.localeCompare(b, "es")));
-      setStatus(data.products.length ? "" : "El catálogo está vacío.");
-    } catch { setStatus("No se pudieron cargar las categorías. Cierra y vuelve a abrir."); }
+      setCategories(groupWebProducts(data.products).map(({ name, items }) => ({ name, count: items.length }))
+        .sort((a, b) => a.name.localeCompare(b.name, "es")));
+    } catch { setLoadError(true); }
+    finally { setLoading(false); }
+  }
+  function toggle(name: string) {
+    setStatus("");
+    setSelected(current => current.includes(name) ? current.filter(item => item !== name) : [...current, name]);
+  }
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(link.href);
+      setStatus("Enlace copiado.");
+    } catch { setStatus("No se pudo copiar. Abre la vista previa y copia la dirección."); }
   }
   async function share() {
     if (action.current || disabled || !selected.length) return;
@@ -101,9 +122,7 @@ function ShareCategoryCatalog({ disabled, send }: Pick<Props, "disabled" | "send
     setBusy(true);
     setStatus("");
     try {
-      const url = new URL(catalogPortalUrl);
-      url.searchParams.set("categorias", selected.map(catalogKey).join(","));
-      await send("Explora las categorías que solicitaste y arma tu pedido aquí: " + url.href);
+      await send("Aquí puedes ver los productos de las categorías que nos pediste. " + link.href);
       setStatus("Enlace del catálogo enviado.");
       setSelected([]);
     } catch (error) {
@@ -113,21 +132,45 @@ function ShareCategoryCatalog({ disabled, send }: Pick<Props, "disabled" | "send
       setBusy(false);
     }
   }
-  return <details onToggle={event => { if (event.currentTarget.open && !names.length) void load(); }}>
-    <summary>Enviar catálogo por categorías</summary>
-    <label className={styles.search}><Search size={16} /><input aria-label="Buscar categoría" value={query}
-      onChange={event => setQuery(event.target.value)} placeholder="Buscar categoría" /></label>
-    <fieldset className={styles.categoryChoices} disabled={disabled || busy}>
-      {names.filter(name => catalogKey(name).includes(catalogKey(query))).map(name =>
-        <label key={name}><input type="checkbox" checked={selected.includes(name)} onChange={event => {
-          const checked = event.target.checked;
-          setSelected(current => checked ? [...current, name] : current.filter(item => item !== name));
-        }} /> {name}</label>)}
-    </fieldset>
-    <button type="button" disabled={disabled || busy || !selected.length} onClick={() => void share()}>
-      Enviar enlace{selected.length ? " (" + selected.length + ")" : ""}
-    </button>
-    {status && <small role="status">{status}</small>}
+  return <details className={styles.categoryShare} onToggle={event => {
+    if (event.currentTarget.open && !categories) void load();
+  }}>
+    <summary>
+      <Layers size={17} aria-hidden="true" />
+      <span>Catálogo por categorías</span>
+      {!!selected.length && <span className={styles.categoryCount}>{selected.length}</span>}
+      <ChevronDown size={16} className={styles.categoryChevron} aria-hidden="true" />
+    </summary>
+    <div className={styles.categoryBody}>
+      <label className={styles.search}><Search size={16} aria-hidden="true" /><input type="search"
+        aria-label="Buscar categoría" value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar categoría" /></label>
+      {loading ? <small role="status">Cargando categorías…</small> : loadError ?
+        <button type="button" onClick={() => void load()}>Reintentar carga</button> :
+        <div className={styles.categoryChoices} role="group" aria-label="Selecciona una o más categorías">
+          {visible?.map(category => {
+            const checked = selected.includes(category.name);
+            return <button key={category.name} type="button" className={styles.categoryChoice}
+              aria-pressed={checked} disabled={busy} onClick={() => toggle(category.name)}>
+              <span className={styles.categoryTick} aria-hidden="true">{checked && <Check size={13} />}</span>
+              <span>{category.name}<small>{category.count} {category.count === 1 ? "producto" : "productos"}</small></span>
+            </button>;
+          })}
+          {visible?.length === 0 && <small role="status">{query.trim() ? "No hay categorías con ese nombre." : "El catálogo está vacío."}</small>}
+        </div>}
+      {!!selected.length && <div className={styles.categorySelected}>
+        {selected.map(name => <button type="button" key={name} disabled={busy} onClick={() => toggle(name)}
+          aria-label={"Quitar " + name}><span>{name}</span><X size={13} aria-hidden="true" /></button>)}
+      </div>}
+      <button type="button" className={styles.primary} disabled={disabled || busy || !selected.length} onClick={() => void share()}>
+        <Send size={15} aria-hidden="true" /> {busy ? "Enviando…" : "Enviar catálogo"}{selected.length ? " (" + selected.length + ")" : ""}
+      </button>
+      {disabled && <small>{blockedReason ?? "Toma el chat para enviar el enlace."}</small>}
+      {!!selected.length && <div className={styles.categoryExtras}>
+        <a href={link.href} target="_blank" rel="noopener noreferrer">Vista previa</a>
+        <button type="button" onClick={() => void copyLink()}><Copy size={14} aria-hidden="true" /> Copiar enlace</button>
+      </div>}
+      {status && <small role="status">{status}</small>}
+    </div>
   </details>;
 }
 
@@ -137,6 +180,7 @@ export function AdvisorCatalog({
   textOnly,
   web,
   disabled,
+  blockedReason,
   uploadEndpoint,
   upload,
   send,
@@ -375,7 +419,7 @@ export function AdvisorCatalog({
           </button>
         )}
       </div>
-      {!preview && <ShareCategoryCatalog disabled={disabled || busy} send={send} />}
+      {!preview && <ShareCategoryCatalog disabled={disabled || busy} blockedReason={blockedReason} send={send} />}
       {!preview && (
         <label className={styles.search}>
           <Search size={16} />

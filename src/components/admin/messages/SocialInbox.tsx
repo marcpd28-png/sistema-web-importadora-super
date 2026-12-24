@@ -624,6 +624,8 @@ export function SocialInbox({
     <MessengerCustomerPanel key={selected.id} chat={activeRow}>
       <AdvisorCatalog customer={selected.name}
         disabled={!manual || !configured || sending || uploading || uncertain || reactivatingBot || messageLoading} upload={upload}
+        blockedReason={!configured ? "El canal está desconectado. Puedes copiar el enlace."
+          : !manual ? "Toma el chat para enviar el catálogo." : "Espera a que termine la operación del chat."}
         send={async(text,media)=>{
           if(selectedId.current!==selected.id||sendLock.current)throw Error("Comprueba la conversación activa.");
           await send(text,media);
