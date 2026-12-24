@@ -19,8 +19,8 @@ const EXPORT_HEADERS = [
   "Actualizado",
 ] as const;
 
-const familyNames = new Map(STOREFRONT_FAMILIES.map(([slug, name]) => [slug, name]));
-const categoryNames = new Map(
+const familyNames: Map<string, string> = new Map(STOREFRONT_FAMILIES.map(([slug, name]) => [slug, name]));
+const categoryNames: Map<string, { name: string; family: string }> = new Map(
   STOREFRONT_CATEGORIES.map(([slug, name, family]) => [slug, { name, family }]),
 );
 
@@ -75,7 +75,7 @@ export async function GET() {
   });
 
   const workbook = XLSX.utils.book_new();
-  const worksheet = XLSX.utils.aoa_to_sheet([EXPORT_HEADERS, ...rows]);
+  const worksheet = XLSX.utils.aoa_to_sheet([Array.from(EXPORT_HEADERS), ...rows]);
   worksheet["!autofilter"] = { ref: "A1:AB" + (rows.length + 1) };
   worksheet["!cols"] = [
     { wch: 25 }, { wch: 18 }, { wch: 42 }, { wch: 18 }, { wch: 18 }, { wch: 18 },

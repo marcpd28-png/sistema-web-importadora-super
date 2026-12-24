@@ -518,20 +518,22 @@ export function AdvisorCatalog({
           >
             {preview ? "Volver" : "Limpiar"}
           </button>
-          <button
+          {!preview && !textOnly ? <>
+            <button type="button" disabled={busy || disabled} onClick={() => { setQuoting(false); setPreview(true); }}>
+              <Send size={14} /> Solo enviar productos ({selected.length})
+            </button>
+            <button className={styles.primary} type="button" disabled={busy || disabled} onClick={() => { setQuoting(true); setPreview(true); }}>
+              <ShoppingBag size={14} /> Generar cotización ({unique.length})
+            </button>
+          </> : <button
             className={styles.primary}
             type="button"
-            disabled={
-              busy ||
-              disabled ||
-              (preview && quoting && (!quote || quote.length > 1000))
-            }
+            disabled={busy || disabled || (preview && quoting && (!quote || quote.length > 1000))}
             onClick={() => (preview ? void submit() : setPreview(true))}
           >
             <Send size={14} />
-            {preview ? (quoting ? "Enviar cotización" : "Enviar") : "Revisar"} (
-            {preview && quoting ? unique.length : selected.length})
-          </button>
+            {preview ? (quoting ? "Enviar cotización" : "Enviar") : "Generar cotización"} ({preview && quoting ? unique.length : selected.length})
+          </button>}
         </div>
       )}
       <div role="status">{status}</div>

@@ -844,13 +844,15 @@ const updateConversationSchema = z.object({
   botEnabled: z.boolean().optional(),
   assignedUserId: z.string().nullable().optional(),
   markAsRead: z.boolean().optional(),
+  contactName: z.string().trim().min(1).max(180).optional(),
+  tags: z.array(z.string().trim().min(1).max(40)).max(20).transform(tags => Array.from(new Set(tags))).optional(),
 });
 
 export type UpdateConversationInput = z.infer<typeof updateConversationSchema>;
 
 export async function updateConversation(id: string, input: UpdateConversationInput) {
   const parsed = updateConversationSchema.parse(input);
-  const { markAsRead, ...conversationChanges } = parsed;
+  const { markAsRead, contactName, tags, ...conversationChanges } = parsed;
   const existing = await prisma.conversation.findUniqueOrThrow({ where: { id } });
   if (existing.channel === "WEB" && Object.keys(conversationChanges).length) {
     throw new ConversationAssignmentError("Usa Tomar chat o Finalizar atención para cambiar la atención web.", 409);
@@ -867,6 +869,16 @@ export async function updateConversation(id: string, input: UpdateConversationIn
   const data = conversationChanges.botEnabled
     ? { ...conversationChanges, assignedUserId: null, status: "AUTOMATICO" as const }
     : { ...conversationChanges, ...((conversationChanges.assignedUserId || (conversationChanges.status && conversationChanges.status !== "AUTOMATICO")) ? { botEnabled: false } : {}) };
+
+  if (contactName !== undefined || tags !== undefined) {
+    await prisma.chatContact.update({
+      where: { id: existing.contactId },
+      data: {
+        ...(contactName !== undefined ? { name: contactName } : {}),
+        ...(tags !== undefined ? { tags } : {}),
+      },
+    });
+  }
 
   return prisma.conversation.update({
     where: { id },

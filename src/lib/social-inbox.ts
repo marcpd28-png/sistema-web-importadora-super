@@ -20,7 +20,7 @@ export type SocialMessage = {
   sourceId?: string | null; senderType?: string | null; systemEvent?: SocialSystemEvent | null;
   clientId?: string | null;
   authorName?: string;
-  receipt?: "read" | "sent";
+  receipt?: "read" | "delivered" | "sent";
   attachments?: SocialAttachment[];
 };
 export type SocialConversation = {
@@ -693,6 +693,9 @@ export function safeSocialMessage(message: SocialMessage, context?: SocialAttach
     // acknowledgement with its later Messenger echo across separate refreshes.
     sourceId: message.sourceId || null, senderType: message.senderType || null,
     authorName: systemEvent ? undefined : providerBotName(message),
+    receipt: message.receipt === "read" || message.receipt === "delivered" || message.receipt === "sent"
+      ? message.receipt
+      : undefined,
     systemEvent,
     deletedAt: message.deletedAt, sendError: message.sendError
       ? /\b2018300\b/.test(message.sendError)

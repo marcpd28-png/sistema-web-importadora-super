@@ -1300,6 +1300,7 @@
 .conversation-select input { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
 
 .chat-input-container {
+  position: relative;
   padding: 16px;
   background: var(--surface-bg);
   border-top: 1px solid var(--border-color);
@@ -1360,6 +1361,49 @@
   gap: 4px;
   padding-bottom: 4px;
 }
+
+.quick-replies-trigger {
+  color: var(--primary);
+}
+
+.quick-replies-menu {
+  position: absolute;
+  z-index: 12;
+  right: 16px;
+  bottom: 82px;
+  width: min(360px, calc(100% - 32px));
+  max-height: min(420px, 60vh);
+  overflow: auto;
+  padding: 8px;
+  background: var(--surface-strong, white);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  box-shadow: 0 14px 38px rgba(17, 24, 39, .18);
+}
+
+.quick-replies-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 8px;
+}
+
+.quick-replies-item {
+  display: grid;
+  width: 100%;
+  gap: 3px;
+  padding: 10px;
+  text-align: left;
+  color: var(--foreground);
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.quick-replies-item:hover { background: var(--bg-alt); }
+.quick-replies-item span, .quick-replies-empty { color: var(--muted); font-size: .78rem; white-space: pre-wrap; }
+.quick-replies-empty { margin: 10px; }
 
 .icon-btn {
   background: transparent;

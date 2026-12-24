@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import type { KeyboardEvent, ChangeEvent, ClipboardEvent } from "react";
-import { Paperclip, Send, Loader2, X } from "lucide-react";
+import { Paperclip, Send, Loader2, X, MessageSquareText } from "lucide-react";
 import type { MessageReply } from "@/lib/message-reply";
 import { AudioRecorder } from "./AudioRecorder";
 import { AstraDraft } from "./AstraDraft";
@@ -64,6 +64,9 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
   const direct = useRef<{ id: string; controller: AbortController } | null>(null);
   const [progress, setProgress] = useState("");
   const [blockedTurn, setBlockedTurn] = useState<string>();
+  const [quickRepliesOpen, setQuickRepliesOpen] = useState(false);
+  const [quickReplies, setQuickReplies] = useState<Array<{ id: string; name: string; content: string; category: string | null }>>([]);
+  const [quickRepliesLoading, setQuickRepliesLoading] = useState(false);
   useEffect(() => () => direct.current?.controller.abort(), []);
   useEffect(() => {
     if (direct.current && astraDraft && astraDraft.messageId !== direct.current.id)
@@ -212,6 +215,34 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
     else await onSendMessage(text);
   };
 
+  const toggleQuickReplies = async () => {
+    if (quickRepliesOpen) {
+      setQuickRepliesOpen(false);
+      return;
+    }
+    setQuickRepliesOpen(true);
+    if (quickReplies.length || quickRepliesLoading) return;
+    setQuickRepliesLoading(true);
+    try {
+      const response = await fetch("/api/admin/message-templates", { cache: "no-store" });
+      if (!response.ok) throw new Error("No se pudieron cargar las respuestas rápidas.");
+      const data = await response.json() as { templates?: typeof quickReplies };
+      setQuickReplies(data.templates || []);
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : "No se pudieron cargar las respuestas rápidas.");
+    } finally {
+      setQuickRepliesLoading(false);
+    }
+  };
+
+  const applyQuickReply = (content: string) => {
+    const next = message.trim() ? `${message.trim()}\n${content}` : content;
+    setMessage(next);
+    onDraftChange?.(next);
+    setQuickRepliesOpen(false);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  };
+
   const sendSuggestion = async (list: ModelList) => {
     const id = list.target.messageId;
     if (disabled || sendingRef.current || isRecording || !astraDraft || astraDraft.messageId !== id ||
@@ -319,6 +350,9 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
         />
         
         <div className="chat-input-actions">
+          <button type="button" className="icon-btn quick-replies-trigger" aria-label="Respuestas rápidas" title="Respuestas rápidas" onClick={() => void toggleQuickReplies()} disabled={disabled || isUploading || isRecording}>
+            <MessageSquareText size={18} />
+          </button>
           {attachmentsEnabled && !message.trim() && !attachment && <AudioRecorder disabled={disabled || isUploading || Boolean(attachment) || Boolean(message.trim())} onRecorded={selectAttachment} onBusyChange={setIsRecording} onError={setUploadError} />}
           {!isRecording ? <button 
             aria-label="Enviar mensaje"
@@ -333,6 +367,10 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
           </button> : null}
         </div>
       </div>
+      {quickRepliesOpen ? <div className="quick-replies-menu" role="dialog" aria-label="Respuestas rápidas">
+        <div className="quick-replies-menu-head"><strong>Respuestas rápidas</strong><button type="button" className="icon-btn" aria-label="Cerrar respuestas rápidas" onClick={() => setQuickRepliesOpen(false)}><X size={16} /></button></div>
+        {quickRepliesLoading ? <p className="quick-replies-empty">Cargando…</p> : quickReplies.length ? quickReplies.map(reply => <button type="button" className="quick-replies-item" key={reply.id} onClick={() => applyQuickReply(reply.content)}><strong>{reply.name}</strong><span>{reply.content}</span></button>) : <p className="quick-replies-empty">No hay respuestas activas. Configúralas en Plantillas.</p>}
+      </div> : null}
       <div className="chat-input-help" id="message-input-help">
         {attachmentsEnabled ? "Puedes pegar texto o imágenes con Ctrl+V (⌘+V en Mac). " : ""}Enter para enviar y Shift + Enter para cambiar de línea.
       </div>

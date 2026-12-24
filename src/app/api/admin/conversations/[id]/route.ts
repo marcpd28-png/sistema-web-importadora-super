@@ -15,6 +15,8 @@ const advisorConversationUpdateSchema = z
     status: z.enum(["ATENDIENDO", "CERRADO"]).optional(),
     botEnabled: z.literal(false).optional(),
     markAsRead: z.literal(true).optional(),
+    contactName: z.string().trim().min(1).max(180).optional(),
+    tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   })
   .refine((value) => Object.keys(value).length > 0, { message: "No se recibió ningún cambio." });
 

@@ -6,6 +6,7 @@ import { storedWebOrder, webMoney } from "@/lib/web-order";
 import { WebOrderReceipt } from "@/components/catalog/web-order-receipt";
 import { messageChannelLabel } from "@/lib/message-channel-label";
 import { ProductContextCard } from "./ProductContextCard";
+import { CustomerEditor } from "./CustomerEditor";
 
 export function CustomerInfo({contact,channel,status,assignedUser}:{
   contact:{name:string;phone?:string|null;phoneNormalized?:string|null;tags:string[]};
@@ -69,6 +70,7 @@ export function CustomerPanel({ conversation, messages, children }: Props) {
     <div className="messages-customer-panel">
       <DeskTabs products={children} customer={<>
       <CustomerInfo contact={contact} channel={channel} status={status} assignedUser={assignedUser}/>
+      <CustomerEditor conversationId={conversation.id} name={contact.name} tags={contact.tags} />
       {productContext && (
         <div className="panel-section">
           <h4 className="panel-section-title">Producto Consultado</h4>
