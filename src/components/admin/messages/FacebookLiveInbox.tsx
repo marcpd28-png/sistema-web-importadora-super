@@ -5,6 +5,13 @@ import type { FacebookCommentMessage, FacebookCommentPost, FacebookCommentThread
 import styles from "./FacebookCommentsInbox.module.css";
 
 const endpoint = "/api/admin/facebook-comments";
+const permissionLabels: Record<string, string> = {
+  pages_read_user_content: "Leer comentarios de clientes",
+  pages_manage_engagement: "Responder como página",
+  pages_read_engagement: "Consultar publicaciones",
+  pages_manage_metadata: "Recibir eventos de Facebook",
+  pages_show_list: "Seleccionar la página",
+};
 type List = { data: FacebookCommentThread[]; nextPage: number | null };
 type Thread = { data: FacebookCommentMessage[]; nextCursor: string | null };
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -46,14 +53,26 @@ export function FacebookLiveInbox() {
       <button type="button" className={styles.connectionButton} onClick={refresh}>Actualizar conexión</button>
     </header>
     {connectionError && <p className={styles.previewNotice} role="alert">{connectionError}</p>}
-    {connection && !connection.ready && <div className={styles.previewNotice}>
-      <div><strong>Meta todavía no autoriza la bandeja.</strong>
-        {connection.missingPermissions.length > 0 && <p>Permisos pendientes: {connection.missingPermissions.join(", ")}</p>}
-        {(!connection.appFeedSubscribed || !connection.pageFeedSubscribed) && <p>Activa la suscripción a eventos de comentarios (feed) en la app y la página.</p>}
-        {!connection.tokenValid && <p>La autorización de la página venció.</p>}
+    {connection && !connectionError && !connection.ready && <div className={styles.setup} role="status">
+      <h2>Completa la conexión con Facebook</h2>
+      {!connection.tokenValid && <p>Renueva la autorización de la página.</p>}
+      {connection.missingPermissions.length > 0 && <>
+        <p>Estos permisos faltan en la conexión de {connection.pageName}.</p>
+        <ul>{connection.missingPermissions.map(key => <li key={key}>
+          <strong>{permissionLabels[key] ?? key}</strong> <code>{key}</code>
+        </li>)}</ul>
+      </>}
+      <p>Eventos de comentarios (feed) · Aplicación {connection.appFeedSubscribed ? "activa" : "pendiente"}
+        {" · "}Página {connection.pageFeedSubscribed ? "activa" : "pendiente"}</p>
+      <p>Vuelve a conectar la misma página en Messenger y acepta los permisos. Si no aparecen,
+        revisa el caso de uso de páginas en Meta. Después pulsa «Actualizar conexión».</p>
+      <div>
         {connection.reconnectUrl.startsWith("https://chatbot.tiendavirtualsuper.com/") &&
-          <a href={connection.reconnectUrl} target="_blank" rel="noreferrer">Abrir conexión de la página</a>}
+          <a href={connection.reconnectUrl} target="_blank" rel="noreferrer">Reconectar página</a>}
+        {/^[0-9]+$/.test(connection.appId) && <a href={`https://developers.facebook.com/apps/${connection.appId}/`}
+          target="_blank" rel="noreferrer">Revisar app en Meta ↗</a>}
       </div>
+      <small>Última consulta · {new Date(connection.checkedAt).toLocaleString("es-PE", { timeZone: "America/Lima" })} (Lima)</small>
     </div>}
     {!connection && !connectionError && <p role="status">Comprobando conexión…</p>}
     {error && <p role="alert">{error}</p>}

@@ -5,6 +5,7 @@ ChatbotX's existing queue and authenticated API, with a stable idempotency key.
 """
 import hmac
 import json
+import os
 import re
 import subprocess
 import threading
@@ -93,21 +94,28 @@ class Provider:
 
     def status(self):
         with self.status_lock:
-            if self.status_cache and time.monotonic() - self.status_cache[0] < 60:
+            if self.status_cache and time.monotonic() - self.status_cache[0] < (60 if self.status_cache[1]["ready"] else 5):
                 return self.status_cache[1]
             context = self.context()
             auth = context["auth"]
             debug = self.graph(context, "debug_token", {"input_token": auth["tokens"]["accessToken"]}, app=True).get("data", {})
-            scopes = debug.get("scopes", [])
-            missing = [p for p in ("pages_read_engagement", "pages_read_user_content", "pages_manage_engagement") if p not in scopes]
+            valid = bool(debug.get("is_valid")) and str(debug.get("app_id", auth["clientId"])) == auth["clientId"]
+            scopes = set(debug.get("scopes") or [])
+            for entry in debug.get("granular_scopes") or []:
+                targets = entry.get("target_ids")
+                if targets is not None and self.page not in map(str, targets):
+                    scopes.discard(entry.get("scope"))
+            required = ("pages_read_engagement", "pages_read_user_content", "pages_manage_engagement",
+                        "pages_manage_metadata", "pages_show_list")
+            missing = [p for p in required if p not in scopes]
             subscriptions = self.graph(context, auth["clientId"] + "/subscriptions", app=True)
             app_feed = any(s.get("object") == "page" and s.get("active") and any(f.get("name") == "feed" for f in s.get("fields", [])) for s in subscriptions.get("data", []))
-            page_subs = self.graph(context, self.page + "/subscribed_apps")
+            page_subs = self.graph(context, self.page + "/subscribed_apps") if valid and "pages_manage_metadata" in scopes else {}
             page_feed = any(s.get("id") == auth["clientId"] and "feed" in s.get("subscribed_fields", []) for s in page_subs.get("data", []))
             result = {"pageName": context["name"], "pageId": self.page, "appId": auth["clientId"],
-                "tokenValid": bool(debug.get("is_valid")), "missingPermissions": missing,
+                "tokenValid": valid, "missingPermissions": missing,
                 "appFeedSubscribed": app_feed, "pageFeedSubscribed": page_feed,
-                "ready": bool(debug.get("is_valid")) and not missing and app_feed and page_feed,
+                "ready": valid and not missing and app_feed and page_feed,
                 "checkedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "reconnectUrl": "https://chatbot.tiendavirtualsuper.com/space/" + self.workspace + "/settings/channels/messenger"}
             self.status_cache = (time.monotonic(), result)
@@ -174,7 +182,7 @@ class Provider:
         if not message or not re.fullmatch(r"[0-9_]{1,100}", message.get("sourceId") or ""):
             raise CommentError("Selecciona un comentario recibido que siga disponible.", 409)
         state = self.status()
-        if not state["tokenValid"] or state["missingPermissions"]:
+        if not state["ready"]:
             raise CommentError("Faltan permisos de Meta para responder comentarios.", 403)
         # Human answers must not overlap autonomous comment replies.
         active = self.sql(f'''SELECT count(*) FROM "CommentAutomation" WHERE "workspaceId"={self.workspace}
@@ -226,6 +234,9 @@ def handler(provider, token):
 
 
 if __name__ == "__main__":
-    with open("/etc/importadora-facebook-comments.json") as file:
+    directory = os.environ.get("CREDENTIALS_DIRECTORY")
+    with open(os.path.join(directory, "facebook.json") if directory else "/etc/importadora-facebook-comments.json") as file:
         config = json.load(file)
+    if not config.get("serviceToken"):
+        raise RuntimeError("Falta la configuración del servicio de comentarios.")
     ThreadingHTTPServer(("127.0.0.1", 19121), handler(Provider(config), config["serviceToken"])).serve_forever()

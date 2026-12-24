@@ -9,7 +9,7 @@ Preparado el 4 de diciembre de 2026 para revisar el diseño antes de activar la 
 - Iniciar: `node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3018`.
 - La vista independiente solo responde en desarrollo y con un host de loopback. En producción devuelve 404.
 
-Ambas rutas utilizan el mismo componente `FacebookCommentsInbox`. La nueva entrada del menú es «Comentarios FB». La implementación actual es una demostración interactiva con datos ficticios: aún no consulta ni envía comentarios a Meta.
+Solo la vista de desarrollo utiliza `FacebookCommentsInbox` y datos ficticios. «Comentarios FB» en el centro de mensajes usa `FacebookLiveInbox` y la [conexión de producción](facebook-comments/README.md). La auditoría y los pendientes del 4 de diciembre que siguen son históricos.
 
 ## Funciones disponibles en la prueba
 
@@ -45,7 +45,7 @@ Evidencia sin credenciales: `output/facebook-comments-local/permissions.json`. E
 
 La especificación pública vigente de ChatbotX se descargó a `output/facebook-comments-local/public-spec.json`. Los endpoints `fb-comments` describen **automatizaciones**, no una bandeja de hilos para atención manual. No se usaron como si fueran comentarios individuales.
 
-## Pendiente para una integración real
+## Pendientes identificados el 4 de diciembre en la demo
 
 1. Habilitar en Meta los permisos de lectura de contenido de usuarios y administración de interacciones; completar la revisión de la app si corresponde y renovar la autorización de la página.
 2. Activar `feed` también en la app, conservando las suscripciones actuales de Messenger.

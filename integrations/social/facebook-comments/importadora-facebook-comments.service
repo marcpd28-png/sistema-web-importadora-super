@@ -1,0 +1,25 @@
+[Unit]
+Description=Importaciones Super - Facebook comments for the owner inbox
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+SupplementaryGroups=docker
+LoadCredential=facebook.json:/etc/importadora-facebook-comments.json
+ExecStart=/usr/bin/python3 -B /opt/importadora-facebook-comments/service.py
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

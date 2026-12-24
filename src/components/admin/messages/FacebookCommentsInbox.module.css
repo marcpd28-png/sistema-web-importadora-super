@@ -5,6 +5,13 @@
 .workspace button:disabled{cursor:not-allowed;opacity:.45}
 .workspace button:focus-visible,.workspace a:focus-visible,.workspace input:focus-visible,.workspace select:focus-visible,.workspace textarea:focus-visible{outline:2px solid #3970ed;outline-offset:3px}
 .workspace h1,.workspace h2,.workspace h3,.workspace p{margin:0}
+.setup{margin:24px auto;padding:24px;width:min(600px,calc(100% - 28px));border:1px solid var(--fb-border);border-radius:16px;display:grid;gap:14px;line-height:1.55;overflow-wrap:anywhere}
+.setup h2{font-size:18px}
+.setup ul{display:grid;gap:8px;padding:14px;list-style:none;background:#f4f7fd;border-radius:10px;margin:0}
+.setup li,.setup>div{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;justify-content:space-between}
+.setup code,.setup small{color:#51647c}
+.setup a{color:#194fcf;font-weight:600}
+.setup a:first-child{padding:10px 14px;border-radius:8px;background:#245fe5;color:#fff}
 .workspace button svg{flex-shrink:0}
 .header{padding:24px 28px 22px;display:flex;align-items:center;justify-content:space-between;gap:18px;border-bottom:1px solid var(--fb-border)}
 .heading{display:flex;gap:14px;align-items:center;min-width:0}
@@ -123,3 +130,4 @@
 .preview .workspace{flex:1;min-height:0}
 .preview .inbox{height:auto;max-height:none;min-height:0;flex:1}
 @media(prefers-reduced-motion:reduce){.workspace button{transition:none}}
+@media(max-width:600px){.workspace .header .connectionButton{width:auto;border-radius:8px;white-space:normal}.setup{padding:16px;margin-block:14px}}
