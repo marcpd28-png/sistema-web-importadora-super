@@ -761,8 +761,9 @@ export function SocialInbox({
             </div>}
           </div>
           {!canManageBot&&channel==="messenger"&&<ChatBrief key={selected.id} brief={activeRow?.brief}
-            turns={messages.slice(-35).filter(m=>!m.deletedAt&&!m.sendError&&!m.systemEvent&&m.text)
-              .map(m=>({text:m.text||"",incoming:m.messageType==="incoming"}))}/>}
+            turns={messages.slice(-35).filter(m=>!m.deletedAt&&!m.sendError&&!m.systemEvent)
+              .map(m=>({text:m.text||"",incoming:m.messageType==="incoming",
+                kind:!m.text?.trim()&&m.attachments?.[0]?socialAttachmentKind(m.attachments[0]):"TEXT"}))}/>}
           <ChatTimeline key={`history:${selected.id}`} ref={timeline} live rows={messages}
             empty={messageLoading && <p>Cargando mensajes…</p>}
             loadingOlder={olderRequest === selected.id}

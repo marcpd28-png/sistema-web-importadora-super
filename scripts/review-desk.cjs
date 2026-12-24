@@ -92,15 +92,31 @@ async function audit(){
     function check(id,turns){
       const b=signals.get(id);
       const incoming=turns.filter(t=>t.incoming);
-      if(!incoming.length){count(stats,"noCustomerText");return}
+      const media=turns.filter(t=>t.incoming&&t.kind&&t.kind!=="TEXT");
+      turns=turns.filter(t=>!t.kind||t.kind==="TEXT");
+      if(!turns.some(t=>t.incoming)&&media.length){
+        count(stats,"mediaOnly");
+        if(summarize(media,b).lines.length)count(stats,"mediaSummary");
+      }
+      if(!turns.some(t=>t.incoming)){count(stats,"noCustomerText");return}
       count(stats,"examined");
       const result=summarize(turns,b);
       if(!result.lines.length)count(stats,"emptySummary");
+      if(result.lines.some(([key])=>key==="Actividad"))count(stats,"eventSummary");
+      if(incoming.filter(t=>t.kind==="TEXT"||!t.kind).every(t=>/^compartí mis datos/i.test(t.text)))count(stats,"contactOnly");
+      if(incoming.filter(t=>t.kind==="TEXT"||!t.kind).every(t=>/^posventa ·/i.test(t.text)))count(stats,"caseOnly");
       if(result.lines.some(([label])=>label==="Cliente"))count(stats,"summaryCustomer");
       if(result.lines.some(([label])=>label==="Siguiente paso"))count(stats,"nextStep");
       if(result.lines.some(([label])=>label==="Productos"))count(stats,"products");
       const last=turns.at(-1);
       const cue=salesCue(b,last?.incoming?last.text:"");
+      if(cue?.label==="Compra y garantía")count(stats,"buyAndWarranty");
+      if(last?.incoming&&/\b(?:quiero comprar|quiero llevar|quiero pedir|quiero [1-9]|[1-9]\d? unidades|como pago|c[oó]mo (?:te |les |se )?pago|me interesa comprar|me lo llevo|p[aá]same (?:el |tu )?qr|donde pago|me das tu yape)\b/i.test(last.text)){
+        for(const word of ["garantia","anula","cancela","reembolso","devolucion","estafa","reclamo","pedido","unidades","qr","pago"]){
+          if(last.text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().includes(word))
+            count(stats,(cue?"priority_":"check_")+word);
+        }
+      }
       if(b?.rank===1&&cue?.rank!==1)count(stats,"lostPaymentPriority");
       if(b?.rank===1&&(!result.lines.some(([label])=>label==="Pedido")||!result.lines.some(([label])=>label==="Siguiente paso")))count(stats,"missingReviewSummary");
       if(b?.reported&&!result.lines.some(([label])=>label==="Medio declarado"))count(stats,"missingDeclaration");
@@ -132,8 +148,9 @@ async function audit(){
                 candidates.push({channel,conversationId:id,messageId:m.id,attachmentId:file.id,kind:kind==="image"?"IMAGE":"PDF"});
             }
           }
-          const turns=page.data.filter(m=>+new Date(m.createdAt)>=+from&&+new Date(m.createdAt)<=+end&&m.text&&!m.deletedAt&&!m.sendError&&!m.systemEvent)
-            .sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt)).slice(-35).map(m=>({text:m.text,incoming:m.messageType==="incoming"}));
+          const turns=relevant.sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt)).slice(-35)
+            .map(m=>({text:m.text||"",incoming:m.messageType==="incoming",kind:!m.text?.trim()&&m.attachments?.[0]?
+              require("./src/lib/social-inbox.ts").socialAttachmentKind(m.attachments[0]):"TEXT"}));
           check(id,turns);
         }catch{count(stats,"historyUnavailable")}
         await new Promise(done=>setTimeout(done,150));
@@ -161,7 +178,13 @@ async function audit(){
           CROSS JOIN LATERAL (SELECT content,"senderType","createdAt",id FROM "ChatMessage" WHERE "conversationId"=c.id AND "messageType"='TEXT' AND COALESCE(status,'') NOT IN ('failed','deleted')
             AND "createdAt">=${from} AND "createdAt"<=${end} ORDER BY "createdAt" DESC,id DESC LIMIT 35) m
           WHERE c.id=ANY(${ids}::text[]) ORDER BY c.id,m."createdAt",m.id`;
-        for(const id of ids)check(id,messages.filter(m=>m.id===id));
+        const onlyFiles=ids.filter(id=>!messages.some(m=>m.id===id&&m.incoming));
+        const other=onlyFiles.length?await db.chatMessage.findMany({where:{conversationId:{in:onlyFiles},createdAt:range,
+          messageType:{in:["IMAGE","VIDEO","DOCUMENT","AUDIO"]},senderType:"CUSTOMER",direction:"INBOUND",
+          OR:[{status:null},{status:{notIn:["deleted","failed"]}}]},orderBy:{createdAt:"asc"},
+          select:{conversationId:true,messageType:true}}):[];
+        for(const id of ids)check(id,[...messages.filter(m=>m.id===id),
+          ...other.filter(m=>m.conversationId===id).map(m=>({text:"",kind:m.messageType,incoming:true}))]);
       }
     }
     log(channel+"_summary",stats);

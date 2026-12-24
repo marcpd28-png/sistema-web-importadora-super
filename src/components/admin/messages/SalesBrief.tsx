@@ -1,10 +1,10 @@
-import {salesCue,summarize,type SalesBrief} from "@/lib/sales-brief";
+import {salesCue,summarize,type SalesBrief,type BriefTurn} from "@/lib/sales-brief";
 
 export function SalesBadge({brief,text}:{brief?:SalesBrief;text?:string}){
   const cue=salesCue(brief,text);
   return cue?<span className="sales-badge" data-rank={cue.rank}>{cue.label}</span>:null;
 }
-export function ChatBrief({brief,turns}:{brief?:SalesBrief;turns:{text:string;incoming:boolean}[]}){
+export function ChatBrief({brief,turns}:{brief?:SalesBrief;turns:BriefTurn[]}){
   const {lines,title}=summarize(turns,brief);
   if(!lines.length)return null;
   return <details className="sales-summary">

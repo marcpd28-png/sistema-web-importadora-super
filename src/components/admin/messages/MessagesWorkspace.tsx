@@ -966,8 +966,8 @@ export function MessagesWorkspace({
             />
 
             {!viewer.isMessagingOwner && <ChatBrief key={activeConversation.id} brief={activeConversation.brief}
-              turns={activeMessages.slice(-35).filter(m=>m.conversationId===activeConversation.id&&m.status!=="deleted"&&m.status!=="failed"&&m.messageType==="TEXT")
-                .map(m=>({text:m.content,incoming:m.senderType==="CUSTOMER"}))}/>}
+              turns={activeMessages.slice(-35).filter(m=>m.conversationId===activeConversation.id&&m.status!=="deleted"&&m.status!=="failed")
+                .map(m=>({text:m.content,kind:m.messageType,incoming:m.senderType==="CUSTOMER"}))}/>}
             <ChatTimeline key={`history:${activeConversation.id}`} ref={timeline} rows={activeMessages}
               autoOlder loadingOlder={loadingOlderMessages}
               onOlder={messageHasMore && !loadingMessages ? handleLoadOlderMessages : undefined}

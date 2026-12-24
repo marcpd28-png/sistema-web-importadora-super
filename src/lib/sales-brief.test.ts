@@ -64,6 +64,24 @@ test("Los resúmenes conservan respuestas cortas y señalan la siguiente acción
   assert.equal(salesCue(undefined,"¿Ya pagué?"),undefined);
   assert.equal(salesCue({rank:1,conflict:true})?.rank,1);
 });
+test("Las consultas de garantía mantienen la intención de compra sin confundir una falla",()=>{
+  assert.equal(salesCue(undefined,"Quiero comprar ¿tiene garantía?")?.rank,3);
+  assert.equal(salesCue(undefined,"3 unidades con garantía")?.rank,4);
+  assert.equal(salesCue(undefined,"Quiero 2 cambios por garantía, el mío no funciona")?.label,"Posventa");
+  assert.equal(salesCue(undefined,"No quiero comprar, no tiene garantía"),undefined);
+});
+test("Una ficha o archivo aislado aporta contexto sin inventar una consulta ni revelar sus datos",()=>{
+  for(const [text,kind,label] of [["Compartí mis datos de contacto.","TEXT","Contacto recibido"],
+    ["Te comparto mi pedido privado","TEXT","Pedido compartido"],["Posventa · detalle privado","TEXT","Solicitud de posventa"],
+    ["privado","IMAGE","Imagen recibida"],["privado","audio","Audio recibido"],["privado","document","Documento recibido"]]){
+    const result=summarize([{text,incoming:true,kind}]);
+    assert.equal(result.title,label);
+    assert.ok(result.lines.some(([k])=>k==="Siguiente paso"));
+    assert.ok(!JSON.stringify(result).includes("privado"));
+  }
+  assert.equal(summarize([{text:"Buscar parlantes",incoming:true},{text:"Compartí mis datos de contacto.",incoming:true}]).title,"Buscar parlantes");
+  assert.equal(summarize([{text:"Imagen",incoming:false}]).lines.length,0);
+});
 test("La segunda lectura nunca resuelve evidencias contradictorias por su cuenta",async()=>{
   const {compareScans}=await import("./receipt-fields");
   const first="Yapeaste Operación 01234567";
