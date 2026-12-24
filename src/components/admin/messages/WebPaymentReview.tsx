@@ -62,7 +62,7 @@ export function ChatPaymentReview({channel, conversationId, lastId}: {channel:"W
   return <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",padding:"4px 10px"}}>
     {rows.map(row=><button key={row.orderId} type="button" className="btn btn-primary"
       onClick={()=>{setSelected(row);setError("");dialog.current?.showModal();}}>
-      Verificar {row.method||"pago"} · {row.number} · S/ {row.total}
+      Verificar {row.evidence.key==="unknown"||row.evidence.key==="conflict"?"pago":row.evidence.label} · {row.number} · S/ {row.total}
     </button>)}
     {message && <span role="status">{message} <button type="button" onClick={()=>setMessage("")}>Cerrar</button></span>}
     <dialog ref={dialog} aria-label="Verificar pago" onClose={()=>setSelected(undefined)}
@@ -72,7 +72,9 @@ export function ChatPaymentReview({channel, conversationId, lastId}: {channel:"W
         <strong>Verificar pago · {selected.number} · S/ {selected.total}</strong>
         <p>Abre la app de la tienda y busca el ingreso. La captura del cliente por sí sola no acredita el pago.</p>
         <div className="proof-preview">
-          <strong>{selected.method?"Posible "+selected.method:"Medio sin identificar"} · Por verificar</strong>
+          <strong data-warning={selected.evidence.key==="conflict"}>{selected.evidence.label} · Por verificar</strong>
+          <span>{selected.evidence.detail}</span>
+          {selected.evidence.key==="conflict"&&<strong data-warning="true">Revisa los adjuntos y aclara el medio antes de confirmar.</strong>}
           {selected.details && <>
             <span>{[selected.details.bank,selected.details.date,selected.details.time].filter(Boolean).join(" · ")}</span>
             <span>{selected.details.store?"Se lee Original JJ S.A.C.":"Revisa el beneficiario en el comprobante"}</span>

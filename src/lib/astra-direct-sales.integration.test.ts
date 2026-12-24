@@ -581,7 +581,9 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   await assert.rejects(reviewOrder(db,{...manual,payment:{...manual.payment,amountCents:500}}));
   await assert.rejects(reviewOrder(db,{...manual,payment}));
   const payload={conversationId:chatId,orderId:webSale.orderId,proofId:proofs[0].id,verifiedInBank:true,payment:manual.payment};
-  assert.deepEqual(await listChatPayments(db,advisor.userId,chatId),[
+  const [{evidence:proofEvidence,...webPaymentRow}]=await listChatPayments(db,advisor.userId,chatId);
+  assert.equal(proofEvidence.key,"yape");
+  assert.deepEqual([webPaymentRow],[
     {orderId:webSale.orderId,proofId:payload.proofId,number:orderNumber,total:"120.00",method:"Yape",details:null}]);
   const settle=(extra:object={})=>reviewChatPayment(db,advisor.userId,{...payload,...extra});
   await assert.rejects(settle({verifiedInBank:false}),/Verifica/);
@@ -681,7 +683,8 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     const [flagged]=await listChatPayments(db,advisor.userId,conversationId,channel);
     assert.equal(flagged.details?.duplicate,true);
     assert.equal(flagged.details?.amountCents,1000);
-    assert.equal(flagged.method,"Depósito");
+    assert.ok(["deposit","conflict"].includes(flagged.evidence.key));
+    assert.equal(flagged.method,flagged.evidence.key==="conflict"?null:"Depósito");
     assert.equal(total,(amountCents/100).toFixed(2));
     const data={channel,conversationId,orderId,proofId,verifiedInBank:true,payment:{method:"YAPE",amountCents,reference}};
     const pay=(extra:object={})=>reviewChatPayment(db,advisor.userId,{...data,...extra});

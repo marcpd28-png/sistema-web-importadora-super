@@ -37,3 +37,27 @@ test("Conteo comercial basado en pedidos y mensajes del cliente",()=>{
   assert.equal(brief.lines.find(([key])=>key==="Consulta previa")?.[1],"Quiero 3 ventiladores");
   assert.equal(summarize([{text:"¿Cómo pago?",incoming:false}]).lines.length,0);
 });
+test("Los avisos distinguen método y banco receptor",()=>{
+  assert.equal(paymentNotice("Ya transferí al BCP")?.method,"Transferencia");
+  assert.equal(paymentNotice("Ya te yapeé al Interbank")?.method,"Yape");
+  assert.equal(paymentNotice("Ya transferí por Plin"),undefined);
+});
+test("Los resúmenes conservan respuestas cortas y señalan la siguiente acción",()=>{
+  const hello=summarize([{incoming:true,text:"Hola"}]);
+  assert.equal(hello.lines[0][1],"Hola");
+  const yes=summarize([{incoming:true,text:"Busco un proyector"},{incoming:false,text:"¿Te separo una unidad?"},{incoming:true,text:"Sí"}]);
+  assert.equal(yes.lines.find(([k])=>k==="Respuesta")?.[1],"Sí");
+  assert.equal(yes.lines.find(([k])=>k==="Propuesta previa")?.[1],"¿Te separo una unidad?");
+  for(const text of ["quiero pedir dos","quiero 3 ventiladores","¿Cómo les pago?","Quiero llevar","Me das tu Yape","3 unidades"])assert.ok(salesCue(undefined,text));
+  assert.equal(salesCue(undefined,"no quiero comprar"),undefined);
+  assert.equal(salesCue(undefined,"¿Ya pagué?"),undefined);
+  assert.equal(salesCue({rank:1,conflict:true})?.rank,1);
+});
+test("La segunda lectura nunca resuelve evidencias contradictorias por su cuenta",async()=>{
+  const {compareScans}=await import("./receipt-fields");
+  const first="Yapeaste Operación 01234567";
+  assert.equal(compareScans(first,"Yapeaste S/ 50")?.details.amountCents,5000);
+  assert.equal(compareScans(first,"Plineaste operación 01234567"),null);
+  assert.equal(compareScans(first,"Transacción anulada"),null);
+  assert.equal(compareScans(first+" S/ 55",first+" S/ 56")?.details.amountCents,null);
+});

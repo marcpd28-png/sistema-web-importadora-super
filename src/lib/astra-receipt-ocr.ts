@@ -3,7 +3,8 @@ import sharp from "sharp";
 import { downloadIncoming } from "./astra-media-files";
 import { prisma } from "./prisma";
 
-import {extractReceipt} from "./receipt-fields";
+import {extractReceipt,compareScans,blockedReceipt} from "./receipt-fields";
+import type {AstraProof} from "@prisma/client";
 export {receiptMethod} from "./receipt-fields";
 
 function convert(tool:string,args:string[],bytes:Buffer,maxBuffer=65536) {
@@ -20,12 +21,16 @@ export async function readReceipt(bytes:Buffer,pdf=false) {
     const args=["--max-old-space-size=160","scripts/receipt-page.mjs"];
     const text=await convert(process.execPath,[...args,"text"],bytes);
     const parsed=extractReceipt(text.toString());
-    if(parsed)return parsed;
+    if(parsed||blockedReceipt(text.toString()))return parsed;
     bytes=await convert(process.execPath,[...args,"image"],bytes,10000000);
   }
   const image=await sharp(bytes,{limitInputPixels:24000000}).rotate().resize({width:1350,withoutEnlargement:true}).greyscale().png().toBuffer();
-  const output=await convert("tesseract",["stdin","stdout","-l","spa","--psm","6"],image);
-  return extractReceipt(output.toString());
+  const first=(await convert("tesseract",["stdin","stdout","-l","spa","--psm","6"],image)).toString();
+  const parsed=extractReceipt(first);
+  if(blockedReceipt(first)||(parsed?.details.amountCents&&parsed.details.operation))return parsed;
+  const alternate=await sharp(image).normalise().sharpen().png().toBuffer();
+  const second=await convert("tesseract",["stdin","stdout","-l","spa","--psm","11"],alternate).catch(()=>null);
+  return second?compareScans(first,second.toString()):parsed;
 }
 
 // Evidence only. Never write to the order, the reported method or the settlement.
@@ -40,7 +45,7 @@ export async function inspectReceipt(read:(bytes:Buffer,pdf:boolean)=>Promise<st
     orderBy: { receivedAt: "desc" },
   });
   if (!f) return;
-  const { channel, conversationId, messageId, attachmentId } = f;
+  const { channel, conversationId, messageId } = f;
   if (channel !== "WEB" && channel !== "MESSENGER" && channel !== "WHATSAPP")
     return;
   const claimed = await prisma.astraProof.updateMany({
@@ -48,6 +53,18 @@ export async function inspectReceipt(read:(bytes:Buffer,pdf:boolean)=>Promise<st
     data: { inspectedAt: new Date() },
   });
   if (!claimed.count) return;
+  const bytes=await receiptBytes(f);
+  if(!bytes)return;
+  const evidence=await read(bytes,f.kind==="PDF");
+  if(evidence)await prisma.astraProof.updateMany({
+    where:{id:f.id,channel,conversationId,messageId},
+    data:typeof evidence==="string"?{detectedMethod:evidence}:{detectedMethod:evidence.method,receiptDetails:evidence.details}
+  });
+}
+
+export async function receiptBytes(f:Pick<AstraProof,"channel"|"conversationId"|"messageId"|"attachmentId"|"kind">){
+  const {channel,conversationId,messageId,attachmentId}=f;
+  if(channel!=="WEB"&&channel!=="WHATSAPP"&&channel!=="MESSENGER")return;
   // Web proofs are deliberately unavailable to the catalog recognizer.
   // Read only a claimed proof whose source belongs to the same conversation.
   let bytes: Buffer;
@@ -68,9 +85,5 @@ export async function inspectReceipt(read:(bytes:Buffer,pdf:boolean)=>Promise<st
       media: { id: attachmentId || messageId, kind: f.kind==="PDF"?"document":"image" },
     },
   });
-  const evidence=await read(bytes,f.kind==="PDF");
-  if(evidence)await prisma.astraProof.updateMany({
-    where:{id:f.id,channel,conversationId,messageId},
-    data:typeof evidence==="string"?{detectedMethod:evidence}:{detectedMethod:evidence.method,receiptDetails:evidence.details}
-  });
+  return bytes;
 }

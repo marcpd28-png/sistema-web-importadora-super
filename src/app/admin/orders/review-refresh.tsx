@@ -10,5 +10,13 @@ export function ReviewRefresh({ count }: { count: number }) {
   useEffect(() => {
     if (paymentReviews !== count) router.refresh();
   }, [count, paymentReviews, router]);
+  useEffect(()=>{
+    if(!count)return;
+    // An existing proof may finish OCR without changing the number of orders.
+    const refresh=()=>{if(!document.hidden)router.refresh()};
+    const timer=setInterval(refresh,30000);
+    document.addEventListener("visibilitychange",refresh);
+    return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",refresh)};
+  },[count,router]);
   return null;
 }

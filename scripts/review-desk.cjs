@@ -12,14 +12,26 @@ const {socialConversationHistory}=require("./src/lib/social-inbox-history.ts");
 const end=new Date(),from=new Date(+end-30*86400000),range={gte:from,lte:end};
 const count=(stats,k)=>{stats[k]=(stats[k]||0)+1};
 const method=v=>({yape:"yape",plin:"plin",transferencia:"transfer",deposito:"deposit",depósito:"deposit",bcp:"bank",interbank:"bank",bbva:"bank",banco_nacion:"bank"})[String(v).toLowerCase()]||"unknown";
-async function inspect(f){
+async function inspect(f,stats){
+  let bytes;
   if(f.channel==="WEB"){
     const id=f.messageId.match(/^shop:(photo-[a-f0-9]{64}):0$/)?.[1];
     if(!id||f.attachmentId||!await db.chatMessage.findFirst({where:{conversationId:f.conversationId,id:f.messageId,messageType:"IMAGE",direction:"INBOUND",senderType:"CUSTOMER",OR:[{status:null},{status:{notIn:["deleted","failed"]}}]},select:{id:true}}))throw Error();
-    return readReceipt(await require("./src/lib/web-voice.ts").webPhoto(id));
+    bytes=await require("./src/lib/web-voice.ts").webPhoto(id);
+  }else bytes=await downloadIncoming({channel:f.channel,conversationId:f.conversationId,source:{id:f.messageId,media:{kind:f.kind==="PDF"?"document":"image",id:f.attachmentId||f.messageId}}});
+  const parsed=await readReceipt(bytes,f.kind==="PDF");
+  if(!parsed&&stats&&f.kind==="IMAGE"){
+    // Only count a fixed dictionary of clues. Never log OCR, names, IDs or numbers.
+    const text=require("node:child_process").spawnSync("tesseract",["stdin","stdout","-l","spa","--psm","11"],
+      {input:bytes,encoding:"utf8",timeout:16000,maxBuffer:65000,env:{...process.env,OMP_THREAD_LIMIT:"1"}}).stdout||"";
+    const q=text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+    let found=false;
+    for(const word of ["yape","yapeaste","plin","plineaste","transferencia","deposito","pendiente","operacion","constancia","exitoso","exitosa","transaccion","agente","efectivo","cuenta","original","bcp","bbva","interbank","pedido","producto","rechazado","importe","enviado"]){
+      if(q.includes(word)){count(stats,"clue_"+word);found=true}
+    }
+    if(!found)count(stats,"noClues");
   }
-  const bytes=await downloadIncoming({channel:f.channel,conversationId:f.conversationId,source:{id:f.messageId,media:{kind:f.kind==="PDF"?"document":"image",id:f.attachmentId||f.messageId}}});
-  return readReceipt(bytes,f.kind==="PDF");
+  return parsed;
 }
 async function audit(){
   log("range",{from,end});
@@ -54,7 +66,7 @@ async function audit(){
       if(!f.inspectedAt)count(proofs,"unread");
       if(f.kind==="PDF")count(proofs,"pdf");
       let evidence;
-      try{evidence=await inspect(f)}catch{count(proofs,"unavailable");continue}
+      try{evidence=await inspect(f,proofs)}catch{count(proofs,"unavailable");continue}
       count(proofs,"read_"+method(evidence?.method));
       if(!evidence)continue;
       const detected=method(evidence.method),reported=method(sale?.reportedMethod);
@@ -68,6 +80,9 @@ async function audit(){
       if(evidence.details.store)count(proofs,"store");
     }
     log(channel+"_proofs",{...proofs,chats:chatProofs.size});
+    const candidates=[], extra={};
+    const context=/\b(?:yape(?:e|aste)?|plin(?:ee|easte)?|pagu[eé]|dep[oó]sit[eoé]|transferencia|transfer[ií]|abono|voucher|comprobante|constancia de pago)\b/i;
+    const fileIds=new Set(files.map(f=>f.messageId+"|"+f.attachmentId));
 
     function check(id,turns){
       const b=signals.get(id);
@@ -95,11 +110,20 @@ async function audit(){
       for(const row of list){
         const cue=salesCue(signals.get(row.conversationId),row.needsReply?row.preview:"");
         if(cue)count(stats,"priorityPreview");
-        if(paymentNotice(row.preview)||cue||targets.size<80)targets.add(row.conversationId);
+        if(context.test(row.preview)||paymentNotice(row.preview)||cue||targets.size<80)targets.add(row.conversationId);
       }
       for(const id of targets){
         try{
           const page=await socialConversationHistory("messenger",id);
+          const relevant=page.data.filter(m=>+new Date(m.createdAt)>=+from&&+new Date(m.createdAt)<=+end&&!m.deletedAt&&!m.sendError&&!m.systemEvent);
+          if(key.has(id)||relevant.some(m=>context.test(m.text||""))){
+            for(const m of relevant.filter(m=>m.messageType==="incoming"))for(const file of m.attachments||[]){
+              if(!file.id||fileIds.has(m.id+"|"+file.id))continue;
+              const kind=require("./src/lib/social-inbox.ts").socialAttachmentKind(file);
+              if(kind==="image"||file.mimeType==="application/pdf"||/\.pdf$/i.test(file.name||""))
+                candidates.push({channel,conversationId:id,messageId:m.id,attachmentId:file.id,kind:kind==="image"?"IMAGE":"PDF"});
+            }
+          }
           const turns=page.data.filter(m=>+new Date(m.createdAt)>=+from&&+new Date(m.createdAt)<=+end&&m.text&&!m.deletedAt&&!m.sendError&&!m.systemEvent)
             .sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt)).slice(-35).map(m=>({text:m.text,incoming:m.messageType==="incoming"}));
           check(id,turns);
@@ -109,6 +133,20 @@ async function audit(){
     }else{
       const list=await db.conversation.findMany({where:{channel,lastMessageAt:range,contact:{OR:[{externalId:null},{NOT:{externalId:{startsWith:"SIMULATOR:"}}}]}},select:{id:true}});
       stats.active=list.length;
+      const media=await db.chatMessage.findMany({where:{conversation:{channel,contact:{OR:[{externalId:null},{NOT:{externalId:{startsWith:"SIMULATOR:"}}}]}},
+        messageType:{in:["IMAGE","DOCUMENT"]},direction:"INBOUND",senderType:"CUSTOMER",createdAt:range,
+        OR:[{status:null},{status:{notIn:["deleted","failed"]}}]},
+        select:{id:true,conversationId:true,content:true,messageType:true,metadata:true,createdAt:true}});
+      extra.incomingMedia=media.length;
+      const potential=new Set((await db.chatMessage.findMany({where:{conversation:{channel},createdAt:range,
+        OR:["yape","plin","transferencia","comprobante","pagué","pague","depósito","deposito","abono","voucher","transferí"].map(word=>({content:{contains:word,mode:"insensitive"}}))
+      },select:{conversationId:true},distinct:["conversationId"]})).map(m=>m.conversationId));
+      for(const m of media){
+        if(fileIds.has(m.id+"|")||m.content==="Sticker")continue;
+        if(!key.has(m.conversationId)&&!potential.has(m.conversationId)&&!context.test(m.content))continue;
+        if(m.messageType==="DOCUMENT"&&!/\.pdf$/i.test(m.metadata?.fileName||""))continue;
+        candidates.push({channel,conversationId:m.conversationId,messageId:m.id,attachmentId:"",kind:m.messageType==="IMAGE"?"IMAGE":"PDF"});
+      }
       for(let i=0;i<list.length;i+=120){
         const ids=list.slice(i,i+120).map(c=>c.id);
         const messages=await db.$queryRaw`SELECT c.id,m.content AS text,m."senderType"='CUSTOMER' AS incoming FROM "Conversation" c
@@ -119,6 +157,18 @@ async function audit(){
       }
     }
     log(channel+"_summary",stats);
+    extra.candidates=candidates.length;
+    for(const candidate of candidates){
+      try{
+        const parsed=await inspect(candidate);
+        if(!parsed){count(extra,"unclassified");continue}
+        count(extra,"read_"+method(parsed.method));
+        if(parsed.details.store)count(extra,"store");
+        if(parsed.details.operation)count(extra,"withOp");
+        if(key.has(candidate.conversationId))count(extra,"withChatSale");
+      }catch{count(extra,"unavailable")}
+    }
+    log(channel+"_extra",extra);
   }
 }
 audit().catch(e=>{log("failure",{code:/^P\d{4}$/.test(e.code)?e.code:"audit"});process.exitCode=1}).finally(()=>db.$disconnect());

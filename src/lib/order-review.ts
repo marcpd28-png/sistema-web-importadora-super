@@ -5,6 +5,7 @@ import { notifyWebChat } from "./web-chat";
 import { z } from "zod";
 import { isSimulation } from "./order-scope";
 import {fieldsSchema} from "./receipt-fields";
+import {paymentEvidence} from "./payment-evidence";
 import {operationKey} from "./astra-settlement";
 
 const advisorReview = z.object({
@@ -105,21 +106,23 @@ export async function listChatPayments(db: PrismaClient, actorId: string, conver
     const rows = await tx.astraSale.findMany({
       where:{channel,conversationId,confirmedAt:null,settlementKey:null,paymentReportedAt:{not:null},
         order:{status:"PENDING",isTest:false,currencySymbol:"PEN"}},
-      select:{orderId:true,order:{select:{orderNumber:true,total:true}},
+      select:{orderId:true,reportedMethod:true,order:{select:{orderNumber:true,total:true}},
         handoff:{select:{kind:true,shippingCents:true}},
-        proofs:{where:{kind:{in:channel==="WEB"?["IMAGE"]:["IMAGE","PDF"]},channel,conversationId},orderBy:{receivedAt:"desc"},take:1,
+        proofs:{where:{kind:{in:channel==="WEB"?["IMAGE"]:["IMAGE","PDF"]},channel,conversationId},orderBy:{receivedAt:"desc"},
           select:{id:true,detectedMethod:true,receiptDetails:true}}},
       orderBy:{createdAt:"desc"},
     });
     const visible=rows.filter(row=>row.proofs.length && !(row.handoff?.kind==="shipping" && row.handoff.shippingCents==null));
     return Promise.all(visible.map(async row=>{
-      const proof=row.proofs[0],parsed=fieldsSchema.safeParse(proof.receiptDetails);
+      const evidence=paymentEvidence(row);
+      const proof=row.proofs.find(p=>p.detectedMethod)??row.proofs[0],parsed=fieldsSchema.safeParse(proof.receiptDetails);
       const details=parsed.success?parsed.data:null;
       const duplicate=details?.operation?!!await tx.astraSale.findUnique({
         where:{settlementKey:operationKey(details.operation)},select:{orderId:true}
       }):false;
       return {orderId:row.orderId,number:row.order.orderNumber,proofId:proof.id,total:Number(row.order.total).toFixed(2),
-        method:proof.detectedMethod,details:details?{...details,duplicate}:null};
+        method:evidence.key==="conflict"?null:proof.detectedMethod,
+        evidence,details:details?{...details,duplicate}:null};
     }));
   });
 }

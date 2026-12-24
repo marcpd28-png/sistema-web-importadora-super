@@ -28,7 +28,10 @@ export function paymentNotice(raw: string) {
     if(!method)return;
     return {method:method.startsWith("yap")?"Yape":method.startsWith("pli")?"Plin":"Transferencia",number:receipt?.toUpperCase()};
   }
-  const method = action[1].startsWith("yap") ? "Yape" : action[1].startsWith("plin") ? "Plin" : null;
+  const method = action[1].startsWith("yap") ? "Yape" : action[1].startsWith("plin") ? "Plin" :
+    action[1].includes("transfer")?"Transferencia":null;
+  if(method && (action[2]==="bcp"||action[2]==="interbank"))
+    return {method,number:receipt?.toUpperCase()};
   const stated = action[2]?.startsWith("yape") ? "Yape" : action[2] === "plin" ? "Plin" :
     action[2] === "bcp" ? "BCP" : action[2] === "interbank" ? "Interbank" :
     action[2] === "transferencia" || action[1].includes("transfer") ? "Transferencia" : null;
