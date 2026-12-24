@@ -533,12 +533,21 @@ export async function resumeChat(id:string,agentId:string) {
   return {id,assignedUser:null,assignedUserId:null,botEnabled:true,status:"ESPERANDO_CLIENTE"};
 }
 
-export async function releaseWebChat(id: string, agentId: string) {
-  const result = await prisma.conversation.updateMany({
-    where: { id, channel: "WEB", assignedUserId: agentId, botEnabled: false },
-    data: { assignedUserId: null, botEnabled: false, status: "ESPERANDO_CLIENTE" },
+export async function releaseWebChat(id: string, agentId: string, outcome?: string) {
+  await prisma.$transaction(async tx => {
+    const result = await tx.conversation.updateMany({
+      where: { id, channel: "WEB", assignedUserId: agentId, botEnabled: false },
+      data: { assignedUserId: null, botEnabled: false, status: "ESPERANDO_CLIENTE" },
+    });
+    if (!result.count) throw new ConversationAssignmentError("Ya no tienes asignado este chat.", 409);
+    if (outcome) await tx.$executeRaw`
+      UPDATE "ChatContact" AS contact
+      SET tags = array_append(contact.tags, ${outcome}), "updatedAt" = NOW()
+      FROM "Conversation" AS chat
+      WHERE chat.id = ${id} AND chat."contactId" = contact.id
+        AND NOT (${outcome} = ANY(contact.tags))
+    `;
   });
-  if (!result.count) throw new ConversationAssignmentError("Ya no tienes asignado este chat.", 409);
   notifyWebChat(id);
   // The advisor loses access on release. Do not send another owner's data.
   return { id, assignedUser: null, assignedUserId: null, botEnabled: false, status: "ESPERANDO_CLIENTE" };

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-const PRESET_TAGS = ["Interesado", "Compras por mayor", "Cliente", "Pago pendiente", "Seguimiento"];
+const PRESET_TAGS = ["Compró", "Solo interesado", "Compras por mayor", "Cliente", "Pago pendiente", "Seguimiento"];
 
 type Props = {
   conversationId: string;
@@ -20,7 +20,7 @@ export function CustomerEditor({ conversationId, name, tags }: Props) {
 
   const toggleTag = (tag: string) => {
     setSaved(false);
-    setDraftTags(current => current.includes(tag) ? current.filter(item => item !== tag) : [...current, tag]);
+    setDraftTags(current => current.includes(tag) ? current.filter(item => item !== tag) : current.length < 20 ? [...current, tag] : current);
   };
 
   const addTag = () => {

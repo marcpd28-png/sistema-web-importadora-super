@@ -218,7 +218,7 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
         {timeline.map(message => <article key={message.id} className={message.role === "user" ? styles.userMessage : styles.assistantMessage}>
           <span className={styles.speaker}>{message.role === "user" ? "Tú" : message.agent && !message.id.startsWith("astra-") ? "Asesor" : "Superbot"}</span>
           {message.agent && message.paymentSheet && webId ?
-            <PaymentSheet session={webId} number={message.paymentSheet} caption={message.text} report={send} busy={loading} /> :
+            <PaymentSheet session={webId} number={message.paymentSheet} caption={message.text} reported={message.paymentReported} busy={loading} /> :
             <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined} />}
           {message.role === "assistant" && <>
             {message.products?.map(product => <ProductActions key={product.id} product={product} />)}

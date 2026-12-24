@@ -61,16 +61,17 @@
 }
 .topbar :is(button, a):focus-visible, .page .send:focus-visible { outline-color: white; }
 .back { display: flex; align-items: center; gap: 3px; min-height: 44px; border-radius: 24px; }
-.avatar {
+.topbar .avatar {
   width: 39px;
   height: 39px;
   border-radius: 50%;
-  background: var(--brand-primary) url("/brand/logo-blanco.png") center / 88% auto no-repeat;
+  margin-left: 4px;
+  padding: 0;
+  background: var(--brand-primary) url("/brand/importaciones-super-dayana.png") center / cover no-repeat;
   box-shadow: 0 0 0 1px #ffffff38;
 }
 .identity { flex: 1; min-width: 0; margin-left: 10px; }
 .topbar .brand { flex: 1; min-width: 0; gap: 0; margin-left: 4px; padding: 0; border-radius: 10px; text-align: left; font: inherit; }
-.brand .avatar { flex: none; }
 .identity strong { display: block; font-size: 1.06rem; font-weight: 600; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .identity span { display: block; font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topbar button { flex: none; border-radius: 50%; }
@@ -82,7 +83,7 @@
 }
 @media (max-width: 360px) {
   .topbar > button:not(.brand) { min-width: 36px; }
-  .brand .avatar { width: 31px; height: 31px; background-size: 88px auto; }
+  .topbar .avatar { width: 34px; height: 34px; min-width: 34px; min-height: 34px; }
   .identity strong { font-size: .82rem; }
 }
 .cart { position: relative; }
@@ -466,3 +467,4 @@
   .track { scroll-behavior: auto; }
   .thinking i { animation: none; }
 }
+.sentPhoto { display: block; width: min(260px, 100%); height: auto; max-height: 340px; object-fit: contain; border-radius: 8px; }

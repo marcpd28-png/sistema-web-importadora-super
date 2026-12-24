@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { phone, record, type RecordValue } from "./ycloud-events";
 
@@ -75,11 +76,7 @@ export function summarizeUsage(initial: number, counts: Record<string, number>) 
 export async function whatsAppUsage(now = new Date()) {
   const sender = phone(process.env.YCLOUD_WHATSAPP_FROM);
   if (!sender) return null;
-  const { start, end, label, initial } = usageRange(sender, now, process.env.YCLOUD_SERVICE_BASELINE);
-  const groups = await prisma.whatsAppDelivery.groupBy({
-    by: ["pricing"], _count: true, where: { sender, deliveredAt: { gte: start, lt: end } },
-  });
-  const counts = Object.fromEntries(groups.map(row => [row.pricing, row._count]));
+  const quota = await serviceQuota(prisma, sender, now);
   const recent = await prisma.chatMessage.findMany({
     where:{direction:"OUTBOUND",conversation:{channel:"WHATSAPP"},createdAt:{gte:new Date(+now-86400000)},
       status:{in:["failed","sent","delivered","read","accepted"]},metadata:{path:["provider"],equals:"ycloud"}},
@@ -88,5 +85,28 @@ export async function whatsAppUsage(now = new Date()) {
   const firstSuccess=recent.findIndex(row=>row.status!=="failed");
   const failures=firstSuccess<0?recent.length:firstSuccess;
   const billing=recent.slice(0,failures).some(row=>record(row.metadata).billingFailure===true);
-  return { ...summarizeUsage(initial, counts), month: label, resetsAt: end.toISOString(), failures,billing };
+  return { ...quota, failures, billing };
+}
+
+async function serviceQuota(db: Prisma.TransactionClient, sender: string, now: Date) {
+  const { start, end, label, initial } = usageRange(sender, now, process.env.YCLOUD_SERVICE_BASELINE);
+  const [groups, reserved] = await Promise.all([
+    db.whatsAppDelivery.groupBy({
+      by: ["pricing"], _count: true, where: { sender, deliveredAt: { gte: start, lt: end } },
+    }),
+    db.chatMessage.count({ where: {
+      direction: "OUTBOUND", senderType: "BOT", conversation: { channel: "WHATSAPP" },
+      createdAt: { gte: start, lt: end }, status: { in: ["pending", "accepted", "sent", "uncertain"] },
+      metadata: { path: ["provider"], equals: "ycloud" },
+    } }),
+  ]);
+  const counts = Object.fromEntries(groups.map(row => [row.pricing, row._count]));
+  const usage = summarizeUsage(initial, counts);
+  const available = Math.max(0, usage.remaining - reserved);
+  return { ...usage, available, botPaused: available === 0, month: label, resetsAt: end.toISOString() };
+}
+
+export async function whatsappBotPaused(db: Prisma.TransactionClient = prisma, sender = phone(process.env.YCLOUD_WHATSAPP_FROM)) {
+  if (!sender) return process.env.NODE_ENV === "production";
+  return (await serviceQuota(db, sender, new Date())).botPaused;
 }

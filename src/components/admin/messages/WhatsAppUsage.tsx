@@ -36,7 +36,7 @@ export function WhatsAppUsage() {
     };
   }, []);
 
-  const exhausted = usage?.remaining === 0;
+  const exhausted = usage?.botPaused;
   const low = usage && usage.remaining <= 100;
   return (
     <header className={styles.bar} data-state={exhausted ? "empty" : low ? "low" : "normal"}>
@@ -54,19 +54,20 @@ export function WhatsAppUsage() {
             <progress aria-label="Mensajes de servicio gratuitos utilizados" value={usage.used} max={usage.limit} />
             <strong className={styles.left}>
               {low && <TriangleAlert size={14} aria-hidden />}
-              {exhausted ? "Cupo agotado" : usage.remaining + " disponibles"}
+              {exhausted ? "Bot pausado" : usage.available + " disponibles"}
             </strong>
           </>
         )}
       </div>
-      {usage && usage.failures>=2 ? (
+      {exhausted && (
+        <div className={styles.warning} role="status">
+          El bot de WhatsApp está pausado por el cupo mensual. Las respuestas manuales siguen disponibles.
+        </div>
+      )}
+      {usage && usage.failures>=2 && (
         <div className={styles.warning} role="alert">
           {usage.failures===50?"Al menos ":""}{usage.failures} envíos fallidos consecutivos en las últimas 24 h.{" "}
           {usage.billing?"YCloud reporta un problema de saldo.":"Revisa YCloud, el saldo y los chats sin respuesta."}
-        </div>
-      ) : exhausted && (
-        <div className={styles.warning} role="alert">
-          Se agotaron los 1,000 mensajes gratuitos de este mes. Las siguientes respuestas de servicio pueden generar cargos.
         </div>
       )}
     </header>

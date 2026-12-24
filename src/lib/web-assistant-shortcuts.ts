@@ -2,6 +2,13 @@ import type { ShopAssistantReply } from "./shop-assistant-types";
 import { slugify } from "./utils";
 
 export const catalogPortalUrl = "https://tiendavirtualsuper.com/catalogo";
+export const salesChannelUrl = "https://tiendavirtualsuper.com/canal-de-ventas-whatsapp-importaciones-super";
+export function salesChannelMessage(reminder: boolean) {
+  return (reminder
+    ? "Gracias por volver a escribirnos. Te esperamos en el único canal de ventas de Importaciones Super para continuar tu consulta."
+    : "¡Hola! Somos Importaciones Super. Actualmente atendemos los pedidos y cotizaciones en nuestro único canal de ventas. Con gusto te ayudamos allí.") +
+    "\n" + salesChannelUrl;
+}
 export const catalogInstructions = "Aquí tienes nuestro catálogo 👇\n" + catalogPortalUrl +
   "\nElige los productos y pulsa «Revisar selección», «Generar mi pedido» y «Enviar pedido y ver QR». Si necesitas un asesor, pídelo en el mismo chat. ¿Qué producto buscas?";
 export const webPrompts = ["Ver catálogo", "Métodos de envío", "Hablar con un asesor"] as const;

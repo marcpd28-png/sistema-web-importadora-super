@@ -39,6 +39,7 @@ export async function GET(request: Request) {
       { id: `${row.id}:user`, role: "user", text: row.userMessage, createdAt: row.createdAt,
         ...(row.intent === "web-order" ? { webOrder: storedWebOrder(row.replyPayload) } : {}),
         ...(row.intent === "web-voice" ? { voiceId: row.id } : {}),
+        ...(row.intent === "web-photo" ? { photoId: row.id } : {}),
         ...(row.intent === "web-call" ? { meta: { intent: "web-call" } } : {}),
         ...(row.intent === "web-contact" ? { meta: { intent: "web-contact" } } : {}) },
       row.finalReply
@@ -48,4 +49,22 @@ export async function GET(request: Request) {
     ].filter(item => item !== null));
   const messages = [...turns, ...agents].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   return Response.json({ chatCode: webIdentity(parsed.data.sessionId, "").code, mode, messages }, { headers });
+}
+
+const readSchema = z.object({ ids: z.array(z.string().min(1).max(180)).min(1).max(20) }).strict();
+export async function PATCH(request: Request) {
+  const origin = URL.parse(request.headers.get("origin") || "");
+  const session = z.string().uuid().safeParse(request.headers.get("x-web-session"));
+  if (!origin || origin.host !== request.headers.get("host") || !session.success ||
+      !request.headers.get("content-type")?.startsWith("application/json")) {
+    return new Response(null, { status: 403 });
+  }
+  const parsed = readSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return new Response(null, { status: 400 });
+  await prisma.chatMessage.updateMany({
+    where: { id: { in: parsed.data.ids }, conversationId: webIdentity(session.data, "").conversationId,
+      direction: "OUTBOUND", status: "sent" },
+    data: { status: "read" },
+  });
+  return new Response(null, { status: 204, headers: { "Cache-Control": "private, no-store" } });
 }

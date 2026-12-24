@@ -153,7 +153,7 @@ export async function canReadPaymentSheet(sessionId: string, number: string) {
     const match = await sheetOrder(tx, conversationId, number);
     if (!match) return false;
     const message = await tx.chatMessage.findFirst({ where: { id: match.id, conversationId,
-      senderType: "BOT", direction: "OUTBOUND", status: "sent", messageType: "IMAGE",
+      senderType: "BOT", direction: "OUTBOUND", status: { in: ["sent", "read"] }, messageType: "IMAGE",
       metadata: { path: ["paymentSheet"], equals: sheetVersion } }, select: { id: true } });
     if (!message) return false;
     try {

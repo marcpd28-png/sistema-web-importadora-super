@@ -1,7 +1,9 @@
-import { FacebookCommentsInbox } from "@/components/admin/messages/FacebookCommentsInbox";
+import { FacebookLiveInbox } from "@/components/admin/messages/FacebookLiveInbox";
+import { requireMessagingOwner } from "@/lib/auth";
 
 export const metadata = { title: "Comentarios de Facebook" };
 
-export default function FacebookCommentsPage() {
-  return <FacebookCommentsInbox />;
+export default async function FacebookCommentsPage() {
+  await requireMessagingOwner();
+  return <FacebookLiveInbox />;
 }

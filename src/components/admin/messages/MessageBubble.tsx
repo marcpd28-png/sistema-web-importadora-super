@@ -18,6 +18,12 @@ import { CoachButton, type CoachingContext } from "./InboxBotActions";
 interface Props { message: ChatMessage; teach?: CoachingContext; onRetry?: (message: ChatMessage) => void; onReply?: (message: ChatMessage) => void; }
 
 function getMediaSource(message: ChatMessage) {
+  const payment = message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata) &&
+    message.metadata.paymentSheet;
+  if (payment && message.messageType === "IMAGE" && message.senderType === "BOT" &&
+      (message.id.startsWith("astra-payment-") || message.id.startsWith("waout:"))) {
+    return `/api/admin/messages/${encodeURIComponent(message.id)}/media`;
+  }
   return message.mediaUrl && (() => {
     try {
       const provider = message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata)

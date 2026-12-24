@@ -36,7 +36,7 @@ export function socialConversationHistory(channel: SocialChannel, id: string, cu
         const safe = safeSocialMessage(message, { channel, conversationId: id });
         if (!safe.systemEvent && message.authorName) safe.authorName = message.authorName;
         if (safe.messageType === "outgoing" && safe.sourceId && !safe.deletedAt && !safe.sendError && !safe.systemEvent) {
-          safe.receipt = Date.parse(safe.createdAt) <= readThrough ? "read" : "sent";
+          safe.receipt = Date.parse(safe.createdAt) <= readThrough ? "read" : safe.receipt ?? "sent";
         }
         return safe;
       }),

@@ -1,4 +1,5 @@
 import { MessagesWorkspace } from "@/components/admin/messages/MessagesWorkspace";
+import { MissedWebCalls } from "@/components/admin/messages/MissedWebCalls";
 import { requireMessagingOwner } from "@/lib/auth";
 import { getAssignableAdvisors } from "@/lib/messages-service";
 import { prisma } from "@/lib/prisma";
@@ -25,6 +26,7 @@ export default async function AdminWebInboxPage({searchParams}:{searchParams:Pro
         </div>
         <span className="messages-result-count">{total} consultas · {productReplies} con productos</span>
       </header>
+      <MissedWebCalls href="/admin/mensajes/web" />
       <div className="messages-inbox-workspace">
         <MessagesWorkspace initialId={initialId} key={initialId} initialChannel="WEB" advisorTargets={advisors}
           viewer={{ id: session.userId, name: session.name, isMessagingOwner: true }} />

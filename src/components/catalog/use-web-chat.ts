@@ -47,7 +47,8 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
           if (previous?.sessionId === sessionId && previous.mode === data.mode && previous.incoming?.id === data.incoming?.id &&
               previous.messages.length === data.messages.length &&
               previous.messages.every((m, i) => m.id === data.messages[i].id &&
-                m.paymentSheet === data.messages[i].paymentSheet && m.text === data.messages[i].text)) return previous;
+                m.paymentSheet === data.messages[i].paymentSheet &&
+                m.paymentReported === data.messages[i].paymentReported && m.text === data.messages[i].text)) return previous;
           return { ...data, sessionId: headers["x-web-session"] };
         });
       } catch { /* the fallback timer will retry */ }

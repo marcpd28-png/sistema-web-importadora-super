@@ -6,6 +6,7 @@ import {
   getProductSearchTokenGroups,
 } from "@/lib/store-shared";
 import { getPublicProductName } from "@/lib/product-name";
+import { catalogPhotoUrls } from "@/lib/telegram-product-image";
 
 export async function GET(request: Request) {
   if (!(await getMessageCenterSession()))
@@ -92,6 +93,7 @@ export async function GET(request: Request) {
             ? bulk
             : null,
         images,
+        webImages: catalogPhotoUrls(p.code, { localImageUrl: p.localImageUrl, media: p.media.map(m => ({ ...m, type: "IMAGE" })) }),
       };
     }),
     { headers: { "Cache-Control": "private, no-store" } },

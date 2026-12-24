@@ -186,7 +186,8 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
   const [muted, setMuted] = useState(false);
   const [camera, setCamera] = useState(video);
   const [needsPlay, setNeedsPlay] = useState(false);
-  const [speaker, setSpeaker] = useState(false);
+  const [audioOutput, setAudioOutput] = useState("");
+  const [audioStatus, setAudioStatus] = useState("");
   const [seconds, setSeconds] = useState<number>();
   const dialog = useRef<HTMLDialogElement>(null);
   const local = useRef<HTMLVideoElement>(null);
@@ -327,19 +328,29 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
   async function toggleSpeaker() {
     const output = remote.current as AudioOutputElement | null;
     if (!output?.setSinkId) {
-      setStatus("Tu navegador controla automáticamente el altavoz. Usa el volumen del dispositivo.");
+      setAudioStatus("Selecciona el altavoz desde los controles de audio de tu dispositivo.");
       return;
     }
     try {
       const devices = navigator.mediaDevices as AudioOutputDevices;
-      if (!speaker && devices.selectAudioOutput) {
-        const selected = await devices.selectAudioOutput();
-        await output.setSinkId(selected.deviceId);
+      if (audioOutput) {
+        await output.setSinkId("");
+        setAudioOutput("");
+        setAudioStatus("Salida de audio del sistema.");
       } else {
-        await output.setSinkId(speaker ? "" : "default");
+        const selected = devices.selectAudioOutput ? await devices.selectAudioOutput() :
+          (await devices.enumerateDevices()).find(item => item.kind === "audiooutput" && item.deviceId !== "default" &&
+            /^(?:altavoces?|altoparlantes?|parlantes?|speaker(?:s|phone)?\b)/i.test(item.label) &&
+            !/(headphone|headset|auricular|earpiece)/i.test(item.label));
+        if (!selected) {
+          setAudioStatus("El navegador no ofrece un altavoz seleccionable. Elígelo en los controles de audio del dispositivo.");
+          return;
+        }
+        await output.setSinkId(selected.deviceId);
+        setAudioOutput(selected.label || "Salida elegida");
+        setAudioStatus(selected.label || "Salida de audio seleccionada.");
       }
-      setSpeaker(value => !value);
-    } catch { setStatus("No se pudo cambiar la salida de audio. Revisa el permiso del navegador."); }
+    } catch { setAudioStatus("No se pudo cambiar la salida. Revisa los permisos o los controles del dispositivo."); }
   }
   return <dialog ref={dialog} className={styles.panel} aria-label={title} onCancel={close}>
     <video ref={remote} className={styles.remote} hidden={!playing} playsInline autoPlay onPlaying={() => setNeedsPlay(false)} />
@@ -348,6 +359,7 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
       <strong>{name}</strong>
       <span role="status">{!confirmed ? (chat ? "El cliente podrá responder en el chat o desde el aviso si lo activó." : "¿Quieres llamar a un asesor?")
         : done || !duration ? status : duration}</span>
+      {audioStatus && !done && <small role="status">{audioStatus}</small>}
     </div>
     {!playing && <div className={styles.symbol}>{video ? <Video size={44} /> : <Phone size={40} />}</div>}
     {video && confirmed && !done && <video ref={local} className={styles.local} hidden={!camera} autoPlay muted playsInline />}
@@ -356,7 +368,8 @@ function CallPanel({ invite, session, chat, close, onRequest, onAnswer }: Panel)
         <button type="button" aria-label="Cancelar" onClick={close}><X /></button>
         <button type="button" className={styles.accept} onClick={() => setConfirmed(true)}>{video ? <Video /> : <Phone />} Llamar</button>
       </> : done ? <button type="button" onClick={close}>Volver al chat</button> : <>
-        <button type="button" aria-label={speaker ? "Usar auricular" : "Activar altavoz"} aria-pressed={speaker} onClick={() => void toggleSpeaker()}><Volume2 />{speaker ? "Auricular" : "Altavoz"}</button>
+        <button type="button" aria-label={audioOutput ? "Volver al audio del sistema" : "Seleccionar altavoz"} aria-pressed={Boolean(audioOutput)}
+          onClick={() => void toggleSpeaker()}><Volume2 />{audioOutput ? "Restablecer audio" : "Altavoz"}</button>
         {needsPlay && <button type="button" aria-label="Activar sonido" onClick={() => void remote.current?.play().catch(() => {})}><Volume2 /></button>}
         <button type="button" aria-label={muted ? "Activar micrófono" : "Silenciar micrófono"} aria-pressed={muted} onClick={() => {
           if (!stream.current) return;

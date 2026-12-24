@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, Check, Send, ShoppingBag, X, ZoomIn } from "lucide-react";
 import styles from "./advisor-catalog.module.css";
 import { advisorQuote } from "@/lib/advisor-quote";
+import { catalogKey, groupWebProducts, type WebProduct } from "@/lib/web-catalog";
+import { catalogPortalUrl } from "@/lib/web-assistant-shortcuts";
 
 type Product = {
   code: string;
@@ -13,12 +15,14 @@ type Product = {
   bulk: number | null;
   min: number;
   images: string[];
+  webImages?: string[];
 };
 type Picked = { p: Product; url: string };
 type Props = {
   customer: string;
   compact?: boolean;
   textOnly?: boolean;
+  web?: boolean;
   disabled: boolean;
   uploadEndpoint?: string;
   upload?: (file: File) => Promise<string>;
@@ -75,10 +79,63 @@ async function imageFile(url: string, signal: AbortSignal) {
   return new File([jpg], "producto.jpg", { type: "image/jpeg" });
 }
 
+function ShareCategoryCatalog({ disabled, send }: Pick<Props, "disabled" | "send">) {
+  const [names, setNames] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const action = useRef(false);
+  async function load() {
+    try {
+      const response = await fetch("/api/shop-assistant/catalog", { signal: AbortSignal.timeout(15_000) });
+      if (!response.ok) throw Error();
+      const data: { products: WebProduct[] } = await response.json();
+      setNames(groupWebProducts(data.products).map(group => group.name).sort((a, b) => a.localeCompare(b, "es")));
+      setStatus(data.products.length ? "" : "El catálogo está vacío.");
+    } catch { setStatus("No se pudieron cargar las categorías. Cierra y vuelve a abrir."); }
+  }
+  async function share() {
+    if (action.current || disabled || !selected.length) return;
+    action.current = true;
+    setBusy(true);
+    setStatus("");
+    try {
+      const url = new URL(catalogPortalUrl);
+      url.searchParams.set("categorias", selected.map(catalogKey).join(","));
+      await send("Explora las categorías que solicitaste y arma tu pedido aquí: " + url.href);
+      setStatus("Enlace del catálogo enviado.");
+      setSelected([]);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "No se pudo enviar el catálogo.");
+    } finally {
+      action.current = false;
+      setBusy(false);
+    }
+  }
+  return <details onToggle={event => { if (event.currentTarget.open && !names.length) void load(); }}>
+    <summary>Enviar catálogo por categorías</summary>
+    <label className={styles.search}><Search size={16} /><input aria-label="Buscar categoría" value={query}
+      onChange={event => setQuery(event.target.value)} placeholder="Buscar categoría" /></label>
+    <fieldset className={styles.categoryChoices} disabled={disabled || busy}>
+      {names.filter(name => catalogKey(name).includes(catalogKey(query))).map(name =>
+        <label key={name}><input type="checkbox" checked={selected.includes(name)} onChange={event => {
+          const checked = event.target.checked;
+          setSelected(current => checked ? [...current, name] : current.filter(item => item !== name));
+        }} /> {name}</label>)}
+    </fieldset>
+    <button type="button" disabled={disabled || busy || !selected.length} onClick={() => void share()}>
+      Enviar enlace{selected.length ? " (" + selected.length + ")" : ""}
+    </button>
+    {status && <small role="status">{status}</small>}
+  </details>;
+}
+
 export function AdvisorCatalog({
   customer,
   compact,
   textOnly,
+  web,
   disabled,
   uploadEndpoint,
   upload,
@@ -220,7 +277,7 @@ export function AdvisorCatalog({
           !item ||
           item.stock < 1 ||
           caption(item) !== caption(p) ||
-          (url && !item.images.includes(url))
+          (url && !(web ? item.webImages : item.images)?.includes(url))
         ) {
           setReady(false);
           setRows([]);
@@ -253,7 +310,8 @@ export function AdvisorCatalog({
       for (const { p, url } of selected) {
         setStatus("Enviando " + (sent + 1) + " de " + selected.length + "…");
         let media: string | undefined;
-        if (url) {
+        if (url && web) media = url;
+        else if (url) {
           const file = await imageFile(url, signal);
           signal.throwIfAborted();
           if (upload) media = await upload(file);
@@ -317,6 +375,7 @@ export function AdvisorCatalog({
           </button>
         )}
       </div>
+      {!preview && <ShareCategoryCatalog disabled={disabled || busy} send={send} />}
       {!preview && (
         <label className={styles.search}>
           <Search size={16} />
@@ -424,7 +483,9 @@ export function AdvisorCatalog({
               {!searching && !matches.length && (
                 <small>Sin coincidencias. Prueba con parte del modelo.</small>
               )}
-              {matches.slice(0, limit).map((p) => (
+              {matches.slice(0, limit).map((p) => {
+                const photos = web ? p.webImages ?? [] : p.images;
+                return (
                 <article className={styles.item} key={p.code}>
                   <strong>{p.name}</strong>
                   <div className={styles.head}>
@@ -442,7 +503,7 @@ export function AdvisorCatalog({
                     {p.bulk && " · " + p.min + " o más a " + money(p.bulk)}
                   </div>
                   <div className={styles.photos}>
-                    {(p.images.length ? p.images : [""]).map((url, i) => {
+                    {(photos.length ? photos : [""]).map((url, i) => {
                       const picked = selected.some(
                         (x) => x.p.code === p.code && x.url === url,
                       );
@@ -487,7 +548,8 @@ export function AdvisorCatalog({
                     })}
                   </div>
                 </article>
-              ))}
+                );
+              })}
               {limit < matches.length && (
                 <button type="button" onClick={() => setLimit(limit + 12)}>
                   Ver más productos

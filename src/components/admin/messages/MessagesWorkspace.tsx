@@ -570,14 +570,14 @@ export function MessagesWorkspace({
     )));
   }, []);
 
-  const claimConversation = useCallback(async (id: string, action: "claim" | "release" | "resume" = "claim") => {
+  const claimConversation = useCallback(async (id: string, action: "claim" | "release" | "resume" = "claim", outcome?: string) => {
     setAssignmentBusy(true);
     setControlError(undefined);
     try {
       const response = await fetch(`/api/admin/conversations/${id}/assignment`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, outcome }),
         signal: AbortSignal.timeout(20000),
       });
       const payload = await response.json().catch(() => null) as Conversation | { error?: string } | null;
@@ -766,9 +766,11 @@ export function MessagesWorkspace({
     }
   };
 
-  const handleReleaseWebChat = async () => {
+  const finishDialog = useRef<HTMLDialogElement>(null);
+  const handleReleaseWebChat = async (outcome?: string) => {
     if (!activeId || !webOwner || assignmentBusy) return;
-    if (await claimConversation(activeId, "release")) {
+    if (await claimConversation(activeId, "release", outcome)) {
+      finishDialog.current?.close();
       if (!viewer.isMessagingOwner) handleBackToConversations();
       setAssignmentAnnouncement("Atención finalizada. La próxima consulta quedará en la bandeja.");
       setRefreshNonce(value => value + 1);
@@ -861,13 +863,30 @@ export function MessagesWorkspace({
   };
   const products = activeConversation && (whatsapp||webChat) && !readOnly && (
     <AdvisorCatalog key={activeConversation.id} customer={activeConversation.contact.name}
-      textOnly={webChat}
+      web={webChat}
       disabled={historyOnly || assignmentBusy || whatsappExpired} uploadEndpoint={uploadEndpoint}
       send={advisorSend} />
   );
   const panel=activeConversation && <CustomerPanel key={activeConversation.id} conversation={activeConversation} messages={webChat ? activeMessages : undefined}>{products}</CustomerPanel>;
   return (
     <div className={`messages-workspace ${wait.scope} ${activeConversation ? "chat-open" : ""}`}>
+      <dialog ref={finishDialog} aria-label="Finalizar atención" onCancel={event => { if (assignmentBusy) event.preventDefault(); }}
+        style={{ margin: "auto", width: "min(380px, 94vw)", padding: 20, borderRadius: 14 }}>
+        <form onSubmit={event => {
+          event.preventDefault();
+          const tag = new FormData(event.currentTarget).get("outcome");
+          void handleReleaseWebChat(typeof tag === "string" && tag ? tag : undefined);
+        }}>
+          <label>Resultado de la atención
+            <select className="input" name="outcome" disabled={assignmentBusy} defaultValue="">
+              <option value="">Sin clasificación</option>
+              <option>Compró</option><option>Solo interesado</option><option>Compras por mayor</option><option>Seguimiento</option>
+            </select>
+          </label>
+          <button type="submit" className="btn btn-primary" disabled={assignmentBusy}>Finalizar atención</button>
+          <button type="button" className="btn btn-outline" disabled={assignmentBusy} onClick={() => finishDialog.current?.close()}>Volver al chat</button>
+        </form>
+      </dialog>
       {!readOnly && (initialChannel === "WEB" || !initialChannel) && (
         <AdvisorCalls onAnswer={id => {
           handleFiltersChange({ channel: "WEB", status: "", unreadOnly: false, unanswered: false, assignedUserId: "" });
@@ -967,7 +986,10 @@ export function MessagesWorkspace({
               <DeskControl manual={manual} automatic={activeConversation.botEnabled}
                 owner={!manual?activeConversation.assignedUser?.name:undefined}
                 busy={assignmentBusy} onTake={handleTakeConversation} onReturn={handleResume}
-                onFinish={webOwner?handleReleaseWebChat:undefined}/>
+                onFinish={webOwner ? () => {
+                  finishDialog.current?.querySelector("form")?.reset();
+                  finishDialog.current?.showModal();
+                } : undefined}/>
             </div>}
             {(webOwner || (whatsapp && activeConversation.assignedUserId===viewer.id)) && !historyOnly && !viewer.isMessagingOwner &&
               <ChatPaymentReview channel={whatsapp?"WHATSAPP":"WEB"} key={"payment-"+activeConversation.id}

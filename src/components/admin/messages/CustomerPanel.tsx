@@ -9,7 +9,7 @@ import { ProductContextCard } from "./ProductContextCard";
 import { CustomerEditor } from "./CustomerEditor";
 
 export function CustomerInfo({contact,channel,status,assignedUser}:{
-  contact:{name:string;phone?:string|null;phoneNormalized?:string|null;tags:string[]};
+  contact:{name:string;phone?:string|null;phoneNormalized?:string|null;location?:string|null;tags:string[]};
   channel:string;status:string;assignedUser?:{name:string}|null;
 }){
   return (
@@ -24,6 +24,10 @@ export function CustomerInfo({contact,channel,status,assignedUser}:{
           <span className="info-label">Teléfono:</span>
           <span className="info-value">{contact.phone || contact.phoneNormalized || 'No disponible'}</span>
         </div>
+        {contact.location && <div className="info-row">
+          <span className="info-label">Distrito o provincia</span>
+          <span className="info-value">{contact.location}</span>
+        </div>}
         <div className="info-row">
           <span className="info-label">Canal:</span>
           <span className="info-value">{messageChannelLabel(channel)}</span>
@@ -70,7 +74,7 @@ export function CustomerPanel({ conversation, messages, children }: Props) {
     <div className="messages-customer-panel">
       <DeskTabs products={children} customer={<>
       <CustomerInfo contact={contact} channel={channel} status={status} assignedUser={assignedUser}/>
-      <CustomerEditor conversationId={conversation.id} name={contact.name} tags={contact.tags} />
+      <CustomerEditor key={conversation.id} conversationId={conversation.id} name={contact.name} tags={contact.tags} />
       {productContext && (
         <div className="panel-section">
           <h4 className="panel-section-title">Producto Consultado</h4>

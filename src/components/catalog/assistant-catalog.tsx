@@ -29,6 +29,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
   const [request, setRequest] = useState(0);
   const [loadError, setLoadError] = useState(false);
   const [category, setCategory] = useState("");
+  const [shared, setShared] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const initialized = useRef(false);
   const [limit, setLimit] = useState(pageSize);
@@ -42,10 +43,13 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
   const money = (n: number) => symbol + " " + format.format(n);
   const terms = query.trim().split(/\s+/).map(catalogKey).filter(Boolean);
   const matches = (value: string) => terms.every(term => catalogKey(value).includes(term));
-  const categoryList = groups.filter(g => matches(g.name));
+  const sharedGroups = groups.filter(group => shared.includes(catalogKey(group.name)));
+  const categoryList = (sharedGroups.length ? sharedGroups : groups).filter(g => matches(g.name));
   const filter = useMemo(() => catalogQuery(query), [query]);
   const hits = useMemo(() => {
-    const pool = category ? groups.find(g => g.name === category)?.items || [] : products;
+    const scoped = groups.filter(group => shared.includes(catalogKey(group.name)));
+    const pool = category ? groups.find(g => g.name === category)?.items || [] :
+      scoped.length ? scoped.flatMap(group => group.items) : products;
     if (filter) return pool.filter(p => (!filter.max || p.price <= filter.max) &&
       (filter.codes ? filter.codes.includes(p.code.toUpperCase()) : matchesFilter(p, filter.filter)));
     if (!query.trim()) return pool;
@@ -54,10 +58,10 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
       const key = catalogKey(p.name + " " + p.code + " " + p.category);
       return tokens.every(term => key.includes(term));
     });
-  }, [category, groups, products, filter, query]);
+  }, [category, groups, products, filter, query, shared]);
   const visible = review ? selected : hits;
   const showCategories = !category && !review && !filter;
-  const showProducts = review || category || terms.length > 0;
+  const showProducts = review || category || terms.length > 0 || sharedGroups.length > 0;
   const lines = selected.map(p => catalogLine(p, cart, amounts[p.id]));
   const count = lines.reduce((sum, l) => sum + l.quantity, 0);
   const total = lines.reduce((sum, l) => sum + l.subtotal, 0);
@@ -70,17 +74,19 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
 
   useEffect(() => {
     if (!open) return;
-    if (!initialized.current && window.location.pathname.replace(/\/$/, "") === "/catalogo") {
-      initialized.current = true;
-      const search = catalogQuery(new URLSearchParams(window.location.search).get("buscar") ?? "");
-      if (search) setQuery(search.label);
-    }
     const controller = new AbortController();
     void fetch("/api/shop-assistant/catalog", { signal: controller.signal, cache: request ? "reload" : "default" })
       .then(async response => {
         if (!response.ok) throw new Error("catalog");
         const data: { products: WebProduct[] } = await response.json();
         if (controller.signal.aborted) return;
+        if (!initialized.current && window.location.pathname.replace(/\/$/, "") === "/catalogo") {
+          initialized.current = true;
+          const params = new URLSearchParams(window.location.search);
+          setShared((params.get("categorias") ?? "").split(",").filter(key => /^[a-z0-9]{1,100}$/.test(key)));
+          const search = catalogQuery(params.get("buscar") ?? "");
+          if (search) setQuery(search.label);
+        }
         setProducts(data.products);
         setAmounts(previous => {
           const next: Record<string, number> = {};
@@ -105,6 +111,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
   function back() {
     if (saving) return;
     if (review) { setReview(false); return; }
+    if (!category && !query && shared.length) { setShared([]); setLimit(pageSize); return; }
     if (!category && !query) return exit();
     setCategory(""); setQuery(""); setLimit(pageSize);
   }
@@ -153,7 +160,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
     } finally { setSaving(false); }
   }
 
-  const title = review ? "Tu selección" : category || "Catálogo";
+  const title = review ? "Tu selección" : category || (sharedGroups.length ? "Catálogo compartido" : "Catálogo");
   const totalLabel = (n: number) => n === 1 ? "1 producto" : n + " productos";
   return (
     <dialog ref={dialog} className={styles.catalog} aria-label="Catálogo de la tienda"
@@ -175,6 +182,8 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
             onChange={e => { setQuery(e.target.value); setLimit(pageSize); }} />
         </div>}
         {notice && <p role="alert" className={styles.notice}>{notice}</p>}
+        {!review && sharedGroups.length > 0 && <button className={styles.more} type="button"
+          onClick={() => { setShared([]); setCategory(""); setQuery(""); setLimit(pageSize); }}>Ver todas las categorías</button>}
         <div ref={body} className={styles.body}>
           {loadError ? <div className={styles.empty}>No hay productos disponibles ahora.
             <button type="button" onClick={() => { setLoadError(false); setRequest(v => v + 1); }}>Volver a cargar</button></div>

@@ -3,6 +3,7 @@ import { getSuperBotAutomationState, type SuperBotAutomationState } from "@/lib/
 import { disableSocialBot } from "@/lib/social-inbox";
 import { answerSuperBot, isHumanAssistanceRequest, type SuperBotInput } from "@/lib/super-bot";
 import { automaticReply } from "./bot-studio/replies";
+import { salesChannelMessage, salesChannelUrl } from "./web-assistant-shortcuts";
 import type { ShopAssistantReply } from "@/lib/shop-assistant-types";
 import {
   markSuperBotEventFailed,
@@ -421,6 +422,10 @@ export function createSuperBotReplyHandler(dependencies: SuperBotReplyHandlerDep
         fingerprint,
         async () => {
           const commercial = asSuperBotInput(input);
+          if (dependencies.humanReview && input.channel === "tiktok") {
+            return { text: salesChannelMessage(Boolean(input.recentMessages?.some(item =>
+              item.role === "assistant" && item.text.includes(salesChannelUrl)))), meta: { intent: "sales-channel" } };
+          }
           if (input.channel && input.channel !== "web" && input.conversationId && !isHumanAssistanceRequest(input.message)) {
             const respond = dependencies.automaticReply ?? automaticReply;
             const automated = await respond({ ...input, channel: input.channel, conversationId: input.conversationId })

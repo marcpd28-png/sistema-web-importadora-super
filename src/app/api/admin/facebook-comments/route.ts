@@ -9,8 +9,8 @@ function failure(error: unknown) {
   return NextResponse.json({ error: error instanceof SocialInboxError ? error.message : "No se pudo completar la operación de comentarios." }, { status: error instanceof SocialInboxError ? error.status : 500 });
 }
 export async function GET(request: NextRequest) {
-  if (process.env.FACEBOOK_COMMENTS_ENABLED !== "true") return new NextResponse(null, { status: 404 });
   if (!(await getMessagingOwnerSession())) return NextResponse.json({ error: "No autorizado." }, { status: 403 });
+  if (process.env.FACEBOOK_COMMENTS_ENABLED === "false") return NextResponse.json({ error: "La bandeja real está desactivada en el servidor." }, { status: 503 });
   try {
     const params = request.nextUrl.searchParams;
     const action = params.get("action");
@@ -31,8 +31,8 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("resolve"), conversationId: id, resolved: z.boolean(), requestId: z.string().uuid() }),
 ]);
 export async function POST(request: NextRequest) {
-  if (process.env.FACEBOOK_COMMENTS_ENABLED !== "true") return new NextResponse(null, { status: 404 });
   if (!(await getMessagingOwnerSession())) return NextResponse.json({ error: "No autorizado." }, { status: 403 });
+  if (process.env.FACEBOOK_COMMENTS_ENABLED === "false") return NextResponse.json({ error: "La bandeja real está desactivada en el servidor." }, { status: 503 });
   let sameOrigin = false;
   try { const origin = new URL(request.headers.get("origin") || ""); sameOrigin = ["https:", "http:"].includes(origin.protocol) && origin.host === request.headers.get("host")?.toLowerCase(); } catch { /* fail closed */ }
   if (!sameOrigin) return NextResponse.json({ error: "Origen no autorizado." }, { status: 403 });

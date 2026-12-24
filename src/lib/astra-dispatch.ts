@@ -386,6 +386,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     Date.now() - job.receivedAt.getTime() >= ageLimit
   )
     return;
+  if (channel === "WHATSAPP" && io === deliveryIO && await (await import("./ycloud-usage")).whatsappBotPaused()) return;
   const key = keyOf(job);
   const target: DraftTarget = { channel, conversationId, messageId };
   const where = { channel_conversationId_messageId: key };

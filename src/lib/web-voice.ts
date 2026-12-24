@@ -37,7 +37,10 @@ export async function webPhoto(id: string) {
 export async function saveVoice(sessionId: string, requestId: string, mp3: Buffer) {
   return saveWebAttachment(sessionId,requestId,mp3,false);
 }
-export async function saveWebAttachment(sessionId:string,requestId:string,bytes:Buffer,photo:boolean){
+export class WebPaymentProofError extends Error {}
+
+export async function saveWebAttachment(sessionId:string,requestId:string,bytes:Buffer,photo:boolean,
+  payment?: { number: string; method: string }) {
 
   const { conversationId, code } = webIdentity(sessionId, "");
   const id = (photo?"photo-":"voice-") + createHash("sha256").update(conversationId + ":" + requestId).digest("hex");
@@ -52,6 +55,12 @@ export async function saveWebAttachment(sessionId:string,requestId:string,bytes:
         !!(await tx.astraDeliveryChannel.findUnique({where:{channel:"WEB"}}))?.enabledFrom;
       const previous = await tx.shopAssistantLog.findUnique({ where: { id } });
       if (previous) return previous;
+      if (payment && !await tx.astraSale.findFirst({
+        where: { channel: "WEB", conversationId, confirmedAt: null, settlementKey: null,
+          order: { orderNumber: payment.number, status: "PENDING", isTest: false, currencySymbol: "PEN" },
+          OR: [{ handoff: null }, { handoff: { kind: { not: "shipping" } } }, { handoff: { shippingCents: { not: null } } }] },
+        select: { orderId: true },
+      })) throw new WebPaymentProofError("El pedido no está disponible para registrar el comprobante. Revisa el estado en el chat.");
       const log = await tx.shopAssistantLog.create({ data: {
         id, sessionId, intent: photo?"web-photo":"web-voice", userMessage: photo?"Foto de producto":"Nota de voz", createdAt: new Date(),
       } });
@@ -59,15 +68,17 @@ export async function saveWebAttachment(sessionId:string,requestId:string,bytes:
       if (photo) {
         const messageId="shop:"+id+":0";
         const proof=await collectProof(tx,{channel:"WEB",conversationId,messageId,
-          receivedAt:log.createdAt,text:"",files:[{attachmentId:"",kind:"IMAGE"}]});
+          receivedAt:log.createdAt,text:payment ? "Ya pagué por " + payment.method + " " + payment.number : "",
+          files:[{attachmentId:"",kind:"IMAGE"}]});
+        if (payment && !proof?.orderId) throw new WebPaymentProofError("El pedido cambió de estado. Actualiza el chat antes de reintentar.");
         if(proof){
           log.userMessage=proof.orderId?"Archivo para verificar el pago":"Archivo pendiente de asociar a un pedido";
           await tx.shopAssistantLog.update({where:{id},data:{userMessage:log.userMessage}});
           await tx.chatMessage.update({where:{id:messageId},data:{content:log.userMessage}});
           const revision=auto && await tx.astraPolicy.findFirst({where:{channel:"WEB"},orderBy:{revision:"desc"}});
           const policy=revision?policySchema.safeParse(revision.config).data:defaults;
-          if(auto && policy?.enabled && process.env.SUPER_BOT_LIVE_AI_ENABLED==="true" &&
-            (await tx.storeSettings.findUnique({where:{id:1}}))?.botMasterSwitch){
+          if(payment || (auto && policy?.enabled && process.env.SUPER_BOT_LIVE_AI_ENABLED==="true" &&
+            (await tx.storeSettings.findUnique({where:{id:1}}))?.botMasterSwitch)){
             const ack="astra-proof-"+id;
             await tx.chatMessage.create({data:{id:ack,externalMessageId:ack,conversationId,createdAt:new Date(+log.createdAt+1),
               direction:"OUTBOUND",senderType:"BOT",messageType:"TEXT",status:"sent",content:proof.text,metadata:{astra:true}}});
@@ -76,7 +87,7 @@ export async function saveWebAttachment(sessionId:string,requestId:string,bytes:
       }
       await tx.conversation.update({
         where: { id: conversationId },
-        data: { botEnabled: auto, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" },
+        data: { botEnabled: payment ? false : auto, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" },
       });
       // No advisor can see a committed message until its audio is ready.
       await rename(tmp, photo ? path.join(voiceDirectory(),id+".jpg") : voiceFile(id));
@@ -84,7 +95,8 @@ export async function saveWebAttachment(sessionId:string,requestId:string,bytes:
     });
     notifyWebChat(conversationId);
     return { chatCode: code, message: {
-      id: id + ":user", role: "user", voiceId: photo ? undefined : id, createdAt: row.createdAt, text: row.userMessage,
+      id: id + ":user", role: "user", voiceId: photo ? undefined : id, photoId: photo ? id : undefined,
+      createdAt: row.createdAt, text: row.userMessage,
     } };
   } finally {
     await unlink(tmp).catch(() => {});

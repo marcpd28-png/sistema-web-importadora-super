@@ -1,4 +1,5 @@
 import { MessagesWorkspace } from "@/components/admin/messages/MessagesWorkspace";
+import { MissedWebCalls } from "@/components/admin/messages/MissedWebCalls";
 import { canUseMessageCenter, requireAdvisor } from "@/lib/auth";
 import { getAssignableAdvisors } from "@/lib/messages-service";
 import { redirect } from "next/navigation";
@@ -22,6 +23,7 @@ export default async function AdvisorWebInboxPage({searchParams}:{searchParams:P
         </div>
         <span className="messages-live-indicator"><i aria-hidden="true" />Actualización activa</span>
       </header>
+      <MissedWebCalls href="/asesor/mensajes/web" />
       <div className="messages-inbox-workspace">
         <MessagesWorkspace initialId={initialId} key={initialId} initialChannel="WEB" advisorTargets={advisors} canManageBot={false}
           viewer={{ id: session.userId, name: session.name, isMessagingOwner: false }} />

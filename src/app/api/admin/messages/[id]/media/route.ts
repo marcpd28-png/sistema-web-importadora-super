@@ -9,6 +9,7 @@ import { ycloudMediaKind } from "@/lib/ycloud-media";
 import { savedProductPhotos,salesPhotoFile } from "@/lib/astra-sales-photos";
 import { voiceResponse, webPhoto } from "@/lib/web-voice";
 import { playVoice } from "@/lib/advisor-voice";
+import { paymentJPEG, sheetPrefix, sheetVersion } from "@/lib/astra-payment-sheet";
 
 export const runtime = "nodejs";
 
@@ -39,6 +40,16 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: "Vista previa no disponible" }, { status: 404 });
     }
     const canStillRead = async () => session.role !== "ASESOR" || isAdvisorConversationAccessible(message.conversation.id, session.userId);
+    const meta = message.metadata as Record<string, unknown> | null;
+    const paymentSheet = message.conversation.channel === "WEB" ? id.startsWith(sheetPrefix) && meta?.paymentSheet === sheetVersion :
+      message.conversation.channel === "WHATSAPP" && id.startsWith("waout:") && meta?.astra === true && meta.paymentSheet === true;
+    if (paymentSheet && message.senderType === "BOT" && message.direction === "OUTBOUND" && message.messageType === "IMAGE") {
+      const bytes = await paymentJPEG();
+      if (!bytes || !await canStillRead()) return new Response(null, { status: 404 });
+      return new Response(new Uint8Array(bytes), { headers: {
+        "Content-Type": "image/jpeg", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+      } });
+    }
     if (message.conversation.channel === "WHATSAPP" && message.direction === "OUTBOUND" && message.senderType === "BOT" && message.messageType === "IMAGE") {
       const meta = message.metadata as Record<string,unknown> | null;
       const photos = meta?.astra === true && meta.paymentSheet === false ? savedProductPhotos(meta.productPhotos) : [];

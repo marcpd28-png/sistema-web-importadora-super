@@ -67,6 +67,7 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
   const [quickRepliesOpen, setQuickRepliesOpen] = useState(false);
   const [quickReplies, setQuickReplies] = useState<Array<{ id: string; name: string; content: string; category: string | null }>>([]);
   const [quickRepliesLoading, setQuickRepliesLoading] = useState(false);
+  const quickReplySearch = /^\/([\w-]*)$/.exec(message.trim())?.[1]?.toLowerCase();
   useEffect(() => () => direct.current?.controller.abort(), []);
   useEffect(() => {
     if (direct.current && astraDraft && astraDraft.messageId !== direct.current.id)
@@ -236,7 +237,11 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
   };
 
   const applyQuickReply = (content: string) => {
-    const next = message.trim() ? `${message.trim()}\n${content}` : content;
+    const next = message.trim() && quickReplySearch === undefined ? `${message.trim()}\n${content}` : content;
+    if (maxLength && next.length > maxLength) {
+      setUploadError("El mensaje supera el máximo de caracteres del canal.");
+      return;
+    }
     setMessage(next);
     onDraftChange?.(next);
     setQuickRepliesOpen(false);
@@ -338,6 +343,7 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
           onChange={(e) => {
             const nextMessage = e.target.value;
             setMessage(nextMessage);
+            if (nextMessage === "/" && !quickRepliesOpen) void toggleQuickReplies();
             onDraftChange?.(nextMessage);
             onDraftActivity?.(Boolean(nextMessage.trim()));
           }}
@@ -369,7 +375,10 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
       </div>
       {quickRepliesOpen ? <div className="quick-replies-menu" role="dialog" aria-label="Respuestas rápidas">
         <div className="quick-replies-menu-head"><strong>Respuestas rápidas</strong><button type="button" className="icon-btn" aria-label="Cerrar respuestas rápidas" onClick={() => setQuickRepliesOpen(false)}><X size={16} /></button></div>
-        {quickRepliesLoading ? <p className="quick-replies-empty">Cargando…</p> : quickReplies.length ? quickReplies.map(reply => <button type="button" className="quick-replies-item" key={reply.id} onClick={() => applyQuickReply(reply.content)}><strong>{reply.name}</strong><span>{reply.content}</span></button>) : <p className="quick-replies-empty">No hay respuestas activas. Configúralas en Plantillas.</p>}
+        {quickRepliesLoading ? <p className="quick-replies-empty">Cargando…</p> : quickReplies.length ? quickReplies
+          .filter(reply => quickReplySearch === undefined || reply.name.toLowerCase().startsWith(quickReplySearch))
+          .map(reply => <button type="button" className="quick-replies-item" key={reply.id} onClick={() => applyQuickReply(reply.content)}><strong>/{reply.name}</strong><span>{reply.content}</span></button>) :
+          <p className="quick-replies-empty">No hay respuestas activas. Configúralas en Plantillas.</p>}
       </div> : null}
       <div className="chat-input-help" id="message-input-help">
         {attachmentsEnabled ? "Puedes pegar texto o imágenes con Ctrl+V (⌘+V en Mac). " : ""}Enter para enviar y Shift + Enter para cambiar de línea.

@@ -19,10 +19,11 @@ export function webIdentity(sessionId: string | null, logId: string) {
 }
 
 export const webContactSchema = z.object({
-  name: z.string().trim().min(2).max(80).regex(/^[\p{L}\p{M}][\p{L}\p{M} .'’-]*$/u),
+  name: z.string().trim().min(2).max(100).regex(/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ._'’-]*$/u),
   phone: z.string().trim().max(30).default("").transform(value => value.replace(/[ ()-]/g, ""))
     .refine(value => !value || /^(?:(?:\+?51)?9\d{8}|\+(?!51)[1-9]\d{7,14})$/.test(value))
     .transform(value => !value ? null : value.startsWith("+") ? value : "+" + (value.length === 9 ? "51" : "") + value),
+  location: z.string().trim().max(100).optional(),
 }).strict();
 export type WebContact = z.infer<typeof webContactSchema>;
 
@@ -72,6 +73,7 @@ export async function syncWebTurn(
   const identity = details ? {
     name: details.name + " · " + code,
     phone: details.phone, phoneNormalized: details.phone?.slice(1) ?? null,
+    ...(details.location !== undefined ? { location: details.location || null } : {}),
   } : {};
   const channel = "WEB" as const;
   const createdAt = row.createdAt;

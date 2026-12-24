@@ -7,8 +7,8 @@ import { prisma } from "./prisma";
 import { lockWebChat, notifyWebChat, sendWebMessage } from "./web-chat";
 import { syncWebTurn, webIdentity } from "./web-inbox";
 
-// Only the call request is stored in history. Negotiation data stays in
-// the single storefront process and is discarded on hangup, timeout or restart.
+// The attempt is persisted for follow-up. Negotiation data stays in memory.
+const ringingMs = 50_000;
 type Call = {
   id: string; chat: string; video: boolean; created: number; clientSeen?: number;
   outbound?: { name: string; clientTab?: string; declined?: boolean };
@@ -65,7 +65,7 @@ function finish(call: Call) {
 function sweep() {
   const now = Date.now();
   for (const call of calls.values()) {
-    if (now - call.created > (waiting(call) ? 50000 : 3600000) ||
+    if (now - call.created > (waiting(call) ? ringingMs : 3600000) ||
         (call.clientSeen && now - call.clientSeen > 22000) ||
         (call.agentSeen && now - call.agentSeen > 22000)) finish(call);
   }
@@ -75,7 +75,7 @@ export function ringingCall(id: string) {
   sweep();
   const call = calls.get(id);
   if (!call?.agent || !call.outbound || call.outbound.declined || !waiting(call)) return;
-  return { chat: call.chat, agent: call.agent, video: call.video, until: call.created + 50000 };
+  return { chat: call.chat, agent: call.agent, video: call.video, until: call.created + ringingMs };
 }
 
 function reserve(chat: string, video: boolean, origin: Pick<Call, "agent" | "agentTab" | "outbound"> = {}) {
@@ -126,7 +126,7 @@ export function customerInvite(session: string, owner?: string | null) {
 async function start(session: string, video: boolean) {
   await relay();
   const { conversationId: chat, code } = webIdentity(session, "");
-  const { id } = reserve(chat, video);
+  const { id, created } = reserve(chat, video);
   try {
     const log = await prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${chat}, 0))`;
@@ -136,6 +136,9 @@ async function start(session: string, video: boolean) {
         intent: "web-call", createdAt: new Date(),
       } });
       await syncWebTurn(tx, row);
+      await tx.webCallAttempt.create({ data: {
+        id, conversationId: chat, video, startedAt: new Date(created), missedAfter: new Date(created + ringingMs),
+      } });
       await tx.conversation.update({ where: { id: chat },
         data: { botEnabled: false, status: state?.assignedUserId ? "ATENDIENDO" : "REQUIERE_ASESOR" } });
       return row;
@@ -213,12 +216,17 @@ export async function signal(input: z.infer<typeof signalSchema>, actor: { sessi
       if (!state || state.botEnabled || (state.assignedUserId !== agent &&
           (state.assignedUserId || state.status !== "REQUIERE_ASESOR"))) throw forbidden();
       if (call.agent || !calls.has(call.id)) throw new CallError("La llamada ya terminó.");
-      if (input.action === "reject") { calls.delete(call.id); return; }
+      if (input.action === "reject") {
+        await tx.webCallAttempt.updateMany({ where: { id: call.id, answeredAt: null }, data: { endedAt: new Date() } });
+        calls.delete(call.id);
+        return;
+      }
       if ([...calls.values()].some(c => c.agent === agent)) throw new CallError("Ya tienes una llamada en curso.");
       reserved = true;
       call.agent = agent;
       call.agentTab = input.tab;
       call.agentSeen = Date.now();
+      await tx.webCallAttempt.updateMany({ where: { id: call.id }, data: { answeredAt: new Date() } });
       await tx.conversation.update({ where: { id: call.chat }, data: {
         assignedUserId: agent, botEnabled: false, status: "ATENDIENDO",
       } });
@@ -233,6 +241,9 @@ export async function signal(input: z.infer<typeof signalSchema>, actor: { sessi
   if (agent && (agent !== call.agent || input.tab !== call.agentTab)) throw forbidden();
   if (!agent && call.outbound && input.tab !== call.outbound.clientTab) throw forbidden();
   if (input.action === "end" || call.outbound?.declined) {
+    if (!call.outbound && waiting(call)) {
+      await prisma.webCallAttempt.updateMany({ where: { id: call.id, answeredAt: null }, data: { endedAt: new Date() } });
+    }
     finish(call);
     return { ended: true, ...(call.outbound?.declined ? { declined: true } : {}) };
   }

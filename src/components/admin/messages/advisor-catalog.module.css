@@ -213,3 +213,5 @@
 .full button[aria-pressed="true"] img {
   height: auto;
 }
+.categoryChoices { display: grid; max-height: 170px; overflow: auto; gap: 6px; border: 0; padding: 8px 2px; }
+.categoryChoices label { display: flex; align-items: center; gap: 8px; }

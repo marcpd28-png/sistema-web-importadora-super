@@ -1121,6 +1121,7 @@ model ChatContact {
   name            String         @db.VarChar(180)
   phone           String?        @db.VarChar(32)
   phoneNormalized String?        @db.VarChar(32)
+  location        String?        @db.VarChar(100)
   avatar          String?        @db.Text
   tags            String[]       @default([])
   createdAt       DateTime       @default(now())
@@ -1154,6 +1155,7 @@ model Conversation {
   telegramRevision     Int                     @default(0)
   messages             ChatMessage[]
   salesState           ConversationSalesState?
+  webCalls             WebCallAttempt[]
 
   @@index([contactId])
   @@index([channel])
@@ -1162,6 +1164,20 @@ model Conversation {
   @@index([channel, replyPendingSince, id])
   @@index([botEnabled])
   @@index([assignedUserId])
+}
+
+model WebCallAttempt {
+  id             String       @id @db.Uuid
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  video          Boolean
+  startedAt      DateTime
+  missedAfter    DateTime
+  answeredAt     DateTime?
+  endedAt        DateTime?
+
+  @@index([answeredAt, startedAt(sort: Desc)])
+  @@index([conversationId])
 }
 
 /// Final WhatsApp service usage. A provider message can have many delivery receipts.

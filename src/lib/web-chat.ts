@@ -44,7 +44,7 @@ export async function readWebAgents(sessionId: string) {
   const conversationId = webIdentity(sessionId, "").conversationId;
   const rows = await prisma.chatMessage.findMany({
     where: { conversationId, OR: [{senderType:"AGENT"},{senderType:"BOT",id:{startsWith:"astra-"}},
-      { senderType: "BOT", id: { startsWith: "shop-status-" } }], direction: "OUTBOUND", status: "sent" },
+      { senderType: "BOT", id: { startsWith: "shop-status-" } }], direction: "OUTBOUND", status: { in: ["sent", "read"] } },
     select: { id: true, content: true, createdAt: true, messageType: true, mediaUrl: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 80,
   });
@@ -57,7 +57,7 @@ export async function readWebAgents(sessionId: string) {
   return rows.reverse().map(({ id, content, createdAt, messageType, mediaUrl }) => {
     const sheet = id.startsWith(sheetPrefix);
     const sale = sheet ? sheets.find(s => sheetPrefix + s.orderId === id) : undefined;
-    const number = sale && !sale.paymentReportedAt && !sale.confirmedAt && !sale.order.isTest &&
+    const number = sale && !sale.proofs.length && !sale.confirmedAt && !sale.order.isTest &&
       sale.order.status === "PENDING" ? sale.order.orderNumber : undefined;
     return {
       id, text: sheet && !number ? (sale?.paymentReportedAt && sale.order.status === "PENDING"
@@ -66,7 +66,7 @@ export async function readWebAgents(sessionId: string) {
           " No vuelvas a pagar."
         : "Ficha de pago cerrada para este pedido.") : content,
       createdAt, role: "assistant" as const, agent: true,
-      ...(number ? { paymentSheet: number } : {}),
+      ...(number ? { paymentSheet: number, paymentReported: Boolean(sale?.paymentReportedAt) } : {}),
       ...(messageType === "IMAGE" && mediaUrl && (catalogPhotoCode(mediaUrl) ||
         (/^astra-[a-f0-9]{64}-photo-\d+$/.test(id) && getVerifiedLocalProductImageFileName(mediaUrl))) ? { catalogPhoto: mediaUrl } : {}),
     };

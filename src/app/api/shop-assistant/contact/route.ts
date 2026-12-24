@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   }
   const parsed = requestSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({
-    error: "Revisa tu nombre y el celular. En Perú usa 9 dígitos. Para otro país incluye el prefijo con +.",
+    error: "Revisa tu nombre o apodo. Si das un celular, usa 9 dígitos en Perú o incluye el prefijo con + para otro país.",
   }, { status: 400, headers });
   const { sessionId, contact } = parsed.data;
   const { code } = webIdentity(sessionId, "");

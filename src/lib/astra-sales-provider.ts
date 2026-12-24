@@ -9,6 +9,7 @@ import { uploadVerifiedFile, type CatalogUpload } from "./astra-catalog-upload";
 import { lockWhatsApp, nextStatus, phone, record } from "./ycloud-events";
 import { paymentJPEG } from "./astra-payment-sheet";
 import { prisma } from "./prisma";
+import { whatsappBotPaused } from "./ycloud-usage";
 import type { DirectChannel } from "./astra-chat-cart";
 import type { Incoming, ProofPart } from "./astra-collection";
 
@@ -226,6 +227,11 @@ export async function sendSalesAnswer(
   const { from, key: apiKey } = waSettings();
   const id = "waout:" + randomUUID();
   const reserved = await prisma.$transaction(async (tx) => {
+    if (!staffQuote) {
+      // Bot reservations on every chat share the sender's monthly budget.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"whatsapp-budget:" + from}, 0))`;
+      if (await whatsappBotPaused(tx, from)) return false;
+    }
     await lockWhatsApp(tx, address);
     const c = await tx.conversation.findFirst({
       where: {

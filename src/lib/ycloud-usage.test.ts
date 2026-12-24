@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { monthInLima, serviceReceipt, summarizeUsage, usageRange } from "./ycloud-usage";
+import { monthInLima, serviceReceipt, summarizeUsage, usageRange, whatsappBotPaused } from "./ycloud-usage";
+import type { Prisma } from "@prisma/client";
 
 const sender = "+15550001111";
 const receipt = (overrides = {}) => serviceReceipt({
@@ -41,4 +42,17 @@ test("avisa al agotar el cupo sin mostrar saldos negativos", () => {
   assert.equal(summarizeUsage(21, { free: 979 }).remaining, 0);
   assert.equal(summarizeUsage(0, { free: 1200 }).used, 1000);
   assert.equal(summarizeUsage(0, { paid: 1 }).remaining, 0);
+});
+
+test("el bot se pausa si la última plaza está reservada y se reanuda si falla antes de entregar", async () => {
+  let reserved = 0;
+  const db = {
+    whatsAppDelivery: { groupBy: async () => [{ pricing: "free", _count: 999 }] },
+    chatMessage: { count: async () => reserved },
+  } as unknown as Prisma.TransactionClient;
+  assert.equal(await whatsappBotPaused(db, sender), false);
+  reserved = 1;
+  assert.equal(await whatsappBotPaused(db, sender), true);
+  reserved = 0;
+  assert.equal(await whatsappBotPaused(db, sender), false);
 });

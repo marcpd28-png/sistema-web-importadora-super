@@ -226,6 +226,8 @@ export async function runDraft(job: AstraDraft) {
     prisma.astraDraft.updateMany({ where, data: { state: manual ? "manual-" + state : state, text, policyRevision,
       evidence: state === "ready" ? evidence : undefined, dueAt: new Date(Date.now() + delay) } });
   try {
+    if (target.channel === "WHATSAPP" && await (await import("./ycloud-usage")).whatsappBotPaused())
+      return await finish("paused");
     const policy = await currentPolicy(target.channel);
     policyRevision = policy.revision;
     if (!policy.config.enabled) return await finish("paused");
