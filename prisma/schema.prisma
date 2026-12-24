@@ -1057,6 +1057,7 @@ model AstraCheckout {
 
 // Keep references to the authenticated inbox, never public copies of vouchers.
 model AstraProof {
+  receiptDetails Json?
   detectedMethod String?
   inspectedAt DateTime?
   id String @id

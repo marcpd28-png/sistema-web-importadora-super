@@ -8,6 +8,8 @@ import { HISTORY_WINDOW_SIZE } from "@/lib/history-window";
 import { createInboxPoller } from "@/lib/inbox-poller";
 import { DeskControl } from "./DeskControls";
 import { ChatHeader } from "./ChatHeader";
+import { ChatBrief } from "./SalesBrief";
+import { salesCue } from "@/lib/sales-brief";
 import { ConversationList, type ConversationFilters } from "./ConversationList";
 import { useReplyClock } from "./ReplyWait";
 import type { ReplyCounts } from "@/lib/inbox-wait";
@@ -924,7 +926,10 @@ export function MessagesWorkspace({
         advisorTargets={advisorTargets}
         canBulkTransfer={viewer.isMessagingOwner || !readOnly}
         canViewAdvisorInbox={viewer.isMessagingOwner}
-        conversations={conversations}
+        conversations={viewer.isMessagingOwner||filters.unanswered?conversations:[...conversations].sort((a,b)=>{
+          const rank=(row:Conversation)=>salesCue(row.brief,row.lastMessage?.direction==="INBOUND"?row.lastMessage.content:"")?.rank??9;
+          return rank(a)-rank(b);
+        })}
         now={clockNow}
         replyCounts={replyCounts}
         filters={filters}
@@ -960,6 +965,9 @@ export function MessagesWorkspace({
               viewer={viewer}
             />
 
+            {!viewer.isMessagingOwner && <ChatBrief key={activeConversation.id} brief={activeConversation.brief}
+              turns={activeMessages.slice(-35).filter(m=>m.conversationId===activeConversation.id&&m.status!=="deleted"&&m.status!=="failed"&&m.messageType==="TEXT")
+                .map(m=>({text:m.content,incoming:m.senderType==="CUSTOMER"}))}/>}
             <ChatTimeline key={`history:${activeConversation.id}`} ref={timeline} rows={activeMessages}
               autoOlder loadingOlder={loadingOlderMessages}
               onOlder={messageHasMore && !loadingMessages ? handleLoadOlderMessages : undefined}

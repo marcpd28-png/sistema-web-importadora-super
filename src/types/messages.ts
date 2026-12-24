@@ -30,6 +30,7 @@ export type ConversationLastMessage = Pick<
 >;
 
 export type Conversation = PrismaConversation & {
+  brief?:import("@/lib/sales-brief").SalesBrief;
   whatsappLastInboundAt?: Date | string | null;
   contact: ChatContact;
   assignedUser?: { id: string; name: string; email?: string } | null;

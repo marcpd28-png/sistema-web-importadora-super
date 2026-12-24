@@ -36,7 +36,9 @@ export async function readBounded(response: Response, limit = mediaMax) {
 }
 
 // Only the server's copy of this exact inbound message can supply a download URL.
-export async function downloadIncoming({ channel, conversationId, source }: MediaContext | Pick<MediaContext,"channel"|"conversationId"|"source">) {
+export async function downloadIncoming({ channel, conversationId, source }: MediaContext | (Pick<MediaContext,"channel"|"conversationId"> & {
+  source:MediaContext["source"]|{id:string;media:{id:string;kind:"document"|"image"}}
+})) {
   const { id, kind } = source.media;
   if (!id || kind === "multiple") throw new Error("Falta el adjunto");
   const signal = AbortSignal.timeout(12_000);
@@ -63,8 +65,8 @@ export async function downloadIncoming({ channel, conversationId, source }: Medi
   if (channel !== "WHATSAPP" || id !== source.id) throw new Error("Canal no permitido");
   const row = await prisma.chatMessage.findFirst({
     where: { id, conversationId, direction: "INBOUND", senderType: "CUSTOMER",
-      conversation: { channel: "WHATSAPP" }, messageType: kind === "image" ? "IMAGE" : "AUDIO",
-      NOT: { status: "deleted" } },
+      conversation: { channel: "WHATSAPP" }, messageType: kind === "image" ? "IMAGE" : kind==="document"?"DOCUMENT":"AUDIO",
+      OR:[{status:null},{status:{notIn:["deleted","failed"]}}] },
     select: { mediaUrl: true },
   });
   const url = row?.mediaUrl;

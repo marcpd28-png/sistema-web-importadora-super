@@ -3,65 +3,37 @@ import sharp from "sharp";
 import { downloadIncoming } from "./astra-media-files";
 import { prisma } from "./prisma";
 
-export function receiptMethod(raw: string) {
-  const text = raw
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ");
-  if (
-    !/\b(operacion|transaccion|constancia|referencia)\b/.test(text) ||
-    /\b(fallida|rechazada|anulada|pendiente|error|cancelada|programada)\b/.test(
-      text,
-    )
-  )
-    return null;
-  const yape =
-    /\b(yapeaste|yapeo exitoso|pago con yape|enviaste por yape)\b/.test(text);
-  const plin =
-    /\b(plineaste|plin exitoso|pago con plin|enviaste por plin|plin realizado|plin enviado|plin exitosamente)\b/.test(
-      text,
-    );
-  if (yape && plin) return null;
-  if (yape) return "Yape";
-  if (plin) return "Plin";
-  if (
-    !/\b(yape|plin)\b/.test(text) &&
-    /\b(transferencia (bancaria |interbancaria )?(exitosa|realizada|enviada)|constancia de transferencia|transferiste)\b/.test(
-      text,
-    )
-  )
-    return "Transferencia";
-  return null;
-}
+import {extractReceipt} from "./receipt-fields";
+export {receiptMethod} from "./receipt-fields";
 
-export async function readReceipt(bytes: Buffer) {
-  const image = await sharp(bytes, { limitInputPixels: 24000000 })
-    .rotate()
-    .resize({ width: 850, withoutEnlargement: true })
-    .greyscale()
-    .png()
-    .toBuffer();
-  return new Promise<string | null>((resolve, reject) => {
-    const child = execFile(
-      "tesseract",
-      ["stdin", "stdout", "-l", "spa", "--psm", "6"],
-      {
-        timeout: 16000,
-        maxBuffer: 65536,
-        env: { ...process.env, OMP_THREAD_LIMIT: "1" },
-      },
-      (err, out) => (err ? reject(err) : resolve(receiptMethod(out))),
-    );
-    child.stdin?.on("error", reject);
-    child.stdin?.end(image);
+function convert(tool:string,args:string[],bytes:Buffer,maxBuffer=65536) {
+  return new Promise<Buffer>((resolve,reject)=>{
+    const child=execFile(tool,args,{timeout:16000,maxBuffer,encoding:"buffer",env:{...process.env,OMP_THREAD_LIMIT:"1"}},
+      (err,out)=>err?reject(err):resolve(out));
+    child.stdin?.on("error",reject);
+    child.stdin?.end(bytes);
   });
 }
+export async function readReceipt(bytes:Buffer,pdf=false) {
+  if(pdf){
+    if(bytes.subarray(0,5).toString()!=="%PDF-")return null;
+    const args=["--max-old-space-size=160","scripts/receipt-page.mjs"];
+    const text=await convert(process.execPath,[...args,"text"],bytes);
+    const parsed=extractReceipt(text.toString());
+    if(parsed)return parsed;
+    bytes=await convert(process.execPath,[...args,"image"],bytes,10000000);
+  }
+  const image=await sharp(bytes,{limitInputPixels:24000000}).rotate().resize({width:1350,withoutEnlargement:true}).greyscale().png().toBuffer();
+  const output=await convert("tesseract",["stdin","stdout","-l","spa","--psm","6"],image);
+  return extractReceipt(output.toString());
+}
+
 // Evidence only. Never write to the order, the reported method or the settlement.
-export async function inspectReceipt(read=readReceipt) {
+export async function inspectReceipt(read:(bytes:Buffer,pdf:boolean)=>Promise<string|ReturnType<typeof extractReceipt>>=readReceipt) {
   const f = await prisma.astraProof.findFirst({
     where: {
-      kind: "IMAGE",
+      kind: {in:["IMAGE","PDF"]},
+      channel:{in:["WEB","MESSENGER","WHATSAPP"]},
       inspectedAt: null,
       receivedAt: { gte: new Date(Date.now() - 86400000) },
     },
@@ -80,6 +52,7 @@ export async function inspectReceipt(read=readReceipt) {
   // Read only a claimed proof whose source belongs to the same conversation.
   let bytes: Buffer;
   if(channel==="WEB"){
+    if(f.kind!=="IMAGE")return;
     const photo=/^shop:(photo-[a-f0-9]{64}):0$/.exec(messageId);
     if(!photo || attachmentId || !await prisma.chatMessage.findFirst({where:{
       id:messageId,conversationId,senderType:"CUSTOMER",direction:"INBOUND",messageType:"IMAGE",
@@ -92,13 +65,12 @@ export async function inspectReceipt(read=readReceipt) {
     conversationId,
     source: {
       id: messageId,
-      media: { id: attachmentId || messageId, kind: "image" },
+      media: { id: attachmentId || messageId, kind: f.kind==="PDF"?"document":"image" },
     },
   });
-  const detectedMethod = await read(bytes);
-  if (detectedMethod)
-    await prisma.astraProof.updateMany({
-      where: { id: f.id, detectedMethod: null },
-      data: { detectedMethod },
-    });
+  const evidence=await read(bytes,f.kind==="PDF");
+  if(evidence)await prisma.astraProof.updateMany({
+    where:{id:f.id,channel,conversationId,messageId},
+    data:typeof evidence==="string"?{detectedMethod:evidence}:{detectedMethod:evidence.method,receiptDetails:evidence.details}
+  });
 }

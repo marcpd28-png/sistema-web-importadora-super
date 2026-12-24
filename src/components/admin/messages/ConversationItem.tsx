@@ -1,4 +1,5 @@
 import type { Conversation } from "@/types/messages";
+import {SalesBadge} from "./SalesBrief";
 import {parseCase} from "@/lib/after-sales-card";
 import { isReplyOverdue, localReplyWait } from "@/lib/inbox-wait";
 import { ReplyBadge, WaitTime } from "./ReplyWait";
@@ -164,6 +165,7 @@ export function ConversationItem({ conversation, isActive, now, isSelected = fal
           <WaitTime chat={pending} now={now} />
         </div>}
         <div className="conversation-tags">
+          <SalesBadge brief={conversation.brief} text={conversation.lastMessage?.direction==="INBOUND"?conversation.lastMessage.content:""}/>
           {(!botEnabled || status !== "REQUIERE_ASESOR") && <span className={`conversation-badge badge-${status.toLowerCase()}`}>{getStatusLabel(status)}</span>}
           <span className="conversation-owner">
             <OwnerIcon size={11} />

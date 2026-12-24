@@ -582,7 +582,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   await assert.rejects(reviewOrder(db,{...manual,payment}));
   const payload={conversationId:chatId,orderId:webSale.orderId,proofId:proofs[0].id,verifiedInBank:true,payment:manual.payment};
   assert.deepEqual(await listChatPayments(db,advisor.userId,chatId),[
-    {orderId:webSale.orderId,proofId:payload.proofId,number:orderNumber,total:"120.00"}]);
+    {orderId:webSale.orderId,proofId:payload.proofId,number:orderNumber,total:"120.00",method:"Yape",details:null}]);
   const settle=(extra:object={})=>reviewChatPayment(db,advisor.userId,{...payload,...extra});
   await assert.rejects(settle({verifiedInBank:false}),/Verifica/);
   await assert.rejects(settle({conversationId:randomUUID()}),/este chat/);
@@ -662,9 +662,26 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal(calls.length,before+2);
 
   async function closeAssigned(channel:"WHATSAPP"|"MESSENGER", conversationId:string, amountCents:number, reference:string) {
+    const {deskSignals}=await import("./desk-priority");
+    assert.equal((await deskSignals(channel)).get(conversationId)?.rank,1);
+    if(channel==="MESSENGER"){
+      const {listAdvisorQueue}=await import("./social-advisor-queue");
+      const inbox=await listAdvisorQueue(advisor.userId,"inbox","",null);
+      assert.equal(inbox.data.find(row=>row.id===conversationId)?.brief?.rank,1);
+    }else{
+      const inbox=await svc.getConversations(svc.getConversationsSchema.parse({channel}),{advisorId:advisor.userId});
+      assert.equal(inbox.items.find(row=>row.id===conversationId)?.brief?.rank,1);
+    }
     const rows=await listChatPayments(db,advisor.userId,conversationId,channel);
     assert.equal(rows.length,1,channel+" debe mostrar un pago");
     const [{orderId,proofId,total}]=rows;
+    const {extractReceipt}=await import("./receipt-fields");
+    const evidence=extractReceipt("Depósito en cuenta BCP S/ 10.00 Operación TEST0001")!;
+    await db.astraProof.update({where:{id:proofId},data:{detectedMethod:evidence.method,receiptDetails:evidence.details}});
+    const [flagged]=await listChatPayments(db,advisor.userId,conversationId,channel);
+    assert.equal(flagged.details?.duplicate,true);
+    assert.equal(flagged.details?.amountCents,1000);
+    assert.equal(flagged.method,"Depósito");
     assert.equal(total,(amountCents/100).toFixed(2));
     const data={channel,conversationId,orderId,proofId,verifiedInBank:true,payment:{method:"YAPE",amountCents,reference}};
     const pay=(extra:object={})=>reviewChatPayment(db,advisor.userId,{...data,...extra});

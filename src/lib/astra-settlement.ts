@@ -14,7 +14,7 @@ export const paymentDetails = z.object({
 }).strict();
 export type PaymentDetails = z.infer<typeof paymentDetails>;
 export const staffPayment = paymentDetails.extend({
-  method: z.enum(["YAPE", "PLIN", "BCP", "INTERBANK", "BBVA", "BANCO_NACION", "TRANSFERENCIA"]),
+  method: z.enum(["YAPE", "PLIN", "BCP", "INTERBANK", "BBVA", "BANCO_NACION", "TRANSFERENCIA","DEPOSITO"]),
 });
 export class SettlementError extends Error {}
 export const settlementEvent = paymentDetails.extend({
@@ -23,7 +23,7 @@ export const settlementEvent = paymentDetails.extend({
   account: z.string().min(1).max(128), settledAt: z.string().datetime({ offset: true }),
 }).strict();
 
-function operationKey(reference: string) {
+export function operationKey(reference: string) {
   return createHash("sha256").update(reference.replaceAll("-", "")).digest("hex");
 }
 

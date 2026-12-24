@@ -1,0 +1,1 @@
+ALTER TABLE "AstraProof" ADD COLUMN IF NOT EXISTS "receiptDetails" JSONB;

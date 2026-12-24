@@ -16,12 +16,24 @@ export function ChatPaymentReview({channel, conversationId, lastId}: {channel:"W
 
   useEffect(()=>{
     let live=true;
-    const load=()=>pendingChatPayments(conversationId,channel).then(data=>{
-      if(live) setRows(data);
-    }).catch(()=>{if(live) setMessage("No se pudieron consultar los abonos. Actualiza el chat.");});
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    let retries=0;
+    const load=async()=>{
+      if(!live)return;
+      let waiting=false;
+      try{
+        if(!document.hidden){
+          const data=await pendingChatPayments(conversationId,channel);
+          if(!live)return;
+          waiting=data.some(row=>!row.details);
+          setRows(data);
+          setSelected(prev=>prev?data.find(row=>row.proofId===prev.proofId)??prev:undefined);
+        }
+      }catch{if(live)setMessage("No se pudieron consultar los abonos. Actualiza el chat.");}
+      if(live)timer=setTimeout(load,waiting&&retries++<3?4000:20000);
+    };
     void load();
-    const timer=channel==="WEB"?undefined:setInterval(()=>{if(!document.hidden) void load();},20000);
-    return ()=>{live=false;clearInterval(timer);};
+    return ()=>{live=false;clearTimeout(timer);};
   },[channel,conversationId,lastId,refresh]);
 
   async function confirm(data:FormData) {
@@ -50,7 +62,7 @@ export function ChatPaymentReview({channel, conversationId, lastId}: {channel:"W
   return <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center",padding:"4px 10px"}}>
     {rows.map(row=><button key={row.orderId} type="button" className="btn btn-primary"
       onClick={()=>{setSelected(row);setError("");dialog.current?.showModal();}}>
-      Verificar pago · {row.number} · S/ {row.total}
+      Verificar {row.method||"pago"} · {row.number} · S/ {row.total}
     </button>)}
     {message && <span role="status">{message} <button type="button" onClick={()=>setMessage("")}>Cerrar</button></span>}
     <dialog ref={dialog} aria-label="Verificar pago" onClose={()=>setSelected(undefined)}
@@ -59,10 +71,23 @@ export function ChatPaymentReview({channel, conversationId, lastId}: {channel:"W
       {selected && <form style={{display:"grid",gap:14}} onSubmit={e=>{e.preventDefault();void confirm(new FormData(e.currentTarget));}}>
         <strong>Verificar pago · {selected.number} · S/ {selected.total}</strong>
         <p>Abre la app de la tienda y busca el ingreso. La captura del cliente por sí sola no acredita el pago.</p>
-        <label>Medio de pago<select className="input" name="method" required defaultValue="">
+        <div className="proof-preview">
+          <strong>{selected.method?"Posible "+selected.method:"Medio sin identificar"} · Por verificar</strong>
+          {selected.details && <>
+            <span>{[selected.details.bank,selected.details.date,selected.details.time].filter(Boolean).join(" · ")}</span>
+            <span>{selected.details.store?"Se lee Original JJ S.A.C.":"Revisa el beneficiario en el comprobante"}</span>
+            {selected.details.amountCents!=null?<span data-warning={selected.details.amountCents!==Math.round(Number(selected.total)*100)}>
+              S/ {(selected.details.amountCents/100).toFixed(2)} · {selected.details.amountCents===Math.round(Number(selected.total)*100)?"Coincide con el total":"Importe diferente al pedido"}
+            </span>:<span>Importe sin identificar</span>}
+            {selected.details.operation&&<span>Operación leída · {selected.details.operation}</span>}
+            {selected.details.duplicate&&<strong data-warning="true">Esta operación ya está registrada. Revisa el abono.</strong>}
+          </>}
+        </div>
+        <label>Medio de pago<select className="input" name="method" required defaultValue={selected.method==="Depósito"?"DEPOSITO":selected.method?.toUpperCase()||""}>
           <option value="" disabled>Selecciona el medio</option>
           <option value="YAPE">Yape</option><option value="PLIN">Plin</option>
           <option value="TRANSFERENCIA">Transferencia bancaria</option>
+          <option value="DEPOSITO">Depósito en cuenta</option>
         </select></label>
         <label>Importe recibido en soles<input className="input" name="amount" required inputMode="decimal" autoComplete="off"/></label>
         <label>Número de operación en la app<input className="input" name="operation" required minLength={6} maxLength={64} autoComplete="off"/></label>

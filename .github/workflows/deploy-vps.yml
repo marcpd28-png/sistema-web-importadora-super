@@ -37,6 +37,7 @@ jobs:
       - run: python3 -m unittest discover -s integrations/chatbotx-tiktok
       - run: node --import tsx --test src/lib/catalog-family-regression.test.ts
       - run: npm run test:assistant
+      - run: node --import tsx --test src/lib/sales-brief.test.ts
       - run: node --import tsx --test src/lib/social-attachment-index.test.ts src/lib/social-inbox-history.test.ts
       - run: node --import tsx --test src/lib/inbox-history-client.test.ts src/lib/inbox-single-flight.test.ts src/lib/inbox-realtime.test.ts src/lib/message-client-dedupe.test.ts
       - run: node --import tsx --test src/lib/inbox-performance.test.ts src/lib/inbox-poller.test.ts src/lib/social-image-preview.test.ts
@@ -180,6 +181,10 @@ jobs:
           test "$(curl -s --max-time 10 -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/asesor/sugerencias)" = 403
           test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/admin/mensajes/correcciones)" = 307
           echo "Corrections routes and active release verified."
+          test -f scripts/receipt-page.mjs
+          node --input-type=module -e 'import("pdfjs-dist/legacy/build/pdf.mjs").then(()=>import("@napi-rs/canvas")).then(()=>console.log("Receipt reader PDF available")).catch(()=>console.log("Receipt reader PDF unavailable"))'
+          if tesseract --list-langs 2>/dev/null | grep -qx spa; then echo "Receipt reader Spanish available"; fi
+          node --env-file=.env --import tsx scripts/check-receipt-readers.mjs || echo "Receipt reader check unavailable"
           bash scripts/deploy-erp-worker.sh activate "$release_root" "$release"
           pm2 save
           trap - ERR

@@ -1,4 +1,5 @@
 import { prisma } from './prisma';
+import {inboxSignals} from "./desk-priority";
 import { nextQueueAdvisor } from './advisor-rotation';
 import { messengerTurn, socialPreview, SocialInboxError, socialConversationDisplayName, type SocialChannel, type SocialConversation, type SocialMessage } from './social-inbox';
 
@@ -109,6 +110,9 @@ export async function listAdvisorQueue(
   const advisorId = typeof scope === 'string' ? scope : 'advisorId' in scope ? scope.advisorId : null;
   const pending = view === 'pending';
   const unanswered = view === 'unanswered';
+  const signals=typeof scope==="string" && channel==="messenger"
+    ? await inboxSignals("MESSENGER").catch(()=>undefined):undefined;
+  const priorities=JSON.stringify(Object.fromEntries(Array.from(signals??[],([id,value])=>[id,value.rank])));
   const [rows, replyCounts] = await Promise.all([
     prisma.$queryRaw<{
       id: string; name: string; preview: string; botEnabled: boolean; assignedAdvisorName: string | null;
@@ -120,6 +124,7 @@ export async function listAdvisorQueue(
         AND (NOT ${pending} OR NOT q."botEnabled") AND q."name" ILIKE ${namePattern(keyword)}
         AND (NOT ${unanswered} OR q."needsReply" IS TRUE)
       ORDER BY CASE WHEN ${unanswered} THEN COALESCE(q."pendingSince", q."lastActivityAt") END ASC,
+        CASE WHEN NOT ${unanswered} THEN COALESCE((${priorities}::jsonb ->> q."conversationId")::int,9) END ASC,
         q."lastActivityAt" DESC,q."conversationId" DESC LIMIT 31 OFFSET ${offset}`,
     countReplies(channel, keyword, typeof scope === 'string' ? scope : null),
   ]);
@@ -127,6 +132,7 @@ export async function listAdvisorQueue(
     replyCounts,
     data: rows.slice(0,30).map(({ lastActivityAt, pendingSince, ...row }) => ({
       ...row, activityAt: lastActivityAt.getTime(),
+      ...(signals?.has(row.id)?{brief:signals.get(row.id)}:{}),
       pendingSince: row.needsReply ? (pendingSince ?? lastActivityAt).getTime() : null,
     })),
     nextCursor: rows.length > 30 ? String(offset + 30) : null,

@@ -1,4 +1,5 @@
 import { notifyWebChat, requireWebSession, sendWebMessage } from "./web-chat";
+import {inboxSignals,salesPage} from "./desk-priority";
 import { quotedOrder,storedWebOrder } from "./web-order";
 import { z } from "zod";
 import type { ConversationLastMessage } from "@/types/messages";
@@ -337,12 +338,14 @@ export async function getConversations(
 
   const skip = (page - 1) * limit;
 
+  const signals=scope.advisorId && (channel==="WEB"||channel==="WHATSAPP")
+    ? await inboxSignals(channel).catch(()=>undefined):undefined;
   const [listTotal, groups, fetchedConversations] = await Promise.all([
     includeTotal && !unanswered ? prisma.conversation.count({ where }) : Promise.resolve(null),
     page === 1 || (includeTotal && unanswered) ? prisma.conversation.groupBy({
       by: ["assignedUserId"], where: replyScope, _count: { _all: true },
     }) : [],
-    prisma.conversation.findMany({
+    signals?.size && !unanswered ? salesPage(where,skip,includeTotal?limit:limit+1,signals) : prisma.conversation.findMany({
       where,
       include: {
         contact: true,
@@ -417,6 +420,7 @@ export async function getConversations(
 
   const withPreview = (conversation: typeof conversations[number]) => ({
     ...conversation,
+    ...(signals?.has(conversation.id)&&conversation.status!=="CERRADO"?{brief:signals.get(conversation.id)}:{}),
     lastMessage: latest.get(conversation.id)?.lastMessage ?? null,
     ...(conversation.channel === "WHATSAPP" ? { whatsappLastInboundAt: latest.get(conversation.id)?.lastInbound ?? null } : {}),
   });

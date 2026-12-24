@@ -19,6 +19,8 @@ import { TransferMenu } from "./TransferMenu";
 import {AdvisorCatalog} from "./AdvisorCatalog";
 import {MessengerCustomerPanel} from "./MessengerCustomerPanel";
 import {socialControl} from "@/app/admin/mensajes/social-control";
+import {SalesBadge,ChatBrief} from "./SalesBrief";
+import {salesCue,type SalesBrief} from "@/lib/sales-brief";
 import {DeskControl} from "./DeskControls";
 import {AdvisorTools} from "./AdvisorTools";
 import { DynamicAvatar } from "./ConversationItem";
@@ -43,6 +45,7 @@ function subscribePanelSize(update:()=>void){
   return ()=>mq.removeEventListener("change",update);
 }
 type Conversation = {
+  brief?:SalesBrief;
   id: string; name: string; preview: string; assignedAdvisorName?: string | null; botEnabled: boolean;
 } & ReplyWait;
 type Page<T> = { data: T[]; nextCursor: string | null };
@@ -130,7 +133,11 @@ export function SocialInbox({
   const [view, setView] = useState<InboxView>("inbox");
   const [sourceId, setSourceId] = useState("");
   const [replyCounts, setReplyCounts] = useState(initialPage?.replyCounts);
-  const visibleConversations = view === "unanswered" ? conversations.filter(row => row.needsReply) : conversations;
+  const visibleConversations = view === "unanswered" ? conversations.filter(row => row.needsReply) :
+    canManageBot||channel!=="messenger"?conversations:[...conversations].sort((a,b)=>{
+      const rank=(row:Conversation)=>salesCue(row.brief,row.needsReply?row.preview:"")?.rank??9;
+      return rank(a)-rank(b);
+    });
   const [targetId, setTargetId] = useState("");
   const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState<string[]>([]);
@@ -714,6 +721,7 @@ export function SocialInbox({
                 </div>
                 <div className="conversation-preview"><span className="conversation-last-msg">{c.preview}</span></div>
                 <span className={wait.owner}>
+                  {!canManageBot&&channel==="messenger"&&<SalesBadge brief={c.brief} text={c.needsReply?c.preview:""}/>}
                   {channel === "tiktok" ? (c.botEnabled ? "Bot activo" : "Pendiente") : c.assignedAdvisorName ? <strong className={wait.advisor}>{c.assignedAdvisorName}</strong> : "Messenger"}
                   {c.needsReply ? <WaitTime chat={c} now={now} /> : channel === "messenger" && <span>· {c.botEnabled?"Superbot":"Atención manual"}</span>}
                 </span>
@@ -752,6 +760,9 @@ export function SocialInbox({
               </Link>
             </div>}
           </div>
+          {!canManageBot&&channel==="messenger"&&<ChatBrief key={selected.id} brief={activeRow?.brief}
+            turns={messages.slice(-35).filter(m=>!m.deletedAt&&!m.sendError&&!m.systemEvent&&m.text)
+              .map(m=>({text:m.text||"",incoming:m.messageType==="incoming"}))}/>}
           <ChatTimeline key={`history:${selected.id}`} ref={timeline} live rows={messages}
             empty={messageLoading && <p>Cargando mensajes…</p>}
             loadingOlder={olderRequest === selected.id}

@@ -1,0 +1,39 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {extractReceipt,receiptMethod} from "./receipt-fields";
+import {salesCue,summarize} from "./sales-brief";
+import {paymentNotice} from "./astra-wallet";
+import {staffPayment,paymentDetails} from "./astra-settlement";
+
+test("Yape sigue siendo Yape cuando el destino es un banco",()=>{
+  const evidence=extractReceipt("¡Yapeaste! S/ 289 Original J J Sac 21 dic. 2026 | 07:07 p. m. Destino BBVA Perú Nro. de operación 00123456");
+  assert.deepEqual(evidence,{method:"Yape",details:{amountCents:28900,store:true,operation:"00123456",bank:"BBVA",date:"21 dic. 2026",time:"07:07 p. m."}});
+});
+test("Plin, transferencia, depósito en cuenta, agente y ventanilla",()=>{
+  assert.equal(extractReceipt("¡Plineaste! S/ 99,90 Interbank Nº de operación 01234567")?.details.amountCents,9990);
+  assert.equal(extractReceipt("Transferencia interbancaria exitosa S/ 1,020.90 Nro de operación 00112233")?.details.amountCents,102090);
+  for(const place of ["en cuenta","en efectivo","en agente","en ventanilla"]){
+    assert.equal(receiptMethod("BCP Depósito "+place+" Nro. de operación 00332211"),"Depósito");
+  }
+  assert.equal(paymentNotice("Ya deposité en agente")?.method,"Depósito");
+  assert.equal(paymentNotice("¿Dónde deposito?"),undefined);
+  const staff={method:"DEPOSITO",amountCents:123,reference:"00123456"};
+  assert.ok(staffPayment.safeParse(staff).success);
+  assert.ok(!paymentDetails.safeParse(staff).success);
+});
+test("No adivina campos ni métodos ante evidencia ambigua",()=>{
+  for(const msg of ["Yapeaste Plineaste operación","Transferencia exitosa anulada operación","Depósito en cuenta pendiente operación","¿Puedo usar yape?","Pago con plin rechazado operación"])assert.equal(receiptMethod(msg),null);
+  const mixed=extractReceipt("Yapeaste S/ 100 S/ 200 operación 00987654 operación 00112233");
+  assert.equal(mixed?.details.operation,null);
+  assert.equal(mixed?.details.amountCents,null);
+});
+test("Conteo comercial basado en pedidos y mensajes del cliente",()=>{
+  assert.equal(salesCue(undefined,"No quiero comprar"),undefined);
+  assert.equal(salesCue(undefined,"¿Cómo pago?")?.rank,3);
+  assert.equal(salesCue({rank:1,order:"P-TEST"},"quiero comprar")?.rank,1);
+  assert.equal(salesCue({rank:2,task:"shipping"})?.label,"Cotizar envío");
+  const brief=summarize([{text:"Quiero 3 ventiladores",incoming:true},{text:"S/ 70 por unidad",incoming:false},{text:"¿Cómo pago?",incoming:true}]);
+  assert.equal(brief.title,"Quiere comprar");
+  assert.equal(brief.lines.find(([key])=>key==="Consulta previa")?.[1],"Quiero 3 ventiladores");
+  assert.equal(summarize([{text:"¿Cómo pago?",incoming:false}]).lines.length,0);
+});
