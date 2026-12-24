@@ -55,7 +55,7 @@ export async function caseStatus(sessionId: string) {
   if (!last) return null;
   const current = await prisma.conversation.findUnique({ where: { id: conversationId }, select: { assignedUserId: true } });
   const response = await prisma.chatMessage.findFirst({
-    where: { conversationId, createdAt: { gte: last.createdAt }, direction: "OUTBOUND", senderType: "AGENT", status: "sent" },
+    where: { conversationId, createdAt: { gte: last.createdAt }, direction: "OUTBOUND", senderType: "AGENT", status: { in: ["sent", "read"] } },
     select: { id: true },
   });
   return {

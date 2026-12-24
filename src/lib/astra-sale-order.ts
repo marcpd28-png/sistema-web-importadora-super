@@ -38,7 +38,7 @@ export async function registerChatOrder(tx: Prisma.TransactionClient, conversati
   const agent = await tx.chatMessage.findFirst({ where: { conversationId, direction: "OUTBOUND",
     senderType: "AGENT", OR: [{ status: null }, { status: { not: "failed" } }] }, select: { id: true } });
   const offers = await tx.chatMessage.findMany({ where: { conversationId, direction: "OUTBOUND", senderType: "BOT",
-    id: { startsWith: "astra-" }, status: "sent", messageType: "TEXT", createdAt: { gt: from, lte: createdAt },
+    id: { startsWith: "astra-" }, status: { in: ["sent", "read"] }, messageType: "TEXT", createdAt: { gt: from, lte: createdAt },
     metadata: { path: ["astra"], equals: true } }, select: { content: true }, take: 60, orderBy: { createdAt: "desc" } });
   const webOffer = offers.some(({ content }) => content.includes(catalogPortalUrl) ||
     (!content.includes("de tu pedido P-") && !content.includes("solicitud P-") &&
@@ -65,7 +65,7 @@ export async function createChatOrder(tx:Prisma.TransactionClient,order:WebOrder
       unitPrice: (line.priceCents / 100).toFixed(2), total: (line.lineCents / 100).toFixed(2),
       tierLabel: line.mode === "box" ? "CAJA x " + line.unitsPerBox : line.wholesale ? "MAYORISTA" : "UNIDAD",
     })) },
-    astraSale: { create: { channel, conversationId, receiptId, createdAt, referralId, webOffer,
+    astraSale: { create: { channel, conversationId, receiptId, createdAt, referralId, webOffer, requestErpQuote: channel === "WEB",
       advisorAtOrder, hadAgent, shippingCents: order.shippingCents } },
   } });
 }

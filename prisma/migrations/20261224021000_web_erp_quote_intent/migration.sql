@@ -1,0 +1,1 @@
+ALTER TABLE "AstraSale" ADD COLUMN "requestErpQuote" BOOLEAN NOT NULL DEFAULT false;

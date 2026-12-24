@@ -6,7 +6,7 @@ import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
-  Clipboard, EllipsisVertical, Globe2, Headset, ImagePlus, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal,
+  Clipboard, EllipsisVertical, Globe2, Headset, ImagePlus, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal, Share2,
   ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
@@ -38,9 +38,10 @@ type ChatMessage = ShopAssistantReply & {
   status?: "pending" | "failed";
 };
 type AssistantWorkspaceProps = { businessName: string; currencySymbol: string; initialCatalog: boolean };
-type Overlay = "catalog" | "order" | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
+type Overlay = "catalog" | "order" | "menu" | "social" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
 const promptIcons = [BookOpen, Truck, Headset];
+const profilePhoto = "/brand/importaciones-super-dayana.png";
 const messageTime = new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", hour12: false });
 
 function newId() {
@@ -100,6 +101,25 @@ function Modal({ title, variant, close, children, dismissible = true }: {
       </div>
     </dialog>
   );
+}
+
+function StoreProfilePhoto({ close }: { close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return <dialog ref={dialog} className={styles.profileViewer} aria-label="Foto de perfil de Importaciones Super"
+    onCancel={event => { event.preventDefault(); close(); }}
+    onClick={event => { if (event.target === event.currentTarget) close(); }}>
+    <header>
+      <strong>Importaciones Super</strong>
+      <button type="button" aria-label="Cerrar foto de perfil" onClick={close}><X size={24} /></button>
+    </header>
+    <Image unoptimized className={styles.brandPoster} src={profilePhoto}
+      alt="Importaciones Super · asesora comercial Dayana" width={1254} height={1254} />
+  </dialog>;
 }
 
 function ProductCarousel({ products, currencySymbol, onPreview, latest }: {
@@ -197,7 +217,8 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
       data-latest-photo={latest && message.agent && (message.catalogPhoto || message.paymentSheet) ? true : undefined}>
       {message.agent && <strong className={styles.agent}>{sender}</strong>}
       {message.agent && message.paymentSheet && sessionId && <PaymentSheet session={sessionId}
-        number={message.paymentSheet} caption={message.text} reported={message.paymentReported} busy={!!busy} />}
+        number={message.paymentSheet} caption={message.text} reported={message.paymentReported}
+        requestErpQuote={message.requestErpQuote} busy={!!busy} />}
       {message.photoId && sessionId && <CustomerPhoto session={sessionId} id={message.photoId} />}
       {message.webOrder ? <WebOrderReceipt order={message.webOrder} /> : null}
       {message.voiceId && sessionId && <SentVoice sessionId={sessionId} voiceId={message.voiceId} />}
@@ -822,7 +843,9 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
       <section className={styles.chat} aria-label="Conversación con el asistente">
         <header className={styles.topbar}>
           <Link href="/" className={styles.back} aria-label="Volver a la tienda"><ArrowLeft size={24} /></Link>
-          <button className={styles.avatar} type="button" aria-haspopup="dialog" aria-label="Ver presentación de Importaciones Super" onClick={() => setBrandPosterOpen(true)} />
+          <button className={styles.avatar} type="button" aria-haspopup="dialog" aria-label="Ver foto de perfil de Importaciones Super" onClick={() => setBrandPosterOpen(true)}>
+            <Image src={profilePhoto} alt="" width={44} height={44} />
+          </button>
           <button className={styles.brand} type="button" aria-label={businessName + " · Abrir catálogo"} onClick={openCatalog}>
             <span className={styles.identity}>
               <strong>{businessName}</strong>
@@ -911,15 +934,18 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
-        <h3 className={styles.menuHeading}>Redes sociales</h3>
-        <a href="https://www.tiktok.com/@super_importaciones" target="_blank" rel="noreferrer"><Music2 size={19} /> TikTok</a>
-        <a href="https://www.facebook.com/importacionessuperoficial/?locale=es_LA" target="_blank" rel="noreferrer"><Globe2 size={19} /> Facebook</a>
-        <a href="https://tiendavirtualsuper.com/asistente" target="_blank" rel="noreferrer"><MessageCircleMore size={19} /> Canal de WhatsApp web</a>
+        <button type="button" aria-haspopup="dialog" onClick={() => setOverlay("social")}><Share2 size={19} /> Redes</button>
         <button type="button" onClick={() => showAlerts()} disabled={!sessionId}>
           {alerts.enabled ? <BellRing size={19} /> : <Bell size={19} />} Notificaciones
         </button>
         <button type="button" onClick={reset} disabled={busy}><RotateCcw size={19} /> Nueva consulta</button>
         <Link href="/"><Store size={19} /> Ir a la tienda</Link>
+      </Modal>}
+      {overlay === "social" && <Modal title="Redes" variant="menu" close={closeOverlay}>
+        <button type="button" onClick={() => setOverlay("menu")}><ArrowLeft size={19} /> Volver</button>
+        <a href="https://www.tiktok.com/@super_importaciones" target="_blank" rel="noreferrer"><Music2 size={19} /> TikTok</a>
+        <a href="https://www.facebook.com/importacionessuperoficial/?locale=es_LA" target="_blank" rel="noreferrer"><Globe2 size={19} /> Facebook</a>
+        <a href="https://chat.whatsapp.com/DzC3uepgwGE5vrdMtDpPpF" target="_blank" rel="noreferrer"><MessageCircleMore size={19} /> WhatsApp</a>
       </Modal>}
       {overlay === "alerts" && <Modal title="Notificaciones" variant="sheet" close={closeOverlay}>
         <ChatAlertSettings alerts={alerts} close={closeOverlay} addMessages={addMessages} />
@@ -948,9 +974,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
         {promptButtons}
       </Modal>}
       {overlay && typeof overlay === "object" && <PhotoViewer photo={overlay} close={closeOverlay} />}
-      {brandPosterOpen && <Modal title="Importaciones Super" variant="sheet" close={() => setBrandPosterOpen(false)}>
-        <Image className={styles.brandPoster} src="/brand/importaciones-super-dayana.png" alt="Importaciones Super · asesora comercial Dayana" width={1254} height={1254} priority />
-      </Modal>}
+      {brandPosterOpen && <StoreProfilePhoto close={() => setBrandPosterOpen(false)} />}
     </main>
   );
 }

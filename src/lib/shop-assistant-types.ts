@@ -73,6 +73,7 @@ export type ShopAssistantReply = {
   /** Order number only. The private image requires the matching session. */
   paymentSheet?: string;
   paymentReported?: boolean;
+  requestErpQuote?: boolean;
   /** Public catalogue JPEG selected by the web adviser. */
   catalogPhoto?: string;
   chatCode?: string;

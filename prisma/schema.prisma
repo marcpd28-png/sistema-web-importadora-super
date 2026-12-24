@@ -1023,6 +1023,7 @@ model AstraSale {
   shippingCents Int
   webOffer Boolean
   hadAgent Boolean
+  requestErpQuote Boolean @default(false)
   attribution String?
   paymentSource String?
   // A customer report queues a check. Only confirmedAt is evidence of review.

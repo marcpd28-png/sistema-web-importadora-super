@@ -50,7 +50,7 @@ export async function readWebAgents(sessionId: string) {
   });
   const sheetIds = rows.filter(m => m.id.startsWith(sheetPrefix)).map(m => m.id.slice(sheetPrefix.length));
   const sheets = sheetIds.length ? await prisma.astraSale.findMany({ where: { conversationId, orderId: { in: sheetIds } },
-    select: { orderId: true, paymentReportedAt: true, confirmedAt: true,
+    select: { orderId: true, paymentReportedAt: true, confirmedAt: true, requestErpQuote: true,
       proofs:{where:{kind:"IMAGE"},orderBy:{receivedAt:"desc"},take:1,select:{detectedMethod:true}},
       order: { select: { orderNumber: true, status: true, isTest: true } } },
   }) : [];
@@ -66,7 +66,7 @@ export async function readWebAgents(sessionId: string) {
           " No vuelvas a pagar."
         : "Ficha de pago cerrada para este pedido.") : content,
       createdAt, role: "assistant" as const, agent: true,
-      ...(number ? { paymentSheet: number, paymentReported: Boolean(sale?.paymentReportedAt) } : {}),
+      ...(number ? { paymentSheet: number, paymentReported: Boolean(sale?.paymentReportedAt), requestErpQuote: sale?.requestErpQuote } : {}),
       ...(messageType === "IMAGE" && mediaUrl && (catalogPhotoCode(mediaUrl) ||
         (/^astra-[a-f0-9]{64}-photo-\d+$/.test(id) && getVerifiedLocalProductImageFileName(mediaUrl))) ? { catalogPhoto: mediaUrl } : {}),
     };

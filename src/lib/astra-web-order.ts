@@ -161,7 +161,7 @@ export async function refreshOrder(ref: OrderReference) {
       return "Recibimos tu aviso del pedido " + ref.number + ". El equipo verificará el abono en la cuenta de la tienda. No vuelvas a pagar. Te avisaremos aquí.";
     if(sale.handoff?.kind==="pickup_shipping")return "Tu pedido "+ref.number+" figura para recojo y solicitaste envío. Coordina el flete por separado con la asesora en este chat. Si ya pagaste, no repitas el abono.";
     const attached = ref.topic !== "payment" && !!(await prisma.chatMessage.findFirst({ where: {
-      id: sheetPrefix + sale.orderId, conversationId: ref.conversationId, status: "sent", senderType: "BOT",
+      id: sheetPrefix + sale.orderId, conversationId: ref.conversationId, status: { in: ["sent", "read"] }, senderType: "BOT",
     }, select: { id: true } }));
     if(order.shippingPending) return receiptReply(order,"received");
     if (ref.topic === "methods") return attached ? "La ficha del pedido " + ref.number +
