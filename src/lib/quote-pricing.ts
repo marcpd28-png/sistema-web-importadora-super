@@ -130,7 +130,8 @@ export function prepareQuoteLines(input: {
 
     return {
       code: product.code,
-      externalId: product.externalCode ?? product.externalId,
+      // The ERP record endpoint expects its numeric ID, never the visible SKU.
+      externalId: product.externalId,
       name: product.name,
       productId: product.id,
       quantity: item.quantity,

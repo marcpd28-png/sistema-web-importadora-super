@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { QuotePdfActions } from "@/components/admin/quote-pdf-actions";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { ArrowLeft, ExternalLink, FileText, MessageCircle, UserRound } from "lucide-react";
@@ -8,7 +9,6 @@ import { formatCurrency } from "@/lib/utils";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { QuoteConversationPanel } from "@/components/admin/quote-conversation-panel";
-import { QuoteCustomerMessage } from "@/components/admin/quote-customer-message";
 import { DeleteRecordButton } from "@/components/admin/delete-record-button";
 import { deleteQuoteAction } from "@/app/admin/delete-actions";
 
@@ -130,12 +130,14 @@ export async function QuoteDetailPage({
 
   return (
     <section className="admin-quote-detail">
-      <div className="admin-quote-detail-top" style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+      <div className="admin-quote-detail-top" style={{ display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap" }}>
         <Link className="button button-secondary" href={backHref}>
           <ArrowLeft size={16} />
           Volver
         </Link>
-        {quote.pdfUrl ? (
+        {quote.erpExternalId && quote.quoteNumber ? (
+          <QuotePdfActions key={quote.id} id={quote.id} number={quote.quoteNumber}/>
+        ) : quote.pdfUrl ? (
           <a
             className="button button-secondary"
             href={quote.pdfUrl}

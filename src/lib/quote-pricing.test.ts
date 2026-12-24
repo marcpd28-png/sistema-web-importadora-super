@@ -40,6 +40,14 @@ const products: QuoteLineProduct[] = [
   },
 ];
 
+test("conserva el ID del ERP aunque el código comercial sea numérico", () => {
+  const [line] = prepareQuoteLines({
+    products: [{ ...products[0], externalCode: "00263", externalId: "8371" }],
+    requestedItems: [{ code: "SKU-100", quantity: 1 }],
+  });
+  assert.equal(line.externalId, "8371");
+});
+
 test("normaliza y consolida líneas por código", () => {
   const lines = normalizeQuoteLineInputs([
     { code: "SKU-100", quantity: 2 },

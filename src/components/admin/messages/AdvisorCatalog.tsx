@@ -5,6 +5,7 @@ import styles from "./advisor-catalog.module.css";
 import { advisorQuote } from "@/lib/advisor-quote";
 import { catalogKey, groupWebProducts, type WebProduct } from "@/lib/web-catalog";
 import { catalogPortalUrl } from "@/lib/web-assistant-shortcuts";
+import { QuoteDocuments, type QuoteChat } from "./QuoteDocuments";
 
 type Product = {
   code: string;
@@ -19,6 +20,7 @@ type Product = {
 };
 type Picked = { p: Product; url: string };
 type Props = {
+  chat: QuoteChat;
   customer: string;
   compact?: boolean;
   textOnly?: boolean;
@@ -175,6 +177,7 @@ function ShareCategoryCatalog({ disabled, blockedReason, send }: Pick<Props, "di
 }
 
 export function AdvisorCatalog({
+  chat,
   customer,
   compact,
   textOnly,
@@ -236,6 +239,11 @@ export function AdvisorCatalog({
     new Map(selected.map((x) => [x.p.code, x.p])).values(),
   );
   const quote = advisorQuote(unique, counts);
+  const quoteLines = quote ? unique.map(p => {
+    const quantity = counts[p.code] ?? 1;
+    const price = p.bulk && quantity >= p.min ? p.bulk : p.price;
+    return {code:p.code, quantity, priceCents:Math.round(price*100)};
+  }) : [];
   const lock = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const allowed = useRef(!disabled);
@@ -420,6 +428,8 @@ export function AdvisorCatalog({
         )}
       </div>
       {!preview && <ShareCategoryCatalog disabled={disabled || busy} blockedReason={blockedReason} send={send} />}
+      {!preview && <QuoteDocuments chat={chat} customer={customer} disabled={disabled}
+        send={send} upload={upload} setBusy={setBusy}/>}
       {!preview && (
         <label className={styles.search}>
           <Search size={16} />
@@ -497,7 +507,7 @@ export function AdvisorCatalog({
               {!quote
                 ? "Comprueba cantidades y stock."
                 : quote.length > 1000
-                  ? "Divide la cotización en dos mensajes."
+                  ? "El resumen supera el límite de texto. Puedes enviar el PDF."
                   : quote}
             </div>
           </>
@@ -609,6 +619,12 @@ export function AdvisorCatalog({
           {textOnly ? "cotizar" : "enviar o cotizar"}.
         </small>
       )}
+      {preview && quoting && <QuoteDocuments key={JSON.stringify(quoteLines)}
+        chat={chat} customer={customer} disabled={disabled} items={quoteLines} send={send}
+        upload={upload} setBusy={setBusy} onSent={()=>{
+          setStatus("Cotización PDF enviada a " + customer + ".");
+          setSelected([]); setCounts({}); setPreview(false);
+        }}/>}
       {selected.length > 0 && (
         <div className={styles.head}>
           <button
@@ -632,13 +648,13 @@ export function AdvisorCatalog({
               <ShoppingBag size={14} /> Generar cotización ({unique.length})
             </button>
           </> : <button
-            className={styles.primary}
+            className={preview && quoting ? undefined : styles.primary}
             type="button"
             disabled={busy || disabled || (preview && quoting && (!quote || quote.length > 1000))}
             onClick={() => (preview ? void submit() : setPreview(true))}
           >
             <Send size={14} />
-            {preview ? (quoting ? "Enviar cotización" : "Enviar") : "Generar cotización"} ({preview && quoting ? unique.length : selected.length})
+            {preview ? (quoting ? "Enviar solo texto" : "Enviar") : "Generar cotización"} ({preview && quoting ? unique.length : selected.length})
           </button>}
         </div>
       )}

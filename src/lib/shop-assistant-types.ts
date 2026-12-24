@@ -74,6 +74,8 @@ export type ShopAssistantReply = {
   paymentSheet?: string;
   paymentReported?: boolean;
   requestErpQuote?: boolean;
+  /** Order and advisor PDFs are downloaded with the owning chat session. */
+  erpDocument?: string;
   /** Public catalogue JPEG selected by the web adviser. */
   catalogPhoto?: string;
   chatCode?: string;

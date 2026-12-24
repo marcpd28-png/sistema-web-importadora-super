@@ -17,3 +17,10 @@
 .proof fieldset { border: 0; padding: 0; }
 .proof input, .proof select { max-width: 100%; font: inherit; }
 .proof [role="alert"] { color: #a71b28; }
+.document { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; width: min(268px, 62vw); max-width: 100%; padding: 10px; margin-block: 5px; background: #f3f7f6; color: #153e39; border-radius: 10px; overflow-wrap: anywhere; }
+.document > svg { color: #bd4339; }
+.document small { display: block; font-size: 12px; }
+.document button, .document [role="alert"] { grid-column: 1 / -1; }
+.document button { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; background: #08675b; color: white; border-radius: 9px; border: 0; font-size: 14px; font-weight: 600; cursor: pointer; }
+.document button:hover { background: #055448; }
+.document button:disabled { opacity: .75; }

@@ -48,6 +48,8 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
               previous.messages.length === data.messages.length &&
               previous.messages.every((m, i) => m.id === data.messages[i].id &&
                 m.paymentSheet === data.messages[i].paymentSheet &&
+                m.requestErpQuote === data.messages[i].requestErpQuote &&
+                m.erpDocument === data.messages[i].erpDocument &&
                 m.paymentReported === data.messages[i].paymentReported && m.text === data.messages[i].text)) return previous;
           return { ...data, sessionId: headers["x-web-session"] };
         });

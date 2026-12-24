@@ -1,7 +1,10 @@
 import { z } from "zod";
-import { registerWebOrderQuote, webOrderQuotePDF } from "@/lib/web-order-erp-quote";
-
-const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
+import { registerWebOrderQuote } from "@/lib/web-order-erp-quote";
+import { quoteResult } from "@/lib/chat-quote-registration";
+import { privateHeaders as headers, quoteResponse, quoteForChat } from "@/lib/erp-quote-document";
+import { quoteDocumentId } from "@/lib/quote-document";
+import { webIdentity } from "@/lib/web-inbox";
+import { prisma } from "@/lib/prisma";
 
 export async function POST(request: Request) {
   const origin = URL.parse(request.headers.get("origin") || "");
@@ -9,18 +12,32 @@ export async function POST(request: Request) {
   const number = request.headers.get("x-order-number") || "";
   if (!origin || origin.host !== request.headers.get("host") || !session.success)
     return new Response(null, { status: 403, headers });
-  if (!/^P-[0-9A-F]{10}$/.test(number)) return new Response(null, { status: 400, headers });
   try {
     if (new URL(request.url).searchParams.has("pdf")) {
-      const bytes = await webOrderQuotePDF(session.data, number);
-      return bytes ? new Response(new Uint8Array(bytes), { headers: {
-        ...headers, "Content-Type": "application/pdf", "Content-Disposition": 'attachment; filename="Cotizacion-' + number + '.pdf"',
-      } }) : new Response(null, { status: 404, headers });
+      const conversationId = webIdentity(session.data, "").conversationId;
+      const messageId = request.headers.get("x-quote-message");
+      const missing = () => new Response(null, { status: 404, headers });
+      if (messageId && messageId.length > 180) return missing();
+      if (!messageId && !/^P-[0-9A-F]{10}$/.test(number)) return missing();
+      const msg = await prisma.chatMessage.findFirst({
+        where: {
+          ...(messageId ? { id: messageId } : { metadata: { path: ["orderNumber"], equals: number } }),
+          conversationId,
+          direction: "OUTBOUND",
+          messageType: "DOCUMENT",
+          status: { in: ["sent", "read"] },
+        },
+        select: { mediaUrl: true },
+      });
+      const id = quoteDocumentId(msg?.mediaUrl);
+      if (!id || !(await quoteForChat(prisma, { channel: "WEB", conversationId }, id))) return missing();
+      return quoteResponse(id, true);
     }
+    if (!/^P-[0-9A-F]{10}$/.test(number)) return new Response(null, { status: 400, headers });
     const quote = await registerWebOrderQuote(session.data, number);
     if (!quote) return new Response(null, { status: 404, headers });
-    const status = quote.status === "PENDING" && Date.now() - +quote.updatedAt > 120_000 ? "IN_REVIEW" : quote.status;
-    return Response.json({ status, number: quote.quoteNumber }, { headers });
+    const result = quoteResult(quote);
+    return Response.json({ status: result.status, number: result.number }, { headers });
   } catch {
     return Response.json({ status: "IN_REVIEW" }, { status: 503, headers });
   }

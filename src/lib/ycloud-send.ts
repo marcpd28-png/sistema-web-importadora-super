@@ -5,6 +5,8 @@ import { MessageTransportError } from "./message-transport-error";
 import { ConversationAssignmentError } from "./conversation-assignment";
 import { prisma } from "./prisma";
 import { buildPublicUrl } from "./site-url";
+import { quoteDocumentId, quoteFilename } from "./quote-document";
+import { fetchQuotePDF, quoteForChat } from "./erp-quote-document";
 import { lockWhatsApp, nextStatus, phone, record } from "./ycloud-events";
 
 const formats: Record<string, RegExp> = {
@@ -14,7 +16,8 @@ const formats: Record<string, RegExp> = {
   DOCUMENT: /\.pdf$/i,
 };
 
-export function whatsAppPayload(input: SendMessageInput, from: string, address: string, quote?: string) {
+type UploadedQuote = { id: string; filename: string };
+export function whatsAppPayload(input: SendMessageInput, from: string, address: string, quote?: string, pdf?: UploadedQuote) {
   const type = input.type.toLowerCase();
   const recipient = phone(address) ? { to: phone(address) } : { recipient: address };
   const common = {
@@ -26,6 +29,9 @@ export function whatsAppPayload(input: SendMessageInput, from: string, address: 
     return { ...common, text: { body: input.content } };
   }
   const path = input.mediaUrl ?? "";
+  if (pdf && type === "document" && quoteDocumentId(path)) {
+    return { ...common, document: { ...pdf, caption: input.content } };
+  }
   if (!/^\/uploads\/documents\/[\w-]+\.[a-z0-9]+$/i.test(path) || !formats[input.type]?.test(path)) {
     throw new MessageTransportError("Adjunta una imagen, audio, video o PDF compatible con WhatsApp.", 400);
   }
@@ -54,10 +60,29 @@ export async function sendWhatsAppMessage(
   }
   const id = "waout:" + input.requestId;
   const conversationId = conversation.id;
+  const quoteId = input.type === "DOCUMENT" ? quoteDocumentId(input.mediaUrl) : null;
+  let pdf: UploadedQuote | undefined;
+  if (quoteId) {
+    if (conversation.assignedUserId !== agentId || conversation.botEnabled)
+      throw new ConversationAssignmentError("Toma el chat antes de enviar la cotización.", 409);
+    const doc = await quoteForChat(prisma, {channel:"WHATSAPP",conversationId}, quoteId);
+    if (!doc || input.content !== "Cotización ERP " + doc.quoteNumber)
+      throw new MessageTransportError("La cotización no corresponde al chat.",409);
+    const filename = quoteFilename(doc.quoteNumber);
+    const body = new FormData();
+    body.set("file", new File([new Uint8Array(await fetchQuotePDF(doc.erpExternalId))], filename, {type:"application/pdf"}));
+    const upload = await fetch("https://api.ycloud.com/v2/whatsapp/media/" + encodeURIComponent(from) + "/upload", {
+      method:"POST", headers:{"X-API-Key":apiKey}, body, signal:AbortSignal.timeout(18000), redirect:"error",
+    });
+    const media = record(await upload.json().catch(()=>null));
+    if (!upload.ok || typeof media.id !== "string" || !/^[\w-]{1,180}$/.test(media.id))
+      throw new MessageTransportError("WhatsApp no aceptó el PDF. Revisa la conexión y el saldo de YCloud.",409);
+    pdf = {id:media.id, filename};
+  }
   const reserved = await prisma.$transaction(async tx => {
     await lockWhatsApp(tx, address);
     const current = await tx.conversation.findUniqueOrThrow({ where: { id: conversationId } });
-    if (expectedAssigneeId && (current.assignedUserId !== expectedAssigneeId || current.botEnabled)) {
+    if ((expectedAssigneeId || pdf) && (current.assignedUserId !== (expectedAssigneeId || agentId) || current.botEnabled)) {
       throw new ConversationAssignmentError("Toma esta conversación antes de responder.", 409);
     }
     const previous = await tx.chatMessage.findUnique({ where: { id } });
@@ -79,7 +104,7 @@ export async function sendWhatsAppMessage(
     if (input.replyToMessageId && (typeof wamid !== "string" || !wamid.startsWith("wamid."))) {
       throw new MessageTransportError("No se encontró el mensaje de WhatsApp que deseas citar.", 400);
     }
-    const payload = whatsAppPayload(input, from, address, typeof wamid === "string" ? wamid : undefined);
+    const payload = whatsAppPayload(input, from, address, typeof wamid === "string" ? wamid : undefined, pdf);
     const agent = await tx.user.findUniqueOrThrow({ where: { id: agentId }, select: { name: true } });
     const changes = await tx.conversation.updateMany({
       where: { id: conversationId, assignedUserId: current.assignedUserId },
@@ -95,6 +120,7 @@ export async function sendWhatsAppMessage(
       messageType: input.type, mediaUrl: input.mediaUrl, status: "pending",
       metadata: {
         provider: "ycloud", requestId: input.requestId, author: agent.name, agentId,
+        ...(pdf ? { filename: pdf.filename } : {}),
         ...(quote ? { replyTo: { id: quote.id, content: quote.content, senderType: quote.senderType } } : {}),
       },
     } });

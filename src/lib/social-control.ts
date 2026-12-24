@@ -11,6 +11,7 @@ export async function assertSocialOwner(actor:Actor,channel:SocialChannel,id:str
   if(current?.ownerId!==actor.userId)throw new SocialInboxError("Toma el chat antes de responder.",409);
   const {conversation}=await socialConversation(id,channel);
   if(conversation.botEnabled!==false)throw new SocialInboxError("Superbot sigue activo. Actualiza el chat.",409);
+  return conversation;
 }
 
 export async function controlSocial(actor:Actor,channel:SocialChannel,id:string,action:"read"|"take"|"resume"){

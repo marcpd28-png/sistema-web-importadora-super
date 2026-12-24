@@ -14,6 +14,7 @@ import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-as
 import { orderUnitPrice as linePrice, webDeliveryCents, type WebOrder } from "@/lib/web-order";
 import { WebOrderReceipt } from "./web-order-receipt";
 import { PaymentSheet } from "./payment-sheet";
+import { QuoteFile } from "./quote-file";
 import { currentCartProducts } from "./current-cart-products";
 import { AssistantCatalog } from "./assistant-catalog";
 import { WebVoiceControl, SentVoice, type SendVoice } from "./web-voice-control";
@@ -224,7 +225,10 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
       {message.voiceId && sessionId && <SentVoice sessionId={sessionId} voiceId={message.voiceId} />}
       {message.webOrder || message.voiceId ? <div className={styles.received}>
         <CheckCheck size={16} aria-label="Recibido por la tienda" /> {message.voiceId ? "Nota de voz enviada" : "Pedido enviado"} · {messageTime.format(new Date(message.createdAt))}
-      </div> : message.paymentSheet ? null : <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined} onPreview={onPreview}>
+      </div> : message.paymentSheet ? null : message.agent && message.erpDocument && sessionId ?
+        <><QuoteFile session={sessionId} id={message.id} number={message.erpDocument}/>
+          <time className={styles.stamp} dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time></>
+        : <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined} onPreview={onPreview}>
         <span className={styles.stamp}>
           <time dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time>
           {outgoing && (message.status === "pending" ? <Clock3 size={13} aria-label="Enviando" />

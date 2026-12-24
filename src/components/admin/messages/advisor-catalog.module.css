@@ -244,3 +244,15 @@
 .categoryExtras { justify-content: space-between; }
 .categoryExtras a { color: #2c32b9; text-decoration: underline; }
 .categoryShare .categoryExtras button { padding: 6px; font-size: 12px; }
+.quoteBox, .quoteOrder { display: grid; min-width: 0; gap: 7px; overflow-wrap: anywhere; }
+.quoteBox { padding: 10px; border-radius: 11px; background: #f4f6ff; border: 1px solid #dce3fa; }
+.categoryShare .quoteBox { border: 0; }
+.quoteBox button, .docLinks a { min-height: 44px; }
+.docLinks, .docLabel, .docLinks a { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.docLabel { color: #1f3269; }
+.docLabel strong { margin-right: auto; }
+.docLabel svg { color: #ba3427; }
+.docLinks a { color: #2523a7; font-weight: 600; flex: 1; justify-content: center; background: white; border-radius: 8px; padding: 5px; border: 1px solid #cbd6f1; }
+.docLinks a:hover { border-color: currentColor; }
+.quoteBox :is(a, button):focus-visible { outline: 2px solid #3731ba; outline-offset: 2px; }
+.quoteBox [role=status] { color: #33416a; }

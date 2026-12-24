@@ -622,7 +622,7 @@ export function SocialInbox({
   }
   const customerPanel=channel==="messenger"&&selected&&activeRow&&(
     <MessengerCustomerPanel key={selected.id} chat={activeRow}>
-      <AdvisorCatalog customer={selected.name}
+      <AdvisorCatalog key={selected.id} customer={selected.name} chat={{channel:"MESSENGER",conversationId:selected.id}}
         disabled={!manual || !configured || sending || uploading || uncertain || reactivatingBot || messageLoading} upload={upload}
         blockedReason={!configured ? "El canal está desconectado. Puedes copiar el enlace."
           : !manual ? "Toma el chat para enviar el catálogo." : "Espera a que termine la operación del chat."}

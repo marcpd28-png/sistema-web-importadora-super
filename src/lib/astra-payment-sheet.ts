@@ -62,7 +62,8 @@ export async function issuePaymentSheet(tx: Tx, conversationId: string, id: stri
   const revision = await tx.astraPolicy.findFirst({ where: { channel: "WEB" }, orderBy: { revision: "desc" } });
   const policy = revision ? policySchema.safeParse(revision.config).data : defaults;
   if (!policy?.enabled || !policy.images || !(await paymentJPEG())) return;
-  const createdAt = new Date(Math.max(Date.now(), time.getTime() + 1));
+  // The original ERP document is inserted immediately before the payment image.
+  const createdAt = new Date(Math.max(Date.now(), time.getTime() + 2));
   const result = await tx.chatMessage.createMany({ skipDuplicates: true, data: [{
     id, externalMessageId: id, conversationId, senderType: "BOT", direction: "OUTBOUND",
     messageType: "IMAGE", status: "sent", content: sheetCaption(order),

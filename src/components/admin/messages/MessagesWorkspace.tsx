@@ -684,6 +684,10 @@ export function MessagesWorkspace({
       }
 
       const savedMessage = (await response.json()) as ChatMessage;
+      if (messageType === "DOCUMENT" && mediaUrl?.startsWith("/api/admin/quotes/")) {
+        if (savedMessage.status === "failed") throw Error("El canal rechazó el PDF. Revisa el saldo y el estado de la línea.");
+        if (savedMessage.status === "uncertain") throw Error("El canal no confirmó el envío. Revisa el chat antes de repetir.");
+      }
       // Only the stored delivery status can end a wait. The optimistic
       // bubble, a failed attempt and a read receipt leave it untouched.
       refreshListNow.current();
@@ -863,6 +867,7 @@ export function MessagesWorkspace({
   };
   const products = activeConversation && (whatsapp||webChat) && !readOnly && (
     <AdvisorCatalog key={activeConversation.id} customer={activeConversation.contact.name}
+      chat={{channel:webChat?"WEB":"WHATSAPP", conversationId:activeConversation.id}}
       web={webChat}
       blockedReason={whatsappExpired ? "La ventana de WhatsApp venció. Puedes copiar el enlace."
         : assignmentBusy ? "Actualizando la atención del chat." : "Toma el chat para enviar el catálogo."}

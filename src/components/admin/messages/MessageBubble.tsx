@@ -10,6 +10,7 @@ import { Expand, X, ChevronDown, Reply } from "lucide-react";
 import { readMessageReply } from "@/lib/message-reply";
 import type { ChatMessage } from "@/types/messages";
 import { DocumentAttachment } from "./DocumentAttachment";
+import { quoteDocumentId } from "@/lib/quote-document";
 
 import { WebProducts } from "./WebProducts";
 import { storedWebOrder } from "@/lib/web-order";
@@ -29,7 +30,7 @@ function getMediaSource(message: ChatMessage) {
       const provider = message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata)
         ? (message.metadata as Record<string, unknown>).provider
         : null;
-      return (provider === "ycloud" && !message.mediaUrl.startsWith("/uploads/documents/"))
+      return (provider === "ycloud" && !quoteDocumentId(message.mediaUrl) && !message.mediaUrl.startsWith("/uploads/documents/"))
         ? `/api/admin/messages/${encodeURIComponent(message.id)}/media`
         : message.mediaUrl;
     }

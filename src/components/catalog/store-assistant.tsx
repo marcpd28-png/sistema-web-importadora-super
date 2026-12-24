@@ -1,6 +1,7 @@
 "use client";
 import { useWebChat } from "./use-web-chat";
 import { PaymentSheet } from "./payment-sheet";
+import { QuoteFile } from "./quote-file";
 import { CatalogPhotoReply } from "./CatalogPhotoReply";
 import type { PhotoDetails } from "./product-photo";
 import { CustomerIncomingCall } from "@/components/web-call";
@@ -217,7 +218,9 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
         {!messages.length && <div className={styles.empty}><span className={styles.emptyIcon}><MessageCircle size={30} strokeWidth={1.3} /></span><h3>¿En qué puedo ayudarte?</h3><p>Consulta productos, precios o detalles de tu compra.<br />Estoy aquí para ayudarte.</p></div>}
         {timeline.map(message => <article key={message.id} className={message.role === "user" ? styles.userMessage : styles.assistantMessage}>
           <span className={styles.speaker}>{message.role === "user" ? "Tú" : message.agent && !message.id.startsWith("astra-") ? "Asesor" : "Superbot"}</span>
-          {message.agent && message.paymentSheet && webId ?
+          {message.agent && message.erpDocument && webId ?
+            <QuoteFile session={webId} id={message.id} number={message.erpDocument}/> :
+            message.agent && message.paymentSheet && webId ?
             <PaymentSheet session={webId} number={message.paymentSheet} caption={message.text}
               reported={message.paymentReported} requestErpQuote={message.requestErpQuote} busy={loading} /> :
             <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined} />}

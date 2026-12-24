@@ -20,7 +20,7 @@ test("quotation uses linked product, no fabricated payments, rejects false succe
     res.setHeader("content-type", "application/json");
     if (req.url?.includes("default-customer")) return res.end(JSON.stringify({ data: { id: 1, name: "Generic" } }));
     if (req.url?.includes("customers/records")) return res.end(JSON.stringify({ data: [] }));
-    if (req.url === "/api/items/record/3744") return res.end(JSON.stringify({ data: { id: 3744, internal_id: "O186", description: "Original", has_igv: true, sale_affectation_igv_type_id: "10", unit_type_id: "NIU" } }));
+    if (req.url === "/api/items/record/3744") return res.end(JSON.stringify({ data: { id: 3744, internal_id: "O186", stock: 20, warehouses: [{ warehouse_id: 1, stock: 1 }], description: "Original", has_igv: true, sale_affectation_igv_type_id: "10", unit_type_id: "NIU" } }));
     if (req.method === "POST" && req.url === "/api/quotations") {
       posts++; const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(chunk);
       received = JSON.parse(Buffer.concat(chunks).toString());
@@ -35,6 +35,8 @@ test("quotation uses linked product, no fabricated payments, rejects false succe
   const client = new FacturadorClient(config);
   const input = { customer: { name: "Test", phone: "000000000", address: "Lima" }, items: [{ code: "O186", externalId: "3744", name: "Original", quantity: 2, unitPrice: 155 }] };
   try {
+    await assert.rejects(client.createQuotation({...input,checkChatStock:true}), /Stock insuficiente/);
+    assert.equal(posts, 0, "the selected warehouse must have enough stock before posting a chat quotation");
     await assert.rejects(client.createQuotation(input), /no confirmó/);
     assert.equal(posts, 1); assert.deepEqual(received.payments, []); assert.equal(received.shipping_address, "Lima"); assert.equal(received.total, 310);
     assert.equal((received.items as Array<{item_id:number}>)[0].item_id, 3744);

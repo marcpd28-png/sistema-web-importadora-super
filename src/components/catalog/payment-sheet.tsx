@@ -4,15 +4,18 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { Download, Expand, X } from "lucide-react";
 import styles from "./payment-sheet.module.css";
+import { QuoteFile } from "./quote-file";
 
 type Props = {
   session: string; number: string; caption: string; reported?: boolean; requestErpQuote?: boolean; busy: boolean;
 };
 export function PaymentSheet(props:Props) {
   const [retry,setRetry]=useState(0);
+  if (props.requestErpQuote && !props.reported)
+    return <OrderQuote key={props.number} {...props} />;
   return <PaymentCard key={JSON.stringify([props.session,props.number,retry])} {...props} retry={()=>setRetry(n=>n+1)}/>;
 }
-function PaymentCard({ session, number, caption, reported, requestErpQuote, busy, retry }:Props & {retry:()=>void}) {
+function PaymentCard({ session, number, caption, reported, busy, retry }:Props & {retry:()=>void}) {
   const [src, setSrc] = useState("");
   const [error, setError] = useState(false);
   const modal = useRef<HTMLDialogElement>(null);
@@ -50,7 +53,6 @@ function PaymentCard({ session, number, caption, reported, requestErpQuote, busy
   </section>;
 
   return <section className={styles.card} aria-label={"Pago del pedido " + number}>
-    {requestErpQuote && <OrderQuote session={session} number={number} />}
     {error ? <><span role="status">No se pudo abrir la ficha del pedido {number}. Verifica el estado antes de pagar.</span>
       <button type="button" onClick={retry}>Volver a consultar</button>
       <PaymentProof session={session} number={number} busy={busy} /></>
@@ -76,10 +78,11 @@ function PaymentCard({ session, number, caption, reported, requestErpQuote, busy
   </section>;
 }
 
-function OrderQuote({ session, number }: Pick<Props, "session" | "number">) {
+function OrderQuote(props: Props) {
+  const { session, number, busy } = props;
   const [quote, setQuote] = useState<{ status: string; number?: string }>();
   const [error, setError] = useState("");
-  const [downloading, setDownloading] = useState(false);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     let timer: number | undefined;
@@ -94,42 +97,31 @@ function OrderQuote({ session, number }: Pick<Props, "session" | "number">) {
         const result = await response.json();
         if (controller.signal.aborted) return;
         setQuote(result);
-        if (result.status === "PENDING" && ++attempts < 10) timer = window.setTimeout(load, 4000);
+        if (result.status === "PENDING") {
+          if (++attempts < 10) timer = window.setTimeout(load, 4000);
+          else setError("La confirmación del ERP está tardando más de lo habitual.");
+        }
       } catch {
         if (!controller.signal.aborted) setError("La tienda está revisando la cotización del ERP.");
       }
     }
     void load();
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [number, session]);
-  async function download() {
-    setDownloading(true);
-    setError("");
-    try {
-      const response = await fetch("/api/shop-assistant/order-quote?pdf=1", {
-        method: "POST", headers: { "x-web-session": session, "x-order-number": number },
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (!response.ok || response.headers.get("Content-Type") !== "application/pdf") throw Error();
-      const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "Cotizacion-" + number + ".pdf";
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch { setError("El PDF aún no está disponible. Intenta nuevamente."); }
-    finally { setDownloading(false); }
-  }
-  return <div className={styles.actions}>
-    {quote?.status === "ERP_REGISTERED" && quote.number ? <>
-      <small>Cotización ERP {quote.number}</small>
-      <button type="button" disabled={downloading} onClick={() => void download()}>
-        <Download size={16} /> {downloading ? "Descargando…" : "Descargar cotización"}
-      </button>
-    </> : <small role="status">{quote?.status === "IN_REVIEW" ? "El equipo está revisando la cotización en el ERP." :
-      error ? "" : "Consultando la cotización del ERP…"}</small>}
-    {error && <small role="status">{error}</small>}
-  </div>;
+  }, [number, session, retry]);
+  // Keep the document above the QR even before live history has caught up.
+  if (quote?.status === "ERP_REGISTERED" && quote.number)
+    return <>
+      <QuoteFile session={session} order={number} number={quote.number}/>
+      <PaymentCard {...props} retry={() => { setQuote(undefined); setRetry(n=>n+1); }} />
+    </>;
+  const review = quote?.status === "IN_REVIEW" || quote?.status === "ERROR";
+  return <section className={styles.card}>
+    <small role="status">{error || (review
+      ? "Tu cotización está en revisión. Espera la confirmación del equipo antes de pagar."
+      : "Preparando la cotización del ERP…")}</small>
+    {error && <button type="button" onClick={() => { setError(""); setRetry(n=>n+1); }}>Consultar de nuevo</button>}
+    {(error || review) && <PaymentProof session={session} number={number} busy={busy} />}
+  </section>;
 }
 
 function PaymentProof({ session, number, busy }: Pick<Props, "session" | "number" | "busy">) {

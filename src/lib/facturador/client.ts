@@ -238,6 +238,8 @@ function formatUpdatedSinceValue(date: Date, format: "iso" | "date" | "unix-ms" 
   return date.toISOString();
 }
 
+export class QuoteStockError extends Error {}
+
 export class FacturadorClient {
   constructor(private readonly config = getFacturadorConfig()) {}
 
@@ -514,6 +516,7 @@ export class FacturadorClient {
     customer: FacturadorQuoteCustomer;
     items: FacturadorQuoteItem[];
     note?: string;
+    checkChatStock?: boolean;
   }): Promise<FacturadorQuotationResult> {
     if (!this.config.quotationPath) {
       throw new Error("No está configurado FACTURADOR_QUOTATION_PATH para enviar cotizaciones.");
@@ -535,7 +538,16 @@ export class FacturadorClient {
           throw new Error(`No se encontró el producto ${item.code} en el ERP para cotizar.`);
         }
 
-        return buildQuotationLine(item, erpItem);
+        const line = buildQuotationLine(item, erpItem);
+        if (input.checkChatStock) {
+          const warehouse = Array.isArray(erpItem.warehouses) && erpItem.warehouses.find(w =>
+            isRecord(w) && getNumericRecordValue(w, ["warehouse_id", "id"]) === line.warehouse_id);
+          const available = isRecord(warehouse) ? warehouse.stock ?? erpItem.stock : erpItem.stock;
+          if (erpItem.active === false || (available != null && Number(available) < item.quantity)) {
+            throw new QuoteStockError("Stock insuficiente en el ERP para " + item.code + ". Revisa el almacén y la cantidad.");
+          }
+        }
+        return line;
       }),
     );
 

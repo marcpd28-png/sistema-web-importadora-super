@@ -3,6 +3,8 @@ import { z } from "zod";
 import { prisma } from "./prisma";
 import { sheetPrefix } from "./astra-payment-sheet";
 import { webIdentity } from "./web-inbox";
+import { quoteDocumentId } from "./quote-document";
+import { documentFields, quoteForChat } from "./erp-quote-document";
 import { ConversationAssignmentError } from "./conversation-assignment";
 import { MessageTransportError } from "./message-transport-error";
 import { catalogPhotoCode, catalogPhotoUrls, getTelegramProductImageUrl, getVerifiedLocalProductImageFileName } from "./telegram-product-image";
@@ -45,7 +47,7 @@ export async function readWebAgents(sessionId: string) {
   const rows = await prisma.chatMessage.findMany({
     where: { conversationId, OR: [{senderType:"AGENT"},{senderType:"BOT",id:{startsWith:"astra-"}},
       { senderType: "BOT", id: { startsWith: "shop-status-" } }], direction: "OUTBOUND", status: { in: ["sent", "read"] } },
-    select: { id: true, content: true, createdAt: true, messageType: true, mediaUrl: true },
+    select: { id: true, content: true, createdAt: true, messageType: true, mediaUrl: true, metadata: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 80,
   });
   const sheetIds = rows.filter(m => m.id.startsWith(sheetPrefix)).map(m => m.id.slice(sheetPrefix.length));
@@ -54,7 +56,10 @@ export async function readWebAgents(sessionId: string) {
       proofs:{where:{kind:"IMAGE"},orderBy:{receivedAt:"desc"},take:1,select:{detectedMethod:true}},
       order: { select: { orderNumber: true, status: true, isTest: true } } },
   }) : [];
-  return rows.reverse().map(({ id, content, createdAt, messageType, mediaUrl }) => {
+  const attached = new Set(rows.filter(m => m.messageType === "DOCUMENT" && m.id.startsWith("astra-quote-"))
+    .map(m => m.id.slice("astra-quote-".length)));
+  return rows.reverse().map(({ id, content, createdAt, messageType, mediaUrl, metadata }) => {
+    const quoteNumber = (metadata as { quoteNumber?: string } | null)?.quoteNumber;
     const sheet = id.startsWith(sheetPrefix);
     const sale = sheet ? sheets.find(s => sheetPrefix + s.orderId === id) : undefined;
     const number = sale && !sale.proofs.length && !sale.confirmedAt && !sale.order.isTest &&
@@ -66,7 +71,10 @@ export async function readWebAgents(sessionId: string) {
           " No vuelvas a pagar."
         : "Ficha de pago cerrada para este pedido.") : content,
       createdAt, role: "assistant" as const, agent: true,
-      ...(number ? { paymentSheet: number, paymentReported: Boolean(sale?.paymentReportedAt), requestErpQuote: sale?.requestErpQuote } : {}),
+      ...(number ? { paymentSheet: number, paymentReported: Boolean(sale?.paymentReportedAt),
+        requestErpQuote: !!sale?.requestErpQuote && !attached.has(sale.orderId) } : {}),
+      ...(messageType === "DOCUMENT" && quoteDocumentId(mediaUrl) && typeof quoteNumber === "string"
+        ? { erpDocument: quoteNumber } : {}),
       ...(messageType === "IMAGE" && mediaUrl && (catalogPhotoCode(mediaUrl) ||
         (/^astra-[a-f0-9]{64}-photo-\d+$/.test(id) && getVerifiedLocalProductImageFileName(mediaUrl))) ? { catalogPhoto: mediaUrl } : {}),
     };
@@ -100,8 +108,9 @@ export async function sendWebMessage(id: string, input: {
   requestId: string; content: string; type: string; mediaUrl?: string; replyToMessageId?: string;
 }, agentId: string, onSent?: (messageId: string) => void, authorName?: string) {
   const code = input.type === "IMAGE" ? catalogPhotoCode(input.mediaUrl) : null;
-  if ((!code && (input.type !== "TEXT" || input.mediaUrl)) || input.replyToMessageId || input.content.length > 4096) {
-    throw new MessageTransportError("El chat web admite texto de hasta 4096 caracteres y fotos del catálogo.", 400);
+  const quoteId = input.type === "DOCUMENT" ? quoteDocumentId(input.mediaUrl) : null;
+  if ((!code && !quoteId && (input.type !== "TEXT" || input.mediaUrl)) || input.replyToMessageId || input.content.length > 4096) {
+    throw new MessageTransportError("El chat web admite texto, fotos del catálogo y cotizaciones PDF del ERP.", 400);
   }
   const { message, created } = await prisma.$transaction(async tx => {
     const state = await lockWebChat(tx, id);
@@ -109,6 +118,10 @@ export async function sendWebMessage(id: string, input: {
       throw new ConversationAssignmentError("Toma el chat web antes de responder.", 409);
     }
     await requireWebSession(id, tx);
+    const quote = quoteId && await quoteForChat(tx, { channel: "WEB", conversationId: id }, quoteId);
+    const doc = quote ? documentFields(quote) : null;
+    if (quoteId && (!doc || input.content !== doc.content))
+      throw new MessageTransportError("La cotización no pertenece a esta conversación.", 409);
     const externalMessageId = "web-agent:" + input.requestId;
     const previous = await tx.chatMessage.findUnique({ where: { externalMessageId } });
     if (previous) {
@@ -133,8 +146,9 @@ export async function sendWebMessage(id: string, input: {
     const saved = await tx.chatMessage.create({ data: {
       conversationId: id, externalMessageId, direction: "OUTBOUND", senderType: "AGENT",
       ...(code ? { messageType: "IMAGE" as const, mediaUrl: input.mediaUrl } : {}),
+      ...(doc ? { messageType: "DOCUMENT" as const, mediaUrl: doc.mediaUrl } : {}),
       content: input.content, status: "sent", createdAt: new Date(),
-      metadata: { agentId, requestId: input.requestId, ...(authorName ? { authorName } : {}) },
+      metadata: { agentId, requestId: input.requestId, ...(authorName ? { authorName } : {}), ...doc?.metadata },
     } });
     await tx.conversation.update({
       where: { id }, data: { lastMessageAt: saved.createdAt, status: "ATENDIENDO" },
