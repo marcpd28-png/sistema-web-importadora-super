@@ -5,6 +5,8 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle, Clock, Package, Truck, XCircle } from "lucide-react";
 import { OrderActions } from "../order-actions";
+import { isSimulation } from "@/lib/order-scope";
+import { ordersHref, parseOrdersFilter } from "../filters";
 
 export const dynamic = "force-dynamic";
 
@@ -34,9 +36,10 @@ const PAYMENT_LABELS: Record<string, string> = {
   PLIN:      "📱 Plin",
 };
 
-export default async function OrderDetailPage(props: { params: Promise<{ id: string }> }) {
+export default async function OrderDetailPage(props: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdmin();
   const { id } = await props.params;
+  const back = parseOrdersFilter(await props.searchParams);
 
   const order = await prisma.order.findUnique({
     where: { id },
@@ -66,7 +69,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
     <section className="panel">
       {/* Header */}
       <div className="panel-header" style={{ display: "flex", gap: 16, alignItems: "center" }}>
-        <Link href="/admin/orders" className="icon-button" style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 8 }}>
+        <Link href={ordersHref(back)} aria-label="Volver al listado de pedidos" className="icon-button" style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 8 }}>
           <ArrowLeft size={20} />
         </Link>
         <div style={{ flex: 1 }}>
@@ -78,7 +81,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
               padding: "4px 12px", borderRadius: 20, fontWeight: 700,
               color: cfg.color, background: cfg.bg, border: `2px solid ${cfg.border}`,
             }}>
-              <Icon size={14} /> {cfg.label}
+              <Icon size={14} /> {isSimulation(order) ? "Prueba o simulación" : cfg.label}
             </span>
           </h1>
         </div>
@@ -219,7 +222,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
               orderId={order.id}
               status={order.status}
               initialNotes={order.adminNotes}
-              isTest={order.isTest}
+              isTest={isSimulation(order)}
             />
           </article>
 

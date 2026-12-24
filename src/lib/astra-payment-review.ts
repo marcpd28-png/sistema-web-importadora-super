@@ -1,9 +1,10 @@
 import type { Prisma } from "@prisma/client";
 import { paymentNotice } from "./astra-wallet";
 import { collectProof } from "./astra-collection";
+import { realOrders } from "./order-scope";
 
 export const reviewQueue: Prisma.OrderWhereInput = {
-  status: "PENDING", isTest: false, currencySymbol: "PEN",
+  ...realOrders, status: "PENDING", currencySymbol: "PEN",
   astraSale: { is: { paymentReportedAt: { not: null }, confirmedAt: null, settlementKey: null } },
 };
 

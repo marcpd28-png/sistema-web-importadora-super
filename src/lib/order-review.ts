@@ -3,6 +3,7 @@ import { confirmSale, loadOrder, messengerAssistance, staffPayment, SettlementEr
 import { ownsPaymentChat, paymentChannel, validPaymentProof, type PaymentChannel } from "./advisor-payment";
 import { notifyWebChat } from "./web-chat";
 import { z } from "zod";
+import { isSimulation } from "./order-scope";
 
 const advisorReview = z.object({
   channel: paymentChannel.default("WEB"),
@@ -53,7 +54,7 @@ export async function reviewOrder(db: PrismaClient, input: {
     await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${input.orderId} FOR UPDATE`;
     const order = await loadOrder(tx, input.orderId);
     if (!order) throw new OrderReviewError("No se encontró el pedido.");
-    if ((order.isTest || order.adminNotes?.includes("PRUEBA BC AUTORIZADA - NO COBRAR NI DESPACHAR")) && !["NOTE", "CANCELED"].includes(input.action)) {
+    if ((isSimulation(order) || order.adminNotes?.includes("PRUEBA BC AUTORIZADA - NO COBRAR NI DESPACHAR")) && !["NOTE", "CANCELED"].includes(input.action)) {
       throw new OrderReviewError("Este pedido es de prueba: solo permite notas o cancelación.");
     }
     const transition = input.action === "NOTE" ? null : transitions[input.action];

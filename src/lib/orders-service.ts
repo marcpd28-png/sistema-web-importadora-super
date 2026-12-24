@@ -1,56 +1,50 @@
 import { prisma } from "@/lib/prisma";
-import { OrderStatus, Prisma } from "@prisma/client";
+import type { OrderStatus, Prisma } from "@prisma/client";
 import { reviewQueue } from "./astra-payment-review";
+import { realOrders } from "./order-scope";
 
-export async function getAdminOrders(input: { page: number; status: OrderStatus | "all" | "REVIEW" }) {
+export async function getAdminOrders(input: { page?: number; status: OrderStatus | "all" | "REVIEW"; proof?: "with" | "without" }) {
   const pageSize = 10;
+  const withProof: Prisma.OrderWhereInput = { AND: [reviewQueue, { astraSale: { is: { proofs: { some: {} } } } }] };
+  const withoutProof: Prisma.OrderWhereInput = { AND: [reviewQueue, { astraSale: { is: { proofs: { none: {} } } } }] };
+  const where: Prisma.OrderWhereInput = input.status === "REVIEW"
+    ? input.proof === "with" ? withProof : input.proof === "without" ? withoutProof : reviewQueue
+    : input.status === "all" ? realOrders : { ...realOrders, status: input.status };
 
-  const where: Prisma.OrderWhereInput = input.status === "REVIEW" ? reviewQueue :
-    input.status === "all" ? {} : { status: input.status };
-
-  const totalResults = await prisma.order.count({ where });
-  const totalPages = Math.max(1, Math.ceil(totalResults / pageSize));
-  const page = Number.isSafeInteger(input.page) ? Math.min(totalPages, Math.max(1, input.page)) : 1;
-  const orders = await prisma.order.findMany({
+  // A new attachment or settlement must not land between the counters and the list.
+  return prisma.$transaction(async tx => {
+    const groups = await tx.order.groupBy({ by: ["status"], where: realOrders, _count: true });
+    const stats = { all: 0, PAID: 0, PENDING: 0, SHIPPED: 0, DELIVERED: 0, CANCELED: 0, FAILED: 0,
+      REVIEW: await tx.order.count({ where: reviewQueue }), withProof: await tx.order.count({ where: withProof }) };
+    for (const row of groups) {
+      stats.all += row._count;
+      stats[row.status] = row._count;
+    }
+    const totalResults = input.status === "REVIEW" && input.proof
+      ? input.proof === "with" ? stats.withProof : stats.REVIEW - stats.withProof
+      : stats[input.status];
+    const totalPages = Math.max(1, Math.ceil(totalResults / pageSize));
+    const requested = input.page ?? 1;
+    const page = Number.isSafeInteger(requested) ? Math.min(totalPages, Math.max(1, requested)) : 1;
+    const orders = await tx.order.findMany({
       where,
       orderBy: input.status === "REVIEW" ? [{ astraSale: { paymentReportedAt: "asc" } }, { id: "asc" }]
         : [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,
       include: {
-        items: true,
-        astraSale: { select: { conversationId:true,channel:true, paymentReportedAt: true, reportedMethod: true } },
+        items: { select: { quantity: true } },
+        astraSale: { select: { conversationId: true, channel: true, paymentReportedAt: true, reportedMethod: true,
+          proofs: { orderBy: { receivedAt: "desc" }, select: {
+            id: true, conversationId: true, channel: true, messageId: true, attachmentId: true, kind: true,
+          } },
+        } },
       },
     });
 
-  const rawStats = await prisma.order.groupBy({
-    by: ["status"],
-    _count: true,
-  });
-
-  const stats = {
-    all: 0,
-    paid: 0,
-    pending: 0,
-    shipped: 0,
-  };
-
-  for (const row of rawStats) {
-    stats.all += row._count;
-    if (row.status === "PAID") stats.paid += row._count;
-    if (row.status === "PENDING") stats.pending += row._count;
-    if (row.status === "SHIPPED") stats.shipped += row._count;
-  }
-
-  return {
-    orders: orders.map(o => {
-       const itemCount = o.items.reduce((acc, i) => acc + i.quantity, 0);
-       return { ...o, itemCount };
-    }),
-    totalResults,
-    totalPages,
-    page,
-    pageSize,
-    stats,
-  };
+    return {
+      orders: orders.map(o => ({ ...o, itemCount: o.items.reduce((sum, i) => sum + i.quantity, 0) })),
+      totalResults, totalPages, page, pageSize, stats,
+    };
+  }, { isolationLevel: "RepeatableRead" });
 }

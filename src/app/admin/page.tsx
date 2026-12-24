@@ -12,6 +12,7 @@ import {
 import type { DashboardPeriod } from "@/lib/store";
 import { getAdminDashboardData } from "@/lib/store";
 import { prisma } from "@/lib/prisma";
+import { realOrders } from "@/lib/order-scope";
 
 import { CustomizableDashboard } from "@/components/admin/customizable-dashboard";
 import { CHANGE_CODES } from "@/lib/change-codes";
@@ -78,11 +79,11 @@ export default async function AdminHomePage({ searchParams }: AdminHomePageProps
     include: {
       creator: true,
       orders: {
-        where: { status: "PAID" },
+        where: { ...realOrders, status: "PAID" },
         select: { commissionAmount: true, discountAmount: true, total: true },
       },
       _count: {
-        select: { orders: { where: { status: "PAID" } } }
+        select: { orders: { where: { ...realOrders, status: "PAID" } } }
       }
     },
     orderBy: { createdAt: "desc" },
@@ -109,7 +110,7 @@ export default async function AdminHomePage({ searchParams }: AdminHomePageProps
   // 2. Donut: ventas por método de pago
   const paymentOrders = await prisma.order.groupBy({
     by: ["paymentMethod"],
-    where: { status: "PAID" },
+    where: { ...realOrders, status: "PAID" },
     _count: { _all: true },
   });
   const paymentMethods = paymentOrders.map(p => ({
@@ -128,7 +129,7 @@ export default async function AdminHomePage({ searchParams }: AdminHomePageProps
 
   // 4. Donut: descuentos vs comisiones vs ingreso neto
   const allPaidOrders = await prisma.order.aggregate({
-    where: { status: "PAID" },
+    where: { ...realOrders, status: "PAID" },
     _sum: { total: true, discountAmount: true, commissionAmount: true },
   });
   const grossTotal = Number(allPaidOrders._sum.total || 0);

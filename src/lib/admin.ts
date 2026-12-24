@@ -1,5 +1,6 @@
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { realOrders } from "./order-scope";
 import { buildProductsNeedingPhotoWhere } from "@/lib/product-photo-policy";
 
 const getProductsNeedingPhotoCount = unstable_cache(
@@ -29,7 +30,7 @@ export async function getAdminNavBadges(): Promise<AdminNavBadges> {
         where: { status: { in: ["NEW", "IN_REVIEW"] } },
       }),
       prisma.order.count({
-        where: { status: "PENDING" },
+        where: { ...realOrders, status: "PENDING" },
       }),
       getProductsNeedingPhotoCount(),
     ]);

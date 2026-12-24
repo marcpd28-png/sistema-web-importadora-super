@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { realOrders } from "./order-scope";
 
 export const attributionLabels = {
   ASTRA_ONLY: "Superbot sin intervención humana",
@@ -14,7 +15,7 @@ export async function salesReport(db: PrismaClient, period: string, page: number
   const start = new Date(Date.UTC(lima.getUTCFullYear(), lima.getUTCMonth(), lima.getUTCDate() - days + 1, 5));
   const range = { ...(days ? { gte: start } : {}), lte: now };
   const source = channel ? {channel} : {};
-  const valid = { isTest: false, currencySymbol: "PEN", astraSale: { is: source } };
+  const valid = { ...realOrders, currencySymbol: "PEN", astraSale: { is: source } };
   const paid: Prisma.OrderWhereInput = { ...valid, status: { in: ["PAID", "SHIPPED", "DELIVERED"] },
     astraSale: { is: { ...source, confirmedAt: range, settlementKey: { not: null } } } };
   const confirmed = (attribution: string): Prisma.OrderWhereInput => ({ AND: [paid, {

@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "./prisma";
+import { realOrders } from "./order-scope";
 
 export async function getStoreAnalyticsReport(days: number) {
   const end = new Date();
@@ -31,7 +32,7 @@ export async function getStoreAnalyticsReport(days: number) {
       GROUP BY "searchTerm" ORDER BY count(*) FILTER (WHERE "resultCount" = 0) DESC, count(*) DESC LIMIT 10`,
     prisma.$queryRaw<Array<{ label: string; total: bigint }>>`SELECT source AS label, count(DISTINCT "sessionId") AS total FROM "StoreAnalyticsEvent" WHERE "createdAt" >= ${start} AND "createdAt" <= ${end} GROUP BY source ORDER BY total DESC`,
     prisma.$queryRaw<Array<{ label: string; total: bigint }>>`SELECT device AS label, count(DISTINCT "sessionId") AS total FROM "StoreAnalyticsEvent" WHERE "createdAt" >= ${start} AND "createdAt" <= ${end} GROUP BY device ORDER BY total DESC`,
-    prisma.order.count({ where: { ...where, isTest: false, status: "PAID", OR: [{ culqiChargeId: null }, { NOT: { culqiChargeId: { startsWith: "sim_" } } }] } }),
+    prisma.order.count({ where: { ...where, ...realOrders, status: "PAID" } }),
   ]);
   return { start, end, session: sessions[0], events: Object.fromEntries(events.map(row => [row.name, row._count])), products, searches, sources, devices, orders };
 }

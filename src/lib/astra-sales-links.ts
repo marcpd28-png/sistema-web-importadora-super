@@ -10,7 +10,7 @@ export function salesChat({ channel, conversationId: id }: Source) {
       href: "/admin/mensajes/whatsapp?chat=" + value,
     };
   const label = "WEB-" + id.slice(4, 14).toUpperCase();
-  return { name: "Web", label, href: "/admin/mensajes?chat=" + label };
+  return { name: "Web", label, href: "/admin/mensajes/web?chat=" + value };
 }
 export function proofLink(p: Source & { messageId: string; attachmentId: string }) {
   return p.channel === "MESSENGER"
