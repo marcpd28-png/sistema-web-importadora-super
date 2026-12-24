@@ -93,7 +93,7 @@ export default async function Sales({
         </Link>
       </div>
       {result.unattached.length > 0 && (
-        <section>
+        <section id="archivos">
           <h2>Archivos por identificar</h2>
           <p>Últimos archivos sin pedido único. Pide el número de pedido en el chat. No se suman a las ventas.</p>
           {result.unattached.map((p) => (

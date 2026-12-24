@@ -117,6 +117,8 @@ async function main() {
     loop("quality", qualityLoop, 12000),
     loop("sales", () => notifySales(), 5000),
     loop("receipt-method", async()=> (await import("../src/lib/astra-receipt-ocr")).inspectReceipt(), 3000),
+    loop("unassigned-web", async()=> (await import("../src/lib/web-unassigned-receipts"))
+      .findUnassignedWebReceipts(new Date(Date.now()-45*60000)), 1800000),
     loop("quote-followup", followupLoop, 120000),
     loop("verified", dispatchLoop, 2000),
     loop("expiry", () => prisma.astraDraft.deleteMany({

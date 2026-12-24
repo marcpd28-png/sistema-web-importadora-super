@@ -15,7 +15,11 @@ export function receiptMethod(raw:string){
   const text=fold(raw).replace(/[^a-z0-9]+/g," ");
   if(!/\b(operacion|transaccion|constancia|referencia|movimiento|nro op|n op|num op|secuencia|nro oper|n oper)\b/.test(text) ||blockedReceipt(raw))return null;
   const yape=/\b(yapeaste|yapeo exitoso|pago con yape|enviaste por yape|yape realizado)\b/.test(text);
-  const plin=/\b(plineaste|plin exitoso|pago con plin|enviaste por plin|plin realizado|plin enviado|plin exitosamente|envio exitoso por plin|enviaste un plin|plin enviado con exito|operacion plin exitosa)\b/.test(text);
+  // Some bank receipts put Plin in the header and the sent amount in a separate block.
+  // A wallet logo or the recipient bank alone is never a method.
+  const plinLayout=/\bplin\b/.test(text)&&/\bimporte\b/.test(text)&&/\benviado\b/.test(text)&&
+    /\bcuenta\b/.test(text)&&/\boperacion\b/.test(text)&&!/\b(yape|yapeaste|transferencia|deposito|solicitud|por enviar)\b/.test(text);
+  const plin=plinLayout||/\b(plineaste|plin exitoso|pago con plin|enviaste por plin|plin realizado|plin enviado|plin exitosamente|envio exitoso por plin|enviaste un plin|plin enviado con exito|operacion plin exitosa)\b/.test(text);
   const deposit=/\b(deposito (?:en |a |por |en la |a la )?(?:cuenta|cta|efectivo|agente|ventanilla|exitoso|realizado|de dinero)|constancia de deposito|deposito de efectivo|depositaste)\b/.test(text);
   const transfer=/\b(transferencia (bancaria |interbancaria |a terceros |entre cuentas )?(exitosa|realizada|enviada)|constancia de transferencia|transferiste|transferencia (?:a terceros|interbancaria) operacion exitosa)\b/.test(text);
   if([yape,plin,deposit,transfer].filter(Boolean).length!==1)return null;

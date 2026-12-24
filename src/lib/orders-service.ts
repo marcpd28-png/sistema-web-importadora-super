@@ -22,6 +22,9 @@ export async function getAdminOrders(input: { page?: number; status: OrderStatus
       stats[row.status] = row._count;
     }
     const byMethod:Partial<Record<MethodKey,number>>={};
+    const unassigned=input.status==="REVIEW"?await tx.astraProof.count({
+      where:{orderId:null,receivedAt:{gte:new Date(Date.now()-30*86400000)}}
+    }):0;
     const selected:string[]=[];
     if(input.status==="REVIEW"){
       const queue=await tx.order.findMany({where,select:{id:true,astraSale:{select:{
@@ -59,7 +62,7 @@ export async function getAdminOrders(input: { page?: number; status: OrderStatus
 
     return {
       orders: orders.map(o => ({ ...o, itemCount: o.items.reduce((sum, i) => sum + i.quantity, 0) })),
-      totalResults, totalPages, page, pageSize, stats,byMethod,
+      totalResults, totalPages, page, pageSize, stats,byMethod,unassigned,
     };
   }, { isolationLevel: "RepeatableRead" });
 }

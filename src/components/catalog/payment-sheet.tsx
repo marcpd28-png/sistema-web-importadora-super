@@ -173,6 +173,7 @@ function PaymentProof({ session, number, busy }: Pick<Props, "session" | "number
         <select name="method" required defaultValue="">
           <option value="" disabled>Selecciona el medio</option>
           <option>Yape</option><option>Plin</option><option>Transferencia</option>
+          <option value="Deposito">Depósito en cuenta</option>
         </select>
       </label>
       <label>Comprobante<input name="proof" type="file" accept="image/jpeg,image/png,image/webp" required /></label>

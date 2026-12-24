@@ -12,7 +12,7 @@ const photoHeaders = { "Cache-Control": "private, no-store", "X-Content-Type-Opt
   "Cross-Origin-Resource-Policy": "same-origin" };
 const paymentSchema = z.object({
   number: z.string().regex(/^P-[0-9A-F]{10}$/),
-  method: z.enum(["Yape", "Plin", "Transferencia"]),
+  method: z.enum(["Yape", "Plin", "Transferencia", "Deposito", "Depósito"]),
 });
 
 export async function GET(request: Request) {

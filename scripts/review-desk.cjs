@@ -6,6 +6,7 @@ const {reviewQueue}=require("./src/lib/astra-payment-review.ts");
 const {deskSignals}=require("./src/lib/desk-priority.ts");
 const {summarize,salesCue}=require("./src/lib/sales-brief.ts");
 const {paymentNotice}=require("./src/lib/astra-wallet.ts");
+const {paymentEvidence}=require("./src/lib/payment-evidence.ts");
 const {readReceipt}=require("./src/lib/astra-receipt-ocr.ts");
 const {downloadIncoming}=require("./src/lib/astra-media-files.ts");
 const {socialConversationHistory}=require("./src/lib/social-inbox-history.ts");
@@ -44,6 +45,10 @@ async function audit(){
     const key=new Set(sales.map(s=>s.conversationId));
     for(const s of review){
       count(priority,"queue");
+      const evidence=paymentEvidence(s);
+      count(priority,"shown_"+evidence.key);
+      if(s.proofs.some(p=>p.detectedMethod))count(priority,"file_"+evidence.key);
+      else if(s.reportedMethod)count(priority,"statementOnly_"+evidence.key);
       if(signals.get(s.conversationId)?.rank!==1)count(priority,"unprioritized");
       if(!s.proofs.length)count(priority,"noFile");
       count(priority,"reported_"+method(s.reportedMethod));
@@ -96,6 +101,9 @@ async function audit(){
       if(result.lines.some(([label])=>label==="Productos"))count(stats,"products");
       const last=turns.at(-1);
       const cue=salesCue(b,last?.incoming?last.text:"");
+      if(b?.rank===1&&cue?.rank!==1)count(stats,"lostPaymentPriority");
+      if(b?.rank===1&&(!result.lines.some(([label])=>label==="Pedido")||!result.lines.some(([label])=>label==="Siguiente paso")))count(stats,"missingReviewSummary");
+      if(b?.reported&&!result.lines.some(([label])=>label==="Medio declarado"))count(stats,"missingDeclaration");
       if(cue)count(stats,"rank"+cue.rank);
       if(cue?.label==="Verificar abono"&&!review.some(s=>s.conversationId===id))count(stats,"staleReview");
       if(b?.task?.includes("shipping")&&!result.lines.some(([,s])=>/envío/i.test(s)))count(stats,"missingShipping");
@@ -170,5 +178,14 @@ async function audit(){
     }
     log(channel+"_extra",extra);
   }
+  const {getAdminOrders}=require("./src/lib/orders-service.ts");
+  const queue=await getAdminOrders({status:"REVIEW"});
+  const filters={total:queue.totalResults,files:queue.stats.withProof,unassigned:queue.unassigned,...queue.byMethod};
+  for(const key of ["plin","yape","transfer","deposit","unknown","conflict"]){
+    const part=await getAdminOrders({status:"REVIEW",method:key});
+    if(part.totalResults!==(queue.byMethod[key]??0)||part.orders.some(o=>!o.astraSale||paymentEvidence(o.astraSale).key!==key))
+      count(filters,"mismatch");
+  }
+  log("admin",filters);
 }
 audit().catch(e=>{log("failure",{code:/^P\d{4}$/.test(e.code)?e.code:"audit"});process.exitCode=1}).finally(()=>db.$disconnect());

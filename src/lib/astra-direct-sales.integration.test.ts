@@ -641,6 +641,31 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal(updated.shippingPending,false);
   assert.equal(updated.shippingCents,1500);
   assert.equal(updated.totalCents,13500);
+  const depositPhoto=await saveWebAttachment(province,randomUUID(),Buffer.from("SIMULACIÓN"),true,
+    {number:freight!.number!,method:"Deposito"});
+  assert.match(depositPhoto.message.text,/verificar el pago/);
+  const depositSale=await db.astraSale.findFirstOrThrow({where:{...provinceChat,order:{orderNumber:freight!.number!}},
+    include:{order:true,proofs:true}});
+  assert.equal(depositSale.reportedMethod,"Depósito");
+  assert.equal(depositSale.order.status,"PENDING");
+  assert.equal(depositSale.proofs.length,1);
+  const {findUnassignedWebReceipts}=await import("./web-unassigned-receipts");
+  const {extractReceipt}=await import("./receipt-fields");
+  const unassignedSession=randomUUID();
+  const unassignedId=webIdentity(unassignedSession,"").conversationId;
+  await saveWebAttachment(unassignedSession,randomUUID(),sample,true);
+  await db.chatMessage.create({data:{conversationId:unassignedId,direction:"INBOUND",senderType:"CUSTOMER",
+    messageType:"TEXT",content:"Te envié el comprobante"}});
+  const scan=async(bytes:Buffer)=>extractReceipt(bytes.toString());
+  const checkFrom=new Date(Date.now()-86400000);
+  assert.equal((await findUnassignedWebReceipts(checkFrom,new Date(),scan)).added,0);
+  const later=new Date(Date.now()+15*60000);
+  assert.equal((await findUnassignedWebReceipts(checkFrom,later,scan)).added,1);
+  assert.equal((await findUnassignedWebReceipts(checkFrom,later,scan)).added,0);
+  const loose=await db.astraProof.findFirstOrThrow({where:{conversationId:unassignedId}});
+  assert.equal(loose.orderId,null);
+  assert.equal(loose.detectedMethod,"Yape");
+  assert.equal(await db.astraSale.count({where:{conversationId:unassignedId}}),0);
   const expired=randomUUID();
   await webTurn("Quiero 2 VM120 con recojo en tienda",expired);
   await db.product.update({where:{code:"VM120"},data:{stockUnits:0}});

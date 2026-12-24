@@ -1,9 +1,6 @@
 name: Revisión de abonos y bandejas
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['scripts/review-desk.cjs']
 permissions:
   contents: read
 concurrency:

@@ -38,9 +38,20 @@ test("Conteo comercial basado en pedidos y mensajes del cliente",()=>{
   assert.equal(summarize([{text:"¿Cómo pago?",incoming:false}]).lines.length,0);
 });
 test("Los avisos distinguen método y banco receptor",()=>{
+  for(const label of ["Deposito","Depósito","depósito en cuenta"])
+    assert.deepEqual(paymentNotice("Ya pagué por "+label+" P-0123456789"),{method:"Depósito",number:"P-0123456789"});
+  assert.equal(paymentNotice("¿Ya pagué por depósito?"),undefined);
   assert.equal(paymentNotice("Ya transferí al BCP")?.method,"Transferencia");
   assert.equal(paymentNotice("Ya te yapeé al Interbank")?.method,"Yape");
   assert.equal(paymentNotice("Ya transferí por Plin"),undefined);
+});
+test("Plin en encabezado y campos de envío separados de un banco",()=>{
+  const sample="Plin\nBBVA\nImporte S/ 130.00\nEnviado a la cuenta\nNro. de operación 00124589";
+  assert.equal(receiptMethod(sample),"Plin");
+  for(const addition of ["pendiente","transferencia","Yape","solicitud","depósito","fallido"])
+    assert.equal(receiptMethod(sample+" "+addition),null);
+  for(const word of ["Plin","Importe","Enviado","cuenta","operación"])
+    assert.equal(receiptMethod(sample.replace(word,"")) ,null);
 });
 test("Los resúmenes conservan respuestas cortas y señalan la siguiente acción",()=>{
   const hello=summarize([{incoming:true,text:"Hola"}]);

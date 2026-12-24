@@ -185,7 +185,7 @@ jobs:
           node --input-type=module -e 'import("pdfjs-dist/legacy/build/pdf.mjs").then(()=>import("@napi-rs/canvas")).then(()=>console.log("Receipt reader PDF available")).catch(()=>console.log("Receipt reader PDF unavailable"))'
           if tesseract --list-langs 2>/dev/null | grep -qx spa; then echo "Receipt reader Spanish available"; fi
           node --env-file=.env --import tsx scripts/check-receipt-readers.mjs || echo "Receipt reader check unavailable"
-          if [[ ! -f "$previous/scripts/recheck-pending-receipts.ts" ]]; then
+          if [[ ! -f "$previous/src/lib/web-unassigned-receipts.ts" ]]; then
             nice -n 12 node --env-file=.env --import tsx scripts/recheck-pending-receipts.ts || echo "Receipt recheck unavailable"
           fi
           bash scripts/deploy-erp-worker.sh activate "$release_root" "$release"

@@ -5,6 +5,7 @@ import {reviewQueue} from "../src/lib/astra-payment-review";
 import {readReceipt,receiptBytes} from "../src/lib/astra-receipt-ocr";
 import {fieldsSchema} from "../src/lib/receipt-fields";
 import {receiptKey} from "../src/lib/astra-collection";
+import {findUnassignedWebReceipts} from "../src/lib/web-unassigned-receipts";
 
 async function run(){
   const now=Date.now();
@@ -46,5 +47,6 @@ async function run(){
     }catch{stats.unavailable++}
   }
   console.log("DESK recheck",JSON.stringify(stats));
+  console.log("DESK unassigned",JSON.stringify(await findUnassignedWebReceipts(new Date(now-30*86400000))));
 }
 run().catch(()=>{console.error("Receipt recheck unavailable");process.exitCode=1}).finally(()=>prisma.$disconnect());

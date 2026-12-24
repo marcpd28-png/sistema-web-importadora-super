@@ -74,6 +74,11 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
             {methodLabels[key]} · {data.byMethod[key]??0}
           </Link>)}
       </nav>}
+      {reviewing&&data.unassigned>0&&<div>
+        <Link className={s.secondary} href="/admin/mensajes/astra/ventas?periodo=todas#archivos">
+          Archivos sin pedido en los últimos 30 días · {data.unassigned} <ArrowRight size={16} />
+        </Link>
+      </div>}
       <div id="pedidos" className={s.bar} aria-live="polite">
         <h2>{label}</h2>
         <span>{totalResults ? `${start}–${Math.min(page * pageSize, totalResults)} de ${totalResults}` : "0 pedidos"}</span>

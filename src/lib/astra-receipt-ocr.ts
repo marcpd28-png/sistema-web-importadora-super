@@ -28,9 +28,14 @@ export async function readReceipt(bytes:Buffer,pdf=false) {
   const first=(await convert("tesseract",["stdin","stdout","-l","spa","--psm","6"],image)).toString();
   const parsed=extractReceipt(first);
   if(blockedReceipt(first)||(parsed?.details.amountCents&&parsed.details.operation))return parsed;
+  const sparse=["stdin","stdout","-l","spa","--psm","11"];
   const alternate=await sharp(image).normalise().sharpen().png().toBuffer();
-  const second=await convert("tesseract",["stdin","stdout","-l","spa","--psm","11"],alternate).catch(()=>null);
-  return second?compareScans(first,second.toString()):parsed;
+  const second=(await convert("tesseract",sparse,alternate).catch(()=>null))?.toString()??"";
+  if(parsed||extractReceipt(second)||blockedReceipt(second))return compareScans(first,second);
+  // Small colored headers may disappear in grayscale. Only retry plausible receipts.
+  if(!/plin|yape|operaci[oó]n|importe|constancia|transacci[oó]n|cuenta|dep[oó]sito|transferencia/i.test(first+"\n"+second))return null;
+  const color=(await convert("tesseract",sparse,bytes).catch(()=>null))?.toString()??"";
+  return compareScans(first+"\n"+second,color);
 }
 
 // Evidence only. Never write to the order, the reported method or the settlement.

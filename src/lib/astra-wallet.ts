@@ -19,7 +19,7 @@ export function paymentNotice(raw: string) {
     .toLowerCase().replace(/[.,!¡\s]+/g, " ").trim().replace(/^(?:(?:hola|buenas|buenos dias|buenas tardes|buenas noches) )/, "")
     .replace(/ (?:gracias|por favor)$/, "");
   const action = /^(?:ya )?(?:te |les )?(yapee|yapie|plinee|plinie|pague|deposite|transferi|hice (?:el|mi) pago|realice (?:el|mi) pago|hice (?:la|mi) transferencia|pago realizado)(?: (?:por|con|via|al|a|en|desde) (?:el )?(yape(?: empresa)?|plin|transferencia|bcp|interbank))?(?: (?:del |el |mi )?pedido)?$/.exec(q);
-  if (/^(?:ya )?(?:deposite|hice (?:un |el |mi )?deposito|realice (?:un |el |mi )?deposito)(?: (?:en|a|por|al) (?:el |la |un )?(?:agente|ventanilla|cuenta|bcp|interbank|bbva|banco de la nacion))?$/.test(q))
+  if (/^(?:ya )?(?:deposite|(?:hice|realice) (?:un |el |mi )?deposito|(?:te |les )?pague (?:por|con|mediante) deposito)(?: (?:en|a|por|al) (?:el |la |un )?(?:agente|ventanilla|cuenta|bcp|interbank|bbva|banco de la nacion))?$/.test(q))
     return {method:"Depósito",number:receipt?.toUpperCase()};
   if (!action) {
     const extra=/^(?:ya )?(?:le |les |te )?(?:pague|pago realizado|hice el pago|realice el pago|envie el pago|pago efectuado) (?:por |con |via |mediante )?(yape|plin|transferencia(?: bancaria)?)(?: al? (?:bcp|interbank|bbva))?$/.exec(q);
