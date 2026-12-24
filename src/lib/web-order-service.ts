@@ -1,6 +1,7 @@
 import {salesGuard} from "./astra-eligibility";
 import { dispatchDay, districts, quoteDelivery } from "./delivery-quote";
 import { shalomOffices } from "./shalom-directory";
+import { reserveChatOrderCode } from "./chat-order-series";
 import {webHandoff} from "./astra-handoff";
 import { createHash } from "node:crypto";
 import type { Prisma, ShopAssistantLog } from "@prisma/client";
@@ -118,7 +119,7 @@ export async function submitWebOrder(input: WebOrderInput) {
         throw new WebOrderConflict("No pudimos validar la agencia. Vuelve a seleccionarla o pide una cotización.");
     }
     if(input.items.some(i=>i.mode==="box")) throw new WebOrderConflict("Para cotizar por cajón, escribe a la asesora en este chat.");
-    let number = "P-" + digest.slice(0, 10).toUpperCase();
+    let number: string;
     if (input.summaryId) {
       // A button on a bot proposal must never revive an old quote or replace a different cart.
       const summary = await tx.astraCheckout.findFirst({where:{
@@ -139,7 +140,7 @@ export async function submitWebOrder(input: WebOrderInput) {
           await tx.astraHandoff.findFirst({where:{channel:"WEB", conversationId,closedAt:null}}))
         throw new WebOrderConflict("El resumen cambió. Vuelve al chat y revisa tu pedido antes de pagar.");
       number = proposal.number;
-    }
+    } else number = await reserveChatOrderCode(tx,id);
     const webOrder = await verifyOrder(tx, input, number);
     const createdAt = new Date();
     if (webOrder.lima && !webOrder.shippingPending) webOrder.dispatchDay = dispatchDay(createdAt);

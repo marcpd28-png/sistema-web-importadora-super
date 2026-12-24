@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { chatOrderCode } from "@/lib/chat-order-code";
 import { canReadPaymentSheet } from "@/lib/web-order-service";
 import { paymentJPEG } from "@/lib/astra-payment-sheet";
 
@@ -11,7 +12,7 @@ export async function POST(request: Request) {
     return new Response(null, { status: 403, headers });
   const session = z.string().uuid().safeParse(request.headers.get("x-web-session"));
   const number = request.headers.get("x-order-number") ?? "";
-  if (!session.success || !/^P-[0-9A-F]{10}$/.test(number) ||
+  if (!session.success || !chatOrderCode.test(number) ||
       !(await canReadPaymentSheet(session.data, number))) return new Response(null, { status: 404, headers });
   const image = await paymentJPEG();
   if (!image) return new Response(null, { status: 503, headers });

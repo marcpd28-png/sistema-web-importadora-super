@@ -18,6 +18,7 @@ const ShalomCheckout = dynamic(() => import("./entrega/ShalomCheckout"));
 const DistrictCheckout = dynamic(() => import("./entrega/LocalCheckout").then(m => m.DistrictCheckout));
 const PickupLocation = dynamic(() => import("./entrega/LocalCheckout").then(m => m.PickupLocation));
 import { WebOrderReceipt } from "./web-order-receipt";
+import { chatOrderHeading, chatOrderReferences } from "@/lib/chat-order-code";
 import { PaymentSheet } from "./payment-sheet";
 import { QuoteFile } from "./quote-file";
 import { currentCartProducts } from "./current-cart-products";
@@ -614,9 +615,9 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
     reviewFreight ? "Solicitar cotización de envío" : label === "Te atiende un asesor" ? "Enviar pedido a la asesora" :
     direct ? "Confirmar pedido y ver QR" : "Enviar pedido y ver QR";
   const activeQuote=lastText?.agent && /^astra-web-[a-f0-9]{64}$/.test(lastText.id) && !label ? lastText.text : "";
-  const orderNumber=/^Pedido (P-[A-F0-9]{10})\n/.exec(activeQuote)?.[1];
+  const orderNumber=chatOrderHeading.exec(activeQuote)?.[1];
   const chatReceipt=lastText?.agent && (orderNumber || lastText.paymentSheet ||
-    /^astra-(?:handoff|payment)-/.test(lastText.id) && /pedido P-[A-F0-9]{10}/i.test(lastText.text))
+    /^astra-(?:handoff|payment)-/.test(lastText.id) && /pedido /i.test(lastText.text) && chatOrderReferences(lastText.text).length>0)
     ? lastText.text : "";
   const choices=activeQuote.startsWith("¿Cuál prefieres?") ?
     [...activeQuote.matchAll(/^([1-5])\. /gm)].map(m=>m[1]):[];

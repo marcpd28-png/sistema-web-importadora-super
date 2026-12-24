@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { chatOrderCode } from "./chat-order-code";
 import { districts, storePickup } from "./delivery-quote";
 
 // Amounts crossing the chat boundary use integer minor units.
@@ -60,7 +61,7 @@ export const webOrderInput = z.object({
 export type WebOrderInput = z.infer<typeof webOrderInput>;
 
 const receipt = z.object({
-  number: z.string().regex(/^P-[A-F0-9]{10}$/), currency: z.string().min(1).max(16),
+  number: z.string().regex(chatOrderCode), currency: z.string().min(1).max(16),
   delivery: z.enum(["pickup", "delivery"]), note: z.string().max(300),
   shalom: shalomDelivery.optional(),
   lima: limaDelivery.optional(),

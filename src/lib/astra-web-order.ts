@@ -160,7 +160,7 @@ export async function refreshOrder(ref: OrderReference) {
       sale.order.orderNumber !== ref.number || Math.round(Number(sale.order.total) * 100) !== order.totalCents) return;
   if (ref.topic === "payment" && !ref.explicit &&
       await prisma.astraSale.count({ where: recentOrders(ref.conversationId) }) > 1)
-    return "Hay varios pedidos en este chat. Escribe «Ya pagué» seguido del número de pedido que empieza por P-. No vuelvas a pagar.";
+    return "Hay varios pedidos en este chat. Escribe «Ya pagué» seguido del código del pedido que pagaste. No vuelvas a pagar.";
   if (sale.order.status === "CANCELED") return "Tu pedido " + ref.number + " figura cancelado. Si hiciste un abono, el equipo debe revisarlo.";
   if (sale.order.status === "PENDING" && !sale.confirmedAt) {
     if (sale.paymentReportedAt && (ref.topic === "payment" || ref.topic === "methods"))

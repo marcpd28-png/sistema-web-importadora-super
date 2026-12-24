@@ -41,7 +41,7 @@ export async function registerChatOrder(tx: Prisma.TransactionClient, conversati
     id: { startsWith: "astra-" }, status: { in: ["sent", "read"] }, messageType: "TEXT", createdAt: { gt: from, lte: createdAt },
     metadata: { path: ["astra"], equals: true } }, select: { content: true }, take: 60, orderBy: { createdAt: "desc" } });
   const webOffer = offers.some(({ content }) => content.includes(catalogPortalUrl) ||
-    (!content.includes("de tu pedido P-") && !content.includes("solicitud P-") &&
+    (!content.includes("de tu pedido P") && !content.includes("solicitud P") &&
      order.items.some(item => content.includes("(" + item.code + ")") && content.includes("S/"))));
   const referralId = await claimReferral(tx, referral);
   return createChatOrder(tx,order,{channel:"WEB",conversationId,receiptId,createdAt,referralId,webOffer,

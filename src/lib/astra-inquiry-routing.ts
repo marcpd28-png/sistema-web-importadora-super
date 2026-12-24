@@ -40,7 +40,7 @@ export function shoppingInquiry(raw: string, policy?: Policy) {
   const q = normalizeRequest(raw);
   if (asksWallet(raw, q)) return walletReply(undefined,selected(policy,"wallet"));
   if (policy?.catalog !== "advisor" && /^(?:si )?confirmo (?:mi |el )?pedido$/.test(q))
-    return "Si ya tienes un pedido, revisa su ficha en el chat del catálogo. Si hay varios, escribe allí «Confirmo mi pedido» y su número P-. " +
+    return "Si ya tienes un pedido, revisa su ficha en el chat del catálogo. Si hay varios, escribe allí «Confirmo mi pedido» y el código que aparece en la ficha. " +
       "Si aún no lo enviaste, elige tus productos y pulsa «Enviar pedido y ver QR» en " + catalogPortalUrl;
   if (!/[@<>$]|https?:|[+−-]\s*\d|\d[.,]\d/.test(raw)) {
     if (/^(?:(?:quiero|quisiera|deseo|necesito|para|como(?: puedo)?) )?(?:hacer|realizar) (?:un |mi )?pedido$/.test(q))

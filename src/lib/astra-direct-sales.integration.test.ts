@@ -533,7 +533,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   const pickup=await webTurn("recojo en tienda");
   assert.match(pickup.reply?.text??"",/Confirmo mi pedido/);
   assert.equal((await webTurn("Confirmo mi pedido",randomUUID())).handled,false);
-  const orderNumber=pickup.reply?.text.match(/^Pedido (P-[A-F0-9]{10})\n/)?.[1];
+  const orderNumber=pickup.reply?.text.match(/^Pedido (P[0-9]{3,10})\n/)?.[1];
   assert.ok(orderNumber);
   const confirm=await webTurn("Confirmo mi pedido "+orderNumber);
   assert.ok(confirm.handled,"web confirmation");
@@ -584,7 +584,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   const [{evidence:proofEvidence,...webPaymentRow}]=await listChatPayments(db,advisor.userId,chatId);
   assert.equal(proofEvidence.key,"yape");
   assert.deepEqual([webPaymentRow],[
-    {orderId:webSale.orderId,proofId:payload.proofId,number:orderNumber,total:"120.00",method:"Yape",details:null}]);
+    {orderId:webSale.orderId,proofId:payload.proofId,number:orderNumber,total:"120.00",pickup:true,localDelivery:undefined,method:"Yape",details:null}]);
   const settle=(extra:object={})=>reviewChatPayment(db,advisor.userId,{...payload,...extra});
   await assert.rejects(settle({verifiedInBank:false}),/Verifica/);
   await assert.rejects(settle({conversationId:randomUUID()}),/este chat/);

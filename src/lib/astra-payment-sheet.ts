@@ -5,6 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { policySchema, defaults } from "./astra-policy";
 import { quotedOrder, storedWebOrder, webMoney, type WebOrder } from "./web-order";
 import { storePickup } from "./delivery-quote";
+import { chatOrderPattern } from "./chat-order-code";
 
 // This customer-approved JPEG lives outside public/ and the source tree.
 // Pin its exact bytes so a different upload cannot redirect a payment.
@@ -40,7 +41,7 @@ export function webSheetCaption(order: WebOrder) {
 }
 
 export function confirmation(text: string) {
-  const match = /^(?:s[ií][, ]+)?confirmo (?:mi |el )?pedido(?: (P-[0-9A-F]{10}))?[.!]?$/i.exec(text.trim());
+  const match = new RegExp("^(?:s[ií][, ]+)?confirmo (?:mi |el )?pedido(?: ("+chatOrderPattern+"))?[.!]?$","i").exec(text.trim());
   if (match) return { number: match[1]?.toUpperCase() };
 }
 

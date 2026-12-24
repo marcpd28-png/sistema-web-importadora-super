@@ -1,3 +1,4 @@
+import { chatOrderPattern } from "./chat-order-code";
 export const paymentMethods = "Aceptamos Yape Empresa, Plin y transferencias a BCP o Interbank.";
 export const reportedPayment = "Gracias por avisar. Falta verificar el abono en la cuenta de la tienda. Si ya pagaste, no vuelvas a pagar.";
 
@@ -14,7 +15,7 @@ export function asksWallet(raw: string, q: string) {
 // We only keep a method label from this allowlist. Never retain free text here.
 export function paymentNotice(raw: string) {
   if (raw.length > 160 || /[?¿@<>$:/]|https?|www\./i.test(raw)) return;
-  const receipt = /(?:^|\s)(P-[0-9A-F]{10})(?=[\s.,!]|$)/i.exec(raw)?.[1];
+  const receipt = new RegExp("(?:^|\\s)("+chatOrderPattern+")(?=[\\s.,!]|$)","i").exec(raw)?.[1];
   const q = (receipt ? raw.replace(receipt, " ") : raw).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[.,!¡\s]+/g, " ").trim().replace(/^(?:(?:hola|buenas|buenos dias|buenas tardes|buenas noches) )/, "")
     .replace(/ (?:gracias|por favor)$/, "");

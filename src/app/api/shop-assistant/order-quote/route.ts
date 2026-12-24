@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { chatOrderCode } from "@/lib/chat-order-code";
 import { registerWebOrderQuote } from "@/lib/web-order-erp-quote";
 import { quoteResult } from "@/lib/chat-quote-registration";
 import { privateHeaders as headers, quoteResponse, quoteForChat } from "@/lib/erp-quote-document";
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
       const messageId = request.headers.get("x-quote-message");
       const missing = () => new Response(null, { status: 404, headers });
       if (messageId && messageId.length > 180) return missing();
-      if (!messageId && !/^P-[0-9A-F]{10}$/.test(number)) return missing();
+      if (!messageId && !chatOrderCode.test(number)) return missing();
       const msg = await prisma.chatMessage.findFirst({
         where: {
           ...(messageId ? { id: messageId } : { metadata: { path: ["orderNumber"], equals: number } }),
@@ -33,7 +34,7 @@ export async function POST(request: Request) {
       if (!id || !(await quoteForChat(prisma, { channel: "WEB", conversationId }, id))) return missing();
       return quoteResponse(id, true);
     }
-    if (!/^P-[0-9A-F]{10}$/.test(number)) return new Response(null, { status: 400, headers });
+    if (!chatOrderCode.test(number)) return new Response(null, { status: 400, headers });
     const quote = await registerWebOrderQuote(session.data, number);
     if (!quote) return new Response(null, { status: 404, headers });
     const result = quoteResult(quote);

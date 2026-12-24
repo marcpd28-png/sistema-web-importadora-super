@@ -9,6 +9,7 @@ import { readWebAgents } from "./web-chat";
 import { webOrderInput, storedWebOrder, webOrderText } from "./web-order";
 import { submitWebOrder, verifyOrder } from "./web-order-service";
 import { sheetCaption } from "./astra-payment-sheet";
+import { reserveChatOrderCode } from "./chat-order-series";
 
 const shalom = { district:"Huánuco", area:"Huánuco", agency:"JR MAYRO", recipient:"Prueba Local", phone:"900000001" };
 const line = { code:"QA5820", mode:"unit", priceCents:3900, quantity:3, unitsPerBox:null };
@@ -85,10 +86,23 @@ test("Shalom valida el catálogo y la agencia, conserva el resumen del chat y ev
   assert.ok(await webChatSale(conversationId,message.id,message.createdAt));
   const summary = (await readWebAgents(sessionId)).find(m=>m.proposal);
   assert.ok(summary?.proposal);
+  assert.match(summary.proposal.number,/^P\d{3,10}$/);
+  assert.ok(summary.text.startsWith("Pedido "+summary.proposal.number+"\n"));
   await prisma.chatMessage.update({where:{id:summary.id},data:{status:"read"}});
   const input = webOrderInput.parse({...draft,sessionId,summaryId:summary.id});
   await assert.rejects(submitWebOrder({...input,items:[{...input.items[0],code:codes[1]}]}),/resumen/);
   const fromChat = await submitWebOrder(input);
   assert.equal(fromChat.message.webOrder.number,summary.proposal.number);
   await assert.rejects(submitWebOrder({...input,requestId:randomUUID()}),/resumen/);
+});
+
+test("Pedidos simultáneos en los tres canales no comparten número y un reintento lo conserva", {skip:!local}, async t => {
+  const ids = Array.from({length:24},(_,i)=>["WEB","WHATSAPP","MESSENGER"][i%3]+":"+randomUUID());
+  t.after(async () => {
+    await prisma.chatOrderCode.deleteMany({where:{source:{in:ids}}});
+    await prisma.$disconnect();
+  });
+  const numbers = await Promise.all(ids.map(key=>reserveChatOrderCode(prisma,key)));
+  assert.equal(new Set(numbers).size,ids.length);
+  assert.equal(await reserveChatOrderCode(prisma,ids[2]),numbers[2]);
 });

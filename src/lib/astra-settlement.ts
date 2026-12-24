@@ -1,4 +1,5 @@
 import {quotedOrder} from "./web-order";
+import { chatOrderCode } from "./chat-order-code";
 import {storePickup} from "./delivery-quote";
 import { createHash } from "node:crypto";
 import type { AstraReferral, Prisma, PrismaClient } from "@prisma/client";
@@ -19,7 +20,7 @@ export const staffPayment = paymentDetails.extend({
 });
 export class SettlementError extends Error {}
 export const settlementEvent = paymentDetails.extend({
-  receipt: z.string().regex(/^P-[0-9A-F]{10}$/),
+  receipt: z.string().regex(chatOrderCode),
   currency: z.literal("PEN"), status: z.literal("SETTLED"), direction: z.literal("CREDIT"),
   account: z.string().min(1).max(128), settledAt: z.string().datetime({ offset: true }),
 }).strict();

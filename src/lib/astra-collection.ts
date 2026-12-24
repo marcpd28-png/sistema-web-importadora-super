@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { paymentNotice } from "./astra-wallet";
+import { chatOrderCode, chatOrderReferences } from "./chat-order-code";
 
 export type ProofPart = { attachmentId: string; kind: "IMAGE" | "PDF" };
 export type Incoming = {
@@ -17,7 +18,7 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
   const { channel, conversationId, messageId, text, receivedAt, files } = input;
   const chat = { channel, conversationId };
   const notice = paymentNotice(text);
-  const references = [...new Set(text.toUpperCase().match(/\bP-[A-F0-9]{10}\b/g) || [])];
+  const references = chatOrderReferences(text);
   const number = references.length === 1 ? references[0] : undefined;
   const labeled = /\b(?:voucher|comprobante|yape|plin|abono|pague|dep[oó]sito|transferencia)\b/i.test(
     text.normalize("NFD").replace(/[\u0300-\u036f]/g, ""),
@@ -27,7 +28,8 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
     !notice &&
     !labeled &&
     text &&
-    !/^(?:Imagen|Foto de producto|Documento|[^/]+\.pdf|P-[A-F0-9]{10}|aqu[ií] est[aá]|listo|enviado|ah[ií] va)[.!]?$/i.test(
+    !chatOrderCode.test(text.trim().toUpperCase().replace(/[.!]$/,"")) &&
+    !/^(?:Imagen|Foto de producto|Documento|[^/]+\.pdf|aqu[ií] est[aá]|listo|enviado|ah[ií] va)[.!]?$/i.test(
       text.trim(),
     )
   )
@@ -66,7 +68,7 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
       })),
     });
   if (!pending)
-    return { text: "Para ubicar tu abono, escribe «Ya pagué» seguido del código de tu pedido, que empieza con P-. No vuelvas a pagar." };
+    return { text: "Para ubicar tu abono, escribe «Ya pagué» seguido del código de tu pedido que aparece en el chat. No vuelvas a pagar." };
   if (number && notice && !files.length) {
     // Bind only the still-unmatched file immediately preceding the answer in this chat.
     const unlinked = await tx.astraProof.findMany({

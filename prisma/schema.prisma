@@ -938,6 +938,13 @@ enum OrderStatus {
   DELIVERED
 }
 
+// Reserve one public number per chat proposal or direct cart submission.
+// Do not recycle numbers when an order is cancelled or a chat is deleted.
+model ChatOrderCode {
+  serial Int @id @default(autoincrement())
+  source String @unique @db.VarChar(140)
+}
+
 model Order {
   id          String      @id @default(cuid())
   isTest      Boolean     @default(false)

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { chatOrderCode } from "@/lib/chat-order-code";
 import { createSuperBotRateLimiter, superBotRateLimitClientKey } from "@/lib/super-bot-security";
 import { saveWebAttachment, webPhoto, WebPaymentProofError } from "@/lib/web-voice";
 import { prisma } from "@/lib/prisma";
@@ -11,7 +12,7 @@ let inProgress = 0;
 const photoHeaders = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
   "Cross-Origin-Resource-Policy": "same-origin" };
 const paymentSchema = z.object({
-  number: z.string().regex(/^P-[0-9A-F]{10}$/),
+  number: z.string().regex(chatOrderCode),
   method: z.enum(["Yape", "Plin", "Transferencia", "Deposito", "Depósito"]),
 });
 

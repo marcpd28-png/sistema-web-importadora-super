@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { chatOrderReferences } from "./chat-order-code";
 import { queueAdvisor } from "./astra-handoff";
 import { deliveryDestination } from "./astra-brief-offer";
 import { words, type AstraChannel } from "./astra-policy";
@@ -56,9 +57,7 @@ type Chat = { channel: AstraChannel; conversationId: string };
 export async function flagPickup(tx: Tx, chat: Chat, text: string, at: Date) {
   const destination = pickupDestination(text);
   if (!destination) return;
-  const references = [
-    ...new Set(text.toUpperCase().match(/\bP-[A-F0-9]{10}\b/g) || []),
-  ];
+  const references = chatOrderReferences(text);
   const sales = await tx.astraSale.findMany({
     where: {
       ...chat,

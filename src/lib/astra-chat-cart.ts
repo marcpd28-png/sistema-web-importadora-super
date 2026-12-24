@@ -1,4 +1,5 @@
 import { selected as hasOption } from "./astra-options";
+import { chatOrderPattern } from "./chat-order-code";
 import { productSpecs, photoQuestion, specificFeature } from "./astra-product-specs";
 import { photoIntent, photoSubject } from "./astra-photo-request";
 import { verifiedContents, contentsInquiry, contentsEvidence } from "./astra-contents";
@@ -94,7 +95,7 @@ const result = (kind: Answer["kind"], text: string, cart: Cart = {}): Answer => 
 });
 
 export function orderConfirmation(raw: string) {
-  return /^(?:s[ií][, ]+)?confirmo(?: (?:mi |el )?(?:pedido|compra))?(?: (P-[\dA-F]{10}))?[.!]?$/i.exec(
+  return new RegExp("^(?:s[ií][, ]+)?confirmo(?: (?:mi |el )?(?:pedido|compra))?(?: ("+chatOrderPattern+"))?[.!]?$","i").exec(
     raw.trim(),
   );
 }

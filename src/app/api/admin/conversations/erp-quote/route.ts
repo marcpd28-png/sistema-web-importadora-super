@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { chatOrderCode } from "@/lib/chat-order-code";
 import { getMessageCenterSession, type SessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { quoteResult, registerChatQuote } from "@/lib/chat-quote-registration";
@@ -29,7 +30,7 @@ const lines = z
   .refine((rows) => new Set(rows.map((r) => r.code)).size === rows.length);
 const input = z.union([
   destination.extend({ items: lines }).strict(),
-  destination.extend({ channel: z.literal("WEB"), order: z.string().regex(/^P-[A-F0-9]{10}$/) }).strict(),
+  destination.extend({ channel: z.literal("WEB"), order: z.string().regex(chatOrderCode) }).strict(),
 ]);
 type Chat = z.infer<typeof destination>;
 const fail = (error: string, status = 403) => Response.json({ error }, { status, headers });

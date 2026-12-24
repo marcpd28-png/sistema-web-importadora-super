@@ -1,4 +1,6 @@
 import { salesPhotos, selectionCards } from "./astra-sales-photos";
+import { numberChatSummary } from "./chat-order-series";
+import { chatOrderReferences } from "./chat-order-code";
 import {isAlbumPrompt,photoPrices,positionOf,quotedPosition} from "./astra-photo-sequence";
 import { quoteFollowup, replyInContext } from "./astra-quote-context";
 import { cartFromReceipt, quoteReply } from "./astra-quote-reply";
@@ -133,7 +135,8 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     recentOffer &&
     thread.previousBot &&
     !isLast &&
-    !/P-[\dA-F]{10}|pago|abono|comprobante/i.test(thread.previousText) &&
+    !/pago|abono|comprobante/i.test(thread.previousText) &&
+    !(/^Pedido /i.test(thread.previousText) && chatOrderReferences(thread.previousText).length) &&
     /S\//.test(thread.previousText)
       ? [...new Set([...thread.previousText.matchAll(/\(([A-Z0-9_-]{2,36})\)/g)].map((m) => m[1]))]
       : [];
@@ -372,7 +375,8 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     JSON.stringify(await salesPhotos(answer, raw, prior)) !== JSON.stringify(photos)
   )
     return true;
-  const { kind, cart, text } = answer;
+  const planned = answer;
+  const { kind, cart, text } = planned;
   const parts = separate ? options : [{text,file:uploaded}];
   const shownThrough = (count:number) => [...new Set([...(prior.shown ?? []),
     ...parts.slice(0,count).flatMap(p=>p.file?.products?.map(image=>image.url)??[])])].slice(-12);
@@ -403,6 +407,10 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
       )
         return false;
       await verifyOrder(tx, order, order.number);
+    }
+    if (kind === "summary") {
+      await numberChatSummary(tx,planned,"social-summary:"+id,prior.webOrder?.number);
+      if (!separate) parts[0].text = planned.text;
     }
     const payload = {
       ...cart,

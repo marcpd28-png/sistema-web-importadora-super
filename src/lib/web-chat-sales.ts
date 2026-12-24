@@ -6,6 +6,7 @@ import { WebOrderConflict } from "./web-order-service";
 import { storedWebOrder } from "./web-order";
 import { issuePaymentSheet,sheetPrefix } from "./astra-payment-sheet";
 import { receiptKey } from "./astra-collection";
+import { numberChatSummary } from "./chat-order-series";
 import { registerChatOrder } from "./astra-sale-order";
 import { webHandoff,queueAdvisor } from "./astra-handoff";
 import { planCart,orderConfirmation,type Cart,type Answer } from "./astra-chat-cart";
@@ -99,6 +100,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     if(!prior && !answer.cart.choices?.length && !answer.cart.webOrder && !answer.cart.technicalChoice &&
         !["technical","carton"].includes(answer.kind))return false;
     if(answer.kind==="summary" && cart.technicalChoice && !cart.webOrder)return false;
+    await numberChatSummary(tx,answer,"web-summary:"+id,cart.webOrder?.number);
     const createdAt=new Date(Math.max(Date.now(),+last.createdAt+1));
     const outgoingId="astra-web-"+id;
     let sentId=outgoingId;
