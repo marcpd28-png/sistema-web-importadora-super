@@ -8,6 +8,8 @@ import { planCart } from "./astra-chat-cart";
 import { catalogDraft, salesChannelMessage, salesChannelUrl } from "./web-assistant-shortcuts";
 import { briefInquiry, briefOptions, briefText } from "./astra-brief-offer";
 import { normalizeRequest } from "./astra-sales-context";
+import { messengerProductCode, messengerFollowup, messengerPhotoCode } from "./astra-direct-sales";
+import { isAdultAssistantProduct } from "./shop-assistant";
 import type { ShopAssistantProductCard } from "./shop-assistant-types";
 
 const robot = (code: string, model: string, sellable = true) => ({
@@ -15,6 +17,69 @@ const robot = (code: string, model: string, sellable = true) => ({
   card: { code, name: model, stockUnits: sellable ? 3 : 0, unitPrice: sellable ? "S/ 210.00" : "S/ 901.00" } as ShopAssistantProductCard,
 });
 const inventory = async () => [robot("A01", "Loona"), robot("A02", "EMO1"), robot("A03", "Eilik", false)];
+
+test("Messenger reconoce consultas de compra, envíos y códigos públicos y conserva un borrador editable",async()=>{
+  const cases=[
+    ["Buenas noches catalogo","Ver catálogo"],
+    ["¿Qué productos ofrecen en su catálogo?","Ver catálogo"],
+    ["¿Tienen envío a todo Perú?","¿Hacen envíos a provincia?"],
+    ["¿Cuál es el proceso de compra?","Quisiera hacer un pedido"],
+    ["Quisiera hacer un pedido","Quisiera hacer un pedido"],
+    ["Precio del robot Eilik","Precio del robot Eilik"],
+  ];
+  for(const [raw,expected] of cases){
+    const text=salesChannelMessage(true,raw);
+    assert.equal(catalogDraft(new URL(text.split("\n").at(-1)!).hash),expected);
+  }
+  assert.match(salesChannelMessage(true,"Asen envíos a otro país"),/consultar la cobertura/);
+  assert.ok(messengerFollowup("Hola, precio pf"));
+  assert.ok(!messengerFollowup("precio de otra tablet"));
+  const lookup=async(code:string)=>({name:"Robot",code,category:null,brand:null});
+  const code=await messengerProductCode("Precio de N2447",lookup);
+  assert.equal(catalogDraft(new URL(salesChannelMessage(true,"",code).split("\n").at(-1)!).hash),"Precio de N2447");
+  for(const raw of ["987654321","P001","Ya pagué N2447","N2447 o N2452"])
+    assert.equal(await messengerProductCode(raw,lookup),undefined);
+  assert.equal(await messengerProductCode("N2447",async()=>null),undefined);
+  assert.equal(catalogDraft("#consulta=sku-N2447&extra"),undefined);
+});
+
+test("Messenger vincula la foto al precio solo si el adjunto, el turno y la ficha siguen coincidiendo",async()=>{
+  const createdAt=new Date();
+  const photo={channel:"MESSENGER",conversationId:"chat",messageId:"foto",receivedAt:createdAt,
+    text:"",files:[{kind:"IMAGE" as const,attachmentId:"archivo"}]} as const;
+  const input={...photo,files:[...photo.files]};
+  const turns:import("./whatsapp-draft").Turn[]=[
+    {id:"pregunta",direction:"INBOUND",senderType:"CUSTOMER",messageType:"TEXT",content:"Hola, precio pf",status:null,createdAt},
+    {id:"foto",direction:"INBOUND",senderType:"CUSTOMER",messageType:"IMAGE",content:"",status:null,createdAt,media:{kind:"image",id:"archivo"}},
+  ];
+  const exact=async()=>({attachmentId:"archivo",code:"N2447"});
+  const verify=async(code:string)=>code==="N2447"?code:undefined;
+  assert.equal(await messengerPhotoCode(turns,"pregunta",input,async source=>{
+    assert.equal(source[0].id,"foto");return exact();
+  },verify),"N2447");
+  assert.equal(await messengerPhotoCode(turns,"otra",input,exact,verify),undefined);
+  assert.equal(await messengerPhotoCode(turns,"pregunta",input,async()=>({attachmentId:"otra",code:"N2447"}),verify),undefined);
+  assert.equal(await messengerPhotoCode(turns,"pregunta",input,exact,async()=>undefined),undefined);
+  assert.equal(await messengerPhotoCode(turns,"pregunta",{...input,files:[...input.files,...input.files]},exact,verify),undefined);
+  assert.equal(await messengerPhotoCode(turns,"pregunta",input,async()=>undefined,verify),undefined);
+});
+
+test("El color solo filtra las opciones de la cotización y se excluyen fichas íntimas",async()=>{
+  for(const name of ["MINI VIBRADOR UNISEX","Bienestar íntimo","Juguete sexual"])
+    assert.ok(isAdultAssistantProduct({name,category:null,brand:null}));
+  const rows=["BLUE","PINK"].map(color=>({name:"Tablet "+color,code:"QA-"+color,unitPrice:190,
+    stockUnits:3,wholesaleMinQty:3,wholesalePrice:180}));
+  const tx={product:{findMany:async()=>rows}} as unknown as Parameters<typeof planCart>[0];
+  const cart={choices:rows.map(row=>row.code)};
+  const pink=await planCart(tx,"WEB","Es uno rosa","P001",cart,[],defaults);
+  assert.deepEqual(pink?.cart.choices,["QA-PINK"]);
+  assert.equal(pink?.cart.webOrder,undefined);
+  const blue=await planCart(tx,"WEB","O.asul","P001",cart,[],defaults);
+  assert.deepEqual(blue?.cart.choices,["QA-BLUE"]);
+  const missing=await planCart(tx,"WEB","en verde","P001",cart,[],defaults);
+  assert.deepEqual(missing?.cart.choices,cart.choices);
+  assert.match(missing!.text,/No tengo confirmado/);
+});
 
 test("Messenger lleva al chat web una consulta editable con categoría y presupuesto, nunca datos libres",()=>{
   const message=salesChannelMessage(false,"Buenas quería saber catálogo tablet que no me cueste mucho algo de 200 soless");

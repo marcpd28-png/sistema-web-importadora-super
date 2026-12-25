@@ -18,6 +18,8 @@ import { defaults,policySchema,words } from "./astra-policy";
 import { matchRule } from "./astra-training";
 import { normalizeRequest,protectedInquiry,priceRequest,windowMs } from "./astra-sales-context";
 import { recentCompanion } from "./astra-catalog-context";
+import { provinceQuestion } from "./astra-brief-offer";
+import {colorReply} from "./astra-quote-context";
 import { salesPhotos } from "./astra-sales-photos";
 import { isAlbumPrompt } from "./astra-photo-sequence";
 import {behavior} from "./astra-training";
@@ -87,10 +89,22 @@ export async function webChatSale(conversationId:string,messageId:string,receive
           text:m.content,
         })));
     const openingCategory = !prior && !offered.length && cartCategory(subject || q);
-    if(!prior && !offered.length && !openingCategory && !/\b(?:quiero|deseo|llevo|comprar|necesito|cotizar|unidades|agrega|anade|precio|cuanto|tienen|busco|[a-z]{1,5}\d{2,6})\b/.test(q))return false;
+    const destination=provinceQuestion(q);
+    const standaloneColor=!prior && !offered.length && colorReply(q) && !history.some(m=>m.messageType==="IMAGE" && +last.createdAt- +m.createdAt<windowMs);
+    const tattoo=/^(?:(?:busco|necesito|tienen|quiero|precio de) )?(?:una |la )?maquina (?:de |para )?(?:tatuar|tatuajes?|tattoo)$/.test(q);
+    if(!destination && !standaloneColor && !tattoo && !prior && !offered.length && !openingCategory && !/\b(?:quiero|deseo|llevo|comprar|necesito|cotizar|unidades|agrega|anade|precio|cuanto|tienen|busco|[a-z]{1,5}\d{2,6})\b/.test(q))return false;
     if(!prior && /^(?:quiero|deseo|busco|necesito|cotizar)?\s*\d+ ventiladores? (?:de )?(techo|pared|mesa|torre|pedestal)$/.test(q))return false;
     const number=cart.webOrder?.number ?? "P-"+id.slice(0,10).toUpperCase();
     let answer:Answer|undefined;
+    if(destination && !cart.webOrder && !cart.box) {
+      const reply=policy.shipping || "Enviamos a provincia por Shalom. Pagas el producto por adelantado y el flete al recoger en la agencia.";
+      answer={kind:"notice",text:reply+" Para "+destination+", "+
+        (cart.choices?.length||offered.length ? "¿qué distrito o agencia prefieres?" : "¿qué producto y cuántas unidades necesitas?"),
+        cart:offered.length?{...cart,choices:offered}:cart};
+    }
+    if(tattoo && !cart.webOrder && !cart.box && !await tx.product.findFirst({
+      where:{isVisible:true,stockUnits:{gt:0},unitPrice:{gt:1},OR:["tatu","tattoo"].map(term=>({name:{contains:term,mode:"insensitive" as const}}))},select:{id:true},
+    }))answer={kind:"ask",cart:{},text:"No tengo una máquina de tatuajes con stock confirmado. ¿Tienes la marca, el modelo o una foto para buscarla?"};
     let reminder=false;
     if(bot && prior && !cart.webOrder && cart.choices?.length===1 && !cart.box &&
       /^(?:por favor )?(?:recuerdame|avisame|escribeme) (?:la cotizacion |el precio )?(?:en una hora|en 1 hora)$/.test(q)){
@@ -113,7 +127,8 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     if(!answer || (answer.text.includes("/catalogo") && policy.catalog==="advisor"))return false;
     // Naming a category alone is never an order or a checkout confirmation.
     if(openingCategory && (!["ask","select"].includes(answer.kind) || answer.cart.webOrder))return false;
-    if(!prior && !answer.cart.choices?.length && !answer.cart.webOrder && !answer.cart.technicalChoice &&
+    const clarification = (destination && answer.kind==="notice") || ((tattoo || standaloneColor) && answer.kind==="ask");
+    if(!clarification && !prior && !answer.cart.choices?.length && !answer.cart.webOrder && !answer.cart.technicalChoice &&
         !["technical","carton"].includes(answer.kind))return false;
     if(answer.kind==="summary" && cart.technicalChoice && !cart.webOrder)return false;
     await numberChatSummary(tx,answer,"web-summary:"+id,cart.webOrder?.number);

@@ -117,6 +117,18 @@
   ],
   [
     "Productos y catálogo",
+    "Messenger reconoce consultas de compra, envíos y códigos públicos y conserva un borrador editable"
+  ],
+  [
+    "Productos y catálogo",
+    "Messenger vincula la foto al precio solo si el adjunto, el turno y la ficha siguen coincidiendo"
+  ],
+  [
+    "Productos y catálogo",
+    "El color solo filtra las opciones de la cotización y se excluyen fichas íntimas"
+  ],
+  [
+    "Productos y catálogo",
     "Messenger lleva al chat web una consulta editable con categoría y presupuesto, nunca datos libres"
   ],
   [
@@ -778,6 +790,10 @@
   [
     "Productos y catálogo · integración",
     "La ficha reconocida llega completa en los tres canales sin pedir el código otra vez"
+  ],
+  [
+    "Decisiones y revisión",
+    "El monitor detecta una cotización de otra familia después de precisar el color"
   ],
   [
     "Decisiones y revisión",

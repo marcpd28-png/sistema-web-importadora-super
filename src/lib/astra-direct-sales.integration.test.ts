@@ -800,4 +800,18 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.doesNotMatch(prices.reply?.text??"",/proyector/i);
   const changed=await webTurn("Me indica el precio del VM120",robotSession);
   assert.match(changed.reply?.text??"",/VM120/);
+  const colors=randomUUID();
+  const unavailable=await webTurn("Eilik",colors);
+  assert.match(unavailable.reply?.text??"",/stock confirmado de Eilik/);
+  for(const [request, expected] of [["Es uno rosa","rosa"],["O.asul","azul"],["Tienes??","alternativas"]]){
+    const reply=await webTurn(request,colors);
+    assert.ok(reply.handled);
+    assert.match(reply.reply?.text??"",new RegExp("Eilik.*"+expected,"s"));
+    assert.doesNotMatch(reply.reply?.text??"",/teclado|audifono|vibrador/i);
+  }
+  const shippingQuery=await webTurn("Y hacen envios para arequip",randomUUID());
+  assert.match(shippingQuery.reply?.text??"",/Arequipa/);
+  const unknown=await webTurn("Busco una máquina de tatuajes",randomUUID());
+  assert.match(unknown.reply?.text??"",/máquina de tatuajes.*foto/);
+  assert.equal(unknown.reply?.proposal,undefined);
 });

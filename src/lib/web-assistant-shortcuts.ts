@@ -6,6 +6,11 @@ export const catalogPortalUrl = "https://tiendavirtualsuper.com/catalogo";
 export const salesChannelUrl = "https://tiendavirtualsuper.com/canal-de-ventas-whatsapp-importaciones-super";
 export const salesDraftUrl = "https://tiendavirtualsuper.com/asistente#consulta=";
 const commonQuestions = new Map([
+  ["hacer-pedido", "Quisiera hacer un pedido"],
+  ["robot-eilik", "Precio del robot Eilik"],
+  ["robot-emo", "Precio del robot EMO"],
+  ["robot-looi", "Precio del robot Looi"],
+  ["robot-ebo-se", "Precio del robot Ebo Se"],
   ["horario-tienda", "Horario de atención"],
   ["envio-provincia", "¿Hacen envíos a provincia?"],
   ["ver-catalogo", "Ver catálogo"],
@@ -16,6 +21,8 @@ const commonQuestions = new Map([
 // The fragment can carry only a fixed question or public family and optional whole-sol limit.
 // Never include free-form text, customer identifiers, orders or session IDs.
 export function catalogDraft(hash: string) {
+  const sku=/^#consulta=sku-([A-Z]{1,4}\d{2,6}(?:-[A-Z]{2,12})?)$/.exec(hash);
+  if(sku)return "Precio de "+sku[1];
   if (hash.startsWith("#consulta=")) {
     const fixed=commonQuestions.get(hash.slice("#consulta=".length));
     if (fixed) return fixed;
@@ -27,6 +34,11 @@ export function catalogDraft(hash: string) {
   return "Catálogo de " + filter + (parts[2] ? " hasta " + parts[2] + " soles" : "");
 }
 function inquiryKey(q:string) {
+  if (/^(?:(?:quisiera|deseo|quiero|puedo|como puedo|como) )?(?:hacer (?:mi |un )?pedido|realizar (?:mi |un )?pedido|comprar|pedir|compro|hago (?:mi |un )?pedido)$|^(?:cual es el )?proceso de compra$/.test(q))return "hacer-pedido";
+  if (/^(?:que|cuales) (?:son los )?productos (?:ofrecen|tienen|venden|hay)(?: en (?:su |el )?catalogo)?$/.test(q))return "ver-catalogo";
+  if (/^(?:(?:asen|hacen|tienen|realizan) envios?|envian) (?:a |para )?(?:provincias?|prinvia|todo (?:el )?peru)$/.test(q))return "envio-provincia";
+  const robot=/^(?:(?:cuanto cuesta|tienes?|tienen|precio|presio|busco|quiero|de|del|el|un|robot|mini|inteligente) )*(eilik|eilick|elik|emo|looi|ebo se)(?: (?:precio|presio|stock))?$/.exec(q);
+  if(robot)return "robot-"+robot[1].replace(/^(?:eilick|elik)$/,"eilik").replace(" ","-");
   if (/^(?:horario(?: de atencion)?|esta[n]? abiert[oa]s?(?: ahora| hoy)?|(?:hoy|manana) (?:van a )?(?:atender|atienden|abren))$/.test(q)) return "horario-tienda";
   if (/^(?:hacen |realizan )?envios? a (?:provincias?|prinvia)$/.test(q)) return "envio-provincia";
   if (/^(?:(?:presio|precio) (?:de |del )?|el |del )?(?:robot )?emo ?go ?home$/.test(q)) return "robot-emo-go-home";
@@ -37,12 +49,22 @@ function inquiryKey(q:string) {
   const filter=request?.filter ?? catalogFilter(q.replace(/^(?:(?:q|que|cuanto) cuestan?|pre[cs]ios? de|tienes?|tienen|busco) (?:(?:el|los|la|las) )?/,""));
   if(filter)return filter.replaceAll(" ","-")+(request?.max ? "-"+request.max : "");
 }
-export function salesChannelMessage(reminder: boolean, inquiry = "") {
+export function salesChannelMessage(reminder: boolean, inquiry = "", verifiedCode?:string) {
+  if(verifiedCode && catalogDraft("#consulta=sku-"+verifiedCode)==="Precio de "+verifiedCode)
+    return "Encontré la ficha "+verifiedCode+". Abre el chat de ventas y pulsa Enviar para revisar el precio y el stock actualizados.\n"+salesDraftUrl+"sku-"+verifiedCode;
   if (inquiry && inquiry.length <= 160 && !/[@<>:/]|\d[.,]\d/.test(inquiry)) {
     const q = slugify(inquiry).replaceAll("-"," ")
-      .replace(/^(?:hola |buenas |buenos dias |buenas tardes |buenas noches )?(?:queria saber |quisiera saber )?/, "")
+      .replace(/^(?:hola |buenos dias |buenas tardes |buenas noches |buenas )?(?:queria saber |quisiera saber )?/, "")
+      .replace(/ (?:pf|porfa|por favor)$/,"")
       .replace(/ (?:que no me cueste mucho )?(?:algo de|hasta|maximo|de) ([1-9]\d{0,4}) soless?$/, " hasta $1 soles");
     const key=inquiryKey(q);
+    if(/^(?:precio|presio|cuanto cuesta|cuanto sale)$/.test(q))
+      return "¿Qué producto quieres cotizar? En nuestro chat de ventas puedes enviar una foto, el modelo o el código para revisar el precio.\n"+salesChannelUrl;
+    if(key==="hacer-pedido")return "Para comprar, indica el producto, la cantidad y si prefieres recojo o envío. Revisa el total antes de confirmar. ¿Qué producto te interesa? Cuéntanos en el chat de ventas.\n"+salesDraftUrl+key;
+    if(key==="envio-provincia")return "Sí, hacemos envíos a provincia por Shalom. Pagas el producto por adelantado y el flete al recogerlo en la agencia. ¿En qué ciudad lo recibirías? Indícala en el chat de ventas.\n"+salesDraftUrl+key;
+    if(key==="ver-catalogo")return "Tenemos tecnología, audio, artículos para el hogar y más. Abre el chat de ventas y pulsa Enviar para ver el catálogo con precios. ¿Qué producto buscas?\n"+salesDraftUrl+key;
+    if(/^(?:(?:hacen|asen|realizan|tienen) envios?|envian) (?:internacionales?|a (?:otro pais|otros paises|el extranjero)|al extranjero|fuera de(?:l)? peru)$/.test(q))
+      return "Tengo confirmados los envíos dentro de Perú. Para otro país, indica el destino y el producto en el chat de ventas para consultar la cobertura.\n"+salesChannelUrl;
     if (key) {
       const draft = catalogDraft("#consulta=" + key);
       if (draft) return "Tu consulta está lista en el chat de ventas de Importaciones Super. Abre el enlace, revisa «" + draft +

@@ -12,7 +12,7 @@ import {purchaseDetails,resumeQuote} from "./astra-brief-offer";
 import { astraGreeting, isGreeting } from "./astra-sales-context";
 import { salesLessons, chooseStep, learnedClosing } from "./astra-coaching";
 import { followQuantity } from "./astra-sales-followup";
-import { normalizeRequest, quoteSubject, modelClarification, tradeOffer, protectedInquiry, splitStockQuery } from "./astra-sales-context";
+import { normalizeRequest, priceRequest, quoteSubject, modelClarification, tradeOffer, protectedInquiry, splitStockQuery } from "./astra-sales-context";
 import { queueAdvisor, deliveryReply } from "./astra-handoff";
 import { disableSocialBot } from "./social-inbox";
 import type { AstraDraft, Prisma } from "@prisma/client";
@@ -36,6 +36,44 @@ import { draftServices } from "./whatsapp-draft";
 import { phone } from "./ycloud-events";
 import { whatsappBotPaused } from "./ycloud-usage";
 import { salesChannelMessage, salesChannelUrl, salesDraftUrl } from "./web-assistant-shortcuts";
+import { isAdultAssistantProduct } from "./shop-assistant";
+import { buildSellableProductWhere } from "./store-shared";
+import { salesGuard } from "./astra-eligibility";
+
+// Only public codes verified by inventory can cross channels. Never pass the
+// customer's text or attachment in the link. The web chat reprices on send.
+export async function messengerProductCode(raw:string,lookup=async(code:string)=>prisma.product.findFirst({
+  where:{AND:[salesGuard,buildSellableProductWhere(),{code,unitPrice:{gt:1},stockUnits:{gt:0},isVisible:true}]},
+  select:{code:true,name:true,category:true,brand:true},
+})){
+  const match=/^(?:(?:hola|precio|presio|del|de|el|tienen|tienes|codigo|cod|modelo|quiero|busco|cuanto cuesta) )*([a-z]{1,4}\d{2,6}(?:-[a-z]{2,12})?)(?: (?:precio|stock|por favor))?[?!.]*$/i.exec(raw.trim());
+  if(!match || /^p\d+$/i.test(match[1]))return;
+  const code=match[1].toUpperCase();
+  const item=await lookup(code);
+  if(item?.code===code && !isAdultAssistantProduct(item))return code;
+}
+
+export function messengerFollowup(raw:string) {
+  return /^[?¿]+$/.test(raw.trim()) || priceRequest(raw.replace(/\s+pf[.!?]*$/i,""))==="precio" ||
+    /^(?:stock|tienen|lo tienen|presio|disponible)$/.test(words(raw));
+}
+
+// Reconcile the refreshed inbox with the message that triggered the reply.
+// Category guesses, alternatives and other photos cannot identify a SKU.
+export async function messengerPhotoCode(
+  turns:import("./whatsapp-draft").Turn[] | null, latestId:string, photo:import("./astra-collection").Incoming,
+  identify:(source:import("./whatsapp-draft").Turn[])=>Promise<{attachmentId:string;code:string}|undefined>,
+  verify:(code:string)=>Promise<string|undefined>=messengerProductCode,
+) {
+  const i=photo.messageId===latestId ? 0 : 1;
+  if(photo.channel!=="MESSENGER" || photo.files.length!==1 || photo.files[0].kind!=="IMAGE" ||
+     turns?.[0]?.id!==latestId || turns[i]?.id!==photo.messageId || turns[i].media?.kind!=="image" ||
+     turns[i].media?.id!==photo.files[0].attachmentId || turns.slice(0,i+1).some(t=>t.direction!=="INBOUND" || t.senderType!=="CUSTOMER"))return;
+  const source=turns.slice(i);
+  if(messengerFollowup(photo.text))source[0]={...source[0],content:"precio"};
+  const ref=await identify(source);
+  if(ref && ref.attachmentId===photo.files[0].attachmentId)return verify(ref.code);
+}
 
 export const salesIO = {
   read: readSalesThread,
@@ -115,12 +153,33 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     if (!pendingSale) {
       const reminder=thread.previousText.includes(salesChannelUrl) || thread.previousText.includes(salesDraftUrl);
       const prior=thread.incoming[1];
-      const context = prior ? (!prior.files.length && +latest.receivedAt- +prior.receivedAt<120000 ? prior.text : "")
+      const context = prior ? (!prior.files.length && +prior.receivedAt>=since && +latest.receivedAt- +prior.receivedAt<120000 ? prior.text : "")
         : reminder && thread.previousBot ? thread.previousRequest : "";
-      const inquiry=/^(?:[?¿]+|pre[cs]io)$/i.test(raw.trim()) ? context : raw;
-      answer = { kind: "notice", cart: {}, text: salesChannelMessage(reminder,
-        channel==="MESSENGER" && !latest.files.length && policy.config.catalog!=="advisor" && policy.config.interpretNames ? inquiry : ""
-      ) };
+      const follow=messengerFollowup(raw);
+      const canRefer=channel==="MESSENGER" && policy.config.catalog!=="advisor" && policy.config.interpretNames;
+      const allowedContext=policy.config.history && context && !policy.config.rules.some(r=>(" "+words(context)+" ").includes(" "+words(r.phrase)+" "));
+      const inquiry=canRefer && !latest.files.length ? (follow && allowedContext && !isGreeting(words(context!)) ? context : raw) : "";
+      let verified= inquiry ? await messengerProductCode(inquiry) : undefined;
+      const photo = latest.files.length ? latest : follow && prior && +latest.receivedAt- +prior.receivedAt<120000 ? prior : undefined;
+      const photoQuestion=follow || (photo===latest && !!prior && !prior.files.length && +prior.receivedAt>=since &&
+        +latest.receivedAt- +prior.receivedAt<120000 && messengerFollowup(prior.text));
+      if(canRefer && policy.config.images && policy.config.matchPhoto && photo && photo.files.length===1 &&
+         photo.files[0].kind==="IMAGE" && +photo.receivedAt>=since && policy.config.history>=thread.incoming.length &&
+         thread.incoming.length<=2 && thread.incoming.every(m=>!protectedInquiry(m.text) &&
+           !policy.config.rules.some(r=>(" "+words(m.text)+" ").includes(" "+words(r.phrase)+" "))) &&
+         thread.incoming.filter(m=>m.files.length).length===1){
+        const {reviewThread}=await import("./astra-review");
+        const {localPhotoDraft}=await import("./astra-media");
+        const turns=await reviewThread({...chat,messageId},policy.config.history).catch(()=>null);
+        verified=await messengerPhotoCode(turns,messageId,photo,async source=>{
+          const local=await localPhotoDraft("MESSENGER",conversationId,source,policy.config).catch(()=>undefined);
+          return local?.status===200 ? local.evidence?.mediaQuote : undefined;
+        });
+      }
+      const text=canRefer && !verified && photo?.files.some(f=>f.kind==="IMAGE") && photoQuestion && !protectedInquiry(photo.text)
+        ? "Para confirmar el modelo y el precio, envía una foto donde se vea la etiqueta o escribe el código en nuestro chat de ventas.\n"+salesChannelUrl
+        : salesChannelMessage(reminder,inquiry,verified);
+      answer = { kind: "notice", cart: {}, text };
     }
   }
   if (!answer && (!raw || latest.files.length || /^(?:Sticker|Audio|Video|Imagen|Documento|Nota de voz)$/i.test(raw.trim()))) return false;
@@ -374,7 +433,8 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     again.incoming[0].text !== raw ||
     again.incoming.length !== thread.incoming.length ||
     again.incoming.some(
-      (msg, i) => msg.messageId !== thread.incoming[i].messageId || msg.text !== thread.incoming[i].text,
+      (msg, i) => msg.messageId !== thread.incoming[i].messageId || msg.text !== thread.incoming[i].text ||
+        (channel==="MESSENGER" && JSON.stringify(msg.files)!==JSON.stringify(thread.incoming[i].files)),
     ) ||
     again.previousId !== thread.previousId ||
     again.previousRequest !== thread.previousRequest ||

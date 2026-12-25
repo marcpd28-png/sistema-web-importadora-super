@@ -9,6 +9,16 @@ import { assess, deliveryStage, waitForReply, type QualityTurn } from "./astra-q
 import { clarification } from "./astra-inquiry-routing";
 const catalog = new Set(["N2564", "N1434"]);
 const now = +new Date();
+test("El monitor detecta una cotización de otra familia después de precisar el color",()=>{
+  const turns:QualityTurn[]=["Eilik","Robots disponibles a S/ 150","Es uno rosa","Teclado pink a S/ 49"].map((content,i)=>({
+    id:String(i),role:i%2?"bot":"customer",content,createdAt:new Date(now-60000+i*10000),
+  }));
+  assert.match(JSON.stringify(assess(turns,"2",catalog,now,false)),/product/);
+  turns[3].content="Robot rosa a S/ 150";
+  assert.equal(assess(turns,"2",catalog,now,false),null);
+  turns[3].content="Robot y mini vibrador a S/ 49";
+  assert.match(JSON.stringify(assess(turns,"2",catalog,now,false)),/íntimo/);
+});
 test("Detecta un modelo ignorado y una familia equivocada tras una foto y un pedido de precio",()=>{
   const turns:QualityTurn[]=["Del EMO GO HOME","¿Buscas un producto, quieres cotizar o necesitas ayuda con el envío?",
     "Foto de producto","Esta en su página de tiktok","Me indica el precio","Proyector HY700 a S/ 700"].map((content,i)=>({

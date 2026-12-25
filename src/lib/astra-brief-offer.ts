@@ -395,6 +395,15 @@ const destinations = [...districts, "Amazonas", "Áncash", "Apurímac", "Arequip
 export function deliveryDestination(place: string) {
   return destinations.find(city => words(city) === place.replace(/^cuzco$/, "cusco"));
 }
+
+// A question about coverage is not a delivery selection or an order change.
+export function provinceQuestion(q:string) {
+  const match=/^(?:y )?(?:(?:asen|hacen|realizan|tienen) envios?|envian|despachan) (?:a|para) ([a-z]+(?: [a-z]+){0,2})$/.exec(q);
+  if(!match)return;
+  const city=deliveryDestination(match[1].replace(/^arequip$/,"arequipa"));
+  if(!city || districts.includes(city) || city==="Lima" || city==="Callao")return;
+  return city;
+}
 function quantityReply(code: string, q: string, raw: string, prior?: number): Reply | undefined {
   if (!q || /[-−+%$\/]|\d[.,]\d/.test(raw)) return;
   if (prior) {

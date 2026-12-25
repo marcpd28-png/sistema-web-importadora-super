@@ -35,7 +35,7 @@ import {purchaseDetails} from "./astra-brief-offer";
 import { quoteSubject, modelClarification, powerUse } from "./astra-sales-context";
 import {asksShipping,shippingAnswer} from "./astra-commerce";
 import { matchesCatalogProductFamily } from "./catalog-product-family";
-import { contextualModel, fanPosition, quoteFragment, quoteIdentity, variedOptions } from "./astra-quote-context";
+import { colorReply, contextualModel, fanPosition, quoteFragment, quoteIdentity, variedOptions } from "./astra-quote-context";
 import { verifyOrder, WebOrderConflict } from "./web-order-service";
 import { sellingPoint } from "./astra-selling-points";
 
@@ -43,6 +43,7 @@ export type DirectChannel = "WHATSAPP" | "MESSENGER";
 import type {Policy} from "./astra-policy";
 import {priority,closingQuestion,behavior} from "./astra-training";
 export type Cart = {
+  unavailableRobot?: string;
   sizeInquiry?: boolean;
   proposedQty?: number;
   technicalChoice?: "power"|"connector"|"wattage"|"headset"|"battery";
@@ -345,6 +346,30 @@ export async function planCart(
     if (/^0\d{3,4} (blue|pink|grey|gray|black)$/.test(q))
       return result("ask","¿Me confirmas el código del modelo? No coincide con las opciones que te mostré.",remembered);
   }
+  const colors = channel==="WEB" && colorReply(q);
+  if(channel==="WEB" && !prev && !last.box && last.unavailableRobot && companionShopping(last.unavailableRobot)?.model===last.unavailableRobot &&
+     /^(?:lo |la |aun )?(?:tiene[ns]?|hay|hay stock|esta disponible|tienen stock|queda|quedan|en stock)$/.test(q))
+    q=normalizeRequest(last.unavailableRobot);
+  if (colors) {
+    if(prev || last.box || last.detailChoice || last.technicalChoice)
+      return result("notice","¿Para qué modelo deseas revisar el color? Tu pedido sigue igual.",remembered);
+    const shade=colors.map(c=>c[0]).join(" o ");
+    if(last.unavailableRobot && companionShopping(last.unavailableRobot)?.model===last.unavailableRobot)
+      return result("ask","No tengo disponibilidad confirmada de "+last.unavailableRobot+" en "+shade+"."+
+        (choices.length ? " Los robots que te mostré son alternativas. ¿Qué opción te interesa comparar?" : " ¿Te interesa ver otros robots de compañía?"),remembered);
+    if(!choices.length)return result("ask","¿Qué producto buscas en "+shade+"? Puedes enviarme el modelo o una foto.",remembered);
+    const variants=await tx.product.findMany({where:{AND:[filter(),{code:{in:choices},stockUnits:{gt:0},unitPrice:{gt:1}}]}});
+    const matching=choices.flatMap(code=>variants.filter(p=>p.code===code && !isAdultAssistantProduct(p) &&
+      colors.some(group=>words(p.name+" "+p.code).some(token=>group.includes(token)))));
+    if(matching.length===1){
+      const item=matching[0];
+      return result("ask",safeName(item.name)+" ("+item.code+") · "+availablePrice(item)+
+        "\n¿Te interesa este modelo?",{...remembered,choices:[item.code],compare:false,proposedQty:undefined});
+    }
+    if(matching.length>1)return result("select",optionText(matching,policy),{...remembered,choices:matching.map(p=>p.code),compare:false});
+    return result("ask","No tengo confirmado el color "+shade+" en "+(choices.length===1?choices[0]:"esas opciones")+
+      ". ¿Te sirve otro color o buscas un modelo específico?",remembered);
+  }
   if (quoteFragment(q) || q==="para celular") {
     if (choices.length && /^(?:quiero |quisiera )?(?:de )?7 pulgadas$/.test(q)) {
       const priorItems=(await identities()).filter(p=>choices.includes(p.code));
@@ -416,24 +441,25 @@ export async function planCart(
       const model = robots?.model;
       const matches = model ? rows.filter(p => companionModel(p.name, model)) : [];
       const exact = available.filter(p => matches.includes(p));
+      const unavailableRobot = model && !exact.length ? model : undefined;
       const askFirst = model && !exact.length && (controls.alternatives==="ask" || opted("stock"));
       const alternatives = model==="EMO Go Home"
         ? [...available].sort((a,b)=>Number(/\bemo ?[12]\b/i.test(b.name))-Number(/\bemo ?[12]\b/i.test(a.name))) : available;
       const options = askFirst ? [] : repeat ? choices.flatMap(c=>available.filter(p=>p.code===c))
         : (exact.length ? exact : alternatives).slice(0,Math.min(3,controls.cartLimit));
       if (repeat && options.length !== choices.length) return result("ask","Cambió la disponibilidad. ¿Qué modelo quieres revisar?",{});
-      const intro = model && !exact.length
+      const intro = repeat && last.unavailableRobot ? "Estos precios corresponden a los robots alternativos.\n" : model && !exact.length
         ? (matches.length && matches.every(p=>p.stockUnits===0) ? model+" está agotado." : "No tengo stock confirmado de "+model+".")+
           (options.length ? " Estas son alternativas de compañía.\n" : "")
         : robots?.ai ? "Estos son robots de compañía. La función de IA se verifica por modelo.\n" : "";
       if (options.length > 1) return {...result("select",intro+optionText(options,policy),{
-        ...(repeat ? remembered : {}), choices:options.map(p=>p.code), compare:false,
+        ...(repeat ? remembered : {unavailableRobot}), choices:options.map(p=>p.code), compare:false,
       }), ...(intro ? {optionNote:intro} : {})};
       if (options.length === 1) {
         const p=options[0];
         return result("ask",intro+safeName(p.name)+" ("+p.code+") · "+
           availablePrice(p)+
-          "\n¿Te interesa este modelo?",{choices:[p.code],compare:false});
+          "\n¿Te interesa este modelo?",{choices:[p.code],compare:false,unavailableRobot});
       }
       if (model) return result("ask",intro+(askFirst && available.length ? " ¿Quieres ver modelos similares?" : " ¿Qué función necesitas para buscar una alternativa?"),{});
     }
@@ -871,13 +897,14 @@ export async function planCart(
           return (terms.every((t) => name.includes(unit(t))) && matchesCatalogProductFamily(p,query)) ||
             matchesProductQuery(p, query);
         });
-    const matches = !matching.length
+    const eligible=matching.filter(p=>!isAdultAssistantProduct(p));
+    const matches = !eligible.length
       ? []
       : await tx.product.findMany({
           where: {
             AND: [
               filter(),
-              { stockUnits: { gt: 0 }, unitPrice: { gt: 0 }, id: { in: matching.map((p) => p.id) } },
+              { stockUnits: { gt: 0 }, unitPrice: { gt: 0 }, id: { in: eligible.map((p) => p.id) } },
             ],
           },
           select: {
@@ -888,8 +915,10 @@ export async function planCart(
             wholesaleMinQty: true,
             stockUnits: true,
             technicalSpecs: true,
+            category: true,
+            brand: true,
           },
-        });
+        }).then(rows=>rows.filter(p=>!isAdultAssistantProduct(p)));
     if (more && !matches.length)
       return result("ask","No encontré otro modelo disponible con esos requisitos. ¿Qué característica podría variar o qué presupuesto tienes?",remembered);
     if (matches.length === 1) code = matches[0].code;
@@ -950,6 +979,7 @@ export async function planCart(
   const rows = await tx.product.findMany({
     where: { AND: [filter(), { code: { in: inputs.map((i) => i.code) } }] },
   });
+  if(rows.some(row=>isAdultAssistantProduct(row)))return;
   // A smaller quantity may lose the wholesale price. Recalculate before
   // proposing it and require a reply before creating even a summary.
   const available=rows.length===1 && inputs.length===1 && !prev && !newItem &&

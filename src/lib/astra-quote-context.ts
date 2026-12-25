@@ -60,6 +60,26 @@ export function variedOptions<T extends Item>(ordered:T[],query:string) {
   return [...new Set([...selected,...ordered])].slice(0,3);
 }
 
+const colorGroups = [
+  ["rosa","rosada","rosado","pink","rosita"], ["azul","blue","asul"], ["rojo","roja","red"],
+  ["negro","negra","black"], ["blanco","blanca","white"], ["verde","green"], ["gris","grey","gray"],
+  ["morado","morada","purple","lila"], ["amarillo","amarilla","yellow"], ["celeste"],
+  ["naranja","orange"], ["dorado","dorada","gold"], ["plateado","plateada","silver"], ["beige"],
+];
+
+// A color without a product noun can narrow a quote, never start a catalog-wide search.
+export function colorReply(text:string) {
+  const q=normalizeRequest(text);
+  if(!q || q.length>96)return;
+  const colors:string[][]=[];
+  for(const token of q.split(" ")) {
+    const group=colorGroups.find(g=>g.includes(token));
+    if(group) { if(!colors.includes(group)) colors.push(group); continue; }
+    if(!/^(?:es|era|crei|quiero|quisiera|prefiero|busco|tengo|tiene[ns]?|hay|viene|modelo|solo|seria|si|ese|esa|este|esta|el|la|lo|las|los|uno?|una|de|del|en|color|colores|que|y|o|pero|me|gusta|gustaria|precio|precios|cuanto|cuesta|sale|tendran|tendra|por|favor|disponible|stock)$/.test(token))return;
+  }
+  if(colors.length)return colors;
+}
+
 export function quoteFragment(q:string) {
   return /^(?:(?:un|una|en|el|la|quiero|quisiera|deseo|de|con|modelo|color|para|mas|tiene|tendra|que|viene) )*(?:blanc[oa]|negr[oa]|azul|rosad[oa]|roj[oa]|portatil|grande|pequen[oa]|aspas(?: abiertas)?|\d{1,2} pulgadas|inalambric[oa])$/.test(q);
 }

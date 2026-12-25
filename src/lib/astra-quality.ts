@@ -1,6 +1,8 @@
 import { words } from "./astra-policy";
 import {priceRequest,tradeOffer,windowMs} from "./astra-sales-context";
 import {companionShopping,recentCompanion} from "./astra-catalog-context";
+import {colorReply} from "./astra-quote-context";
+import {isAdultAssistantProduct, isAdultIntent} from "./shop-assistant";
 
 export type QualityTurn = {
   id: string;
@@ -181,6 +183,14 @@ export function assess(
   const codes = (s: string) => tokens(s).filter((t) => catalog.has(t));
   const wanted = codes(input.content),
     offered = codes(answer);
+  if (price.test(answer) && isAdultAssistantProduct({name:answer,brand:null,category:null}) && !isAdultIntent(q) && !isAdultIntent(prev))
+    return {category:"product",reason:"Se cotizó un artículo íntimo sin una solicitud explícita. Revisa el producto y sus fotos."};
+  if (prev && colorReply(q) && price.test(answer) && !alternative.test(a)) {
+    const before=family(words(prev)), afterColor=family(a);
+    if(before.length===1 && afterColor.length && !afterColor.includes(before[0]) &&
+       !offered.some(code=>codes(prev).includes(code)))
+      return {category:"product",reason:"El cliente precisó el color y la cotización cambió de producto. Revisa el modelo anterior."};
+  }
   const askingPrice=priceRequest(q)==="precio";
   const named=companionShopping(q)?.model || (askingPrice && recentCompanion(
     turns.slice(Math.max(0,i-8),i).filter(t=>+input.createdAt- +t.createdAt<windowMs)

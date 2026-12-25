@@ -724,7 +724,7 @@ export function isAdultAssistantProduct(product: Pick<AssistantProductRecord, "n
   );
 
   return (
-    text.includes("juguetes sexuales") ||
+    /\b(?:bienestar intimo|juguetes? sexual(?:es)?|vibrador(?:es)?|dildos?|sex ?toys?)\b/.test(text) ||
     text.includes("consolador") ||
     text.includes("pretty love") ||
     text.includes("vibrator") ||
