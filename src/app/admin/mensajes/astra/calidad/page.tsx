@@ -1,7 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { requireMessagingOwner } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { qualityLabels } from "@/lib/astra-quality";
+import { deliveryStage, qualityLabels } from "@/lib/astra-quality";
 import { salesChat } from "@/lib/astra-sales-links";
 import { SalesRefresh } from "../ventas/refresh";
 import s from "./quality.module.css";
@@ -94,6 +94,13 @@ export default async function Quality({
       skip: 20 * (pagina - 1),
     }),
   ]);
+  const OR = rows.slice(0,20).map(({channel,conversationId,messageId})=>({channel,conversationId,messageId}));
+  const select = {channel:true,conversationId:true,messageId:true,state:true} as const;
+  const [drafts,attempts,sales] = OR.length ? await Promise.all([
+    prisma.astraDraft.findMany({where:{OR},select}),
+    prisma.astraDispatch.findMany({where:{OR},select}),
+    prisma.astraCheckout.findMany({where:{OR},select:{channel:true,conversationId:true,messageId:true,status:true}}),
+  ]) : [[],[],[]];
   const healthy = beat && now - +beat.since < 240000;
   return (
     <main className={s.board}>
@@ -156,6 +163,8 @@ export default async function Quality({
       {!rows.length && <article>Sin alertas en esta vista.</article>}
       {rows.slice(0, 20).map((row) => {
         const chat = salesChat(row);
+        const same = (r:typeof OR[number]) => r.channel===row.channel && r.conversationId===row.conversationId &&
+          r.messageId===row.messageId;
         return (
           <article key={row.id}>
             <header>
@@ -166,6 +175,7 @@ export default async function Quality({
               </small>
             </header>
             <p>{row.reason}</p>
+            <small>{deliveryStage(drafts.find(same)?.state,attempts.find(same)?.state,sales.find(same)?.status)}</small>
             <form action={review}>
               <input type="hidden" name="id" value={row.id} />
               <a href={chat.href} target="_blank" rel="noopener noreferrer">

@@ -144,7 +144,7 @@ export function AstraDraft({ channel, conversationId, messageId, advisor = false
     };
   }, [channel, conversationId, messageId, request, compact]);
 
-  if (value.stale) return null;
+  if (value.stale) return onUse && value.error ? <small role="status">{value.error}</small> : null;
   const regenerate = onUse && <button type="button" className={styles.regenerate} disabled={checking}
     aria-label="Regenerar sugerencia" title="Generar otra sugerencia con los últimos mensajes del chat"
     onClick={() => loadSuggestion("regenerate")}>
@@ -202,6 +202,7 @@ export function AstraDraft({ channel, conversationId, messageId, advisor = false
         <AstraEvidence evidence={value.evidence} revision={value.revision} />
       </details>}
       {value.error && <div className={styles.body} role="status">{value.error}
+        {!value.retryable && regenerate}
         {value.retryable && <button type="button" className={styles.use} onClick={() => loadSuggestion("retry")}>Reintentar</button>}
       </div>}
     </aside>

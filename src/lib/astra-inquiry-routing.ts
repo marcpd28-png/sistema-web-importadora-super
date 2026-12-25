@@ -30,6 +30,9 @@ export const formalQuote =
 import {modelClarification} from "./astra-sales-context";
 export function shoppingInquiry(raw: string, policy?: Policy) {
   const text=normalizeRequest(raw);
+  if (policy?.training?.behavior?.clarification!=="review" &&
+      /^(?:busco un producto|quiero comprar|quiero comprar un producto|deseo comprar)$/.test(text))
+    return "¿Qué producto buscas? Puedes decirme para qué lo necesitas o enviarme una foto para ver modelos y precios.";
   if(asksShipping(text))return shippingAnswer(policy);
   if(/^(?:a |en )?que (?:numero|whatsapp) (?:puedo |para )?(?:hacer|realizar) (?:el |mi |un )?pedidos?$/.test(text))
     return whatsappContact.replace("; ", ". ")+"\nTambién puedes pedir por aquí. ¿Qué modelo y cantidad necesitas?";
@@ -161,11 +164,13 @@ export function clarification(raw: string, ev: Evidence, p: Policy) {
     return "¡Hola! ¿Sobre qué producto o servicio necesitas información? Puedes enviarme el nombre, código o una foto.";
   const mode=behavior(p).clarification;
   if(mode==="review")return;
+  const wattage = /^(?:precio (?:del? )?)?ventilador(?: de)? (\d{1,4}) ?w$/.exec(q);
+  if(wattage) return "Para confirmar el ventilador de "+wattage[1]+" W, ¿lo buscas de pared, techo o pedestal?";
   if(mode==="photo")return "¿Puedes enviarme una foto o el modelo para identificar el producto?";
   if(mode==="usage")return "¿Qué producto buscas y para qué lo necesitas?";
   if(/\b(?:stock|disponible|agotado|quedan)\b/.test(q))
     return "¿Qué modelo o variante quieres que revise en el inventario? También me sirve una foto.";
-  if(/\b(?:precio|cuanto|cuesta|cotizar|cotizacion)\b/.test(q))
+  if(/\b(?:precios?|cuanto|cuesta|cotizar|cotizacion)\b/.test(q))
     return "¿Qué producto y cuántas unidades necesitas? Así puedo revisar el precio que te corresponde.";
   if(/\b(?:incluye|trae|viene con|medidas|potencia|diametro|caracteristicas)\b/.test(q))
     return "¿Tienes el modelo o una foto de la caja? Así reviso la ficha correcta.";

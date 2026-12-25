@@ -1416,12 +1416,13 @@
   {
     "topic": "Imágenes, videos y audios",
     "title": "Alternativas en fotos",
-    "description": "Si la imagen no identifica un modelo exacto, permite ofrecer una opción revisada o preguntar antes de sugerirla.",
-    "example": "Un adaptador WiFi no se ofrece como Bluetooth confirmado.",
+    "description": "Si la foto no identifica un modelo exacto, conserva el producto mencionado junto a la foto y pregunta por el dato que falta. Puede sugerir una alternativa revisada.",
+    "example": "Si el cliente escribió «lentes de VR», pregunta si busca un visor para celular o uno independiente.",
     "edit": "Reglas del canal",
     "sources": [
       "astra-photo-guide",
-      "astra-media"
+      "astra-media",
+      "astra-photo-context"
     ],
     "details": [],
     "option": "",
@@ -2129,12 +2130,13 @@
   {
     "topic": "Revisión, permisos y funcionamiento",
     "title": "Monitor de calidad",
-    "description": "Revisa posibles pérdidas de contexto, diferencias de producto y consultas sin atender. Guarda el motivo durante 30 días sin enviar mensajes ni modificar pedidos.",
+    "description": "Revisa posibles pérdidas de contexto, diferencias de producto y consultas sin atender. Muestra la última etapa registrada y distingue un borrador privado de un envío. Los registros técnicos del turno omiten el texto y los datos de contacto.",
     "example": "Señala compras sin respuesta tras 15 minutos, consultas comerciales tras 30 y cotizaciones sin cierre tras una hora.",
     "edit": "",
     "sources": [
       "astra-quality",
-      "astra-quality-worker"
+      "astra-quality-worker",
+      "astra-turn-trace"
     ],
     "details": [],
     "option": "",

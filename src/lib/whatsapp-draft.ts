@@ -65,7 +65,8 @@ function eligible(turn: Turn | undefined, messageId: string) {
 
 export const draftServices = {
   readThread,
-  enabled: async () => isSuperBotLiveAiEnabled() && !!process.env.OPENAI_API_KEY?.trim()
+  // The external writer is optional. Keep the installation and owner switches.
+  enabled: async () => isSuperBotLiveAiEnabled()
     && await getSuperBotAutomationState() === "enabled",
   findFacts: reviewFacts,
   compose: composeLiveSuperBotReply,

@@ -91,12 +91,30 @@ export async function draftResponse({ retry, regenerate, ...target }: z.infer<ty
     const receipts = messengerPhotoHistory();
     const thread = await reviewThread(target, policy.config.history, receipts.observe);
     const latest = latestCustomer(thread, target.messageId);
-    if (!latest || phase === "stale") return respond({ stale: true }, 409);
+    if (!latest) return respond({ stale: true, error: "El mensaje cambió o venció la ventana de 24 horas." }, 409);
     if (!await mayRead(target, session, regenerate)) return unavailable();
-    if (!cached) await queueDrafts([{ ...target, receivedAt: latest.createdAt }], regenerate);
+    if (!cached) {
+      // A draft requested by an assigned operator must never enter the automatic delivery queue.
+      const privateDraft = regenerate || (target.channel === "WEB" && await mayRead(target, session, true));
+      await queueDrafts([{ ...target, receivedAt: latest.createdAt }], privateDraft);
+      return pending();
+    }
+    if (phase === "stale" || phase === "review" || phase === "paused" || phase === "failed") {
+      if (regenerate || (retry && phase === "failed" && cached.attempts < 4)) {
+        await prisma.astraDraft.updateMany({
+          where:{...target,state:cached.state,dueAt:cached.dueAt,attempts:cached.attempts},
+          data:{state:"manual-pending",dueAt:new Date(),attempts:regenerate ? 0 : cached.attempts,text:null,evidence:Prisma.DbNull},
+        });
+        return pending();
+      }
+      if (phase === "stale") return respond({error:"El borrador anterior venció. Regenera con el último mensaje."},409);
+      if (phase === "review") return respond({error:"La consulta requiere revisión. Puedes regenerar el borrador."},422);
+      if (phase === "paused") return respond({error:"La generación se pausó. Revisa el estado del canal."},503);
+      return respond({error:"No se pudo preparar la sugerencia.",retryable:cached.attempts<4},503);
+    }
     // The adviser may already be typing when background discovery starts.
     // Supersede an automatic job, or only the specific manual result we read.
-    if (regenerate && (!cached || inProgress || phase === "ready")) {
+    if (regenerate && (inProgress || phase === "ready")) {
       await prisma.astraDraft.updateMany({
         where: { ...target, ...(manual && cached ? { state: cached.state, dueAt: cached.dueAt }
           : { state: { in: ["pending", "running", "ready"] } }) },
@@ -104,7 +122,6 @@ export async function draftResponse({ retry, regenerate, ...target }: z.infer<ty
       });
       return pending();
     }
-    if (!cached) return pending();
     const medium = selectMedia(latest, thread?.slice(1) ?? [], policy.config, target.channel)?.media.kind;
     const evidence = cached.evidence as Evidence | null;
     const needsAnalysis = medium && medium !== "multiple" && !evidence?.medium;
@@ -171,14 +188,6 @@ export async function draftResponse({ retry, regenerate, ...target }: z.infer<ty
           : respond({ error: "Cambió la ficha o el stock. Regenera la sugerencia antes de cotizar." }, 422);
       }
       return unavailable();
-    }
-    if (phase === "review") return respond({ error: "Esta consulta necesita tu revisión personal." }, 422);
-    if (phase === "failed" && (retry || regenerate) && cached.attempts < 4) {
-      await prisma.astraDraft.updateMany({
-        where: { ...target, state: cached.state, attempts: cached.attempts, dueAt: cached.dueAt },
-        data: { state: pendingState, dueAt: new Date() },
-      });
-      return pending();
     }
     return respond({ error: "No se pudo preparar la sugerencia.", retryable: cached.attempts < 4 }, 503);
   } catch {

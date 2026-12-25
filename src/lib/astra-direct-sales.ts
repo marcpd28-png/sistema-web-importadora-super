@@ -1,3 +1,4 @@
+import { turnTrace } from "./astra-turn-trace";
 import { salesPhotos, selectionCards } from "./astra-sales-photos";
 import { numberChatSummary } from "./chat-order-series";
 import { chatOrderReferences } from "./chat-order-code";
@@ -61,11 +62,16 @@ export async function enabledFrom(channel: DirectChannel) {
     : 0;
 }
 export async function directSales(job: Job, io = salesIO): Promise<boolean> {
+  const started=Date.now();
+  const skip=(reason:"duplicate"|"paused"|"handoff"|"changed"|"invalid-answer"|"policy"|"proof")=>{
+    turnTrace(job,"sale",started,reason,"skipped");
+    return true;
+  };
   const { channel, conversationId, messageId, receivedAt } = job;
   if (job.state !== "running") return false;
   if (channel === "WEB") {
     if(messageId.startsWith("shop:photo-"))
-      return !!(await prisma.astraProof.findFirst({where:{channel,conversationId,messageId}}));
+      return !!(await prisma.astraProof.findFirst({where:{channel,conversationId,messageId}})) && skip("proof");
     if(!messageId.startsWith("shop:") || messageId.startsWith("shop:order-") ||
       messageId.startsWith("shop:voice-") || !await io.enabled())return false;
     const {webChatSale}=await import("./web-chat-sales");
@@ -76,7 +82,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   const since = await enabledFrom(channel);
   if (!since || +receivedAt < since || Date.now() - +receivedAt > day) return false;
   const id = receiptKey(channel, conversationId, messageId);
-  if (await prisma.astraCheckout.findUnique({ where: { id } })) return true;
+  if (await prisma.astraCheckout.findUnique({ where: { id } })) return skip("duplicate");
   const thread = await io.read(chat);
   const latest = thread?.incoming[0];
   if (!thread || !latest || latest.messageId !== messageId || +latest.receivedAt < since) return false;
@@ -91,17 +97,17 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
       where: { ...chat, closedAt: null, OR: [{ kind: {in:["carton","technical"]} }, {kind:"pickup_shipping",OR:[{orderId:null},{sale:{order:{status:"PAID"}}}]}, { sale: { order: { status: "PENDING" } } }] },
     })
   )
-    return true;
-  if (!thread.enabled || Date.now() - +latest.receivedAt >= 120000 || !(await io.enabled())) return !!answer;
-  if (channel === "WHATSAPP" && io === salesIO && await whatsappBotPaused()) return true;
+    return skip("handoff");
+  if (!thread.enabled || Date.now() - +latest.receivedAt >= 120000 || !(await io.enabled())) return !!answer && skip("proof");
+  if (channel === "WHATSAPP" && io === salesIO && await whatsappBotPaused()) return skip("paused");
   const policy = await currentPolicy(channel);
   const raw = latest.text;
-  if(!answer && tradeOffer(raw))return true;
+  if(!answer && tradeOffer(raw))return skip("policy");
   if (
     !policy.config.enabled ||
     policy.config.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " "))
   )
-    return !!answer;
+    return !!answer && skip("proof");
   if (!answer && io === salesIO) {
     const pendingSale = await prisma.astraSale.findFirst({
       where: { ...chat, order: { status: "PENDING" } }, select: { orderId: true },
@@ -325,13 +331,13 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   if (answer.text.includes("https://tiendavirtualsuper.com/catalogo") && policy.config.catalog === "advisor")
     return false;
   const needsQuote = !!order?.shippingPending;
-  if (order && !needsQuote && !policy.config.images) return true;
+  if (order && !needsQuote && !policy.config.images) return skip("policy");
   if (order)
     answer.text = needsQuote
       ? deliveryReply(order.number, !!order.note)
       : sheetCaption(order) +
         "\nEnvía aquí la foto o el PDF del comprobante con el número de pedido. El equipo verificará el abono.";
-  if (!answer.text || answer.text.length > 1000) return true;
+  if (!answer.text || answer.text.length > 1000) return skip("invalid-answer");
   let uploaded: Awaited<ReturnType<typeof io.upload>> | undefined;
   if (order && !needsQuote) uploaded = await io.upload(channel);
   const intentPhoto = photoIntent(raw);
@@ -369,12 +375,12 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     (await enabledFrom(channel)) !== since ||
     !(await io.enabled())
   )
-    return true;
+    return skip("changed");
   if (
     (uploaded?.products || separate) &&
     JSON.stringify(await salesPhotos(answer, raw, prior)) !== JSON.stringify(photos)
   )
-    return true;
+    return skip("changed");
   const planned = answer;
   const { kind, cart, text } = planned;
   const parts = separate ? options : [{text,file:uploaded}];
@@ -442,7 +448,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     if (kind === "carton" || kind==="technical") await tx.astraHandoff.create({ data: { id, ...chat, kind } });
     return { orderId: null };
   });
-  if (!reserved) return true;
+  if (!reserved) return skip("changed");
   let outgoingId: string | undefined;
   let sent = 0;
   try {
@@ -473,6 +479,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
       outgoingId = posted;
     }
   } finally {
+    turnTrace(job,"sale",started,"checkout",sent===parts.length?"accepted":sent?"partial":"unknown",planned);
     await prisma.$transaction(async (tx) => {
       await tx.astraCheckout.update({
         where: { id },

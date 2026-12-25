@@ -22,6 +22,11 @@ test("Reproductor privado convierte OGG, respeta rangos y revisa permisos despu�
 });
 test("La foto debe mostrar un código rotulado sin contradicciones y dos palabras del nombre",()=>{
   assert.equal(photoSku("Código:\nN2564\nMASAJEADOR CERVICAL"),"N2564");
+  assert.equal(photoSku("CÓDIGO 02923\nPACK GAMER PROYECTOR HY300"),"02923");
+  assert.equal(photoSku("COD: O1150-PINK TABLET BLACKVIEW"),"O1150-PINK");
+  assert.equal(photoSku("COD: O1150-PINK TABLET BLACKVIEW COD: O1150-BLUE"),undefined);
+  assert.equal(photoSku("COD: O1150-PINK/BLUE TABLET BLACKVIEW"),undefined);
+  assert.equal(photoSku("CÓDIGO 02923 PAGO REALIZADO"),undefined);
   assert.match(photoQuestion("tablet")!,/accesorio/);
   assert.equal(photoQuestion("tablet o parlante"),undefined);
   assert.equal(photoQuestion("pago por tablet"),undefined);

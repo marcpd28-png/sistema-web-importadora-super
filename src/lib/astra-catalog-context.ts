@@ -1,5 +1,8 @@
 import { catalogPhotoUrls } from "./telegram-product-image";
 import { prisma } from "./prisma";
+import { salesGuard } from "./astra-eligibility";
+import { selected } from "./astra-options";
+import { buildSellableProductWhere } from "./store-shared";
 import { words, type Policy } from "./astra-policy";
 import { ASSISTANT_PRODUCT_SELECT, mapAssistantProduct } from "./shop-assistant";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "./shop-assistant-types";
@@ -26,19 +29,36 @@ export function companionRequest(message: string) {
   return { names, alternatives: /\b(tipo|como|parecid[oa]s?|similares?|alternativas?|estilo)\b/.test(normalized) };
 }
 
+// Only unqualified shopping requests. Keep quantities, comparisons, accessories
+// and questions about features in the normal conversation resolver.
+export function companionShopping(raw: string) {
+  const q = words(raw);
+  const subject = q.replace(/^(?:(?:hola|quiero|quisiera|busco|tienen|deseo|ver|cotizar|cuanto cuesta|cuanto esta|precio|precios|de|del|sus|los|un|el) )+/, "")
+    .replace(/ (?:por favor|porfa|precio|precios)$/, "");
+  if (/^(?:robots?(?: (?:mascotas?|de compania|interactivos?|inteligentes?))?|mascotas? roboticas?)(?: con (?:ia|inteligencia artificial))?$/.test(subject))
+    return { model: "", ai: subject.includes(" con ") };
+  const name = subject.replace(/^(?:mini )?robot(?: mascota| inteligente| de compania)? /,"");
+  const model = models.find(([, pattern]) => pattern.exec(name)?.[0] === name)?.[0];
+  return model ? { model, ai: false } : undefined;
+}
+
+export function companionModel(name:string, model:string) {
+  return models.find(([label]) => label === model)?.[1].test(words(name)) ?? false;
+}
+
 function modelLabel(row: Product) {
   return row.name.replace(/^\([^)]*\)\s*/, "").replace(/^(?:SQ )?(?:MINI )?ROBOT INTELIGENTE\s*/i, "").trim();
 }
 
 async function robotProducts(): Promise<Product[]> {
   const [products, settings] = await Promise.all([
-    prisma.product.findMany({ where: { category: family }, select: { ...ASSISTANT_PRODUCT_SELECT,
+    prisma.product.findMany({ where: { AND:[salesGuard,buildSellableProductWhere(),{category:family}] }, select: { ...ASSISTANT_PRODUCT_SELECT,
       media: { ...ASSISTANT_PRODUCT_SELECT.media, take: undefined, where: { type: "IMAGE" } } },
       orderBy: [{ unitPrice: "asc" }, { code: "asc" }] }),
     prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } }),
   ]);
   return products.map(item => ({ code: item.code, name: item.name,
-    sellable: item.isVisible && Number(item.unitPrice) > 0 && item.stockUnits > 0,
+    sellable: item.isVisible && Number(item.unitPrice) > 1 && item.stockUnits > 0,
     card: { ...mapAssistantProduct(item, settings?.currencySymbol || "S/"), catalogPhotos: catalogPhotoUrls(item.code, item) } }));
 }
 
@@ -53,15 +73,19 @@ export async function companionAnswer(message: string, p: Policy, load = robotPr
     ? /\bemo ?[12]?\b/.test(words(row.name)) : (" " + words(row.name) + " ").includes(" " + words(name) + " ");
   const requested = available.filter(row => names.some(name => matching(row, name)));
   const missing = names.filter(name => !requested.some(row => matching(row, name)));
-  const offerOthers = alternatives || !requested.length;
-  const choices = [...requested, ...(offerOthers ? available.filter(row => !requested.includes(row)) : [])].slice(0, p.allProductPhotos && p.matchPhoto && !missing.length ? undefined : p.products);
+  const askFirst = missing.length>0 && !alternatives && (p.training?.behavior?.alternatives==="ask" || selected(p,"stock"));
+  const offerOthers = !askFirst && (alternatives || !requested.length);
+  const choices = [...requested, ...(offerOthers ? available.filter(row => !requested.includes(row)) : [])].slice(0, missing.length ? Math.min(3,p.products) : p.allProductPhotos && p.matchPhoto ? undefined : p.products);
   const single = names.length > 0 && !missing.length && choices.length === 1 && !alternatives && requested.length === 1;
-  const title = missing.length ? "No tengo stock confirmado de " + missing.join(" ni ") + "." :
+  const soldOut = missing.length === 1 && rows.some(r => matching(r,missing[0]) && r.card.stockUnits===0) &&
+    !rows.some(r => matching(r,missing[0]) && r.card.stockUnits!==0);
+  const title = soldOut ? missing[0] + " está agotado." : missing.length ? "No tengo stock confirmado de " + missing.join(" ni ") + "." :
     names.length ? "" : "Estos son nuestros robots de compañía.";
   const list = choices.map(row => modelLabel(row) + " a " + row.card.unitPrice);
   const follow = p.tone === "formal" ? "¿Le interesa alguno?" : "¿Te interesa alguno?";
   const intro = missing.length || alternatives ? "Como opciones disponibles tengo " : "";
   let text = [title, list.length ? intro + list.join(", ") + "." : "", list.length ? follow : "Puedo consultar la disponibilidad en tienda."].filter(Boolean).join(" ");
+  if (askFirst && !choices.length && available.length) text=title+" ¿Quieres ver modelos similares?";
   if (single) {
     const item = choices[0];
     text = modelLabel(item) + " (" + item.code + ") cuesta " + item.card.unitPrice + " por unidad. " +

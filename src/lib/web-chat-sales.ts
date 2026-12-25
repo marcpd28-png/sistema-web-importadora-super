@@ -1,3 +1,4 @@
+import { turnTrace } from "./astra-turn-trace";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { lockWebChat, notifyWebChat } from "./web-chat";
@@ -26,6 +27,8 @@ const hour=3600000;
 // Use the existing web session and order ledger. No social provider, phone
 // number or external address is accepted from the visitor.
 export async function webChatSale(conversationId:string,messageId:string,receivedAt:Date){
+  const started=Date.now();
+  let saved: Answer | undefined;
   const chat={channel,conversationId};
   const id=receiptKey(channel,conversationId,messageId);
   if(!/^web_[a-f0-9]{64}$/.test(conversationId) || !/^shop:[a-z0-9_-]+:0$/i.test(messageId)
@@ -144,8 +147,11 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     }
     await tx.astraCheckout.create({data:{...chat,id,messageId,kind:reminder?"reminder":answer.kind,payload:JSON.parse(JSON.stringify(answer.cart)),
       outgoingId:sentId,createdAt,status:"accepted"}});
+    saved=answer;
     return true;
   },{timeout:10000});
+  if (handled) turnTrace({channel:"WEB",conversationId,messageId,receivedAt},"sale",started,
+    saved ? "checkout" : "duplicate", saved ? "stored" : "skipped",saved);
   if(handled)notifyWebChat(conversationId);
   return handled;
 }

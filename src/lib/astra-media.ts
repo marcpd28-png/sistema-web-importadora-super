@@ -1,12 +1,14 @@
 import { publishedFields, productSources } from "./astra-fact-sheet";
 import { photoIntent } from "./astra-photo-request";
-import {readProductLabel,corroboratedName,photoQuestion} from "./astra-local-photo";
+import {readProductLabel,corroboratedName,photoQuestion,validPhotoSku} from "./astra-local-photo";
+import { salesGuard } from "./astra-eligibility";
 import {quoteMatch} from "./astra-product-quote";
 import {matchesSheet,reviewedSheet,sheetFor} from "./astra-reviewed-sheets";
 import { prepareBundle } from "./astra-bundle";
 import { catalogTitle, resolveCatalog } from "./astra-catalog-retrieval";
 import { catalogPhotoUrls } from "./telegram-product-image";
 import { companionAnswer } from "./astra-catalog-context";
+import { photoSubjectHint } from "./astra-photo-context";
 import { reviewedArtwork } from "./astra-catalog-evidence";
 import { prisma } from "./prisma";
 import { words, type AstraChannel, type Evidence, type Policy } from "./astra-policy";
@@ -33,7 +35,7 @@ export function selectMedia(latest: Turn, previous: Turn[], policy: Policy, chan
     if (!policy.history) return;
     const target = words(latest.content);
     const detail = /^(?:(?:quiero|precio de|me interesa) )?(?:(?:el|la) )?(?:(?:de la|de|del|color|de color) )?(?:izquierda|derecha|medio|centro|arriba|abajo|primer[oa]|segund[oa]|tercer[oa]|roj[oa]|azul|verde|amarill[oa]|naranja|negr[oa]|blanc[oa]|rosa(?:d[oa])?|morado|gris|dorado|plateado)(?: por favor| porfa)?$/.test(target);
-    if (!detail && !(previous[0]?.media?.kind === "image" && imageFollowUp(target)) && !/^(?:y |el |su |tiene |tienen )?(?:precio|precios|costo|cuanto cuesta|cuanto esta|cuanto vale|cuanto sale|cuanto|stock|hay stock|disponible|disponibilidad|lo tienen|tienen|este|esta|info|informacion)(?: por favor| porfa)?$/.test(words(latest.content))) return;
+    if (!detail && !(previous[0]?.media?.kind === "image" && (imageFollowUp(target) || photoSubjectHint(target))) && !/^(?:y |el |su |tiene |tienen )?(?:precio|precios|costo|cuanto cuesta|cuanto esta|cuanto vale|cuanto sale|cuanto|stock|hay stock|disponible|disponibilidad|lo tienen|tienen|este|esta|info|informacion)(?: por favor| porfa)?$/.test(words(latest.content))) return;
     turn = previous[0];
     // Only bridge our own explicit disambiguation question, never unrelated turns.
     if (detail && policy.history >= 2 && turn?.direction === "OUTBOUND" &&
@@ -71,7 +73,7 @@ export function normalizeDictation(text: string) {
 
 export async function currentProduct(code: string, id?: string): Promise<ReturnType<typeof mapAssistantProduct> | null> {
   const item = await prisma.product.findFirst({
-    where: { code: { equals: code, mode: "insensitive" }, ...(id ? { id } : {}), isVisible: true, unitPrice: { gt: 0 } },
+    where: { ...salesGuard, code: { equals: code, mode: "insensitive" }, ...(id ? { id } : {}), isVisible: true, unitPrice: { gt: 0 } },
     select: { ...ASSISTANT_PRODUCT_SELECT, ...publishedFields, media: { ...ASSISTANT_PRODUCT_SELECT.media, take: undefined, where: { type: "IMAGE" } } },
   });
   if (!item) return null;
@@ -122,8 +124,9 @@ export async function localPhotoDraft(channel:AstraChannel, conversationId:strin
   if(candidate){
     const code=candidate.code;
     if(label.code && label.code!==code)return {status:422 as const,error:"El código y la imagen indican modelos distintos."};
-    const exact=words(label.text).split(" ").includes(code.toLowerCase());
-    if(!/^[A-Z]{1,3}\d{3,6}$/.test(code) || !exact)return;
+    const exact=label.code===code || (!/\b(?:cod|codigo)\b/.test(words(label.text)) && /^[A-Z]{1,3}\d{3,6}$/.test(code) &&
+      label.text.toUpperCase().split(/[^A-Z0-9_/-]+/).includes(code));
+    if(!validPhotoSku(code) || !exact)return;
     const item=await currentProduct(code,candidate.id);
     if(!item || item.artwork?.conflict || !(item.unitPriceValue>1) || item.stockUnits<1 ||
       !corroboratedName(item.name,label.text))return;
@@ -159,7 +162,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
     return { status: 422 as const, error: "El análisis está en pausa." };
   }
   if (kind === "multiple") return ask("Varios adjuntos en un mensaje", "¿Qué producto de los archivos te interesa consultar primero?");
-  const caption = input.caption.startsWith("El cliente compartió ") ? "" : input.caption;
+  const caption = input.caption.startsWith("El cliente compartió ") || input.caption === "Foto de producto" ? "" : input.caption;
   const accompanying = source.id === input.messageId ? caption : [caption, input.message].filter(t => !t.startsWith("El cliente compartió ")).join(" ");
   const sensitive = (s: string) => /\b(pague|pagado|comprobante|voucher|transferi|reembolso|devolucion|ya deposite|yapee|reclamo|cancelar|ya pagamos|ya hice el pago|ya hice la transferencia|ya te yapee|plinee|plinie|ya abone)\b/.test(words(s));
   // Do not analyse receipts. Other verifiable questions in the same text
@@ -169,21 +172,23 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
       async (query,code) => deps.findFacts({message:query, productContextCode:code, recentMessages:[],maxProductCards:2}),evidence);
     return result ?? ask("Revisión personal de la operación", "Gracias por avisarnos. Permíteme revisar los detalles antes de confirmar.");
   }
-  if (sensitive(accompanying) || input.pending?.some(sensitive)) return operation(accompanying);
+  if (sensitive(accompanying) || input.pending?.some(sensitive) || (input.priorQuestion && sensitive(input.priorQuestion))) return operation(accompanying);
+  const hint = !voice && policy.history && policy.interpretNames && (input.pending?.length ?? 0)<=1
+    ? photoSubjectHint(accompanying || input.priorQuestion) : undefined;
   let bytes: Buffer;
   try {
     bytes = await media.download(input);
   } catch {
-    return ask("Adjunto no disponible o de más de 12 MB", "¿Puedes reenviarlo o escribirme el nombre y modelo del producto?");
+    return ask("Adjunto no disponible o de más de 12 MB", hint || "¿Puedes reenviarlo o escribirme el nombre y modelo del producto?");
   }
   if (!voice) {
     const pendingQuestions = input.pending?.filter(imageFollowUp) ?? [];
-    const question = accompanying || pendingQuestions.at(-1) || (input.priorQuestion && imageFollowUp(input.priorQuestion) ? input.priorQuestion : "");
+    const question = accompanying || pendingQuestions.at(-1) || (input.priorQuestion && (hint || imageFollowUp(input.priorQuestion)) ? input.priorQuestion : "");
     let match;
     try {
       match = await media.identify(bytes, { message: question || "Identificar el producto de la foto", recentMessages });
     } catch {
-      return ask("Foto no legible");
+      return ask("Foto no legible",hint);
     }
     if (match.status !== "matched" || !match.product || (match.confidence ?? 0) < 0.9) {
       if (match.reason === "multiple_objects") return ask("Varios productos en la captura", formal
@@ -206,6 +211,7 @@ export async function prepareMediaDraft(input: MediaContext, policy: Policy, dep
         const clarification=label && photoQuestion(label.text);
         if(clarification) return ask("Categoría visible en la captura, modelo por verificar",clarification);
       }
+      if (hint) return ask("Producto indicado por el cliente, modelo de la foto sin verificar",hint);
       if (match.status === "unavailable") return ask("Análisis visual no disponible","¿Me envías una foto más cercana donde se lea el modelo o me dices qué producto buscas?");
       return ask("Foto sin coincidencia única", formal
         ? "¿Podría enviar una foto más cercana del producto o una captura donde se vea el modelo?"

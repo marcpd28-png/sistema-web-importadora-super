@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { companionRequest, companionAnswer } from "./astra-catalog-context";
 import { interpretCategory } from "./astra-catalog-retrieval";
-import { defaults } from "./astra-policy";
+import { defaults, initialTraining } from "./astra-policy";
+import { planCart } from "./astra-chat-cart";
 import type { ShopAssistantProductCard } from "./shop-assistant-types";
 
 const robot = (code: string, model: string, sellable = true) => ({
@@ -10,6 +11,45 @@ const robot = (code: string, model: string, sellable = true) => ({
   card: { code, name: model, stockUnits: sellable ? 3 : 0, unitPrice: sellable ? "S/ 210.00" : "S/ 901.00" } as ShopAssistantProductCard,
 });
 const inventory = async () => [robot("A01", "Loona"), robot("A02", "EMO1"), robot("A03", "Eilik", false)];
+
+test("Cotización directa en los tres canales conserva opciones y diferencia agotado, disponible y desconocido", async () => {
+  for (const channel of ["WEB","WHATSAPP","MESSENGER"] as const) {
+    const rows=(await inventory()).map(r=>({code:r.code,name:r.name,unitPrice:210,stockUnits:r.card.stockUnits,
+      wholesalePrice:190,wholesaleMinQty:3,category:"Robots de compañía"}));
+    const tx={product:{findMany:async()=>rows}} as unknown as Parameters<typeof planCart>[0];
+    const ask=(s:string)=>planCart(tx,channel,s,"P001",{},[],defaults);
+    const options=await ask("Robot mascota con IA");
+    assert.deepEqual(options?.cart.choices,["A01","A02"]);
+    rows[0].unitPrice=245;
+    const refreshed=await planCart(tx,channel,"Quiero precios","P001",options?.cart,[],defaults);
+    assert.deepEqual(refreshed?.cart.choices,["A01","A02"]);
+    assert.match(refreshed!.text,/245\.00/);
+    assert.match((await ask("robot Eilik"))!.text,/Eilik está agotado/);
+    const consult={...defaults,training:{...initialTraining,options:["stock" as const]}};
+    const first=await planCart(tx,channel,"robot Eilik","P001",{},[],consult);
+    assert.match(first!.text,/Quieres ver modelos similares/);
+    assert.equal(first?.cart.choices,undefined);
+    const proposal=await companionAnswer("robot Eilik",consult,inventory);
+    assert.deepEqual(proposal?.facts.products,[]);
+    rows[2].stockUnits=3;
+    assert.deepEqual((await ask("robot Eilik"))?.cart.choices,["A03"]);
+    rows.pop();
+    const unknown=await ask("robot Eilik");
+    assert.match(unknown!.text,/No tengo stock confirmado de Eilik/);
+    assert.deepEqual(unknown?.cart.choices,["A01","A02"]);
+  }
+});
+
+test("Web inicia una cotización por código exacto sin confundir el número de pedido con un producto", async () => {
+  const row={name:"Masajeador cervical",code:"N2564",stockUnits:2,unitPrice:77,wholesaleMinQty:3,wholesalePrice:67};
+  const tx={product:{findFirst:async()=>row}} as unknown as Parameters<typeof planCart>[0];
+  const reply=await planCart(tx,"WEB","n2564","P001",{},[],defaults);
+  assert.deepEqual(reply?.cart.choices,["N2564"]);
+  assert.equal(reply?.cart.webOrder,undefined);
+  assert.match(reply!.text,/77\.00.*Quedan 2/);
+  assert.doesNotMatch(reply!.text,/67\.00/);
+  for (const text of ["P001","N2565"]) assert.equal(await planCart(tx,"WEB",text,"P001",{},[],defaults),undefined);
+});
 
 test("popular names find the companion family without confusing a vacuum or pet feeder", async () => {
   for (const input of ["robots mascotas", "¿Qué robot mascota tienen?", "mascotas robóticas", "robot de compañía"]) {
@@ -26,12 +66,15 @@ test("popular names find the companion family without confusing a vacuum or pet 
 test("Eilik is a specific model, not another robot. Re-read availability before quoting it", async () => {
   for (const input of ["Eilik", "¿cuánto cuesta el robot elik?", "Eilik o EMO"]) {
     const result = await companionAnswer(input, defaults, inventory);
-    assert.match(result!.facts.text, /No tengo stock confirmado de Eilik/);
+    assert.match(result!.facts.text, /Eilik está agotado/);
     assert.doesNotMatch(result!.facts.text, /901/);
     assert.match(result!.facts.text, /EMO1/);
     assert.ok(!result?.facts.products?.some(p => p.code === "A03"));
   }
   const item = await companionAnswer("precio Eilik", defaults, async () => [robot("A01", "Loona"), robot("A03", "Eilik")]);
+  const unknown = await companionAnswer("robot Eilik", defaults, async () => [robot("A01", "Loona")]);
+  assert.match(unknown!.facts.text, /No tengo stock confirmado de Eilik/);
+  assert.doesNotMatch(unknown!.facts.text, /agotado/);
   assert.equal(item?.facts.contextProductCode, "A03");
   assert.match(item!.facts.text, /3 unidades/);
   assert.doesNotMatch(item!.facts.text, /Loona/);

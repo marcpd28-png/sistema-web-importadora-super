@@ -44,7 +44,7 @@ export function modelClarification(raw:string) {
     return "¿Para qué ambiente lo necesitas y qué presupuesto tienes? Así te muestro opciones de ventiladores o aire acondicionado.";
   if(/^(?:el |busco |tienen )?ventilador doble(?: no lo veo en el catalogo)?$/.test(q))
     return "¿Buscas el ventilador de dos cabezales o el de doble aspa? Si tienes una captura, puedo comparar el modelo.";
-  if(/^(?:lentes|gafas|visor) de realidad virtual$/.test(q))
+  if(/^(?:lentes|gafas|visor)(?: de)? (?:vr|realidad virtual)$/.test(q))
     return "Para cotizar los lentes de realidad virtual, ¿los necesitas para celular o buscas un visor independiente?";
   if(/^robot (?:asistente )?aspirador(?:a)?(?: (?:trajeados|trapeador|trapeadora))?(?: inteligente)?(?: 3 en 1)?$/.test(q))
     return "Buscas un robot aspirador. ¿Tienes la marca o una foto de la etiqueta? Así verifico el modelo y el precio.";

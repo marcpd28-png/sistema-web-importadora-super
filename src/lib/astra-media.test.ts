@@ -41,6 +41,16 @@ const services = {
   transcribe: async () => "Precio de la máquina de hielo, código ene uno cuatro tres cuatro",
 };
 
+test("La foto sin coincidencia aprovecha el producto escrito sin afirmar que lo reconoció",async()=>{
+  const id="shop:photo-"+"a".repeat(64)+":0";
+  const input: MediaContext={...ctx,channel:"WEB",messageId:id,message:"Foto de producto",caption:"Foto de producto",
+    source:{id,media:{kind:"image",id}},priorQuestion:"Lentes de VR",pending:["Lentes de VR"]};
+  const out=await prepareMediaDraft(input,defaults,deps,{...services,identify:async()=>{ throw Error("No disponible"); }});
+  assert.equal(out.status,200);
+  assert.match(out.text,/realidad virtual/);
+  assert.equal(out.evidence.products.length,0);
+});
+
 test("a general voice request can compare models without treating an ambiguous photo as an identification", async () => {
   const second = { ...card, id: "2", code: "N1435", name: "Máquina de hielo compacta",
     telegramImageUrl: "/api/telegram/product-image/N1435" };

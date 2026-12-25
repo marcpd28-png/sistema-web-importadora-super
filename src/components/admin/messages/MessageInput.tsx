@@ -56,6 +56,16 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [attachment, setAttachment] = useState<File | null>(initialAttachment);
   const [webPhoto, setWebPhoto] = useState<string>();
+  const [proposal, setProposal] = useState<{ turn:string; file?:File }>();
+  const turn = astraDraft && JSON.stringify([astraDraft.channel,astraDraft.conversationId,astraDraft.messageId]);
+  const outdated = !!proposal && proposal.turn!==turn;
+  const clearProposalMedia = () => {
+    setWebPhoto(undefined);
+    if (proposal?.file && attachment===proposal.file) {
+      setAttachment(null);
+      onAttachmentChange?.(null);
+    }
+  };
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sendingRef = useRef(false);
@@ -116,7 +126,7 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
   };
 
   const handleSend = async () => {
-    if (disabled || sendingRef.current || isRecording) return;
+    if (disabled || sendingRef.current || isRecording || outdated) return;
     // A real send (text or attachment) takes over durably in the message
     // transport. Release the short typing lease before beginning either path.
     if (releaseDraftOnSend) onDraftActivity?.(false);
@@ -131,6 +141,7 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
       try {
         if (webPhoto) await onSendMessage(message.trim(), webPhoto, "IMAGE");
         else await onSendMessage(message.trim());
+        setProposal(undefined);
         setWebPhoto(undefined);
         setMessage(""); onDraftChange?.("");
       }
@@ -193,6 +204,7 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
     setUploadError(null);
     try {
       await sendFile(file, message.trim());
+      setProposal(undefined);
       setMessage(""); onDraftChange?.("");
       setAttachment(null); onAttachmentChange?.(null);
       setPreviewUrl(null);
@@ -282,18 +294,29 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
       send={sendPart} />
   </div>;
 
-  const composing = Boolean(message || attachment || webPhoto);
+  const composing = Boolean(message || attachment || webPhoto) && !outdated;
   return (
     <div className="chat-input-container">
       {progress && <div className="chat-reply-preview" role="status"><Loader2 className="animate-spin" size={15} /> {progress}
         <button type="button" className="icon-btn" aria-label="Detener envío de Astra"
           onClick={() => direct.current?.controller.abort()}><X size={18} /></button></div>}
-      {astraDraft && astraDraft.messageId !== blockedTurn && !disabled && !isUploading && !isRecording
+      {outdated && !isUploading && <div className="chat-reply-preview" role="alert">
+        <span>El chat cambió. Revisa el texto antes de enviarlo.</span>
+        <button type="button" className="btn btn-outline" onClick={()=>{
+          clearProposalMedia(); setProposal(undefined); setMessage(""); onDraftChange?.("");
+        }}>Descartar borrador</button>
+        {message.trim() && <button type="button" className="btn btn-outline" onClick={()=>{
+          clearProposalMedia(); setProposal(turn ? {turn} : undefined); textareaRef.current?.focus();
+        }}>Revisé el texto</button>}
+      </div>}
+      {astraDraft && turn && astraDraft.messageId !== blockedTurn && !disabled && !isUploading && !isRecording
         && (!replyTo || replyTo.id === astraDraft.messageId) && (
         <AstraDraft key={[astraDraft.channel, astraDraft.conversationId, astraDraft.messageId].join(":")} {...astraDraft}
           composing={composing} onSend={sendSuggestion} onReview={composing ? undefined : setModels} onUse={(text, photo) => {
             // The adviser can keep typing while a catalog check is in flight.
             if (textareaRef.current?.value !== message) return;
+            clearProposalMedia();
+            setProposal({turn,file:typeof photo==="string" ? undefined : photo});
             if (typeof photo === "string") setWebPhoto(photo);
             else if (photo) selectAttachment(photo);
             setMessage(text);
@@ -365,7 +388,7 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
             className="icon-btn chat-send-button"
             onMouseDown={(event) => { if (document.activeElement === textareaRef.current) event.preventDefault(); }} 
             onClick={handleSend}
-            disabled={disabled || (!message.trim() && !attachment) || isUploading || isRecording}
+            disabled={disabled || outdated || (!message.trim() && !attachment) || isUploading || isRecording}
             title="Enviar"
             type="button"
           >

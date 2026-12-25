@@ -1,4 +1,5 @@
 import { selected as hasOption } from "./astra-options";
+import { companionShopping, companionModel } from "./astra-catalog-context";
 import { chatOrderPattern } from "./chat-order-code";
 import { productSpecs, photoQuestion, specificFeature, followUpField } from "./astra-product-specs";
 import { photoIntent, photoSubject } from "./astra-photo-request";
@@ -111,12 +112,18 @@ function priceText(unitCents: number, wholesaleCents?: number, min = 3) {
   );
 }
 
+function availablePrice(p:{unitPrice:unknown;wholesalePrice:unknown;wholesaleMinQty:number;stockUnits:number}) {
+  const unit=Math.round(Number(p.unitPrice)*100);
+  if (p.stockUnits<p.wholesaleMinQty)
+    return money(unit)+" por unidad. "+(p.stockUnits===1?"Queda 1 unidad.":"Quedan "+p.stockUnits+" unidades.");
+  return priceText(unit,Math.round(Number(p.wholesalePrice)*100),p.wholesaleMinQty);
+}
+
 function optionText(rows: {name:string;code:string;unitPrice:unknown;wholesalePrice:unknown;wholesaleMinQty:number;stockUnits:number;technicalSpecs?:string|null}[],policy?:Policy) {
   const points=behavior(policy).detail?rows.map(sellingPoint):[];
   return "¿Cuál prefieres?\n"+rows.map((p,i)=>
     (i+1)+". "+safeName(p.name)+" ("+p.code+") · "+
-      (p.stockUnits<p.wholesaleMinQty ? money(Math.round(Number(p.unitPrice)*100))+" por unidad. "+(p.stockUnits===1?"Queda 1 unidad.":"Quedan "+p.stockUnits+" unidades.") :
-      priceText(Math.round(Number(p.unitPrice)*100),Math.round(Number(p.wholesalePrice)*100),p.wholesaleMinQty))+
+      availablePrice(p)+
       (points[i]?" "+points[i]+".":"")
   ).join("\n")+"\nResponde con el número de opción.";
 }
@@ -164,7 +171,7 @@ export function cartSummary(order: WebOrder, deliverySet: boolean) {
 
 // These short category names are valid opening messages without a verb or SKU.
 export function cartCategory(query: string) {
-  return /^(?:(?:focos? )?ventilador(?:es)?(?: (?:de )?(?:pared|techo|mesa|piso|pedestal|pie|opalux))?|robots?|tablets?|parlantes?|aires? acondicionados?|camaras?|audifonos?)$/.test(query);
+  return !!companionShopping(query) || /^(?:(?:focos? )?ventilador(?:es)?(?: (?:de )?(?:pared|techo|mesa|piso|pedestal|pie))?(?: opalux)?(?: \d{1,4} ?w)?|tablets?|parlantes?(?: jbl)?|aires? acondicionados?|camaras?|audifonos?|proyector(?:es)?(?: gamer)?(?: con (?:mandos|controles))?)$/.test(query);
 }
 
 // Ignore numbers in model names and power ratings when extracting quantities.
@@ -395,6 +402,39 @@ export async function planCart(
   if (/(?:^|\s)[−+-]\s*\d|\d\s*[-−+%]\s*(?:\d|$)/.test(raw)) return;
   const current = prev?.items.length === 1 ? prev.items[0] : undefined;
   const active = current?.code ?? (choices.length === 1 ? choices[0] : undefined);
+  if (!prev && !last.box && !last.detailChoice && policy?.interpretNames !== false) {
+    const repeat = choices.length > 1 && /^(?:(?:quiero|deseo|ver|dame|sus|los|y) )*precios?(?: por favor)?$/.test(q);
+    const robots = companionShopping(q);
+    if (repeat || robots) {
+      const rows = await tx.product.findMany({
+        where: repeat ? { AND:[filter(),{code:{in:choices},unitPrice:{gt:1},stockUnits:{gt:0}}] }
+          : { AND:[filter(),{category:"Robots de compañía"}] },
+        orderBy: [{unitPrice:"asc"},{code:"asc"}],
+      });
+      const available = rows.filter(p => p.stockUnits>0 && Number(p.unitPrice)>1 && !isAdultAssistantProduct(p));
+      const model = robots?.model;
+      const matches = model ? rows.filter(p => companionModel(p.name, model)) : [];
+      const exact = available.filter(p => matches.includes(p));
+      const askFirst = model && !exact.length && (controls.alternatives==="ask" || opted("stock"));
+      const options = askFirst ? [] : repeat ? choices.flatMap(c=>available.filter(p=>p.code===c))
+        : (exact.length ? exact : available).slice(0,Math.min(3,controls.cartLimit));
+      if (repeat && options.length !== choices.length) return result("ask","Cambió la disponibilidad. ¿Qué modelo quieres revisar?",{});
+      const intro = model && !exact.length
+        ? (matches.length && matches.every(p=>p.stockUnits===0) ? model+" está agotado." : "No tengo stock confirmado de "+model+".")+
+          (options.length ? " Estas son alternativas de compañía.\n" : "")
+        : robots?.ai ? "Estos son robots de compañía. La función de IA se verifica por modelo.\n" : "";
+      if (options.length > 1) return result("select",intro+optionText(options,policy),{
+        ...(repeat ? remembered : {}), choices:options.map(p=>p.code), compare:false,
+      });
+      if (options.length === 1) {
+        const p=options[0];
+        return result("ask",intro+safeName(p.name)+" ("+p.code+") · "+
+          availablePrice(p)+
+          "\n¿Te interesa este modelo?",{choices:[p.code],compare:false});
+      }
+      if (model) return result("ask",intro+(askFirst && available.length ? " ¿Quieres ver modelos similares?" : " ¿Qué función necesitas para buscar una alternativa?"),{});
+    }
+  }
   if(active && !last.box && /^(?:y )?es la mejor(?: que hay)?(?: en su genero)?$/.test(original))
     return result("ask","Depende de lo que necesites. ¿Qué valoras más para comparar este modelo con otros, el precio o el rendimiento?",remembered);
   if(!active && !choices.length && !prev && !last.box && !last.technicalChoice && !last.cameraChoice &&
@@ -647,6 +687,17 @@ export async function planCart(
   if (wholesaleQuestion(q)) {
     if (!active && !prev) return result("ask", volumeReply, remembered);
     q = "precio por mayor";
+  }
+  // An opening SKU is a price inquiry only for an exact public item. Never
+  // reinterpret order numbers, quantities or fuzzy matches as an item.
+  if (!prev && !choices.length && !last.box && !last.pendingUnits && policy?.interpretNames!==false &&
+      channel==="WEB" && /^(?!p\d)[a-z]{1,5}\d{2,6}(?:-[a-z0-9]{1,12})?$/i.test(raw.trim())) {
+    const sku=raw.trim().toUpperCase();
+    const item=await tx.product.findFirst({where:{...filter(),code:sku,stockUnits:{gt:0},unitPrice:{gt:1}}});
+    if(!item || item.code!==sku || isAdultAssistantProduct(item))return;
+    return result("ask",safeName(item.name)+" ("+item.code+")\n"+
+      availablePrice(item)+
+      "\n¿Cuántas unidades deseas?",{choices:[item.code]});
   }
   if (!prev && !choices.length && ((channel === "WEB" && cartCategory(q)) ||
       /^(?:soporte|funda|protector|estuche|cargador|cable) (?:de|para) (?:tablet|celular|laptop|parlante|microfono)s?$/.test(q)))

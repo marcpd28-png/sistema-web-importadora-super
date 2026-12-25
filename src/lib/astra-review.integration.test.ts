@@ -56,9 +56,11 @@ test("Regenerar relee el chat tomado y mantiene privada la propuesta incluso tra
   await prisma.conversation.update({ where: { id }, data: { assignedUserId: id, botEnabled: false } });
   assert.equal((await draftResponse(regenerate, { ...viewer, userId: randomUUID() })).status, 404);
   assert.equal((await draftResponse(target, viewer)).status, 202);
-  await runDraft(await claimDraft());
-  assert.equal((await (await draftResponse(target, viewer)).json()).text, "Primera propuesta");
-  assert.equal((await (await draftResponse({ ...target, retry: true }, viewer)).json()).text, "Primera propuesta");
+  const privateFirst = await claimDraft();
+  assert.equal(privateFirst.state,"manual-running");
+  await runDraft(privateFirst);
+  assert.equal((await (await draftResponse(target, viewer)).json()).text, "¿Qué tamaño de parlante buscas para tu casa?");
+  assert.equal((await (await draftResponse({ ...target, retry: true }, viewer)).json()).text, "¿Qué tamaño de parlante buscas para tu casa?");
   assert.equal(calls, 1);
   const requests = await Promise.all([draftResponse(regenerate, viewer), draftResponse(regenerate, viewer)]);
   assert.deepEqual(requests.map(r => r.status), [202, 202]);
@@ -77,6 +79,17 @@ test("Regenerar relee el chat tomado y mantiene privada la propuesta incluso tra
   assert.equal((await (await draftResponse(target, viewer)).json()).text, "¿Qué tamaño de parlante buscas para tu casa?");
   assert.equal(calls, 2);
   assert.equal(await claimDraft(), undefined);
+  for (const state of ["review","manual-stale","failed","paused"]) {
+    await prisma.astraDraft.updateMany({where:target,data:{state,attempts:4}});
+    const blocked = await draftResponse(target,viewer);
+    assert.ok(!blocked.ok && (await blocked.json()).error);
+    assert.equal((await draftResponse(regenerate,viewer)).status,202);
+    const retry = await claimDraft();
+    assert.equal(retry.state,"manual-running");
+    await runDraft(retry);
+    assert.equal((await draftResponse(target,viewer)).status,200);
+    assert.equal(await prisma.astraDispatch.count({where:target}),0);
+  }
   assert.equal((await draftResponse(regenerate, viewer)).status, 202);
   const again = await claimDraft();
   assert.equal(again.attempts, 1);

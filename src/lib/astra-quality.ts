@@ -27,6 +27,7 @@ const price = /(?:s\/\.?\s*\d|soles\b|por unidad|disponibles?\b)/i;
 const reset =
   /\b(que producto (buscas|quieres|deseas|necesitas|te interesa)|en que (te |le )?(puedo |podemos )?ayud(ar|o)|cual es el (producto|modelo)|que (modelo|articulo) buscas)\b/;
 const families = [
+  "robot",
   "ventilador",
   "parlante",
   "tablet",
@@ -51,6 +52,25 @@ const families = [
 ];
 const family = (s: string) =>
   families.filter((f) => new RegExp("\\b" + f + "(?:s|es)?\\b").test(s));
+
+// These are recorded processing stages, never evidence of a read receipt.
+export function deliveryStage(draft?:string, dispatch?:string, sale?:string) {
+  if(sale==="unknown") return "Envío comercial incierto. Comprueba el chat antes de reenviar.";
+  if(sale==="accepted") return "Respuesta comercial registrada. Comprueba la recepción en el chat.";
+  if(dispatch==="sent") return "Envío registrado. Comprueba la recepción en el chat.";
+  if(dispatch==="unknown") return "Entrega incierta. Comprueba el chat antes de reenviar.";
+  if(draft?.startsWith("manual-")) return "Borrador privado de la asesora. Sin envío automático.";
+  if(dispatch==="review") return "La verificación detuvo el envío. Revisa el último mensaje.";
+  if(dispatch==="deferred") return "El envío quedó aplazado.";
+  if(dispatch) return "Hay un intento de envío sin confirmación.";
+  if(draft==="checkout") return "Revisado por el flujo de ventas. Sin envío confirmado.";
+  if(draft==="ready") return "Hay un borrador preparado sin envío registrado.";
+  if(draft==="paused") return "El canal o la automatización estaba en pausa.";
+  if(draft==="review") return "La respuesta requiere revisión de una asesora.";
+  if(draft==="failed") return "Falló la preparación de la respuesta.";
+  if(draft==="stale") return "El turno cambió o venció. Comprueba el mensaje más reciente.";
+  return draft ? "La preparación sigue pendiente." : "Sin registro disponible. Los borradores vencen a las 24 horas.";
+}
 export function tokens(s: string) {
   return [
     ...new Set(
@@ -162,6 +182,13 @@ export function assess(
     offered = codes(answer);
   const from = family(q),
     to = family(a);
+  const mentioned = turns[i-2];
+  if (prev && mentioned?.role==="customer" && +input.createdAt- +mentioned.createdAt<=180000 &&
+      family(words(mentioned.content)).length===1 && /^(?:(?:quiero|dame|los|sus|y|ver) )*precios?$/.test(q) &&
+      /\b(?:buscas un producto|que producto buscas|que producto y cuantas unidades)\b/.test(a) &&
+      !price.test(answer) && !alternative.test(a)) {
+    return {category:"context",reason:"El cliente pidió precios después de indicar el producto y Superbot volvió a preguntar qué buscaba."};
+  }
   if (
     prev &&
     q.length >= 5 &&

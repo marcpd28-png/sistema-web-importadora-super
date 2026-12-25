@@ -1,4 +1,5 @@
 import { qualityLoop } from "../src/lib/astra-quality-worker";
+import { turnTrace } from "../src/lib/astra-turn-trace";
 import { dispatchLoop } from "../src/lib/astra-dispatch";
 import { followupLoop } from "../src/lib/astra-resume-quote";
 import { directSales, notifySales } from "../src/lib/astra-direct-sales";
@@ -79,6 +80,7 @@ async function work() {
   for (let i = 0; i < 8 && !signal.aborted; i++) {
     const job = await claimDraft();
     if (!job) return;
+    const started=Date.now();
     try {
       if (await directSales(job)) {
         await prisma.astraDraft.updateMany({where:{channel:job.channel,conversationId:job.conversationId,
@@ -87,6 +89,7 @@ async function work() {
       }
     } catch {
       // Never fall through to product recognition for a checkout or payment image.
+      turnTrace(job,"sale",started,job.attempts<2?"retry":"checkout-review","error");
       await prisma.astraDraft.updateMany({where:{channel:job.channel,conversationId:job.conversationId,
         messageId:job.messageId,state:"running",attempts:job.attempts},data:job.attempts<2 ?
           {state:"pending",dueAt:new Date(Date.now()+4500)}:{state:"review"}});

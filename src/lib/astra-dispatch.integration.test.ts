@@ -215,6 +215,18 @@ test(
     await dispatchVerified(draft("MESSENGER", "225"), io);
     assert.equal(sends, 2);
     assert.equal(await prisma.astraDispatch.count({ where: { state: "unknown" } }), 1);
+    for(const [message,keep] of [["Robot mascota con IA",true],["Quiero hablar con una asesora",false]] as const){
+      const sessionId=randomUUID(),id=webIdentity(sessionId,"").conversationId;
+      await createShopAssistantLog({sessionId,userMessage:message});
+      const [latest]=(await reviewThread({channel:"WEB",conversationId:id,messageId:""},6))!;
+      await prisma.chatMessage.update({where:{id:latest.id},data:{createdAt:receivedAt}});
+      await prisma.conversation.update({where:{id},data:{botEnabled:true,lastMessageAt:receivedAt,status:"REQUIERE_ASESOR"}});
+      const pending=draft("WEB",id,latest);
+      pending.evidence={products:[],writer:"",reason:"",history:6,batchDigest:"desactualizado"};
+      await dispatchVerified(pending,io);
+      assert.equal((await prisma.conversation.findUniqueOrThrow({where:{id}})).botEnabled,keep);
+      assert.equal((await readWebAgents(sessionId)).length,0);
+    }
     for (const takeover of [false, true]) {
       const sessionId = randomUUID(),
         id = webIdentity(sessionId, "").conversationId;

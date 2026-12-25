@@ -2,12 +2,25 @@ import {execFile} from "node:child_process";
 import sharp from "sharp";
 import {words} from "./astra-policy";
 
+const skuPattern = /(?:[A-Z]{1,6}\d{2,6}[A-Z]?|\d{4,6})(?:-[A-Z0-9]{1,12}){0,2}/;
+const wholeSku = new RegExp("^"+skuPattern.source+"$");
+const labelledSku = new RegExp("\\b(?:CODIGO|COD)\\s*[:.#-]?\\s*("+skuPattern.source+")(?![\\w/-])","gi");
+export function validPhotoSku(code:string) {
+  return wholeSku.test(code);
+}
+
 export function photoSku(text:string){
   const clean=words(text);
   if(/\b(?:pago|yape\w*|plin\w*|operacion|transferencia|abono|voucher|comprobante|cuenta|banco|deposito|dni|ruc|tarjeta|pedido|boleta|factura|cci)\b/.test(clean))return;
-  const matches=[...text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").matchAll(/\b(?:CODIGO|COD)\s*[:.#-]?\s*([A-Z]{1,3}\d{3,6})(?![\w/-])/gi)];
+  const matches=[...text.normalize("NFD").replace(/[\u0300-\u036f]/g,"").matchAll(labelledSku)];
   const codes=new Set(matches.map(m=>m[1].toUpperCase()));
-  return codes.size===1 ? [...codes][0] : undefined;
+  if (codes.size!==1) return;
+  const [code]=codes;
+  // The extended formats also occur on bank receipts and model labels.
+  // Require printed product text as well as the downstream name cross-check.
+  if (!/^[A-Z]{1,3}\d{3,6}$/.test(code) &&
+      clean.split(" ").filter(t=>/^[a-z]{4,}$/.test(t) && t!=="codigo").length<2) return;
+  return code;
 }
 
 export function corroboratedName(name:string, text:string){

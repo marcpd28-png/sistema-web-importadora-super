@@ -1,3 +1,4 @@
+import { turnTrace } from "./astra-turn-trace";
 import { SentPhotos, localReceipts, messengerReceipts } from "./astra-sent-photos";
 import { mergeCustomers, restoreSearch, turnDigest, validCustomer, type SavedSearch } from "./astra-conversation";
 import { galleryVersion } from "./astra-policy";
@@ -213,6 +214,7 @@ export function messengerPhotoHistory() {
 }
 
 export async function runDraft(job: AstraDraft) {
+  const started = Date.now();
   const target: DraftTarget = {
     channel: job.channel as DraftTarget["channel"], conversationId: job.conversationId, messageId: job.messageId,
   };
@@ -222,9 +224,12 @@ export async function runDraft(job: AstraDraft) {
   const where = { ...target, state: manual ? "manual-running" : "running", attempts: job.attempts, dueAt: job.dueAt };
   let policyRevision = job.policyRevision;
   let evidence: Evidence | undefined;
-  const finish = (state: string, text: string | null = null, delay = 0) =>
-    prisma.astraDraft.updateMany({ where, data: { state: manual ? "manual-" + state : state, text, policyRevision,
+  const finish = async (state: string, text: string | null = null, delay = 0) => {
+    const result = await prisma.astraDraft.updateMany({ where, data: { state: manual ? "manual-" + state : state, text, policyRevision,
       evidence: state === "ready" ? evidence : undefined, dueAt: new Date(Date.now() + delay) } });
+    turnTrace(job,"draft",started,manual ? "private" : "generation",result.count ? state : "superseded",evidence);
+    return result;
+  };
   try {
     if (target.channel === "WHATSAPP" && await (await import("./ycloud-usage")).whatsappBotPaused())
       return await finish("paused");

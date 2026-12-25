@@ -1,3 +1,4 @@
+import { turnTrace } from "./astra-turn-trace";
 import {inactiveCodes} from "./astra-eligibility";
 import {publicationId} from "./astra-publication";
 import {learnedClosing} from "./astra-coaching";
@@ -43,6 +44,9 @@ import { socialConversation, socialRequest, type SocialMessage } from "./social-
 import { saveSocialAuthor } from "./social-message-authors";
 import { locationQuestion,hoursQuestion } from "./astra-commerce";
 import { catalogReferral } from "./astra-sale-order";
+import { photoSubjectHint } from "./astra-photo-context";
+import { validPhotoSku } from "./astra-local-photo";
+import { protectedPhoto } from "./astra-photo-guide";
 
 type Key = Pick<AstraDraft, "channel" | "conversationId" | "messageId">;
 
@@ -50,6 +54,22 @@ type Key = Pick<AstraDraft, "channel" | "conversationId" | "messageId">;
 // a payment. Only ask for a label, never quote a draft or follow the URL.
 export function missingReference(key:Key,turns:Turn[]|null,since:Date,ev:Evidence,p:Policy,now=Date.now()){
   const last=turns?.[0];
+  if (key.channel==="WEB" && turns && last && last.id===key.messageId && validCustomer(last) &&
+      p.enabled && p.images && p.matchPhoto && p.interpretNames && p.history && p.training?.behavior?.clarification!=="review" &&
+      ev.medium==="image" && ev.writer==="Solicitud de aclaración" && !ev.products.length && !ev.resolution &&
+      !ev.sequence && !ev.mediaQuote && !ev.photoGuide && !ev.bundle && !supportThread(turns) &&
+      now- +last.createdAt>=5000 && now- +last.createdAt<ageLimit && inquiryDigest(turns,p.history,ev)===ev.batchDigest) {
+    const [a,b,c] = turns;
+    if (!b || !validCustomer(b) || b.createdAt<since || +a.createdAt- +b.createdAt>180000 ||
+        (c?.direction==="INBOUND" && +a.createdAt- +c.createdAt<180000)) return;
+    const image=a.media ? a : b, subject=a.media ? b : a;
+    if (subject.media || !/^shop:photo-[a-f0-9]{64}:0$/.test(image.id) ||
+        image.media?.kind!=="image" || image.media.id!==image.id || plainCustomer(image).trim() ||
+        turns.slice(0,8).some(t=> +a.createdAt- +t.createdAt<windowMs &&
+          (protectedPhoto(t.content) || protectedInquiry(t.content) || (t.senderType==="AGENT" && !t.astraReply))) ||
+        matchRule(p,subject.content)) return;
+    return photoSubjectHint(subject.content);
+  }
   if(key.channel!=="MESSENGER" || !turns || !last || last.id!==key.messageId || !validCustomer(last) ||
     !p.enabled || !p.images || !p.matchPhoto || !p.history || !p.interpretNames || p.training?.behavior?.clarification==="review" ||
     last.media || last.createdAt<since || now- +last.createdAt<5000 || now- +last.createdAt>=ageLimit ||
@@ -256,7 +276,7 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
   if(ev.mediaQuote){
     const {code}=ev.mediaQuote;
     if(!ev.recognized || ev.products.length!==1 || ev.products[0].code!==code || !ev.products[0].id ||
-       raw!=="precio "+code || !/^[A-Z]{1,3}\d{3,6}$/.test(code) ||
+       raw!=="precio "+code || !validPhotoSku(code) ||
        !(ev.medium==="audio"?p.voice:ev.medium==="image" && p.images))return;
     const [card]=await currentOptions(ev.products);
     if(!card || card.id!==ev.products[0].id || card.code!==code || card.stockUnits<1 ||
@@ -378,6 +398,7 @@ export const deliveryIO = {
   author: saveSocialAuthor,
 };
 export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
+  const started = Date.now();
   const { channel, conversationId, messageId } = job;
   if (
     !autoChannel(channel) ||
@@ -412,15 +433,21 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     if (!retry.count) return;
   }
   let status = "review";
+  let manualAttention = false;
   try {
     const policy = await io.policy(channel);
     if (!policy.config.enabled || policy.revision !== job.policyRevision || !(await io.enabled())) return;
     const check = async () =>
       currentBatch(key, await io.read(target, policy.config.history), since, ev, policy.config.history,Date.now(),salesSince ?? undefined);
     const initial=await io.read(target,policy.config.history);
+    if(channel==="WEB" && initial?.[0]?.id===messageId) {
+      manualAttention = supportThread(initial) || protectedInquiry(initial[0].content) ||
+        /\b(?:asesor[a]?s?|persona|humano|reclamo|devolucion|pague|comprobante|voucher|transferencia|garantia|cancelar|estafa)\b/.test(words(initial[0].content));
+    }
     const raw=currentBatch(key,initial,since,ev,policy.config.history,Date.now(),salesSince ?? undefined) ?? "";
     const askReference=async()=>missingReference(key,await io.read(target,policy.config.history),since,ev,policy.config);
-    const prompt=!raw && channel==="MESSENGER" && ["Análisis visual no disponible","Verificación de catálogo"].includes(ev.reason)
+    const prompt=!raw && ((channel==="MESSENGER" && ["Análisis visual no disponible","Verificación de catálogo"].includes(ev.reason)) ||
+      (channel==="WEB" && ev.medium==="image"))
       ? await askReference() : undefined;
     if(!raw && !prompt)return;
     if(prompt && (await prisma.astraHandoff.findFirst({where:{channel,conversationId,closedAt:null}}) ||
@@ -446,7 +473,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
         photos.some((photo,i)=>photo.code!==ev.products[i].code) ||
         (photos.length>1 && !galleryCaptions(answer,photos.map(p=>p.code)))))return;
     const id = "astra-" + createHash("sha256").update(JSON.stringify(key)).digest("hex");
-    if (!raw && channel!=="MESSENGER")return;
+    if (!raw && channel!=="MESSENGER" && !(channel==="WEB" && prompt))return;
     if (channel === "WHATSAPP") {
       if (!answer || ev.resolution?.visual || /\b(?:yape|abono|pago|operacion|cuenta bancaria|deposit[eoa]|cajon|reclamos?)\b/.test(words(raw))) return;
       status = await whatsappDelivery(conversationId, messageId, job.receivedAt, since, answer, photos,
@@ -474,7 +501,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
           last.id !== messageId ||
           last.direction !== "INBOUND" ||
           last.senderType !== "CUSTOMER" ||
-          !(last.messageType === "TEXT" || (last.messageType === "IMAGE" && (ev.resolution?.visual || ev.sequence || ev.mediaQuote || ev.photoGuide)) ||
+          !(last.messageType === "TEXT" || (last.messageType === "IMAGE" && (prompt || ev.resolution?.visual || ev.sequence || ev.mediaQuote || ev.photoGuide)) ||
             (last.messageType==="AUDIO" && ev.medium==="audio" && ev.mediaQuote?.attachmentId===last.id)) ||
           last.status === "deleted" ||
           !messageId.startsWith("shop:")
@@ -491,6 +518,9 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
           orderBy: { revision: "desc" },
         });
         if (revision && revision.revision !== policy.revision) return false;
+        if (prompt && (await tx.astraHandoff.findFirst({where:{channel,conversationId,closedAt:null}}) ||
+          await tx.astraSale.findFirst({where:{channel,conversationId,order:{status:"PENDING"}}}) ||
+          await tx.astraProof.findFirst({where:{channel,conversationId,messageId}}))) return false;
         const createdAt = new Date();
         await tx.chatMessage.create({
           data: {
@@ -657,20 +687,15 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     if (status === "review" && job.attempts < 2) status = "deferred";
     throw error;
   } finally {
+    turnTrace(job,"delivery",started,manualAttention ? "handoff" : "dispatch",status,ev);
     if (status !== "sent") await prisma.astraDispatch.update({ where, data: { state: status } });
-    if (channel === "WEB" && status === "review" && ev.medium !== "image") {
+    // "review" belongs to this message. The unassigned conversation already
+    // remains in REQUIERE_ASESOR. Preserve sensitive cases and requests for a human.
+    if (channel==="WEB" && status==="review" && manualAttention)
       await prisma.conversation.updateMany({
-        where: {
-          channel,
-          id: conversationId,
-          assignedUserId: null,
-          botEnabled: true,
-          status: "REQUIERE_ASESOR",
-          lastMessageAt: job.receivedAt,
-        },
-        data: { botEnabled: false },
+        where:{id:conversationId,channel,assignedUserId:null,botEnabled:true,status:"REQUIERE_ASESOR",lastMessageAt:job.receivedAt},
+        data:{botEnabled:false},
       });
-    }
   }
 }
 

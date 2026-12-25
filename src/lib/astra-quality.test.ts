@@ -5,9 +5,42 @@ import {inquiryDigest} from "./astra-sales-context";
 import type {Turn} from "./whatsapp-draft";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assess, waitForReply, type QualityTurn } from "./astra-quality";
+import { assess, deliveryStage, waitForReply, type QualityTurn } from "./astra-quality";
+import { clarification } from "./astra-inquiry-routing";
 const catalog = new Set(["N2564", "N1434"]);
 const now = +new Date();
+test("Detecta el reinicio tras pedir los precios del producto indicado",()=>{
+  const turns:QualityTurn[]=["Robot mascota con IA","Encontré varias opciones","Quiero precios",
+    "¿Buscas un producto, quieres cotizar o necesitas ayuda con el envío?"].map((content,i)=>({
+    id:String(i),role:i%2?"bot":"customer",content,createdAt:new Date(now-45000+i*7000),
+  }));
+  assert.match(JSON.stringify(assess(turns,"2",catalog,now,false)),/context/);
+  turns[3].content="EMO1 a S/ 200";
+  assert.doesNotMatch(JSON.stringify(assess(turns,"2",catalog,now,false)),/context/);
+  assert.match(deliveryStage("ready","unknown"),/incierta/);
+  assert.match(deliveryStage("manual-ready"),/privado/);
+  assert.match(deliveryStage("ready","review"),/detuvo/);
+  assert.match(deliveryStage("ready","sent"),/Comprueba la recepción/);
+  assert.match(deliveryStage(undefined,undefined,"accepted"),/Respuesta comercial registrada/);
+  assert.match(deliveryStage("checkout",undefined,"unknown"),/incierto/);
+  assert.match(clarification("Precio del ventilador de 180w",{products:[],writer:"",history:0,reason:""},defaults)??"",/180 W/);
+});
+
+test("Foto de Web y producto escrito en cualquier orden, sin aceptar comprobantes ni turnos caducados",()=>{
+  const at = new Date(now-9000);
+  const text:Turn={id:"shop:test:0",content:"Lentes de VR",senderType:"CUSTOMER",direction:"INBOUND",messageType:"TEXT",status:"sent",createdAt:at};
+  const id="shop:photo-"+"a".repeat(64)+":0";
+  const image:Turn={...text,id,content:"Foto de producto",media:{kind:"image",id}};
+  const ev:Evidence={products:[],medium:"image",writer:"Solicitud de aclaración",reason:"Análisis visual no disponible",history:12};
+  const run=(turns:Turn[],time=now)=>missingReference({channel:"WEB",conversationId:"prueba",messageId:turns[0].id},
+    turns,new Date(0),{...ev,batchDigest:inquiryDigest(turns,defaults.history,ev)},defaults,time);
+  assert.match(run([image,text])??"",/realidad virtual/);
+  assert.match(run([text,image])??"",/realidad virtual/);
+  assert.equal(run([image,{...text,content:"ya pagué por yape"}]),undefined);
+  assert.equal(run([image,text],now+180000),undefined);
+  assert.equal(run([image,text,image]),undefined);
+  assert.equal(run([image,{...text,content:"quiero una asesora"}]),undefined);
+});
 function check(
   input: string,
   reply = "",
