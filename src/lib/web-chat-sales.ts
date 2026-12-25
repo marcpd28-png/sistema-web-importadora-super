@@ -20,7 +20,7 @@ import { normalizeRequest,protectedInquiry,priceRequest,windowMs } from "./astra
 import { recentCompanion } from "./astra-catalog-context";
 import { provinceQuestion } from "./astra-brief-offer";
 import {colorReply} from "./astra-quote-context";
-import {fanPower,quoteOnly,webQuoteRequest} from "./web-quote-request";
+import {fanPower,quoteOnly,shortPriceQuestion,webQuoteRequest} from "./web-quote-request";
 import { salesPhotos } from "./astra-sales-photos";
 import { isAlbumPrompt } from "./astra-photo-sequence";
 import {behavior} from "./astra-training";
@@ -67,13 +67,17 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     if (history.length===1 && before?.direction==="INBOUND" && before.id.startsWith("shop:") &&
         await tx.shopAssistantLog.findFirst({where:{id:before.id.slice(5,-2),sessionId:log.sessionId,intent:"web-contact"},select:{id:true}}))
       before=undefined;
-    const burst=before?.direction==="INBOUND" && +last.createdAt- +before.createdAt<120000;
+    // A late "precio" can still refer to a recent unanswered text. This
+    // extends only the context window, never the deadline to send the reply.
+    const contextMs=shortPriceQuestion(raw) ? windowMs : 120000;
+    const burst=before?.direction==="INBOUND" && +last.createdAt- +before.createdAt<contextMs;
     let request=webQuoteRequest([raw]);
+    let repeatPrices=false;
     if(burst){
       const inputs=[raw];
       const pictures:string[]=[];
       for(const [i,m] of history.entries()){
-        if(m.direction!=="INBOUND" || +last.createdAt- +m.createdAt>=120000) {
+        if(m.direction!=="INBOUND" || +last.createdAt- +m.createdAt>=contextMs) {
           before=m;
           break;
         }
@@ -97,9 +101,13 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         before=undefined;
       }
       request=webQuoteRequest(inputs);
-      if(!request)return false;
+      if(!request){
+        if(pictures.length || inputs.length>4 || !shortPriceQuestion(raw) ||
+           !inputs.every(text=>shortPriceQuestion(text) || /^(?:quiero|deseo) comprar$/.test(normalizeRequest(text))))return false;
+        repeatPrices=true;
+      }
       if(pictures.length){
-        if(!request.watts || await tx.astraProof.findFirst({where:{...chat,messageId:{in:pictures}}}))return false;
+        if(!request?.watts || await tx.astraProof.findFirst({where:{...chat,messageId:{in:pictures}}}))return false;
         request={clarification:"Para identificar el ventilador de "+request.watts+" W de las fotos, ¿qué marca o modelo figura en la etiqueta?"};
       }
     }
@@ -137,6 +145,12 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     if(!prior && /^(?:quiero|deseo|busco|necesito|cotizar)?\s*\d+ ventiladores? (?:de )?(techo|pared|mesa|torre|pedestal)$/.test(q))return false;
     const number=cart.webOrder?.number ?? "P-"+id.slice(0,10).toUpperCase();
     let answer:Answer|undefined;
+    if(repeatPrices && bot && prior && +last.createdAt- +bot.createdAt<windowMs && cart.choices?.length){
+      const fresh=await planCart(tx,channel,"Precio",number,{choices:cart.choices,noPhotos:cart.noPhotos,
+        unavailableRobot:cart.unavailableRobot},[],policy);
+      if(fresh && ["ask","select"].includes(fresh.kind) && !fresh.cart.webOrder && fresh.cart.choices?.length &&
+          fresh.cart.choices.every(code=>cart.choices?.includes(code)))answer=fresh;
+    }
     if(request)answer=await quoteOnly(tx,request,number,cart,policy);
     if(burst && !answer && !destination)return false;
     if(!answer && destination && !cart.webOrder && !cart.box) {

@@ -836,6 +836,10 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   const change=randomUUID();
   assert.match((await webTurn("Buen día el precio del robot mascota con inteligencia artificial",change)).reply?.text??"",/QAEM/);
   assert.match((await webTurn("Y Alexa kid",change)).reply?.text??"",/QAKID/);
+  const repeatPrice=await webTurn("Precio",change,["Quiero comprar"]);
+  assert.equal(repeatPrice.handled,true);
+  assert.match(repeatPrice.reply?.text??"",/QAKID/);
+  assert.equal(repeatPrice.reply?.proposal,undefined);
   assert.match((await webTurn("Y hacen envios para arequip",change,["Quiero comprar","Precio"])).reply?.text??"",/Arequipa/);
   const large=await webTurn("Una unidad ventiladores grandes",randomUUID());
   assert.match(large.reply?.text??"",/pedestal/i);
@@ -848,5 +852,17 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal(noisy.handled,false);
   for(const pending of [["Ya pagué"],["Quiero una asesora"],["Confirmo mi pedido"],["Y Alexa kid","Foco ventilador"],["precio","no quiero"]]){
     assert.equal((await webTurn("Precio",randomUUID(),pending)).handled,false);
+  }
+  await db.astraDeliveryChannel.update({where:{channel:"WEB"},data:{enabledFrom:new Date(Date.now()-3600000)}});
+  for(const minutes of [3,20]){
+    const sessionId=randomUUID();
+    await db.$transaction(async tx=>{
+      const row=await tx.shopAssistantLog.create({data:{sessionId,userMessage:"Máquina de hielo",intent:"web-astra",
+        createdAt:new Date(Date.now()-minutes*60000)}});
+      await syncWebTurn(tx,row,{customerText:row.userMessage});
+    });
+    const response=await webTurn("Precio?",sessionId);
+    assert.equal(response.handled,minutes===3);
+    if(minutes===3)assert.match(response.reply?.text??"",/N1434/);
   }
 });
