@@ -43,6 +43,12 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     await db.$disconnect();
   });
   await clean();
+  // Seed before the first lookup, which caches catalog identities for 45 seconds.
+  await db.product.createMany({data:[
+    ["N1434","MAQUINA PARA HACER HIELO TX-H334"],["QAICE","COOLER PARA CELULAR HIELO"],
+    ["QAKID","ASISTENTE ALEXA ECHO POP KIDS"],["QAFAN","FOCO VENTILADOR CON CONTROL 48W"]
+  ].map(([code,name])=>({code,name,slug:"qa-w-"+code.toLowerCase(),category:"Tecnología",unitPrice:128,stockUnits:5,
+    isVisible:true,localImageUrl:"/uploads/products/"+code+".webp",imageUrl:"/uploads/products/"+code+".webp"}))});
   await db.user.create({
     data: { id: actorId, role: "ADMIN", email: "demo@example.invalid", name: "QA", passwordHash: "disabled" },
   });
@@ -509,9 +515,15 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   t.after(()=>{process.env.SUPER_BOT_LIVE_AI_ENABLED=oldLive;});
   const session=randomUUID();
   const chatId=webIdentity(session,"").conversationId;
-  async function webTurn(text:string,sessionId=session) {
+  async function webTurn(text:string,sessionId=session,pending:string[]=[]) {
     const conversationId=webIdentity(sessionId,"").conversationId;
     await db.$transaction(async tx=>{
+      for(const [i,content] of pending.entries()){
+        const row=await tx.shopAssistantLog.create({data:{sessionId,userMessage:content,intent:"web-astra",
+          ...(content==="Foto de producto"?{id:"photo-"+randomUUID().replaceAll("-","").repeat(2)}:{}),
+          createdAt:new Date(Date.now()-1000*(pending.length-i))}});
+        await syncWebTurn(tx,row,{customerText:content});
+      }
       const log=await tx.shopAssistantLog.create({data:{sessionId,userMessage:text,intent:"web-astra"}});
       await syncWebTurn(tx,log,{customerText:text});
       await tx.conversation.updateMany({where:{id:conversationId,assignedUserId:null},data:{status:"REQUIERE_ASESOR",botEnabled:true}});
@@ -814,4 +826,27 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   const unknown=await webTurn("Busco una máquina de tatuajes",randomUUID());
   assert.match(unknown.reply?.text??"",/máquina de tatuajes.*foto/);
   assert.equal(unknown.reply?.proposal,undefined);
+  const ice=await webTurn("Precio",randomUUID(),["Maquina para hielo en cubitos"]);
+  assert.match(ice.reply?.text??"",/N1434[\s\S]*128\.00/);
+  assert.doesNotMatch(ice.reply!.text,/QAICE/);
+  assert.equal(ice.reply?.proposal,undefined);
+  const fanProvince=await webTurn("Deseo saber precio",randomUUID(),["Foco ventilador para Moquegua"]);
+  assert.match(fanProvince.reply?.text??"",/Moquegua/);
+  assert.match(fanProvince.reply?.text??"",/QAFAN/);
+  const change=randomUUID();
+  assert.match((await webTurn("Buen día el precio del robot mascota con inteligencia artificial",change)).reply?.text??"",/QAEM/);
+  assert.match((await webTurn("Y Alexa kid",change)).reply?.text??"",/QAKID/);
+  assert.match((await webTurn("Y hacen envios para arequip",change,["Quiero comprar","Precio"])).reply?.text??"",/Arequipa/);
+  const large=await webTurn("Una unidad ventiladores grandes",randomUUID());
+  assert.match(large.reply?.text??"",/pedestal/i);
+  assert.equal(large.reply?.proposal,undefined);
+  const fanDetails=await webTurn("Precio del ventilador de 180w",randomUUID(),["Foto de producto","Foto de producto","Cotizar","Precio?"]);
+  assert.match(fanDetails.reply?.text??"",/180 W.*etiqueta/);
+  assert.doesNotMatch(fanDetails.reply!.text,/S\/|QAFAN|VM120/);
+  assert.equal(fanDetails.reply?.proposal,undefined);
+  const noisy=await webTurn("Precio del ventilador de 180w",randomUUID(),["Ya pagué","Foto de producto"]);
+  assert.equal(noisy.handled,false);
+  for(const pending of [["Ya pagué"],["Quiero una asesora"],["Confirmo mi pedido"],["Y Alexa kid","Foco ventilador"],["precio","no quiero"]]){
+    assert.equal((await webTurn("Precio",randomUUID(),pending)).handled,false);
+  }
 });

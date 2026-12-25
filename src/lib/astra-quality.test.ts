@@ -1,5 +1,5 @@
 import { quoteSubject, modelClarification, bulkHeadset, splitStockQuery } from "./astra-sales-context";
-import {missingReference} from "./astra-dispatch";
+import {currentBatch,missingReference} from "./astra-dispatch";
 import {defaults,type Evidence} from "./astra-policy";
 import {inquiryDigest} from "./astra-sales-context";
 import type {Turn} from "./whatsapp-draft";
@@ -56,6 +56,17 @@ test("Foto de Web y producto escrito en cualquier orden, sin aceptar comprobante
     turns,new Date(0),{...ev,batchDigest:inquiryDigest(turns,defaults.history,ev)},defaults,time);
   assert.match(run([image,text])??"",/realidad virtual/);
   assert.match(run([text,image])??"",/realidad virtual/);
+  assert.match(run([{...text,content:"Precio"},image])??"",/etiqueta/);
+  assert.match(run([image,{...text,content:"Precio?"}])??"",/etiqueta/);
+  assert.equal(run([{...text,content:"Precio"},image,{...text,content:"Ya pagué"}]),undefined);
+  const ask={...text,content:"Precio"};
+  const quote={...ev,mediaQuote:{attachmentId:id,code:"N1434"}};
+  for(const turns of [[ask,image],[image,ask]]){
+    const key={channel:"WEB" as const,conversationId:"prueba",messageId:turns[0].id};
+    const evidence={...quote,batchDigest:inquiryDigest(turns,defaults.history,quote)};
+    assert.equal(currentBatch(key,turns,new Date(0),evidence,defaults.history,now),"precio N1434");
+    assert.equal(currentBatch(key,turns,new Date(0),{...evidence,mediaQuote:{attachmentId:"otra",code:"N1434"}},defaults.history,now),undefined);
+  }
   assert.equal(run([image,{...text,content:"ya pagué por yape"}]),undefined);
   assert.equal(run([image,text],now+180000),undefined);
   assert.equal(run([image,text,image]),undefined);

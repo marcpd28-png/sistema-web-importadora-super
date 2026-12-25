@@ -1,4 +1,5 @@
 import { publicationIds } from "./astra-publication";
+import { webPhotoPrice } from "./web-photo-price";
 import { customerRequest, wantsCatalog } from "./astra-guidance";
 import { photoDelivery } from "./astra-photo-delivery";
 import { photoIntent } from "./astra-photo-request";
@@ -97,9 +98,12 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
     prior.status !== "deleted" && prior.status !== "failed" && latest.createdAt.getTime() - prior.createdAt.getTime() <= 180_000
     ? cleanText(prior.content) : undefined;
   const sequence=deps.findFacts===reviewFacts ? await sequenceDraft(context.channel,target.conversationId,thread,policy) : undefined;
-  const local=!sequence && deps.findFacts===reviewFacts && source?.id===latest.id && source.media.kind==="image" &&
-    !pending.length
-    ? await localPhotoDraft(context.channel,target.conversationId,thread,policy) : undefined;
+  const pair=context.channel==="WEB" && policy.matchPhoto && policy.history && policy.interpretNames &&
+    policy.training?.behavior?.clarification!=="review" ? webPhotoPrice(thread,new Date(0)) : undefined;
+  const localCandidate=!sequence && deps.findFacts===reviewFacts && source?.media.kind==="image" &&
+    ((source.id===latest.id && !pending.length) || pair?.image.id===source.id)
+    ? await localPhotoDraft(context.channel,target.conversationId,pair?[pair.image,...thread.slice(2)]:thread,policy) : undefined;
+  const local=pair && localCandidate?.status===200 && !localCandidate.evidence.mediaQuote ? undefined : localCandidate;
   const verified = sequence ?? local ?? (deps.findFacts===reviewFacts ? await resolveSales(context.channel,target.conversationId,thread,policy) : undefined);
   const draft = verified ?? (source ? await prepareMediaDraft({ ...context, conversationId: target.conversationId,
     messageId: target.messageId, priorQuestion, source: { id: source.id, media: source.media }, caption: cleanText(source.content) }, policy, deps) : await prepareDraft(context, deps, policy, !!record));

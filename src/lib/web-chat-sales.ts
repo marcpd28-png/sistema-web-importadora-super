@@ -20,6 +20,7 @@ import { normalizeRequest,protectedInquiry,priceRequest,windowMs } from "./astra
 import { recentCompanion } from "./astra-catalog-context";
 import { provinceQuestion } from "./astra-brief-offer";
 import {colorReply} from "./astra-quote-context";
+import {fanPower,quoteOnly,webQuoteRequest} from "./web-quote-request";
 import { salesPhotos } from "./astra-sales-photos";
 import { isAlbumPrompt } from "./astra-photo-sequence";
 import {behavior} from "./astra-training";
@@ -66,13 +67,53 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     if (history.length===1 && before?.direction==="INBOUND" && before.id.startsWith("shop:") &&
         await tx.shopAssistantLog.findFirst({where:{id:before.id.slice(5,-2),sessionId:log.sessionId,intent:"web-contact"},select:{id:true}}))
       before=undefined;
-    if(before?.direction==="INBOUND" && +last.createdAt- +before.createdAt<120000)return false;
+    const burst=before?.direction==="INBOUND" && +last.createdAt- +before.createdAt<120000;
+    let request=webQuoteRequest([raw]);
+    if(burst){
+      const inputs=[raw];
+      const pictures:string[]=[];
+      for(const [i,m] of history.entries()){
+        if(m.direction!=="INBOUND" || +last.createdAt- +m.createdAt>=120000) {
+          before=m;
+          break;
+        }
+        if(m.senderType!=="CUSTOMER" || m.createdAt<control.enabledFrom ||
+           m.metadata || !/^shop:[a-z0-9_-]+:0$/i.test(m.id) || ["failed","deleted"].includes(m.status??"") ||
+           matchRule(policy,m.content))return false;
+        if(i===history.length-1 && history.length===policy.history)return false;
+        if(m.messageType==="IMAGE" && policy.images && policy.matchPhoto && fanPower(q) &&
+           m.content==="Foto de producto" && /^shop:photo-[a-f0-9]{64}:0$/.test(m.id) && pictures.length<3){
+          pictures.push(m.id);
+          before=undefined;
+          continue;
+        }
+        if(m.messageType!=="TEXT")return false;
+        if(m.content==="Compartí mis datos de contacto." && i===history.length-1 &&
+          await tx.shopAssistantLog.findFirst({where:{id:m.id.slice(5,-2),sessionId:log.sessionId,intent:"web-contact"},select:{id:true}})){
+          before=undefined;
+          break;
+        }
+        inputs.unshift(m.content);
+        before=undefined;
+      }
+      request=webQuoteRequest(inputs);
+      if(!request)return false;
+      if(pictures.length){
+        if(!request.watts || await tx.astraProof.findFirst({where:{...chat,messageId:{in:pictures}}}))return false;
+        request={clarification:"Para identificar el ventilador de "+request.watts+" W de las fotos, ¿qué marca o modelo figura en la etiqueta?"};
+      }
+    }
     const bot=before?.senderType==="BOT" && before.direction==="OUTBOUND" && ["sent","read"].includes(before.status ?? "") &&
       before.id.startsWith("astra-") && before.messageType==="TEXT" && before.createdAt>=control.enabledFrom &&
       +last.createdAt- +before.createdAt<hour?before:undefined;
     if(bot && isAlbumPrompt(bot.content))return false;
     const prior=bot && await tx.astraCheckout.findFirst({where:{...chat,outgoingId:bot.id,status:"accepted"}});
     const cart:Cart=prior && ["ask","select","summary","notice","reminder"].includes(prior.kind)?prior.payload as Cart:{};
+    if(cart.webOrder || cart.box || cart.technicalChoice || cart.detailChoice || cart.cameraChoice ||
+       behavior(policy).clarification==="review" || before?.senderType==="AGENT"){
+      if(burst)return false;
+      request=undefined;
+    }
     if(confirming && (!prior || prior.kind!=="summary" || !storedWebOrder(cart)))return false;
     const offered=bot && !prior && +last.createdAt- +bot.createdAt<900000 && /S\//.test(bot.content) &&
       !/\b(?:agotado|alternativa|pedido|pago)\b/.test(words(bot.content)) ?
@@ -89,14 +130,16 @@ export async function webChatSale(conversationId:string,messageId:string,receive
           text:m.content,
         })));
     const openingCategory = !prior && !offered.length && cartCategory(subject || q);
-    const destination=provinceQuestion(q);
+    const destination=request?.place ?? provinceQuestion(q);
     const standaloneColor=!prior && !offered.length && colorReply(q) && !history.some(m=>m.messageType==="IMAGE" && +last.createdAt- +m.createdAt<windowMs);
     const tattoo=/^(?:(?:busco|necesito|tienen|quiero|precio de) )?(?:una |la )?maquina (?:de |para )?(?:tatuar|tatuajes?|tattoo)$/.test(q);
-    if(!destination && !standaloneColor && !tattoo && !prior && !offered.length && !openingCategory && !/\b(?:quiero|deseo|llevo|comprar|necesito|cotizar|unidades|agrega|anade|precio|cuanto|tienen|busco|[a-z]{1,5}\d{2,6})\b/.test(q))return false;
+    if(!request && !destination && !standaloneColor && !tattoo && !prior && !offered.length && !openingCategory && !/\b(?:quiero|deseo|llevo|comprar|necesito|cotizar|unidades|agrega|anade|precio|cuanto|tienen|busco|[a-z]{1,5}\d{2,6})\b/.test(q))return false;
     if(!prior && /^(?:quiero|deseo|busco|necesito|cotizar)?\s*\d+ ventiladores? (?:de )?(techo|pared|mesa|torre|pedestal)$/.test(q))return false;
     const number=cart.webOrder?.number ?? "P-"+id.slice(0,10).toUpperCase();
     let answer:Answer|undefined;
-    if(destination && !cart.webOrder && !cart.box) {
+    if(request)answer=await quoteOnly(tx,request,number,cart,policy);
+    if(burst && !answer && !destination)return false;
+    if(!answer && destination && !cart.webOrder && !cart.box) {
       const reply=policy.shipping || "Enviamos a provincia por Shalom. Pagas el producto por adelantado y el flete al recoger en la agencia.";
       answer={kind:"notice",text:reply+" Para "+destination+", "+
         (cart.choices?.length||offered.length ? "¿qué distrito o agencia prefieres?" : "¿qué producto y cuántas unidades necesitas?"),
@@ -127,7 +170,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     if(!answer || (answer.text.includes("/catalogo") && policy.catalog==="advisor"))return false;
     // Naming a category alone is never an order or a checkout confirmation.
     if(openingCategory && (!["ask","select"].includes(answer.kind) || answer.cart.webOrder))return false;
-    const clarification = (destination && answer.kind==="notice") || ((tattoo || standaloneColor) && answer.kind==="ask");
+    const clarification = (destination && answer.kind==="notice") || ((request?.clarification || request?.watts || tattoo || standaloneColor) && answer.kind==="ask");
     if(!clarification && !prior && !answer.cart.choices?.length && !answer.cart.webOrder && !answer.cart.technicalChoice &&
         !["technical","carton"].includes(answer.kind))return false;
     if(answer.kind==="summary" && cart.technicalChoice && !cart.webOrder)return false;

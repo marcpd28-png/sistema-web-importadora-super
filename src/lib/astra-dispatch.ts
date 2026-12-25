@@ -45,6 +45,7 @@ import { saveSocialAuthor } from "./social-message-authors";
 import { locationQuestion,hoursQuestion } from "./astra-commerce";
 import { catalogReferral } from "./astra-sale-order";
 import { photoSubjectHint } from "./astra-photo-context";
+import { webPhotoPrice } from "./web-photo-price";
 import { validPhotoSku } from "./astra-local-photo";
 import { protectedPhoto } from "./astra-photo-guide";
 
@@ -68,6 +69,9 @@ export function missingReference(key:Key,turns:Turn[]|null,since:Date,ev:Evidenc
         turns.slice(0,8).some(t=> +a.createdAt- +t.createdAt<windowMs &&
           (protectedPhoto(t.content) || protectedInquiry(t.content) || (t.senderType==="AGENT" && !t.astraReply))) ||
         matchRule(p,subject.content)) return;
+    if(webPhotoPrice(turns,since) && ["Análisis visual no disponible","Foto sin coincidencia única","Foto no legible",
+      "Categoría visible en la captura, modelo por verificar","Adjunto no disponible o de más de 12 MB"].includes(ev.reason))
+      return "Para cotizar el producto de la foto, ¿puedes enviarme un acercamiento a la etiqueta o escribir la marca y el modelo?";
     return photoSubjectHint(subject.content);
   }
   if(key.channel!=="MESSENGER" || !turns || !last || last.id!==key.messageId || !validCustomer(last) ||
@@ -167,6 +171,9 @@ export function currentBatch(
     return "consulta de foto "+ev.photoGuide.topic;
   }
   if (ev.mediaQuote) {
+    const pair=job.channel==="WEB" && history && ev.medium==="image" ? webPhotoPrice(turns!,enabledFrom) : undefined;
+    if(pair && pair.image.id===ev.mediaQuote.attachmentId && inquiryDigest(turns!,history,ev)===ev.batchDigest)
+      return "precio "+ev.mediaQuote.code;
     const previous=turns![1];
     if ((job.channel==="WEB" && (last.media?.id!==last.id || !(ev.medium==="audio" ?
         /^shop:voice-[a-f0-9]{64}:0$/ : /^shop:photo-[a-f0-9]{64}:0$/).test(last.id))) || !last.media || last.media.kind!==ev.medium ||
@@ -445,6 +452,9 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
         /\b(?:asesor[a]?s?|persona|humano|reclamo|devolucion|pague|comprobante|voucher|transferencia|garantia|cancelar|estafa)\b/.test(words(initial[0].content));
     }
     const raw=currentBatch(key,initial,since,ev,policy.config.history,Date.now(),salesSince ?? undefined) ?? "";
+    const pair=channel==="WEB" && initial && ev.medium==="image" ? webPhotoPrice(initial,since) : undefined;
+    if(pair && (!policy.config.matchPhoto || !policy.config.interpretNames || policy.config.training?.behavior?.clarification==="review" ||
+        matchRule(policy.config,pair.text.content)))return;
     const askReference=async()=>missingReference(key,await io.read(target,policy.config.history),since,ev,policy.config);
     const prompt=!raw && ((channel==="MESSENGER" && ["Análisis visual no disponible","Verificación de catálogo"].includes(ev.reason)) ||
       (channel==="WEB" && ev.medium==="image"))
@@ -453,6 +463,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     if(prompt && (await prisma.astraHandoff.findFirst({where:{channel,conversationId,closedAt:null}}) ||
       await prisma.astraSale.findFirst({where:{channel,conversationId,order:{status:"PENDING"}}})))return;
     const answer = raw ? await verifiedText(ev, policy.config, raw) : undefined;
+    if(pair && raw && !answer)return;
     const base = prompt || answer || (raw && clarification(raw, ev, policy.config));
     if(base && raw && !answer && !prompt && policy.config.history && initial){
       // Never send the same fallback in a loop. Keep the review state so
@@ -518,9 +529,9 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
           orderBy: { revision: "desc" },
         });
         if (revision && revision.revision !== policy.revision) return false;
-        if (prompt && (await tx.astraHandoff.findFirst({where:{channel,conversationId,closedAt:null}}) ||
+        if ((pair || prompt) && (await tx.astraHandoff.findFirst({where:{channel,conversationId,closedAt:null}}) ||
           await tx.astraSale.findFirst({where:{channel,conversationId,order:{status:"PENDING"}}}) ||
-          await tx.astraProof.findFirst({where:{channel,conversationId,messageId}}))) return false;
+          await tx.astraProof.findFirst({where:{channel,conversationId,messageId:pair?{in:[messageId,pair.image.id,pair.text.id]}:messageId}}))) return false;
         const createdAt = new Date();
         await tx.chatMessage.create({
           data: {

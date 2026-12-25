@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { salesReport } from "@/lib/astra-sales-report";
 import { salesChat } from "@/lib/astra-sales-links";
 import { planCart, type Cart } from "@/lib/astra-chat-cart";
+import { quoteOnly, webQuoteRequest } from "@/lib/web-quote-request";
 import { salesPhotos, selectionCards } from "@/lib/astra-sales-photos";
 import { WebOrderConflict } from "@/lib/web-order-service";
 import {verifiedRule} from "@/lib/astra-training";
@@ -93,13 +94,18 @@ export async function POST(request: Request) {
         const inputs=[...recentMessages.filter(m=>m.role==="user").map(m=>m.text),message];
         for(const [index,input] of inputs.entries()){
           const previous=cart;
-          const answer=await planCart(prisma,channel,input,"SIMULACION",previous,[],config);
+          const request=channel==="WEB" && !previous.webOrder && !previous.box && !previous.technicalChoice &&
+            !previous.detailChoice && !previous.cameraChoice && config.training?.behavior?.clarification!=="review"
+            ? webQuoteRequest([input]) : undefined;
+          const answer=(request && await quoteOnly(prisma,request,"SIMULACION",previous,config)) ??
+            await planCart(prisma,channel,input,"SIMULACION",previous,[],config);
           cart=answer?.cart??{};
           if(index===inputs.length-1 && answer && answer.kind!=="pay" && answer.text.trim()){
             // Preserve the verified resolver for ordinary questions, media and
             // unqualified greetings that have no commercial state in Web.
             if(channel==="WEB" && !cart.choices?.length && !cart.webOrder && !previous.choices?.length &&
-                !previous.webOrder && !cart.technicalChoice && !["technical","carton"].includes(answer.kind)) break;
+                !previous.webOrder && !cart.technicalChoice && !request?.clarification && !request?.watts &&
+                !["technical","carton"].includes(answer.kind)) break;
             const photos=config.images && config.matchPhoto ? await salesPhotos(answer,input,previous) : [];
             const cards=selectionCards(answer,photos);
             const products=cards.length ? cards.map(({code,text,photo})=>({
