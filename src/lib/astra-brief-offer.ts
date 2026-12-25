@@ -516,6 +516,12 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
   if (offer.clarify) return "¿Qué producto buscas para instalar ahí?";
   const max = offer.max;
   if (max && cards.some(c => c.unitPriceValue > max)) return;
+  if (max && !cards.length && offer.catalog && offer.filter && !offer.attributes) {
+    if (policy?.catalog==="advisor" || offer.filter!==offer.query || catalogFilter(offer.filter)!==offer.filter ||
+        !Number.isInteger(max) || max<1 || max>99999) return;
+    return "No tengo opciones confirmadas de "+offer.filter+" hasta S/ "+max+
+      ". ¿Te gustaría conocer el precio más bajo disponible?\nCatálogo general · "+catalogPortalUrl;
+  }
   if (offer.attributes && !cards.length) {
     if (offer.max) return "No tengo esa combinación confirmada dentro de tu presupuesto. ¿Te muestro otra opción en ese rango?";
     if(selected(policy,"power"))return "No tengo confirmada esa combinación. ¿Puedo buscar otra marca con la misma potencia?";

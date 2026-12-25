@@ -129,7 +129,15 @@ export async function reviewThread(target: DraftTarget, history = 0,
       status: true, createdAt: true, metadata: true },
   }) : [];
   const seen = new Set(raw.map(m => m.id));
-  const turns: Turn[] = [...raw, ...previous.filter(t => !seen.has(t.id))].map(m => {
+    const messages=[...raw, ...previous.filter(t => !seen.has(t.id))];
+    // Keep the contact event in the inbox. Only the verified form submission
+    // is excluded from previous customer questions, never the latest turn.
+    const possible = channel==="WEB" ? messages.slice(1).filter(m=>m.senderType==="CUSTOMER" &&
+      m.content==="Compartí mis datos de contacto." && /^shop:[a-z0-9_-]+:0$/i.test(m.id)) : [];
+    const forms = possible.length ? await prisma.shopAssistantLog.findMany({
+      where:{id:{in:possible.map(m=>m.id.slice(5,-2))},intent:"web-contact"},select:{id:true},
+    }) : [];
+    const turns: Turn[] = messages.filter(m=>!forms.some(form=>m.id==="shop:"+form.id+":0")).map(m => {
     const meta = m.metadata as Record<string, unknown> | null;
     const webCodes = channel === "WEB" && m.senderType === "BOT" && m.direction === "OUTBOUND" &&
       m.id.startsWith("shop:") && Array.isArray(meta?.webProducts)

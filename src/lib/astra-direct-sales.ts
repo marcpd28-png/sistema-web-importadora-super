@@ -112,10 +112,16 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     const pendingSale = await prisma.astraSale.findFirst({
       where: { ...chat, order: { status: "PENDING" } }, select: { orderId: true },
     });
-    if (!pendingSale) answer = { kind: "notice", cart: {}, text: salesChannelMessage(
-      thread.previousText.includes(salesChannelUrl) || thread.previousText.includes(salesDraftUrl),
-      channel==="MESSENGER" && !latest.files.length && policy.config.catalog!=="advisor" && policy.config.interpretNames ? raw : ""
-    ) };
+    if (!pendingSale) {
+      const reminder=thread.previousText.includes(salesChannelUrl) || thread.previousText.includes(salesDraftUrl);
+      const prior=thread.incoming[1];
+      const context = prior ? (!prior.files.length && +latest.receivedAt- +prior.receivedAt<120000 ? prior.text : "")
+        : reminder && thread.previousBot ? thread.previousRequest : "";
+      const inquiry=/^(?:[?¿]+|pre[cs]io)$/i.test(raw.trim()) ? context : raw;
+      answer = { kind: "notice", cart: {}, text: salesChannelMessage(reminder,
+        channel==="MESSENGER" && !latest.files.length && policy.config.catalog!=="advisor" && policy.config.interpretNames ? inquiry : ""
+      ) };
+    }
   }
   if (!answer && (!raw || latest.files.length || /^(?:Sticker|Audio|Video|Imagen|Documento|Nota de voz)$/i.test(raw.trim()))) return false;
   if(!answer && (photoPrices(raw)||positionOf(raw)) && thread.incoming[1]?.files.some(f=>f.kind==="IMAGE") &&

@@ -57,6 +57,10 @@ test("Shalom valida el catálogo y la agencia, conserva el resumen del chat y ev
     await createShopAssistantLog({sessionId,userMessage:"Compartí mis datos de contacto."},{name:"Demo",phone:null});
     await createShopAssistantLog({sessionId,userMessage:"parlantes"});
     const message = await prisma.chatMessage.findFirstOrThrow({where:{conversationId,content:"parlantes"}});
+    const {reviewThread}=await import("./astra-review");
+    const history=await reviewThread({channel:"WEB",conversationId,messageId:message.id},12);
+    assert.deepEqual(history?.map(m=>m.content),["parlantes"]);
+    assert.equal(await prisma.chatMessage.count({where:{conversationId}}),2);
     assert.ok(await webChatSale(conversationId,message.id,message.createdAt));
     const replies = await readWebAgents(sessionId);
     assert.ok(replies.some(m => codes.every(code => m.text.includes(code))));

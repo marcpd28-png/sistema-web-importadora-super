@@ -116,7 +116,8 @@ export function matchesCatalogProductFamily(product: ProductIdentity, query: str
   if (requested.key === "fan" && requested.name.test(identity)) {
     return actual?.key === "fan" || actual?.key === "light" || /\bsoporte con ventilador\b/.test(identity);
   }
-  if (requested.key === "tablet" && /\b(?:writing tablet|pizarra)\b/.test(identity)) return false;
+  if (requested.key === "tablet" && (/\b(?:writing tablet|pizarra)\b/.test(identity) ||
+      /\b(?:lapiz|lapices|stylus|apple pencil|pencil pen)\b/.test(head) && !/\b(?:tablet|ipad)\b.*\b(?:lapiz|stylus|pencil)\b/.test(head))) return false;
   if (requested.key === "headphone" && actual?.key === "monitor" &&
       requested.category?.test(normalize(product.category ?? "")) &&
       /\b(?:bluetooth|bt)\b.*\bpantalla led\b/.test(head)) return true;

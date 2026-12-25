@@ -10,6 +10,7 @@ import {
   astraGreeting,
   reelQuestion,
   normalizeRequest,
+  priceRequest,
   plainCustomer,
   protectedInquiry,
   windowMs,
@@ -1353,7 +1354,7 @@ export async function resolveSales(
         if (previous?.groups[0]?.kind === "panel") plan.groups = previous.groups;
       }
     } else if (
-      (turns.length===batch.length && !contextCode && /^(?:que precio tiene|que precio tienen|cuanto (?:esta|vale|cuesta)|precios?|el precio)$/.test(q)) ||
+      (turns.length===batch.length && !contextCode && (priceRequest(q)==="precio" || /^que precio tienen?$/.test(q))) ||
       /^(?:(?:tendra|tienen|tienes|quisiera|quiero saber|me da|me das) )?(?:el |los )?precios? de (?:sus |los )?productos$/.test(
         q,
       ) &&

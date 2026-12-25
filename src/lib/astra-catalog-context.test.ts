@@ -6,7 +6,7 @@ import { interpretCategory } from "./astra-catalog-retrieval";
 import { defaults, initialTraining } from "./astra-policy";
 import { planCart } from "./astra-chat-cart";
 import { catalogDraft, salesChannelMessage, salesChannelUrl } from "./web-assistant-shortcuts";
-import { briefInquiry } from "./astra-brief-offer";
+import { briefInquiry, briefOptions, briefText } from "./astra-brief-offer";
 import { normalizeRequest } from "./astra-sales-context";
 import type { ShopAssistantProductCard } from "./shop-assistant-types";
 
@@ -23,7 +23,17 @@ test("Messenger lleva al chat web una consulta editable con categoría y presupu
   const draft=catalogDraft(link.hash);
   assert.equal(draft,"Catálogo de tablet hasta 200 soles");
   assert.deepEqual(briefInquiry(normalizeRequest(draft!)),{query:"tablet",cheap:false,catalog:true,max:200});
-  for(const input of ["catálogo de tablet 999999999","catalogo de tablet de 19.99 soles","catálogo de tablet sin cargador","ya pagué","ver catálogo"])
+  const result=briefOptions(briefInquiry(normalizeRequest(draft!))!,[],3)!;
+  const response=briefText(result.offer,[],defaults)!;
+  assert.match(response,/tablet hasta S\/ 200/);
+  assert.equal(response.match(/\?/g)?.length,1);
+  for(const [input,expected] of [["Envíame catálogo","Ver catálogo"],["Q cuesta los parlantes","Catálogo de parlante"],
+      ["Hacen envios a prinvia","¿Hacen envíos a provincia?"],["Precio del Emo Go Home","Precio del EMO Go Home"],
+      ["Mañana van a atender","Horario de atención"],["está abierto ahora?","Horario de atención"],["Bombox 4","Precio de parlante Boombox 4"]]){
+    const url=new URL(salesChannelMessage(true,input).split("\n").at(-1)!);
+    assert.equal(catalogDraft(url.hash),expected);
+  }
+  for(const input of ["catálogo de tablet 999999999","catalogo de tablet de 19.99 soles","catálogo de tablet sin cargador","ya pagué","ver catálogo de marca desconocida"])
     assert.ok(salesChannelMessage(false,input).endsWith(salesChannelUrl));
   for(const hash of ["#consulta=pago","#consulta=tablet-123456","#consulta=tablet-200&otro","#consulta=tablet%20"])
     assert.equal(catalogDraft(hash),undefined);

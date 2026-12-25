@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { matchesProductQuery } from "./catalog-query";
 
 const excluded = [
+  ["tablet", { name: "Lapiz optico stylus PEN JD18-P POR ipad 002625", category: "Tablets" }],
   ["robots", { name: "(CR07) CARGADOR M. SUPER TIPO C 45W 6.5A ROBOT (CR7)" }],
   ["robots", { name: "CARGADOR PARA ROBOT LOONA", category: "ROBOTS" }],
   ["drones", { name: "BATERIA DRONE DJI NEO", category: "DRONES" }],
