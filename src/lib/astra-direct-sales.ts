@@ -35,7 +35,7 @@ import { currentPolicy } from "./astra-policy-store";
 import { draftServices } from "./whatsapp-draft";
 import { phone } from "./ycloud-events";
 import { whatsappBotPaused } from "./ycloud-usage";
-import { salesChannelMessage, salesChannelUrl } from "./web-assistant-shortcuts";
+import { salesChannelMessage, salesChannelUrl, salesDraftUrl } from "./web-assistant-shortcuts";
 
 export const salesIO = {
   read: readSalesThread,
@@ -112,7 +112,10 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     const pendingSale = await prisma.astraSale.findFirst({
       where: { ...chat, order: { status: "PENDING" } }, select: { orderId: true },
     });
-    if (!pendingSale) answer = { kind: "notice", cart: {}, text: salesChannelMessage(thread.previousText.includes(salesChannelUrl)) };
+    if (!pendingSale) answer = { kind: "notice", cart: {}, text: salesChannelMessage(
+      thread.previousText.includes(salesChannelUrl) || thread.previousText.includes(salesDraftUrl),
+      channel==="MESSENGER" && !latest.files.length && policy.config.catalog!=="advisor" && policy.config.interpretNames ? raw : ""
+    ) };
   }
   if (!answer && (!raw || latest.files.length || /^(?:Sticker|Audio|Video|Imagen|Documento|Nota de voz)$/i.test(raw.trim()))) return false;
   if(!answer && (photoPrices(raw)||positionOf(raw)) && thread.incoming[1]?.files.some(f=>f.kind==="IMAGE") &&

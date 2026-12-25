@@ -29,7 +29,7 @@ import { CustomerCalls, CustomerIncomingCall } from "@/components/web-call";
 import { ChatAlertSettings, notificationSession, useChatAlerts } from "./call-alerts";
 import { webSession } from "@/lib/web-assistant-session";
 import { readStoreVisitorProfile, saveStoreVisitorProfile } from "@/lib/store-visitor-profile";
-import { webPrompts } from "@/lib/web-assistant-shortcuts";
+import { catalogDraft, webPrompts } from "@/lib/web-assistant-shortcuts";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import { MessageText, ProductActions } from "./store-assistant";
 import styles from "./assistant-workspace.module.css";
@@ -296,7 +296,8 @@ function CustomerPhoto({ session, id }: { session: string; id: string }) {
   return src ? <Image unoptimized className={styles.sentPhoto} src={src} alt="Imagen adjunta enviada" width={400} height={400} /> : null;
 }
 
-function Composer({ busy, send, showPrompts, sendVoice, covered }: {
+function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft }: {
+  initialDraft: string;
   sendVoice: SendVoice;
   covered: boolean;
   busy: boolean;
@@ -306,7 +307,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered }: {
   const attachment=useRef<HTMLInputElement>(null);
   const [file,setFile]=useState<File | null>(null);
   const [uploadError,setUploadError]=useState("");
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft);
   const [emojisOpen, setEmojisOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -430,6 +431,7 @@ function latestPosition(body: HTMLElement) {
 export function AssistantWorkspace({ businessName, currencySymbol, initialCatalog }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [initialDraft, setInitialDraft] = useState("");
   const referral = useRef<string | undefined>(undefined);
   const alerts = useChatAlerts(sessionId);
   const { timeline, label, incoming } = useWebChat(sessionId, messages);
@@ -542,6 +544,11 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
         }
       } catch { /* A failed history request should not prevent a new chat. */ }
       if (history.signal.aborted) return;
+      const inquiry = !initialCatalog && !fromUrl && catalogDraft(window.location.hash);
+      if (inquiry) {
+        setInitialDraft(inquiry);
+        window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      }
       setStartedAt(restored[0]?.createdAt || new Date().toISOString());
       setMessages(restored);
       if (initialCatalog) setLastReadAgent(restored.findLast(item => item.agent)?.id);
@@ -1048,7 +1055,7 @@ export function AssistantWorkspace({ businessName, currencySymbol, initialCatalo
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>
           <ShoppingCart size={18} /> Ver pedido ({count}) <b>{money(cartCents / 100, currencySymbol)}</b><ChevronRight size={19} />
         </button>}
-        <Composer key={sessionId} send={send} sendVoice={sendVoice} covered={!!overlay || calling || !!incoming} busy={busy} showPrompts={label ? undefined : () => setOverlay("prompts")} />
+        <Composer key={sessionId} initialDraft={initialDraft} send={send} sendVoice={sendVoice} covered={!!overlay || calling || !!incoming} busy={busy} showPrompts={label ? undefined : () => setOverlay("prompts")} />
       </section>
       {sessionId && <CustomerIncomingCall key={"incoming-" + sessionId} session={sessionId} incoming={incoming} />}
 

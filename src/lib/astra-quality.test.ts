@@ -9,6 +9,16 @@ import { assess, deliveryStage, waitForReply, type QualityTurn } from "./astra-q
 import { clarification } from "./astra-inquiry-routing";
 const catalog = new Set(["N2564", "N1434"]);
 const now = +new Date();
+test("Detecta un modelo ignorado y una familia equivocada tras una foto y un pedido de precio",()=>{
+  const turns:QualityTurn[]=["Del EMO GO HOME","¿Buscas un producto, quieres cotizar o necesitas ayuda con el envío?",
+    "Foto de producto","Esta en su página de tiktok","Me indica el precio","Proyector HY700 a S/ 700"].map((content,i)=>({
+    id:String(i),role:i===1||i===5?"bot":"customer",content,createdAt:new Date(now-300000+i*60000),
+  }));
+  assert.match(JSON.stringify(assess(turns,"0",catalog,now,false)),/context/);
+  assert.match(JSON.stringify(assess(turns,"4",catalog,now,false)),/product/);
+  turns[3].content="Mejor un proyector";
+  assert.equal(assess(turns,"4",catalog,now,false),null);
+});
 test("Detecta el reinicio tras pedir los precios del producto indicado",()=>{
   const turns:QualityTurn[]=["Robot mascota con IA","Encontré varias opciones","Quiero precios",
     "¿Buscas un producto, quieres cotizar o necesitas ayuda con el envío?"].map((content,i)=>({

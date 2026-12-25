@@ -122,6 +122,14 @@ export function normalizeRequest(text: string) {
     )
     .replace(/(?: (?:por favor|gracias))+$/, "");
 }
+
+// Strip conversational scaffolding before matching technical descriptions.
+// "indica" on its own occurs in unrelated specification sheets.
+export function priceRequest(text: string) {
+  const q = normalizeRequest(text).replace(/^(?:y )?(?:(?:me )?(?:puede[ns]?|podria[ns]?|podrias) )?(?:me )?(?:indica[sn]?|indicar(?:me)?|dice[ns]?|decir(?:me)?|pasa[sn]?|pasar(?:me)?|brinda[sn]?|brindar(?:me)?|confirma[sn]?|confirmar(?:me)?|comparte[ns]?|compartir(?:me)?|indiqueme|indicame|digame|dime|pasame|dame|quisiera saber|queria saber|quiero saber) (?=(?:(?:el|los|su|sus) )?(?:precios?|cuanto)\b)/,"");
+  if (/^(?:(?:quiero|deseo|ver|sus|su|los|el|y|dame) )*(?:precios?|cuanto (?:esta|vale|cuesta|sale|estan|cuestan))(?: (?:de|del|de la) (?:este|ese|esta|esa|producto|modelo))?$/.test(q)) return "precio";
+  return q;
+}
 export const isGreeting = (s: string) => /^(?:hola+|buen dia|buenos dias|buenas tardes|buenas noches|buenas)$/.test(s);
 export function catalogKind(text: string) {
   const s = normalizeRequest(text);

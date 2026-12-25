@@ -26,7 +26,7 @@ import { catalogRequest, searchLink } from "./astra-catalog-search";
 import { catalogPortalUrl } from "./web-assistant-shortcuts";
 import type { Prisma } from "@prisma/client";
 import { buildSellableProductWhere } from "./store-shared";
-import { normalizeRequest, catalogAnswer } from "./astra-sales-context";
+import { normalizeRequest, catalogAnswer, priceRequest } from "./astra-sales-context";
 import { getPublicProductName } from "./product-name";
 import { webDeliveryCents, webMoney, orderUnitPrice, storedWebOrder, type WebOrder } from "./web-order";
 import { matchesProductQuery, productQueryTerms } from "./catalog-query";
@@ -323,7 +323,7 @@ export async function planCart(
             ? subject
             : "precio de " + subject;
   }
-  let q = normalizeRequest(raw)
+  let q = priceRequest(raw)
     .replace(/^(?:hola |buenos dias |buenas tardes )/, "")
     .replace(/ por favor$/, "");
   // A short service question must never become a fuzzy catalog match.
@@ -417,8 +417,10 @@ export async function planCart(
       const matches = model ? rows.filter(p => companionModel(p.name, model)) : [];
       const exact = available.filter(p => matches.includes(p));
       const askFirst = model && !exact.length && (controls.alternatives==="ask" || opted("stock"));
+      const alternatives = model==="EMO Go Home"
+        ? [...available].sort((a,b)=>Number(/\bemo ?[12]\b/i.test(b.name))-Number(/\bemo ?[12]\b/i.test(a.name))) : available;
       const options = askFirst ? [] : repeat ? choices.flatMap(c=>available.filter(p=>p.code===c))
-        : (exact.length ? exact : available).slice(0,Math.min(3,controls.cartLimit));
+        : (exact.length ? exact : alternatives).slice(0,Math.min(3,controls.cartLimit));
       if (repeat && options.length !== choices.length) return result("ask","Cambió la disponibilidad. ¿Qué modelo quieres revisar?",{});
       const intro = model && !exact.length
         ? (matches.length && matches.every(p=>p.stockUnits===0) ? model+" está agotado." : "No tengo stock confirmado de "+model+".")+

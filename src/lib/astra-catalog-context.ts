@@ -4,6 +4,7 @@ import { salesGuard } from "./astra-eligibility";
 import { selected } from "./astra-options";
 import { buildSellableProductWhere } from "./store-shared";
 import { words, type Policy } from "./astra-policy";
+import { priceRequest } from "./astra-sales-context";
 import { ASSISTANT_PRODUCT_SELECT, mapAssistantProduct } from "./shop-assistant";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "./shop-assistant-types";
 
@@ -12,7 +13,8 @@ type Product = { name: string; code: string; sellable: boolean; card: ShopAssist
 const family = "Robots de compañía";
 const models: [string, RegExp][] = [
   ["Eilik", /\b(?:eilik|eillik|eilik[es]|eilick|elik|e ilik|eylik|ailik|e ilick|eilik robot)\b/],
-  ["EMO1", /\bemo ?1\b/], ["EMO2", /\bemo ?2\b/], ["EMO", /\bemo\b(?! [12]\b)/],
+  ["EMO Go Home", /\bemo ?go ?home\b/],
+  ["EMO1", /\bemo ?1\b/], ["EMO2", /\bemo ?2\b/], ["EMO", /\bemo\b(?! (?:[12]|go ?home)\b)/],
   ["Loona", /\bloona\b/], ["Looi", /\blooi\b/], ["Ebo Se", /\bebo(?: se)?\b/], ["Aibi", /\baibi\b/],
 ];
 const companion = /\b(?:robots?|robotitos?|roboticos?)\b/;
@@ -32,7 +34,7 @@ export function companionRequest(message: string) {
 // Only unqualified shopping requests. Keep quantities, comparisons, accessories
 // and questions about features in the normal conversation resolver.
 export function companionShopping(raw: string) {
-  const q = words(raw);
+  const q = priceRequest(raw);
   const subject = q.replace(/^(?:(?:hola|quiero|quisiera|busco|tienen|deseo|ver|cotizar|cuanto cuesta|cuanto esta|precio|precios|de|del|sus|los|un|el) )+/, "")
     .replace(/ (?:por favor|porfa|precio|precios)$/, "");
   if (/^(?:robots?(?: (?:mascotas?|de compania|interactivos?|inteligentes?))?|mascotas? roboticas?)(?: con (?:ia|inteligencia artificial))?$/.test(subject))
@@ -46,8 +48,20 @@ export function companionModel(name:string, model:string) {
   return models.find(([label]) => label === model)?.[1].test(words(name)) ?? false;
 }
 
+export function recentCompanion(history: {role:string;text:string}[]) {
+  for (const turn of history.slice(-8).reverse()) {
+    const q=words(turn.text);
+    if (turn.role==="assistant" && /^(?:buscas un producto quieres cotizar|con gusto te ayudo me compartes el nombre|que producto buscas)\b/.test(q)) continue;
+    if (turn.role!=="user") return;
+    if (companionShopping(turn.text)?.model) return turn.text;
+    if (priceRequest(turn.text)!=="precio" && !/^(?:el producto|foto de producto|esta en su pagina de tik ?tok)$/.test(q)) return;
+  }
+}
+
 export function companionPriceSubject(message:string, history: {role:string;text:string}[]) {
-  if (!/^(?:(?:quiero|deseo|ver|dame|sus|los|y) )*precios?(?: por favor)?$/.test(words(message))) return;
+  if (priceRequest(message)!=="precio") return;
+  const model=recentCompanion(history);
+  if(model)return model;
   const last=history.at(-1);
   const prior=history.at(-2);
   if(last?.role!=="assistant" || prior?.role!=="user" || !companionShopping(prior.text)) return;
@@ -79,7 +93,8 @@ export async function companionAnswer(message: string, p: Policy, load = robotPr
   const { names, alternatives } = request;
   const available = rows.filter(row => row.sellable);
   const matching = (row: Product, name: string) => name === "EMO"
-    ? /\bemo ?[12]?\b/.test(words(row.name)) : (" " + words(row.name) + " ").includes(" " + words(name) + " ");
+    ? /\bemo ?[12]?\b/.test(words(row.name)) : name==="EMO Go Home" ? companionModel(row.name,name)
+    : (" " + words(row.name) + " ").includes(" " + words(name) + " ");
   const requested = available.filter(row => names.some(name => matching(row, name)));
   const missing = names.filter(name => !requested.some(row => matching(row, name)));
   const askFirst = missing.length>0 && !alternatives && (p.training?.behavior?.alternatives==="ask" || selected(p,"stock"));

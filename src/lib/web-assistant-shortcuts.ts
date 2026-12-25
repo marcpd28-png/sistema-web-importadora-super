@@ -1,9 +1,32 @@
 import type { ShopAssistantReply } from "./shop-assistant-types";
 import { slugify } from "./utils";
+import { catalogRequest, catalogFilter } from "./astra-catalog-search";
 
 export const catalogPortalUrl = "https://tiendavirtualsuper.com/catalogo";
 export const salesChannelUrl = "https://tiendavirtualsuper.com/canal-de-ventas-whatsapp-importaciones-super";
-export function salesChannelMessage(reminder: boolean) {
+export const salesDraftUrl = "https://tiendavirtualsuper.com/asistente#consulta=";
+// The fragment can carry only a public family and an optional whole-sol limit.
+// Never include free-form text, customer identifiers, orders or session IDs.
+export function catalogDraft(hash: string) {
+  const parts = /^#consulta=([a-z]+(?:-[a-z]+){0,3})(?:-([1-9]\d{0,4}))?$/.exec(hash);
+  if (!parts) return;
+  const filter = catalogFilter(parts[1].replaceAll("-", " "));
+  if (!filter) return;
+  return "Catálogo de " + filter + (parts[2] ? " hasta " + parts[2] + " soles" : "");
+}
+export function salesChannelMessage(reminder: boolean, inquiry = "") {
+  if (inquiry && inquiry.length <= 160 && !/[@<>:/]|\d[.,]\d/.test(inquiry)) {
+    const q = slugify(inquiry).replaceAll("-"," ")
+      .replace(/^(?:hola |buenas |buenos dias |buenas tardes |buenas noches )?(?:queria saber |quisiera saber )?/, "")
+      .replace(/ (?:que no me cueste mucho )?(?:algo de|hasta|maximo|de) ([1-9]\d{0,4}) soless?$/, " hasta $1 soles");
+    const request = catalogRequest(q);
+    if (request?.filter) {
+      const key = request.filter.replaceAll(" ","-") + (request.max ? "-" + request.max : "");
+      const draft = catalogDraft("#consulta=" + key);
+      if (draft) return "Tu consulta está lista en el chat de ventas de Importaciones Super. Abre el enlace, revisa «" + draft +
+        "» y pulsa Enviar para consultar la disponibilidad.\n" + salesDraftUrl + key;
+    }
+  }
   return (reminder
     ? "Gracias por volver a escribirnos. Te esperamos en el único canal de ventas de Importaciones Super para continuar tu consulta."
     : "¡Hola! Somos Importaciones Super. Actualmente atendemos los pedidos y cotizaciones en nuestro único canal de ventas. Con gusto te ayudamos allí.") +

@@ -5,6 +5,9 @@ import { selectionCards } from "./astra-sales-photos";
 import { interpretCategory } from "./astra-catalog-retrieval";
 import { defaults, initialTraining } from "./astra-policy";
 import { planCart } from "./astra-chat-cart";
+import { catalogDraft, salesChannelMessage, salesChannelUrl } from "./web-assistant-shortcuts";
+import { briefInquiry } from "./astra-brief-offer";
+import { normalizeRequest } from "./astra-sales-context";
 import type { ShopAssistantProductCard } from "./shop-assistant-types";
 
 const robot = (code: string, model: string, sellable = true) => ({
@@ -12,6 +15,33 @@ const robot = (code: string, model: string, sellable = true) => ({
   card: { code, name: model, stockUnits: sellable ? 3 : 0, unitPrice: sellable ? "S/ 210.00" : "S/ 901.00" } as ShopAssistantProductCard,
 });
 const inventory = async () => [robot("A01", "Loona"), robot("A02", "EMO1"), robot("A03", "Eilik", false)];
+
+test("Messenger lleva al chat web una consulta editable con categoría y presupuesto, nunca datos libres",()=>{
+  const message=salesChannelMessage(false,"Buenas quería saber catálogo tablet que no me cueste mucho algo de 200 soless");
+  const link=new URL(message.split("\n").at(-1)!);
+  assert.equal(link.pathname,"/asistente");
+  const draft=catalogDraft(link.hash);
+  assert.equal(draft,"Catálogo de tablet hasta 200 soles");
+  assert.deepEqual(briefInquiry(normalizeRequest(draft!)),{query:"tablet",cheap:false,catalog:true,max:200});
+  for(const input of ["catálogo de tablet 999999999","catalogo de tablet de 19.99 soles","catálogo de tablet sin cargador","ya pagué","ver catálogo"])
+    assert.ok(salesChannelMessage(false,input).endsWith(salesChannelUrl));
+  for(const hash of ["#consulta=pago","#consulta=tablet-123456","#consulta=tablet-200&otro","#consulta=tablet%20"])
+    assert.equal(catalogDraft(hash),undefined);
+});
+
+test("Me indica el precio no es una búsqueda de la palabra indica en las fichas",async()=>{
+  const tx={} as Parameters<typeof planCart>[0];
+  for (const q of ["Me indica el precio", "Me indicas el precio por favor", "¿Me podría indicar cuánto cuesta?", "Me pasas los precios"])
+    assert.equal((await planCart(tx,"WEB",q,"P001",{},[],defaults))?.kind,"ask");
+  const rows=await inventory();
+  for(const q of ["El emo go home","Del EMO GO HOME","Me indica el precio del robot EMO Go Home"]) {
+    assert.deepEqual(companionRequest(q)?.names,["EMO Go Home"]);
+    const result=await companionAnswer(q,defaults,async()=>rows);
+    assert.match(result!.facts.text,/No tengo stock confirmado de EMO Go Home/);
+  }
+  const exact=await companionAnswer("EMO Go Home",defaults,async()=>[...rows,robot("A04","EMO Go Home")]);
+  assert.deepEqual(exact?.facts.products?.map(p=>p.code),["A04"]);
+});
 
 test("Cotización directa en los tres canales conserva opciones y diferencia agotado, disponible y desconocido", async () => {
   for (const channel of ["WEB","WHATSAPP","MESSENGER"] as const) {

@@ -16,7 +16,8 @@ import { quoteReply } from "./astra-quote-reply";
 import { technicalReply } from "./astra-negotiation";
 import { defaults,policySchema,words } from "./astra-policy";
 import { matchRule } from "./astra-training";
-import { normalizeRequest,protectedInquiry } from "./astra-sales-context";
+import { normalizeRequest,protectedInquiry,priceRequest,windowMs } from "./astra-sales-context";
+import { recentCompanion } from "./astra-catalog-context";
 import { salesPhotos } from "./astra-sales-photos";
 import { isAlbumPrompt } from "./astra-photo-sequence";
 import {behavior} from "./astra-training";
@@ -76,7 +77,16 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       [...new Set([...bot.content.matchAll(/\(([A-Z0-9_-]{2,36})\)(?=\s*(?:a|·)?\s*S\/)/gi)].map(m=>m[1]))]:[];
     // Leave questions, ambiguous references and multimedia to the verified
     // resolver. Start a cart only for commercial intent or an existing offer.
-    const openingCategory = !prior && !offered.length && cartCategory(q);
+    // A follow-up may arrive several minutes after an unrecognised photo.
+    // Reuse only a named model, never an amount, a selection or order consent.
+    const subject = !prior && !offered.length && priceRequest(raw)==="precio" && recentCompanion(
+      history.filter(m=>m.createdAt>=control.enabledFrom! && +last.createdAt- +m.createdAt<windowMs)
+        .reverse().map(m=>({
+          role:m.senderType==="CUSTOMER" && m.direction==="INBOUND" && ["TEXT","IMAGE"].includes(m.messageType) ? "user"
+            : m.senderType==="BOT" && m.messageType==="TEXT" && ["sent","read"].includes(m.status??"") ? "assistant" : "stop",
+          text:m.content,
+        })));
+    const openingCategory = !prior && !offered.length && cartCategory(subject || q);
     if(!prior && !offered.length && !openingCategory && !/\b(?:quiero|deseo|llevo|comprar|necesito|cotizar|unidades|agrega|anade|precio|cuanto|tienen|busco|[a-z]{1,5}\d{2,6})\b/.test(q))return false;
     if(!prior && /^(?:quiero|deseo|busco|necesito|cotizar)?\s*\d+ ventiladores? (?:de )?(techo|pared|mesa|torre|pedestal)$/.test(q))return false;
     const number=cart.webOrder?.number ?? "P-"+id.slice(0,10).toUpperCase();
@@ -95,7 +105,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         if(!answer && affirmative(raw))answer=await continueNegotiation(tx,channel,raw,number,cart,bot.content,policy);
         if(!answer)answer=await quoteReply(tx,chat,raw,bot.content,number,cart,policy);
       }
-      if(!answer)answer=await planCart(tx,channel,raw,number,cart,offered,policy);
+      if(!answer)answer=await planCart(tx,channel,subject || raw,number,cart,offered,policy);
     }catch(e){
       if(!(e instanceof WebOrderConflict))throw e;
       answer={kind:"stop",text:e.message+" No pagues todavía. Revisemos la cotización.",cart:{}};

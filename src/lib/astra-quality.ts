@@ -1,5 +1,6 @@
 import { words } from "./astra-policy";
-import {tradeOffer} from "./astra-sales-context";
+import {priceRequest,tradeOffer,windowMs} from "./astra-sales-context";
+import {companionShopping,recentCompanion} from "./astra-catalog-context";
 
 export type QualityTurn = {
   id: string;
@@ -180,11 +181,18 @@ export function assess(
   const codes = (s: string) => tokens(s).filter((t) => catalog.has(t));
   const wanted = codes(input.content),
     offered = codes(answer);
-  const from = family(q),
+  const askingPrice=priceRequest(q)==="precio";
+  const named=companionShopping(q)?.model || (askingPrice && recentCompanion(
+    turns.slice(Math.max(0,i-8),i).filter(t=>+input.createdAt- +t.createdAt<windowMs)
+      .map(t=>({role:t.role==="customer"?"user":t.role==="bot"?"assistant":"stop",text:t.content}))));
+  if(named && !price.test(answer) && !alternative.test(a) &&
+     /\b(?:buscas un producto|que producto buscas|me compartes el nombre|que producto y cuantas unidades)\b/.test(a))
+    return {category:"context",reason:"El cliente ya indicó un modelo de robot y Superbot volvió a preguntarle qué producto buscaba."};
+  const from = named ? ["robot"] : family(q),
     to = family(a);
   const mentioned = turns[i-2];
   if (prev && mentioned?.role==="customer" && +input.createdAt- +mentioned.createdAt<=180000 &&
-      family(words(mentioned.content)).length===1 && /^(?:(?:quiero|dame|los|sus|y|ver) )*precios?$/.test(q) &&
+      family(words(mentioned.content)).length===1 && askingPrice &&
       /\b(?:buscas un producto|que producto buscas|que producto y cuantas unidades)\b/.test(a) &&
       !price.test(answer) && !alternative.test(a)) {
     return {category:"context",reason:"El cliente pidió precios después de indicar el producto y Superbot volvió a preguntar qué buscaba."};

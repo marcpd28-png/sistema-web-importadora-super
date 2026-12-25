@@ -787,4 +787,17 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal(await readNote(db,advisor,webKey),note.body);
   assert.equal(await readNote(db,{role:"ADMIN",userId:actorId},webKey),"");
   await db.advisorTool.deleteMany({where:{conversationId:chatId,kind:{in:["note","crm-case"]}}});
+  await db.product.createMany({data:["EMO1","Looi"].map((model,index)=>({
+    code:"QAEM"+index,name:"MINI ROBOT INTELIGENTE "+model,slug:"qa-robot-"+index,category:"Robots de compañía",
+    stockUnits:4,isVisible:true,unitPrice:290+index,wholesaleMinQty:3,wholesalePrice:280,
+    localImageUrl:"/uploads/products/robot"+index+".webp",imageUrl:"/uploads/products/robot"+index+".webp",
+  }))});
+  const robotSession=randomUUID();
+  const requested=await webTurn("El emo go home",robotSession);
+  assert.match(requested.reply?.text??"",/No tengo stock confirmado de EMO Go Home/);
+  const prices=await webTurn("Me indica el precio",robotSession);
+  assert.match(prices.reply?.text??"",/EMO1.*290\.00/);
+  assert.doesNotMatch(prices.reply?.text??"",/proyector/i);
+  const changed=await webTurn("Me indica el precio del VM120",robotSession);
+  assert.match(changed.reply?.text??"",/VM120/);
 });

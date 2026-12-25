@@ -249,6 +249,7 @@ export function AstraStudio({ versions, source, publications, directory }: Studi
             <strong>{channelNames[channel]} · Versión {active.revision}</strong>
             <span>Respuestas verificadas · {running&&delivery.verified?"habilitadas":"en pausa"}</span>
             {delivery.cart!==undefined&&<span>Carrito por chat · {running&&delivery.cart?"habilitado":"en pausa"}</span>}
+            {delivery.notice&&<b>{delivery.notice}</b>}
             {dirty&&<b>Tus cambios aún no se aplican a los clientes.</b>}
           </div>}
           {tab==="Reglas del canal"&&<BehaviorSettings channel={channel} p={p} active={active.config} update={update} example={text=>{

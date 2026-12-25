@@ -82,7 +82,7 @@ export type StudioData = {
     model: string; effort: string; tokens: number; timeout: number; available: boolean;
     products: number; sellable: number; categories: number; sync: string | null; hours: string;
     accepted: number; pending: number; legacyCards: number;
-    delivery?:Record<AstraChannel,{verified:boolean;cart?:boolean}>;
+    delivery?:Record<AstraChannel,{verified:boolean;cart?:boolean;notice?:string}>;
   };
 };
 export type ShoppingMemory = {
