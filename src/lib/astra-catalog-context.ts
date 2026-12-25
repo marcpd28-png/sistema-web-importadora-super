@@ -46,6 +46,15 @@ export function companionModel(name:string, model:string) {
   return models.find(([label]) => label === model)?.[1].test(words(name)) ?? false;
 }
 
+export function companionPriceSubject(message:string, history: {role:string;text:string}[]) {
+  if (!/^(?:(?:quiero|deseo|ver|dame|sus|los|y) )*precios?(?: por favor)?$/.test(words(message))) return;
+  const last=history.at(-1);
+  const prior=history.at(-2);
+  if(last?.role!=="assistant" || prior?.role!=="user" || !companionShopping(prior.text)) return;
+  if(!/\brobots?\b/.test(words(last.text)) || !/S\/\s*\d/i.test(last.text) || exclude.test(words(last.text))) return;
+  return companionRequest(prior.text) ? prior.text : "robots de compañía";
+}
+
 function modelLabel(row: Product) {
   return row.name.replace(/^\([^)]*\)\s*/, "").replace(/^(?:SQ )?(?:MINI )?ROBOT INTELIGENTE\s*/i, "").trim();
 }

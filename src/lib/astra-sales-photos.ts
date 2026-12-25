@@ -81,7 +81,11 @@ export function selectionCards(answer: Answer, photos: ProductPhoto[]) {
   const codes = answer.cart.choices;
   if (answer.kind !== "select" || !photos.length || !codes || codes.length < 2 ||
       new Set(codes).size !== codes.length) return [];
-  const lines = answer.text.split("\n");
+  // Only the planner may supply this introduction. Keep the availability
+  // disclaimer on the first photo without shifting any numbered option.
+  const note=answer.optionNote ?? "";
+  if (note && (answer.cart.compare || !answer.text.startsWith(note) || !/^[^\r\n]{1,180}\n$/.test(note))) return [];
+  const lines = answer.text.slice(note.length).split("\n");
   const items = lines.filter(line => codes.some(code => line.includes("("+code+")")));
   if (items.length !== codes.length || items.some((line,i) =>
     !line.includes("("+codes[i]+")") || codes.some((c,j)=>i!==j && line.includes("("+c+")")))) return [];
@@ -94,7 +98,7 @@ export function selectionCards(answer: Answer, photos: ProductPhoto[]) {
   return items.map((line,i)=>({
     code:codes[i],
     photo:photos.find(p=>p.code===codes[i]),
-    text:(answer.cart.compare ? (i+1)+". " : "") + line +
+    text:(i===0 ? note : "") + (answer.cart.compare ? (i+1)+". " : "") + line +
       (i===last ? "\n"+(answer.cart.compare ? lines.at(-1) : "¿Cuál prefieres? Responde con el número de opción.") : ""),
   }));
 }

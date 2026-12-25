@@ -75,6 +75,7 @@ export type Cart = {
 export type Answer = {
   kind: "technical" | "carton" | "select" | "summary" | "pay" | "ask" | "notice" | "stop";
   text: string;
+  optionNote?: string;
   cart: Cart;
 };
 const money = (n: number) => webMoney(n, "S/");
@@ -423,9 +424,9 @@ export async function planCart(
         ? (matches.length && matches.every(p=>p.stockUnits===0) ? model+" está agotado." : "No tengo stock confirmado de "+model+".")+
           (options.length ? " Estas son alternativas de compañía.\n" : "")
         : robots?.ai ? "Estos son robots de compañía. La función de IA se verifica por modelo.\n" : "";
-      if (options.length > 1) return result("select",intro+optionText(options,policy),{
+      if (options.length > 1) return {...result("select",intro+optionText(options,policy),{
         ...(repeat ? remembered : {}), choices:options.map(p=>p.code), compare:false,
-      });
+      }), ...(intro ? {optionNote:intro} : {})};
       if (options.length === 1) {
         const p=options[0];
         return result("ask",intro+safeName(p.name)+" ("+p.code+") · "+

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { companionRequest, companionAnswer } from "./astra-catalog-context";
+import { companionRequest, companionAnswer, companionPriceSubject } from "./astra-catalog-context";
+import { selectionCards } from "./astra-sales-photos";
 import { interpretCategory } from "./astra-catalog-retrieval";
 import { defaults, initialTraining } from "./astra-policy";
 import { planCart } from "./astra-chat-cart";
@@ -20,11 +21,22 @@ test("Cotización directa en los tres canales conserva opciones y diferencia ago
     const ask=(s:string)=>planCart(tx,channel,s,"P001",{},[],defaults);
     const options=await ask("Robot mascota con IA");
     assert.deepEqual(options?.cart.choices,["A01","A02"]);
+    const photos=[{code:"A02",url:"dos.jpg"},{code:"A01",url:"uno.jpg"}];
+    const cards=selectionCards(options!,photos);
+    assert.deepEqual(cards.map(c=>c.photo?.url),["uno.jpg","dos.jpg"]);
+    assert.match(cards[0].text,/función de IA.*\n1\./);
+    assert.doesNotMatch(cards[1].text,/función de IA/);
+    assert.equal(companionPriceSubject("Quiero precios",[{role:"user",text:"Robot mascota con IA"},
+      {role:"assistant",text:options!.text}]),"Robot mascota con IA");
+    assert.equal(companionPriceSubject("Quiero precios",[{role:"user",text:"Robot mascota con IA"},
+      {role:"assistant",text:"Tablet a S/ 200"}]),undefined);
     rows[0].unitPrice=245;
     const refreshed=await planCart(tx,channel,"Quiero precios","P001",options?.cart,[],defaults);
     assert.deepEqual(refreshed?.cart.choices,["A01","A02"]);
     assert.match(refreshed!.text,/245\.00/);
-    assert.match((await ask("robot Eilik"))!.text,/Eilik está agotado/);
+    const soldOut=await ask("robot Eilik");
+    assert.match(soldOut!.text,/Eilik está agotado/);
+    assert.match(selectionCards(soldOut!,photos)[0].text,/Eilik está agotado/);
     const consult={...defaults,training:{...initialTraining,options:["stock" as const]}};
     const first=await planCart(tx,channel,"robot Eilik","P001",{},[],consult);
     assert.match(first!.text,/Quieres ver modelos similares/);

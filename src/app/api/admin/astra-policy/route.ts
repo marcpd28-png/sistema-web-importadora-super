@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { salesReport } from "@/lib/astra-sales-report";
 import { salesChat } from "@/lib/astra-sales-links";
 import { planCart, type Cart } from "@/lib/astra-chat-cart";
+import { salesPhotos, selectionCards } from "@/lib/astra-sales-photos";
 import { WebOrderConflict } from "@/lib/web-order-service";
 import {verifiedRule} from "@/lib/astra-training";
 import { savePolicy } from "@/lib/astra-policy-store";
@@ -85,15 +86,27 @@ export async function POST(request: Request) {
       direction: item.role === "user" ? "INBOUND" : "OUTBOUND", astraReply: item.role === "assistant",
     }));
     // Only replay customer text through the read-only planner. Never trust a cart from the browser.
-    if(channel!=="WEB" && !config.rules.some(r=>(" "+words(message)+" ").includes(" "+words(r.phrase)+" "))){
+    if((channel!=="WEB" || (config.interpretNames && config.history)) &&
+       !config.rules.some(r=>(" "+words(message)+" ").includes(" "+words(r.phrase)+" "))){
       let cart:Cart={};
       try {
         const inputs=[...recentMessages.filter(m=>m.role==="user").map(m=>m.text),message];
         for(const [index,input] of inputs.entries()){
-          const answer=await planCart(prisma,channel,input,"SIMULACION",cart,[],config);
+          const previous=cart;
+          const answer=await planCart(prisma,channel,input,"SIMULACION",previous,[],config);
           cart=answer?.cart??{};
           if(index===inputs.length-1 && answer && answer.kind!=="pay" && answer.text.trim()){
-            return json({text:answer.text,evidence:{writer:"Simulador local",reason:"Carrito · "+answer.kind,products:[],history:recentMessages.length}});
+            // Preserve the verified resolver for ordinary questions, media and
+            // unqualified greetings that have no commercial state in Web.
+            if(channel==="WEB" && !cart.choices?.length && !cart.webOrder && !previous.choices?.length &&
+                !previous.webOrder && !cart.technicalChoice && !["technical","carton"].includes(answer.kind)) break;
+            const photos=config.images && config.matchPhoto ? await salesPhotos(answer,input,previous) : [];
+            const cards=selectionCards(answer,photos);
+            const products=cards.length ? cards.map(({code,text,photo})=>({
+              code,name:code,price:text.match(/S\/ [\d,.]+/)?.[0]??"",caption:text,photo:photo?.url??null,
+            })) : photos.map(({code,url})=>({code,name:code,price:"",photo:url}));
+            return json({text:answer.text,evidence:{writer:"Simulador local",reason:"Carrito · "+answer.kind,
+              products,comparison:!!cards.length,quotedPhotos:!!photos.length,history:recentMessages.length}});
           }
         }
       } catch(e){if(!(e instanceof WebOrderConflict))throw e;}

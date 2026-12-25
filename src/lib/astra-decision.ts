@@ -1,7 +1,7 @@
 import { selected as hasOption } from "./astra-options";
 import { customerSpelling } from "./astra-spelling";
 import { continueInquiry } from "./astra-continuity";
-import { companionAnswer } from "./astra-catalog-context";
+import { companionAnswer, companionPriceSubject } from "./astra-catalog-context";
 import { prepareBundle } from "./astra-bundle";
 import { resolveCatalog } from "./astra-catalog-retrieval";
 import { hasQuestion } from "./astra-question";
@@ -95,7 +95,9 @@ export async function decide(context: Context, config: Policy, find: Services["f
         return template(catalogAnswer("catalog",config), "Catálogo y pedido por el chat");
       }
     }
-    const companion = await companionAnswer(message, config);
+    const subject = config.history>=2 && !productContextCode && !contextCategorySlug && !context.pending?.length
+      ? companionPriceSubject(message,recentMessages.slice(-config.history)) : undefined;
+    const companion = await companionAnswer(subject ?? message, config);
     if (companion) return companion;
   }
   const facts = await find({ ...input, allProductPhotos: config.allProductPhotos && config.matchPhoto && !protectedTurn(normalized) });
