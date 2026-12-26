@@ -1,4 +1,5 @@
 import "server-only";
+import { descriptionFacts, fieldFor, genericSpec, readingStatus, startReading, technicalAnswer, technicalQuery } from "./catalog-reader";
 import { createHash } from "node:crypto";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
@@ -8,7 +9,6 @@ import { identities, currentOptions } from "@/lib/astra-catalog-retrieval";
 import { matchesProductQuery, productQueryTerms } from "@/lib/catalog-query";
 import { isAdultAssistantProduct } from "@/lib/shop-assistant";
 import { orderUnitPrice, webMoney } from "@/lib/web-order";
-import { verifiedDetails } from "@/lib/astra-question";
 import { shippingTerms, cartonReply } from "@/lib/astra-commerce";
 import { runPrivateAgent, confidential, type Item } from "./engine";
 import { inactiveCodes } from "@/lib/astra-eligibility";
@@ -74,34 +74,20 @@ function withTone(text: string, discounted = false) {
 const previewQuote = z.object({ code: z.string().regex(sku), qty: z.number().int().min(1).max(99), cents: z.number().int().positive() });
 type PreviewQuote = z.infer<typeof previewQuote>;
 type CurrentCard = Awaited<ReturnType<typeof currentOptions>>[number];
-const attributes = [
-  [/\b(?:watts?|wats?|vatios?|potencia|consumo|w)\b/, /\b(?:potencia|consumo)\b|\d\s*(?:w|kw|watts?|vatios?)\b/i, "la potencia"],
-  [/\b(?:voltaje|voltios?|tension)\b/, /voltaje|voltios|tensión|\d\s*v\b/i, "el voltaje"],
-  [/\b(?:colores?|variantes?)\b/, /\bcolores?\b|\bcolor\b|\bvariantes?\b/i, "los colores disponibles"],
-  [/\b(?:autonomia|dura|duracion)\b/, /autonomía|duración|horas? de uso/i, "la autonomía"],
-  [/\b(?:bateria|recargable|carga|usb)\b/, /batería|recargable|carga|usb/i, "la batería o la carga"],
-  [/\b(?:medidas?|dimensiones|tamano|altura|ancho|largo)\b/, /medidas?|dimensiones|tamaño|altura|ancho|largo|\d\s*cm\b/i, "las medidas"],
-  [/\b(?:velocidades|velocidad)\b/, /velocidad/i, "las velocidades"],
-  [/\b(?:incluye|trae|accesorios|control remoto)\b/, /incluye|contiene|accesorios|control remoto/i, "los accesorios"],
-  [/\b(?:material|materiales|peso|capacidad|garantia|rosca|lumens?|lumenes)\b/, /material|peso|capacidad|garantía|rosca|lúmenes|\d\s*lm\b/i, "esa característica"],
-] as const;
-function answerSpec(p: CurrentCard, question: string) {
-  const topic = attributes.find(([pattern]) => pattern.test(question));
-  const facts = verifiedDetails(p);
+async function answerSpec(p: CurrentCard, question: string) {
+  const topic = fieldFor(question);
+  const facts:string[] = [];
   const image = p.catalogPhotos?.[0]?.split("?")[0];
   // Transcriptions are tied to the reviewed model AND media revision.
   if (p.code === "N1009" && /\bLE-ST220\b/i.test(p.name) && image?.endsWith("/erp-n1009-8f3d107996b1.webp")) {
-    if (topic === attributes[0]) return "La luz LED del N1009 es de 80 W y el calefactor alcanza hasta 1200 W. La ficha no indica la potencia del ventilador por separado.";
+    if (topic?.[2] === "la potencia") return "La luz LED del N1009 es de 80 W y el calefactor alcanza hasta 1200 W. La ficha no indica la potencia del ventilador por separado.";
     facts.unshift("Iluminación LED de 80 W y calefactor de hasta 1200 W.", "Rosca E27.", "Incluye control remoto.", "Tres temperaturas de luz: 3000 K, 4000 K y 6000 K.");
   }
   if (p.code === "N1153" && /\bFS-322A\b/i.test(p.name) && image?.endsWith("/erp-n1153-0c23d4116ac4.webp")) {
-    if (topic === attributes[2]) return "La ficha del N1153 muestra varios colores. No tengo disponibilidad confirmada por color. ¿Cuál prefieres?";
+    if (topic?.[2] === "los colores") return "La ficha del N1153 muestra varios colores. No tengo disponibilidad confirmada por color. ¿Cuál prefieres?";
     facts.unshift("Batería recargable por USB.", "Flujo de aire regulable.");
   }
-  const specific = topic === attributes[8] ? question.match(attributes[8][0])?.[0] : undefined;
-  const matches = topic ? facts.filter(line => topic[1].test(line) && (!specific || line.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(specific))) : facts;
-  if (!matches.length) return "No tengo datos verificados sobre " + (topic?.[2] ?? "esa característica") + " del " + p.code + ". Una asesora puede confirmarlo antes de tu compra.";
-  return "Según la ficha de " + p.code + "\n" + [...new Set(matches)].slice(0, topic ? 3 : 5).join("\n");
+  return technicalAnswer(p,question,facts);
 }
 
 async function ask(raw: string, previous: string[], consent: boolean, history: string[] = [], pending?: PreviewQuote) {
@@ -115,6 +101,11 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
   const message = correctedWebMessage(raw.trim());
   const s = message.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const plain = s.replace(/[¡!¿?,.]/g," ").replace(/\s+/g," ").trim();
+  if (/^(?:estado de lectura|pausar lectura|reanudar lectura|actualizar lectura)$/.test(plain)) {
+    if (plain==="estado de lectura") startReading();
+    return done(readingStatus(plain),previous);
+  }
+  startReading();
   const confirm = !!pending && /^(?:si|si confirmo|si por favor|confirmo|confirmar|confirmar pedido|confirmar y ver pago|quiero pagar|vamos al pago)$/.test(plain);
   if (pending && /^(?:no|cancelar|cancela|mejor no)$/.test(plain)) return done("De acuerdo. No se ha generado ningún pedido.", previous);
   if (!confirm && /@|https?:|(?:\d[\s-]*){7}|\b(dni|telefono|direccion|clave|tarjeta|pagar|pago|pedido|reserva|comprar|carrito|yape)\b/.test(s))
@@ -129,7 +120,9 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
     return done("¡Hasta pronto! Que tengas un buen día 😊", previous);
   const stock = /\b(stock|stok|disponibilidad|disponibles?|cuant[ao]s (?:unidades )?(?:hay|quedan|tienes|tienen))\b/.test(s);
   const count = /\b(cuant[ao]s? (?:unidades |en )?(?:stock|hay|quedan|tienes|tienen|disponibles?)|stock (?:exacto|total|actual)|cantidad (?:disponible|en stock))\b/.test(s);
-  const spec = attributes.some(([pattern])=>pattern.test(s)) || /\b(detalles|caracteristicas|especificaciones|ficha tecnica)\b/.test(s);
+  const topic = fieldFor(s);
+  const generic = genericSpec(s);
+  const spec = generic || !!topic && (previous.length===1 || /[?¿]|\b[a-z]{1,8}-?\d{2,}|\b(?:dime|cual|como|tiene|trae|incluye|cuant\w+|que|funciona)\b/.test(s) || !technicalQuery(plain));
   const pricing = /\b(precios?|cuanto (?:vale|cuesta|sale|esta)|cotiza\w*|total)\b/.test(s);
   const singleQty = /^(?:si |confirmo )?(?:quiero |dame |llevo |serian )?(?:\d{1,2}|dos|tres|cuatro|cinco)(?:\s*(?:unidad(?:es)?|unds?|uds?|piezas?))?(?: por favor)?$/.test(plain);
   const exactCodes = [...new Set(s.match(/\b[a-z]{1,8}-?\d{2,}[a-z0-9-]*\b/g) ?? [])];
@@ -189,7 +182,7 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
           if (qty >= p.wholesaleMinQty && price === p.wholesalePriceValue && cents < Math.round(p.unitPriceValue * 100)) discounted = true;
           return p.code+" · "+qty+" × "+webMoney(cents,"S/")+" = "+webMoney(qty*cents,"S/")+" sin envío";
         },
-        details:item=>verifiedDetails(cards.get(item.code)!).slice(0,5),
+        details:item=>descriptionFacts(cards.get(item.code)!).slice(0,5),
         policy:topic=>topic==="envio"?shippingTerms:cartonReply,
         context:()=>{
           const memory=shoppingSearch(message,history.map(text=>({role:"user" as const,text})),rows)?.memory;
@@ -225,10 +218,12 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
   const cheap = /mas (barat|economic)/.test(s) && previous.length > 0;
   const amount = s.trim().replace(/[?!.]+$/, "").replace(/\b(dos|tres|cuatro|cinco)\b/g, k => String(["","","dos","tres","cuatro","cinco"].indexOf(k))).match(/(?:^|\s)(\d+)\s*(?:unidad(?:es)?|unds?|uds?|piezas?|(?=(?:de(?:l)?\s+)?[a-z]{1,8}-?\d{2,})|$)/);
   const remainder = plain.replace(/\b(?:y|me|dices|dime|hay|tienes?|tienen|esta|estan|que|cuant[ao]s?|el|la|lo|de|del|para|por|ese|esa|este|esta|en|son|es|su|cual|favor|unidades?|disponibles?|viene|trae|incluye|cuesta|precio|stock|stok|quedan|disponibilidad|dura|exacto|actual|total|caracteristicas|detalles|especificaciones|tres|dos|cuatro|cinco|\d{1,2})\b/g," ");
-  const topic = attributes.find(([pattern])=>pattern.test(s));
-  const contextOnly = direct && (confirm || singleQty || !(topic ? remainder.replace(topic[0]," ") : remainder).trim());
+  const requested = spec ? technicalQuery(plain) : "";
+  const contextOnly = direct && (confirm || singleQty || (spec ? !requested : !remainder.trim()));
+  if (spec && !code && !pos && contextOnly && previous.length!==1)
+    return done("¿De qué producto quieres saber más? Toca su ficha o escríbeme el código.",previous);
   const follow = previous.length === 1 && (contextOnly || /^(?:y )?(?:por |para |quiero |dame )?(?:\d+|dos|tres|cuatro|cinco)(?:\s*(?:unidad(?:es)?|unds?|uds?|piezas?))?[?.! ]*$|^(?:stock|precio|detalles|caracteristicas|ficha|especificaciones|fotos?|imagen|ver foto|ver ficha)[?.! ]*$/.test(s));
-  const query = direct && !code && !contextOnly ? plain.replace(/\b(tienen|tienes|hay|disponibilidad|stock|stok|disponibles?|cuantos|watts|wats|vatios|potencia|tiene|del|de|el|la|precio|cuanto|cuesta)\b/g," ").replace(/\s+/g," ").trim() : s;
+  const query = spec && !code && requested ? requested : direct && !code && !contextOnly ? plain.replace(/\b(tienen|tienes|hay|disponibilidad|stock|stok|disponibles?|cuantos|watts|wats|vatios|potencia|tiene|del|de|el|la|precio|cuanto|cuesta)\b/g," ").replace(/\s+/g," ").trim() : s;
   const reuse = !code && (pos > 0 || follow || compare || cheap);
   if (reuse && (!prior.length || prior.length !== previous.length || pos > prior.length)) return done("Busca nuevamente el producto por nombre o código.");
   const selected = code ? byCode(code) : pos ? prior[pos-1] : undefined;
@@ -249,9 +244,10 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
   const src = p.catalogPhotos?.[0];
   const photo = src ? {src,code:p.code,title:p.name} : undefined;
   const show = (text:string) => done(text, codes, photo);
-  const units = amount && !byCode(message) && (follow || !!pos || !!code || /\b(?:por|unidad(?:es)?|unds?|uds?|piezas?)\b/.test(s));
+  const units = (!spec || /\b(unidades?|uds?|unds?|piezas?|quiero \d+ de)\b/.test(s)) && amount && !byCode(message) && (follow || !!pos || !!code || /\b(?:por|unidad(?:es)?|unds?|uds?|piezas?)\b/.test(s));
   const qty = confirm && pending ? pending.qty : units && amount ? Number(amount[1]) : undefined;
-  const technical = spec ? answerSpec(p,s) : "";
+  const technical = spec ? await answerSpec(p,s) : "";
+  if (spec) await check();
   const available = count ? "Hay " + p.stockUnits + " unidades disponibles. " : "";
   if (qty === undefined) {
     const parts = [technical];
