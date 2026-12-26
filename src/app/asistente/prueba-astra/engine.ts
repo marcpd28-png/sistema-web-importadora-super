@@ -73,6 +73,7 @@ export async function runPrivateAgent(message:string, previous:string[], history
   let results:Item[] = [], alternative = false;
   const lines = new Set<string>();
   const pointed = new Set<string>();
+  const quoted = new Set<string>();
   const summary = (p:Item) => p.code+" · "+p.name+" · "+money(p.cents);
   const guard = async () => {if (signal.aborted || !await io.authorized()) throw Error("STOP");};
   async function execute(name:Name, args:unknown) {
@@ -118,8 +119,9 @@ export async function runPrivateAgent(message:string, previous:string[], history
     }
     if ("quantity" in data) {
       if ((quantities.length ? !quantities.includes(data.quantity) : data.quantity!==1) || /\d[.,]\d|[-+]\s*\d+\s*unid/.test(numbers)) return {error:"confirm_quantity"};
+      quoted.add(p.code);
       lines.add(data.quantity>p.stock ? p.code+" · Solo hay "+p.stock+" unidades disponibles." : io.quote(p,data.quantity));
-    } else if (name==="consultar_stock") lines.add(p.code+" · Stock: "+p.stock+" unidades.");
+    } else if (name==="consultar_stock") lines.add(p.code+" · Stock: "+p.stock+(p.stock===1?"":" unidades."));
     else if (name==="consultar_especificaciones") lines.add(p.code+" · "+(io.details(p).join("\n") || "Sin especificaciones adicionales verificadas."));
     if (!pointed.size) results=[];
     pointed.add(p.code);
@@ -163,7 +165,9 @@ export async function runPrivateAgent(message:string, previous:string[], history
     const p=results[0];
     if (!lines.size && results.length===1 && !alternative && p.src && !/stock|disponib|cotiza|unidades/.test(words))
       return finish("",codes,{src:p.src,code:p.code,title:p.name});
-    if (results.length>1 && !used.includes("comparar_productos") || alternative && results.length) {
+    // An explicit multi-item quote is already an answer, not a list to choose from.
+    const fullyQuoted=results.length>1 && results.every(item=>quoted.has(item.code));
+    if ((results.length>1 && !fullyQuoted && !used.includes("comparar_productos")) || (alternative && results.length)) {
       lines.add((alternative?"Alternativas de la misma categoría:\n":"")+results.slice(0,5).map((a,i)=>(i+1)+". "+summary(a)).join("\n")+"\n¿Cuál te interesa?");
     } else if (!lines.size && p) lines.add(summary(p));
     if (!lines.size && used.length===1 && used[0]==="consultar_contexto_comercial" && prior.length) lines.add("Estábamos viendo "+prior.map(a=>a.name).join(", ")+".");
