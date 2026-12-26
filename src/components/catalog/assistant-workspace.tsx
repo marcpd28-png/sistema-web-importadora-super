@@ -433,22 +433,24 @@ function latestPosition(body: HTMLElement) {
 }
 
 type PreviewPhoto = Pick<PhotoDetails, "src" | "title" | "code">;
-type PreviewTurn = ChatMessage & { sheet?: PreviewPhoto };
-type PreviewAction = (text: string, codes: string[], consent: boolean) => Promise<{ text: string; codes: string[]; ai: boolean; photo?: PreviewPhoto }>;
+type PreviewTrace = { tools:string[]; requests:number; inputTokens:number; outputTokens:number };
+type PreviewTurn = ChatMessage & { sheet?: PreviewPhoto; trace?:PreviewTrace };
+type PreviewAction = (text: string, codes: string[], consent: boolean, history:string[]) => Promise<{ text: string; codes: string[]; ai: boolean; photo?: PreviewPhoto; trace?:PreviewTrace }>;
 
 // Mount only one conversation. A private test must never acquire a visitor
 // session, subscribe to customer events or initialize the checkout flow.
-export function AssistantWorkspace(props: AssistantWorkspaceProps | { previewAction: PreviewAction }) {
-  if ("previewAction" in props) return <PrivateThread ask={props.previewAction} />;
+export function AssistantWorkspace(props: AssistantWorkspaceProps | { previewAction: PreviewAction; previewReady: boolean }) {
+  if ("previewAction" in props) return <PrivateThread ask={props.previewAction} ready={props.previewReady} />;
   return <StoreThread {...props} />;
 }
 
-function PrivateThread({ ask }: { ask: PreviewAction }) {
+function PrivateThread({ ask, ready }: { ask: PreviewAction; ready:boolean }) {
   const [turns, setTurns] = useState<PreviewTurn[]>([]);
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
   const [revision, setRevision] = useState(0);
   const codes = useRef<string[]>([]);
+  const recent = useRef<string[]>([]);
   const lock = useRef(false);
   const list = useRef<HTMLDivElement>(null);
   const shell = useRef<HTMLElement>(null);
@@ -479,9 +481,12 @@ function PrivateThread({ ask }: { ask: PreviewAction }) {
     setTurns(old => [...old.slice(-78), { ...turn, status: "pending" }]);
     let reply: string;
     let sheet: PreviewPhoto | undefined;
+    let trace: PreviewTrace | undefined;
     let failed = false;
     try {
-      const result = await ask(text, codes.current, consent);
+      const result = await ask(text, codes.current, consent, consent ? recent.current : []);
+      trace = result.trace;
+      if (consent && trace?.tools.length) recent.current = [...recent.current, text].slice(-6);
       codes.current = result.codes;
       sheet = result.photo;
       reply = (result.ai ? "IA + catálogo\n" : "") + result.text;
@@ -492,7 +497,7 @@ function PrivateThread({ ask }: { ask: PreviewAction }) {
       lock.current = false;
       setBusy(false);
     }
-    const answer: PreviewTurn = { id: newId(), role: "assistant", sheet, text: reply, createdAt: new Date().toISOString() };
+    const answer: PreviewTurn = { id: newId(), role: "assistant", sheet, trace, text: reply, createdAt: new Date().toISOString() };
     setTurns(old => [...old.slice(0,-1), { ...turn, status: failed ? "failed" : undefined }, answer]);
   }
   return <main className={styles.page} ref={shell} style={{ gridTemplateColumns: "minmax(0,1fr)", maxWidth: 840, zIndex: 1000 }}>
@@ -505,24 +510,33 @@ function PrivateThread({ ask }: { ask: PreviewAction }) {
           <span role="status">{busy ? "Consultando…" : "Chat Web · Prueba privada"}</span>
         </span></div>
         <button type="button" disabled={busy} aria-label="Reiniciar chat" onClick={()=>{
-          setTurns([]); codes.current = []; setConsent(false); setRevision(n=>n+1);
+          setTurns([]); codes.current = []; recent.current = []; setConsent(false); setRevision(n=>n+1);
         }}><RotateCcw size={21}/></button>
       </header>
       <div className={styles.chatBody} ref={list} role="log" aria-label="Mensajes">
         <div className={styles.day}>Solo tú · Sin pedidos ni envíos a clientes</div>
         <article className={styles.incoming}><p>¿Qué producto buscas? Escribe el nombre o código, o usa el dictado del teclado. La prueba se borra al salir.</p></article>
         {!turns.length && <div className={styles.prompts}>{["Ventiladores", "Parlantes", "Audífonos"].map(q => <button type="button" key={q} onClick={()=>void send(q)}>{q}</button>)}</div>}
-        {turns.map(message => message.sheet ? (
+        {turns.map(message => <Fragment key={message.id}>{message.sheet ? (
           <article key={message.id} className={styles.incoming} aria-label={"Ficha " + message.sheet.code}
             style={{width:"min(80vw, 340px, 42dvh)",maxWidth:"95%",padding:4}}>
             <ProductPhoto variant="message" {...message.sheet} />
           </article>
-        ) : <Bubble key={message.id} message={message} />)}
+        ) : <Bubble message={message} />}
+          {message.trace && <details style={{background:"white",color:"#435966",fontSize:12,borderRadius:10,padding:"7px 11px",margin:"-2px 0 12px",maxWidth:"90%"}}>
+            <summary style={{cursor:"pointer"}}>IA · {message.trace.tools.length} herramientas · {message.trace.requests} solicitudes</summary>
+            <p>{message.trace.tools.map(s=>s.replaceAll("_"," ")).join(" · ") || "Sin consultas verificadas"}</p>
+            <p>Tokens registrados · {message.trace.inputTokens} entrada · {message.trace.outputTokens} salida</p>
+          </details>}
+        </Fragment>)}
         {busy && <div className={styles.thinking} role="status" aria-label="Consultando"><i/><i/><i/></div>}
       </div>
       <label style={{display:"flex",alignItems:"center",gap:10,padding:"9px 16px",background:"white",color:"var(--ink)",fontSize:14,minHeight:44}}>
-        <input type="checkbox" style={{width:18,height:18,flexShrink:0}} checked={consent} disabled={busy} onChange={e => setConsent(e.target.checked && window.confirm("¿Activar IA para interpretar tus consultas? Se enviarán el mensaje y las opciones visibles a OpenAI. Evita datos personales. GPT-6.3-Astra estándar cuesta US$8 por millón de tokens de entrada y US$40 de salida. Ejemplo sin extras de caché: US$0.028 por 1000 de entrada y 500 de salida. El costo varía según el uso."))}/>
-        Usar IA para interpretar consultas (con costo)
+        <input type="checkbox" style={{width:18,height:18,flexShrink:0}} checked={consent} disabled={busy || !ready} onChange={e => {
+          recent.current = [];
+          setConsent(e.target.checked && window.confirm("¿Activar ASTRA 2.0 con nueve herramientas de consulta? Se enviarán a OpenAI tu pregunta, hasta seis consultas previas con IA y datos de catálogo. Evita datos personales. Hasta 3 solicitudes y 8 usos de herramientas por turno. GPT-6.3-Astra estándar cobra US$8 por millón de tokens de entrada y US$40 de salida. Ejemplo de un turno de 6000 de entrada y 1500 de salida, US$0.108. El costo varía según el uso. Desmarca la opción para volver al modo sin IA."));
+        }}/>
+        {ready ? "IA con 9 herramientas (con costo)" : "IA sin configurar · Catálogo sin IA disponible"}
       </label>
       <Composer key={revision} initialDraft="" busy={busy} send={send} covered={false} textOnly sendVoice={async()=>{throw new Error("Solo texto");}} />
     </section>
