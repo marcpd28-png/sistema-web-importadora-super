@@ -55,6 +55,21 @@ async function catalogPage(raw: string, offset: number) {
   return {query:raw,items,next:index<rows.length?index:null};
 }
 
+// Private preview only. Keep photos, catalog cards, errors and sensitive replies intact.
+function withTone(text: string, discounted = false) {
+  if (!text || /\p{Extended_Pictographic}/u.test(text)) return text;
+  if (text === shippingTerms) return "🚚 " + text;
+  if (text === cartonReply) return "📦 " + text;
+  if (text.includes(" · Solo hay ")) return "📦 " + text;
+  if (discounted && text.includes(" × ") && text.includes(" sin envío")) {
+    return "🔥 Precio mayorista aplicado\n" + text;
+  }
+  if (text.includes("Stock: ")) return "📦 " + text;
+  if (text.includes(" × ") && text.includes(" sin envío")) return "✅ " + text;
+  if (text.includes(shippingTerms)) return "🚚 " + text;
+  return text;
+}
+
 async function ask(raw: string, previous: string[], consent: boolean, history: string[] = []) {
   "use server";
   await check();
@@ -67,6 +82,14 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
   const s = message.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (/@|https?:|(?:\d[\s-]*){7}|\b(dni|telefono|direccion|clave|tarjeta|pagar|pago|pedido|reserva|comprar|carrito|yape)\b/.test(s))
     return done("Solo consultas de catálogo. Evita datos personales y de pago.", previous);
+  if (/\b(reclamos?|quejas?|devolucion|reembolso|estafa|defectuoso|defectuosa|cobro|cobraron|pague|pago fallido|no llego|no funciona)\b/.test(s))
+    return done("Lamento el inconveniente. En esta prueba solo puedo consultar el catálogo. Para revisar tu caso, contacta a una asesora sin compartir datos de pago aquí.", previous);
+  if (/^[¡!¿? ]*(hola|buenas|buen(os)? dias|buenas (tardes|noches)|hola buenas|holi)[!.? ]*$/.test(s))
+    return done("¡Hola! 😊 ¿Qué producto estás buscando?", previous);
+  if (/^[¡! ]*(muchas gracias|gracias|mil gracias|ok gracias|gracias por la ayuda)[!. ]*$/.test(s))
+    return done("¡Con gusto! 😊 Si quieres ver otro producto, dime su nombre o código.", previous);
+  if (/^[¡! ]*(adios|hasta luego|chau|chao)[!. ]*$/.test(s))
+    return done("¡Hasta pronto! Que tengas un buen día 😊", previous);
   const browse=s.replace(/[?.!¿¡]/g,"").trim().replace(/^(?:hola[,! ]+)?(?:tienes?|tienen|busco|buscaba|muestrame|quiero ver|ver|catalogo de|me muestras|quisiera ver|hay)\b\s*/i,"").trim();
   if (browse && !/\d|\b(precio|stock|stok|envio|envios|delivery|caja|cajon|compara\w*|primero|segundo|tercero|cuarto|quinto|cuanto|unidades|baratos?|cotiza\w*|ese|esa|estos|esas|detalles|ficha|foto|caracteristicas|disponibilidad|tres|dos|cuatro|mas|hola|anterior|mismo|lo|precio|presupuesto)\b/.test(browse) && productQueryTerms(browse).length) {
     const catalog=await catalogPage(browse,0);
@@ -96,6 +119,7 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
         });
       };
       let search="";
+      let discounted = false;
       const result=await runPrivateAgent(message, previous, history, {
         authorized:async()=>ready() && canTestAstra(await getMessageCenterSession()),
         select: codes=>load(codes.flatMap(c=>byCode(c) ?? [])),
@@ -114,6 +138,7 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
           const price=orderUnitPrice({mode:"unit",quantity:qty,unitPrice:p.unitPriceValue,wholesalePrice:p.wholesalePriceValue,wholesaleMinQty:p.wholesaleMinQty,boxPrice:null});
           const cents=Math.round(price*100);
           if (!Number.isSafeInteger(cents) || cents<=100) throw Error("price");
+          if (qty >= p.wholesaleMinQty && price === p.wholesalePriceValue && cents < Math.round(p.unitPriceValue * 100)) discounted = true;
           return p.code+" · "+qty+" × "+webMoney(cents,"S/")+" = "+webMoney(qty*cents,"S/")+" sin envío";
         },
         details:item=>verifiedDetails(cards.get(item.code)!).slice(0,5),
@@ -134,12 +159,11 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
         const catalog=await catalogPage(search,0);
         if (catalog?.items.length) return {...result,text:"",codes:catalog.items.slice(0,5).map(p=>p.code),catalog};
       }
-      return result;
+      return result.photo ? result : { ...result, text: withTone(result.text, discounted) };
     } finally { inFlight=false; nextCall=Date.now()+1200; }
   }
-  if (/\b(envios?|delivery|despacho)\b/.test(s)) return done(shippingTerms, previous);
-  if (/\b(cajon|cajas?)\b/.test(s)) return done(cartonReply, previous);
-  if (/^(hola|buenas|buenos dias)[!. ]*$/.test(s)) return done("¡Hola! ¿Qué producto buscas?", previous);
+  if (/\b(envios?|delivery|despacho)\b/.test(s)) return done(withTone(shippingTerms), previous);
+  if (/\b(cajon|cajas?)\b/.test(s)) return done(withTone(cartonReply), previous);
   const rows = (await identities()).filter(p => p.isVisible && p.stockUnits > 0 && Number(p.unitPrice) > 1 && sku.test(p.code) && !isAdultAssistantProduct(p));
   const byCode = (code: string) => rows.find(p => p.code.toUpperCase() === code.toUpperCase());
   const prior = previous.flatMap(c => byCode(c) ?? []);
@@ -160,7 +184,7 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
   if (cheap) cards.sort((a,b) => a.unitPriceValue - b.unitPriceValue);
   if (cards.length > 1) {
     const codes=cards.map(p=>p.code);
-    if (compare) return done(cards.map(p=>p.code+" · "+p.unitPrice+" · Stock: "+p.stockUnits).join("\n"),codes);
+    if (compare) return done(withTone(cards.map(p=>p.code+" · "+p.unitPrice+" · Stock: "+p.stockUnits).join("\n")),codes);
     const expanded = reuse ? undefined : await catalogPage(query,0);
     const catalog=expanded?.items.length ? expanded : {query,items:cards.map(p=>({title:p.name,code:p.code,price:p.unitPrice,src:p.catalogPhotos?.[0]||""})),next:null};
     return {...done("",catalog.items.slice(0,5).map(p=>p.code)),catalog};
@@ -174,10 +198,12 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
   if (src && !quote) return done("", codes, { src, code: p.code, title: p.name });
   const qty = units && amount ? Number(amount[1]) : 1;
   if (qty < 1 || qty > 99 || /\d[.,]\d|[-+]\d+\s+unid/.test(s)) return done("Indica de 1 a 99 unidades enteras.", codes);
-  if (qty > p.stockUnits) return done(p.code + " · Solo hay " + p.stockUnits + " unidades disponibles.", codes);
+  if (qty > p.stockUnits) return done(withTone(p.code + " · Solo hay " + p.stockUnits + " unidades disponibles."), codes);
   const price = orderUnitPrice({mode:"unit", quantity:qty, unitPrice:p.unitPriceValue, wholesalePrice:p.wholesalePriceValue, wholesaleMinQty:p.wholesaleMinQty, boxPrice:null});
   const details = /detalles|caracteristicas|ficha|especificaciones/.test(s) ? verifiedDetails(p).slice(0,5) : [];
-  return done([p.name + " · " + p.code, "Stock: " + p.stockUnits, qty + " × " + webMoney(Math.round(price*100),"S/") + " = " + webMoney(Math.round(price*100)*qty,"S/") + " sin envío", ...details].join("\n"), codes);
+  const discounted = qty >= p.wholesaleMinQty && price === p.wholesalePriceValue && Math.round(price * 100) < Math.round(p.unitPriceValue * 100);
+  const text = [p.name + " · " + p.code, "Stock: " + p.stockUnits, qty + " × " + webMoney(Math.round(price*100),"S/") + " = " + webMoney(Math.round(price*100)*qty,"S/") + " sin envío", ...details].join("\n");
+  return done(withTone(text, discounted), codes);
 }
 
 export default async function AstraWeb() {
