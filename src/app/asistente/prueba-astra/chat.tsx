@@ -70,17 +70,54 @@ function withTone(text: string, discounted = false) {
   return text;
 }
 
-async function ask(raw: string, previous: string[], consent: boolean, history: string[] = []) {
+// A quote is only a hint for this private conversation. It never creates an order.
+const previewQuote = z.object({ code: z.string().regex(sku), qty: z.number().int().min(1).max(99), cents: z.number().int().positive() });
+type PreviewQuote = z.infer<typeof previewQuote>;
+type CurrentCard = Awaited<ReturnType<typeof currentOptions>>[number];
+const attributes = [
+  [/\b(?:watts?|wats?|vatios?|potencia|consumo|w)\b/, /\b(?:potencia|consumo)\b|\d\s*(?:w|kw|watts?|vatios?)\b/i, "la potencia"],
+  [/\b(?:voltaje|voltios?|tension)\b/, /voltaje|voltios|tensión|\d\s*v\b/i, "el voltaje"],
+  [/\b(?:colores?|variantes?)\b/, /\bcolores?\b|\bcolor\b|\bvariantes?\b/i, "los colores disponibles"],
+  [/\b(?:autonomia|dura|duracion)\b/, /autonomía|duración|horas? de uso/i, "la autonomía"],
+  [/\b(?:bateria|recargable|carga|usb)\b/, /batería|recargable|carga|usb/i, "la batería o la carga"],
+  [/\b(?:medidas?|dimensiones|tamano|altura|ancho|largo)\b/, /medidas?|dimensiones|tamaño|altura|ancho|largo|\d\s*cm\b/i, "las medidas"],
+  [/\b(?:velocidades|velocidad)\b/, /velocidad/i, "las velocidades"],
+  [/\b(?:incluye|trae|accesorios|control remoto)\b/, /incluye|contiene|accesorios|control remoto/i, "los accesorios"],
+  [/\b(?:material|materiales|peso|capacidad|garantia|rosca|lumens?|lumenes)\b/, /material|peso|capacidad|garantía|rosca|lúmenes|\d\s*lm\b/i, "esa característica"],
+] as const;
+function answerSpec(p: CurrentCard, question: string) {
+  const topic = attributes.find(([pattern]) => pattern.test(question));
+  const facts = verifiedDetails(p);
+  const image = p.catalogPhotos?.[0]?.split("?")[0];
+  // Transcriptions are tied to the reviewed model AND media revision.
+  if (p.code === "N1009" && /\bLE-ST220\b/i.test(p.name) && image?.endsWith("/erp-n1009-8f3d107996b1.webp")) {
+    if (topic === attributes[0]) return "La luz LED del N1009 es de 80 W y el calefactor alcanza hasta 1200 W. La ficha no indica la potencia del ventilador por separado.";
+    facts.unshift("Iluminación LED de 80 W y calefactor de hasta 1200 W.", "Rosca E27.", "Incluye control remoto.", "Tres temperaturas de luz: 3000 K, 4000 K y 6000 K.");
+  }
+  if (p.code === "N1153" && /\bFS-322A\b/i.test(p.name) && image?.endsWith("/erp-n1153-0c23d4116ac4.webp")) {
+    if (topic === attributes[2]) return "La ficha del N1153 muestra varios colores. No tengo disponibilidad confirmada por color. ¿Cuál prefieres?";
+    facts.unshift("Batería recargable por USB.", "Flujo de aire regulable.");
+  }
+  const specific = topic === attributes[8] ? question.match(attributes[8][0])?.[0] : undefined;
+  const matches = topic ? facts.filter(line => topic[1].test(line) && (!specific || line.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(specific))) : facts;
+  if (!matches.length) return "No tengo datos verificados sobre " + (topic?.[2] ?? "esa característica") + " del " + p.code + ". Una asesora puede confirmarlo antes de tu compra.";
+  return "Según la ficha de " + p.code + "\n" + [...new Set(matches)].slice(0, topic ? 3 : 5).join("\n");
+}
+
+async function ask(raw: string, previous: string[], consent: boolean, history: string[] = [], pending?: PreviewQuote) {
   "use server";
   await check();
   if ((await headers()).get("origin") !== "https://tiendavirtualsuper.com") notFound();
   const ai = false;
   const done = (text: string, codes: string[] = [], photo?: { src: string; code: string; title: string }) => ({ text, codes, ai, photo });
-  const valid = z.tuple([z.string().trim().min(1).max(160), z.array(z.string().regex(sku)).max(5), z.boolean(), z.array(z.string().trim().min(1).max(160)).max(6)]);
-  if (!valid.safeParse([raw, previous, consent, history]).success) return done("Escribe una consulta breve.");
+  const valid = z.tuple([z.string().trim().min(1).max(160), z.array(z.string().regex(sku)).max(5), z.boolean(), z.array(z.string().trim().min(1).max(160)).max(6), previewQuote.optional()]);
+  if (!valid.safeParse([raw, previous, consent, history, pending]).success || (pending && (previous.length !== 1 || previous[0] !== pending.code))) return done("Escribe una consulta breve.");
   const message = correctedWebMessage(raw.trim());
   const s = message.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  if (/@|https?:|(?:\d[\s-]*){7}|\b(dni|telefono|direccion|clave|tarjeta|pagar|pago|pedido|reserva|comprar|carrito|yape)\b/.test(s))
+  const plain = s.replace(/[¡!¿?,.]/g," ").replace(/\s+/g," ").trim();
+  const confirm = !!pending && /^(?:si|si confirmo|si por favor|confirmo|confirmar|confirmar pedido|confirmar y ver pago|quiero pagar|vamos al pago)$/.test(plain);
+  if (pending && /^(?:no|cancelar|cancela|mejor no)$/.test(plain)) return done("De acuerdo. No se ha generado ningún pedido.", previous);
+  if (!confirm && /@|https?:|(?:\d[\s-]*){7}|\b(dni|telefono|direccion|clave|tarjeta|pagar|pago|pedido|reserva|comprar|carrito|yape)\b/.test(s))
     return done("Solo consultas de catálogo. Evita datos personales y de pago.", previous);
   if (/\b(reclamos?|quejas?|devolucion|reembolso|estafa|defectuoso|defectuosa|cobro|cobraron|pague|pago fallido|no llego|no funciona)\b/.test(s))
     return done("Lamento el inconveniente. En esta prueba solo puedo consultar el catálogo. Para revisar tu caso, contacta a una asesora sin compartir datos de pago aquí.", previous);
@@ -90,12 +127,23 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
     return done("¡Con gusto! 😊 Si quieres ver otro producto, dime su nombre o código.", previous);
   if (/^[¡! ]*(adios|hasta luego|chau|chao)[!. ]*$/.test(s))
     return done("¡Hasta pronto! Que tengas un buen día 😊", previous);
+  const stock = /\b(stock|stok|disponibilidad|disponibles?|cuant[ao]s (?:unidades )?(?:hay|quedan|tienes|tienen))\b/.test(s);
+  const count = /\b(cuant[ao]s? (?:unidades |en )?(?:stock|hay|quedan|tienes|tienen|disponibles?)|stock (?:exacto|total|actual)|cantidad (?:disponible|en stock))\b/.test(s);
+  const spec = attributes.some(([pattern])=>pattern.test(s)) || /\b(detalles|caracteristicas|especificaciones|ficha tecnica)\b/.test(s);
+  const pricing = /\b(precios?|cuanto (?:vale|cuesta|sale|esta)|cotiza\w*|total)\b/.test(s);
+  const singleQty = /^(?:si |confirmo )?(?:quiero |dame |llevo |serian )?(?:\d{1,2}|dos|tres|cuatro|cinco)(?:\s*(?:unidad(?:es)?|unds?|uds?|piezas?))?(?: por favor)?$/.test(plain);
+  const exactCodes = [...new Set(s.match(/\b[a-z]{1,8}-?\d{2,}[a-z0-9-]*\b/g) ?? [])];
+  const explicit = exactCodes.length === 1 ? exactCodes[0] : undefined;
+  const complex = /\b(compara\w*|alternativa\w*|similar\w*|mas barato|diferencia\w*|otros?|en vez|menos|agrega\w*|quita\w*)\b/.test(s) || exactCodes.length > 1;
+  const direct = !complex && (confirm || singleQty || spec || stock || pricing || !!explicit && /\b(\d+|dos|tres|cuatro|cinco)\b/.test(s));
+  if (direct && !explicit && previous.length !== 1 && /^(?:hay |tienen |tienes )?(?:stock|stok|disponibilidad|disponible)$/.test(plain))
+    return done("¿Qué producto te interesa y cuántas unidades necesitas? Así puedo comprobar la disponibilidad 😊");
   const browse=s.replace(/[?.!¿¡]/g,"").trim().replace(/^(?:hola[,! ]+)?(?:tienes?|tienen|busco|buscaba|muestrame|quiero ver|ver|catalogo de|me muestras|quisiera ver|hay)\b\s*/i,"").trim();
-  if (browse && !/\d|\b(precio|stock|stok|envio|envios|delivery|caja|cajon|compara\w*|primero|segundo|tercero|cuarto|quinto|cuanto|unidades|baratos?|cotiza\w*|ese|esa|estos|esas|detalles|ficha|foto|caracteristicas|disponibilidad|tres|dos|cuatro|mas|hola|anterior|mismo|lo|precio|presupuesto)\b/.test(browse) && productQueryTerms(browse).length) {
+  if (!direct && browse && !/\d|\b(precio|stock|stok|envio|envios|delivery|caja|cajon|compara\w*|primero|segundo|tercero|cuarto|quinto|cuanto|unidades|baratos?|cotiza\w*|ese|esa|estos|esas|detalles|ficha|foto|caracteristicas|disponibilidad|tres|dos|cuatro|mas|hola|anterior|mismo|lo|precio|presupuesto)\b/.test(browse) && productQueryTerms(browse).length) {
     const catalog=await catalogPage(browse,0);
     if (catalog?.items.length) return {...done("",catalog.items.slice(0,5).map(p=>p.code)),catalog};
   }
-  if (consent) {
+  if (consent && !direct) {
     if (!ready()) return done("IA no disponible con la configuración actual. Desmarca IA para consultar el catálogo.",previous);
     if (confidential(message) || history.some(confidential)) return done("Evita datos privados o de pago. Reinicia el chat si hace falta.",previous);
     if (inFlight || Date.now()<nextCall) return done("Espera unos segundos antes de consultar la IA.",previous);
@@ -159,12 +207,15 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
         const catalog=await catalogPage(search,0);
         if (catalog?.items.length) return {...result,text:"",codes:catalog.items.slice(0,5).map(p=>p.code),catalog};
       }
-      return result.photo ? result : { ...result, text: withTone(result.text, discounted) };
+      const safeText = count ? result.text : result.text.replace(/ · Stock: \d+(?: unidades\.)?/g,"").replace(/Solo hay \d+ unidades disponibles\./g,"No hay suficientes unidades para esa cantidad.");
+      const item = result.codes.length === 1 && result.trace.tools.some(name=>["consultar_precio","consultar_stock","consultar_especificaciones","obtener_producto"].includes(name)) ? cards.get(result.codes[0]) : undefined;
+      const photo = item?.catalogPhotos?.[0] ? {src:item.catalogPhotos[0],code:item.code,title:item.name} : result.photo;
+      return { ...result, photo, text: withTone(safeText, discounted) };
     } finally { inFlight=false; nextCall=Date.now()+1200; }
   }
   if (/\b(envios?|delivery|despacho)\b/.test(s)) return done(withTone(shippingTerms), previous);
   if (/\b(cajon|cajas?)\b/.test(s)) return done(withTone(cartonReply), previous);
-  const rows = (await identities()).filter(p => p.isVisible && p.stockUnits > 0 && Number(p.unitPrice) > 1 && sku.test(p.code) && !isAdultAssistantProduct(p));
+  const rows = (await identities()).filter(p => p.isVisible && p.stockUnits > 0 && Number(p.unitPrice) > 1 && sku.test(p.code) && !inactiveCodes.includes(p.code.toUpperCase()) && !isBlockedPublicProductCode(p.code) && !isAdultAssistantProduct(p));
   const byCode = (code: string) => rows.find(p => p.code.toUpperCase() === code.toUpperCase());
   const prior = previous.flatMap(c => byCode(c) ?? []);
   const code = byCode(message)?.code ?? s.match(/\b[a-z]{1,8}-?\d{2,}[a-z0-9-]*\b/i)?.[0];
@@ -172,9 +223,12 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
   const pos = ord ? ["pri","seg","ter","cua","qui"].indexOf(ord.slice(0,3)) + 1 : 0;
   const compare = /\b(compara\w*|diferencias?)\b/.test(s);
   const cheap = /mas (barat|economic)/.test(s) && previous.length > 0;
-  const amount = s.replace(/\b(dos|tres|cuatro|cinco)\b/g, k => String(["","","dos","tres","cuatro","cinco"].indexOf(k))).match(/(?:^|\s)(\d+)\s*(?:unidad(?:es)?|unds?|uds?|piezas?|(?=(?:de(?:l)?\s+)?[a-z]{1,8}-?\d{2,})|$)/);
-  const follow = previous.length === 1 && /^(?:y )?(?:por |para |quiero |dame )?(?:\d+|dos|tres|cuatro|cinco)(?:\s*(?:unidad(?:es)?|unds?|uds?|piezas?))?[?.! ]*$|^(?:stock|precio|detalles|caracteristicas|ficha|especificaciones|fotos?|imagen|ver foto|ver ficha)[?.! ]*$/.test(s);
-  const query = s;
+  const amount = s.trim().replace(/[?!.]+$/, "").replace(/\b(dos|tres|cuatro|cinco)\b/g, k => String(["","","dos","tres","cuatro","cinco"].indexOf(k))).match(/(?:^|\s)(\d+)\s*(?:unidad(?:es)?|unds?|uds?|piezas?|(?=(?:de(?:l)?\s+)?[a-z]{1,8}-?\d{2,})|$)/);
+  const remainder = plain.replace(/\b(?:y|me|dices|dime|hay|tienes?|tienen|esta|estan|que|cuant[ao]s?|el|la|lo|de|del|para|por|ese|esa|este|esta|en|son|es|su|cual|favor|unidades?|disponibles?|viene|trae|incluye|cuesta|precio|stock|stok|quedan|disponibilidad|dura|exacto|actual|total|caracteristicas|detalles|especificaciones|tres|dos|cuatro|cinco|\d{1,2})\b/g," ");
+  const topic = attributes.find(([pattern])=>pattern.test(s));
+  const contextOnly = direct && (confirm || singleQty || !(topic ? remainder.replace(topic[0]," ") : remainder).trim());
+  const follow = previous.length === 1 && (contextOnly || /^(?:y )?(?:por |para |quiero |dame )?(?:\d+|dos|tres|cuatro|cinco)(?:\s*(?:unidad(?:es)?|unds?|uds?|piezas?))?[?.! ]*$|^(?:stock|precio|detalles|caracteristicas|ficha|especificaciones|fotos?|imagen|ver foto|ver ficha)[?.! ]*$/.test(s));
+  const query = direct && !code && !contextOnly ? plain.replace(/\b(tienen|tienes|hay|disponibilidad|stock|stok|disponibles?|cuantos|watts|wats|vatios|potencia|tiene|del|de|el|la|precio|cuanto|cuesta)\b/g," ").replace(/\s+/g," ").trim() : s;
   const reuse = !code && (pos > 0 || follow || compare || cheap);
   if (reuse && (!prior.length || prior.length !== previous.length || pos > prior.length)) return done("Busca nuevamente el producto por nombre o código.");
   const selected = code ? byCode(code) : pos ? prior[pos-1] : undefined;
@@ -184,7 +238,7 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
   if (cheap) cards.sort((a,b) => a.unitPriceValue - b.unitPriceValue);
   if (cards.length > 1) {
     const codes=cards.map(p=>p.code);
-    if (compare) return done(withTone(cards.map(p=>p.code+" · "+p.unitPrice+" · Stock: "+p.stockUnits).join("\n")),codes);
+    if (compare) return done(withTone(cards.map(p=>p.code+" · "+p.unitPrice+(count ? " · Stock: "+p.stockUnits : "")).join("\n")),codes);
     const expanded = reuse ? undefined : await catalogPage(query,0);
     const catalog=expanded?.items.length ? expanded : {query,items:cards.map(p=>({title:p.name,code:p.code,price:p.unitPrice,src:p.catalogPhotos?.[0]||""})),next:null};
     return {...done("",catalog.items.slice(0,5).map(p=>p.code)),catalog};
@@ -193,17 +247,34 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
   const codes = [p.code];
   // Only the server can select a catalog photo, after refreshing the exact SKU.
   const src = p.catalogPhotos?.[0];
+  const photo = src ? {src,code:p.code,title:p.name} : undefined;
+  const show = (text:string) => done(text, codes, photo);
   const units = amount && !byCode(message) && (follow || !!pos || !!code || /\b(?:por|unidad(?:es)?|unds?|uds?|piezas?)\b/.test(s));
-  const quote = units || /\b(stock|disponibilidad|cuantos quedan|cotiza\w*|total)\b/.test(s);
-  if (src && !quote) return done("", codes, { src, code: p.code, title: p.name });
-  const qty = units && amount ? Number(amount[1]) : 1;
-  if (qty < 1 || qty > 99 || /\d[.,]\d|[-+]\d+\s+unid/.test(s)) return done("Indica de 1 a 99 unidades enteras.", codes);
-  if (qty > p.stockUnits) return done(withTone(p.code + " · Solo hay " + p.stockUnits + " unidades disponibles."), codes);
+  const qty = confirm && pending ? pending.qty : units && amount ? Number(amount[1]) : undefined;
+  const technical = spec ? answerSpec(p,s) : "";
+  const available = count ? "Hay " + p.stockUnits + " unidades disponibles. " : "";
+  if (qty === undefined) {
+    const parts = [technical];
+    if (pricing) parts.push("El precio por unidad de " + p.code + " es " + p.unitPrice + ".");
+    if (stock) parts.push(available + "¿Cuántas unidades deseas? Así verifico si hay suficiente stock 😊");
+    if (technical || pricing || stock) return show(parts.filter(Boolean).join("\n"));
+    return show(src ? "" : p.name + " · " + p.unitPrice);
+  }
+  if (!Number.isSafeInteger(qty) || qty < 1 || qty > 99 || /\d[.,]\d|[-+]\d+\s+unid/.test(s)) return show("Indica de 1 a 99 unidades enteras.");
+  if (qty > p.stockUnits) return show(available + "No hay suficientes unidades de " + p.code + " para esa cantidad. ¿Quieres que verifique una cantidad menor?");
   const price = orderUnitPrice({mode:"unit", quantity:qty, unitPrice:p.unitPriceValue, wholesalePrice:p.wholesalePriceValue, wholesaleMinQty:p.wholesaleMinQty, boxPrice:null});
-  const details = /detalles|caracteristicas|ficha|especificaciones/.test(s) ? verifiedDetails(p).slice(0,5) : [];
-  const discounted = qty >= p.wholesaleMinQty && price === p.wholesalePriceValue && Math.round(price * 100) < Math.round(p.unitPriceValue * 100);
-  const text = [p.name + " · " + p.code, "Stock: " + p.stockUnits, qty + " × " + webMoney(Math.round(price*100),"S/") + " = " + webMoney(Math.round(price*100)*qty,"S/") + " sin envío", ...details].join("\n");
-  return done(withTone(text, discounted), codes);
+  const cents = Math.round(price*100);
+  if (!Number.isSafeInteger(cents*qty) || cents<=100) return show("Déjame verificar el precio con una asesora antes de continuar.");
+  const discounted = qty >= p.wholesaleMinQty && price === p.wholesalePriceValue && cents < Math.round(p.unitPriceValue * 100);
+  const line = p.code + " · " + qty + " × " + webMoney(cents,"S/") + " = " + webMoney(cents*qty,"S/") + " sin envío";
+  const same = pending !== undefined && pending.code === p.code && pending.qty === qty;
+  if (same && pending?.cents === cents && (confirm || (singleQty && !/[?¿]/.test(s)))) {
+    return {...show("✅ Pedido de prueba confirmado\n" + line + "\nElige cómo simular el pago. No hagas ninguna transferencia."), payment: true};
+  }
+  const readyText = "Sí, hay disponibilidad para " + qty + (qty === 1 ? " unidad." : " unidades.");
+  const text = [same && pending?.cents !== cents ? "El precio cambió. Revisa el nuevo total." : "", technical, available || readyText,
+    discounted ? "🔥 Precio mayorista aplicado" : "", line, "¿Confirmas esta cantidad para pasar al pago de prueba?"].filter(Boolean).join("\n");
+  return {...show(text), quote:{code:p.code,qty,cents}};
 }
 
 export default async function AstraWeb() {
