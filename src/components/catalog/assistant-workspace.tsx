@@ -433,18 +433,90 @@ function latestPosition(body: HTMLElement) {
 }
 
 type PreviewPhoto = Pick<PhotoDetails, "src" | "title" | "code">;
+type VisualItem = PreviewPhoto & {price:string};
+type VisualPage = {query:string;items:VisualItem[];next:number|null};
+type ReadPage = (query:string,offset:number)=>Promise<VisualPage|undefined>;
+const visualButton={display:"flex",alignItems:"center",justifyContent:"center",gap:6,width:"100%",minHeight:44,borderRadius:12,padding:"8px 10px",fontWeight:600,fontSize:14,background:"var(--action)",color:"white"} as const;
+
+function VisualCatalog({first,readPage,choose,busy}:{first:VisualPage;readPage:ReadPage;choose:(items:VisualItem[])=>void;busy:boolean}) {
+  const [page,setPage]=useState(first);
+  const [open,setOpen]=useState(false);
+  const [selected,setSelected]=useState<string[]>([]);
+  const [pending,setPending]=useState(false);
+  const [error,setError]=useState(false);
+  const [onlyPicked,setOnlyPicked]=useState(false);
+  const isCatalog=first.items.length>=5 || first.next!==null;
+  const title=first.query.charAt(0).toUpperCase()+first.query.slice(1);
+  const picked=page.items.filter(p=>selected.includes(p.code));
+  function toggle(code:string) {
+    setSelected(old=>old.includes(code)?old.filter(x=>x!==code):[...old,code]);
+    if (selected.length===1 && selected.includes(code)) setOnlyPicked(false);
+  }
+  async function more() {
+    if (pending || page.next===null) return;
+    setPending(true);setError(false);
+    try {
+      const part=await readPage(page.query,page.next);
+      if (!part) throw Error();
+      setPage(old=>({...part,items:[...old.items,...part.items.filter(p=>!old.items.some(a=>a.code===p.code))]}));
+    } catch {setError(true);} finally {setPending(false);}
+  }
+  function confirm() {if (!picked.length || busy) return;choose(picked);setOpen(false);}
+  if (!isCatalog) return <>{page.items.map(p=><article key={p.code} className={styles.incoming} aria-label={"Ficha "+p.code} style={{width:"min(80vw,340px,42dvh)",maxWidth:"95%",padding:4}}>
+    {p.src ? <ProductPhoto variant="message" src={p.src} code={p.code} title={p.title}/> : <p>{p.title} · {p.price}</p>}
+    {page.items.length>1 && <label style={{display:"flex",alignItems:"center",justifyContent:"center",gap:8,minHeight:42,color:"var(--action)"}}>
+      <input type="checkbox" checked={selected.includes(p.code)} onChange={()=>toggle(p.code)} />Seleccionar {p.code}
+    </label>}
+  </article>)}{picked.length>0 && <button type="button" disabled={busy} style={{...visualButton,maxWidth:320,marginBottom:12}} onClick={confirm}>Usar selección ({picked.length})</button>}</>;
+  return <article className={styles.incoming} style={{maxWidth:"96%",width:338,padding:10}}>
+    <button type="button" aria-label={"Ver catálogo de "+title} onClick={()=>{setOnlyPicked(false);setOpen(true);}} style={{display:"block",width:"100%",textAlign:"left"}}>
+      <strong style={{display:"block",fontSize:17,margin:"2px 3px 10px",overflowWrap:"anywhere"}}>{title}</strong>
+      <span style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:4,marginBottom:10}}>
+        {page.items.slice(0,3).map(p=><span key={p.code} style={{aspectRatio:"2/3",display:"grid",placeItems:"center",background:"#eef3f1",borderRadius:8,overflow:"hidden"}}>
+          {p.src?<Image unoptimized src={p.src} alt={p.title} width={150} height={225} style={{width:"100%",height:"100%",objectFit:"contain"}}/>:<Package/>}
+        </span>)}
+      </span>
+      <span style={visualButton}><BookOpen size={18}/>Ver catálogo<ChevronRight size={17}/></span>
+    </button>
+    {open && <Modal title="Catálogo de productos" variant="sheet" close={()=>setOpen(false)}>
+      <h2 style={{paddingRight:36,overflowWrap:"anywhere"}}>{title}</h2>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",fontSize:14,marginBottom:12,gap:8}}>
+        <span>Selecciona uno o varios</span>
+        <button type="button" disabled={!picked.length} style={{color:"var(--action)",fontWeight:600,minHeight:40}} onClick={()=>setOnlyPicked(!onlyPicked)}>{onlyPicked?"Ver todos":"Elegidos ("+picked.length+")"}</button>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:10}}>
+        {(onlyPicked?picked:page.items).map(p=>{
+          const chosen=selected.includes(p.code);
+          return <div key={p.code} style={{display:"flex",flexDirection:"column",gap:4,border:"2px solid "+(chosen?"var(--action)":"#e4ebe9"),borderRadius:14,padding:5,overflow:"hidden"}}>
+            <ProductPhoto variant="card" src={p.src || null} code={p.code} title={p.title}/>
+            <span style={{fontSize:12,overflowWrap:"anywhere",lineHeight:1.3,flexGrow:1}}>{p.title}</span>
+            <span style={{fontSize:13,fontWeight:600}}>{p.price}</span>
+            <button type="button" aria-label={"Seleccionar "+p.code} aria-pressed={chosen} onClick={()=>toggle(p.code)} style={{...visualButton,background:chosen?"var(--action)":"#e7f6f1",color:chosen?"white":"#006452",fontSize:13,padding:4}}>{chosen?"✓ Elegido":"Seleccionar"}</button>
+          </div>;
+        })}
+      </div>
+      {!onlyPicked && page.next!==null && <button type="button" style={{...visualButton,marginTop:12,color:"var(--action)",background:"#e7f6f1"}} onClick={()=>void more()} disabled={pending}>{pending?"Cargando…":error?"Reintentar":"Ver más productos"}</button>}
+      <div style={{position:"sticky",bottom:0,paddingBlock:10,background:"white"}}>
+        <button type="button" disabled={!picked.length || busy} style={{...visualButton,opacity:picked.length?1:0.58}} onClick={confirm}>Usar selección ({picked.length})</button>
+        <small style={{display:"block",textAlign:"center",marginTop:5}}>Solo consulta · No se genera ningún pedido</small>
+      </div>
+    </Modal>}
+  </article>;
+}
+
 type PreviewTrace = { tools:string[]; requests:number; inputTokens:number; outputTokens:number };
-type PreviewTurn = ChatMessage & { sheet?: PreviewPhoto; trace?:PreviewTrace };
-type PreviewAction = (text: string, codes: string[], consent: boolean, history:string[]) => Promise<{ text: string; codes: string[]; ai: boolean; photo?: PreviewPhoto; trace?:PreviewTrace }>;
+type PreviewTurn = ChatMessage & { sheet?: PreviewPhoto; trace?:PreviewTrace; catalog?:VisualPage; chosen?:VisualItem[] };
+type PreviewAction = (text: string, codes: string[], consent: boolean, history:string[]) => Promise<{ text: string; codes: string[]; ai: boolean; photo?: PreviewPhoto; trace?:PreviewTrace; catalog?:VisualPage }>;
 
 // Mount only one conversation. A private test must never acquire a visitor
 // session, subscribe to customer events or initialize the checkout flow.
-export function AssistantWorkspace(props: AssistantWorkspaceProps | { previewAction: PreviewAction; previewReady: boolean }) {
-  if ("previewAction" in props) return <PrivateThread ask={props.previewAction} ready={props.previewReady} />;
+export function AssistantWorkspace(props: AssistantWorkspaceProps | { previewAction: PreviewAction; previewPage: ReadPage; previewReady: boolean }) {
+  if ("previewAction" in props) return <PrivateThread readPage={props.previewPage} ask={props.previewAction} ready={props.previewReady} />;
   return <StoreThread {...props} />;
 }
 
-function PrivateThread({ ask, ready }: { ask: PreviewAction; ready:boolean }) {
+function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boolean; readPage:ReadPage }) {
+  const [consentOpen,setConsentOpen]=useState(false);
   const [turns, setTurns] = useState<PreviewTurn[]>([]);
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -481,6 +553,7 @@ function PrivateThread({ ask, ready }: { ask: PreviewAction; ready:boolean }) {
     setTurns(old => [...old.slice(-78), { ...turn, status: "pending" }]);
     let reply: string;
     let sheet: PreviewPhoto | undefined;
+    let catalog: VisualPage | undefined;
     let trace: PreviewTrace | undefined;
     let failed = false;
     try {
@@ -488,7 +561,7 @@ function PrivateThread({ ask, ready }: { ask: PreviewAction; ready:boolean }) {
       trace = result.trace;
       if (consent && trace?.tools.length) recent.current = [...recent.current, text].slice(-6);
       codes.current = result.codes;
-      sheet = result.photo;
+      sheet = result.photo; catalog=result.catalog;
       reply = (result.ai ? "IA + catálogo\n" : "") + result.text;
     } catch {
       failed = true;
@@ -497,8 +570,14 @@ function PrivateThread({ ask, ready }: { ask: PreviewAction; ready:boolean }) {
       lock.current = false;
       setBusy(false);
     }
-    const answer: PreviewTurn = { id: newId(), role: "assistant", sheet, trace, text: reply, createdAt: new Date().toISOString() };
+    const answer: PreviewTurn = { id: newId(), role: "assistant", sheet, trace, catalog, text: reply, createdAt: new Date().toISOString() };
     setTurns(old => [...old.slice(0,-1), { ...turn, status: failed ? "failed" : undefined }, answer]);
+  }
+  function choose(items:VisualItem[]) {
+    if (!items.length || lock.current) return;
+    codes.current=items.length<=5 ? items.map(p=>p.code) : [];
+    const item:PreviewTurn={id:newId(),role:"user",text:"Mi selección",createdAt:new Date().toISOString(),chosen:items};
+    setTurns(old=>[...old.slice(-78),item]);
   }
   return <main className={styles.page} ref={shell} style={{ gridTemplateColumns: "minmax(0,1fr)", maxWidth: 840, zIndex: 1000 }}>
     <section className={styles.chat} aria-label="Chat Web · ASTRA 2.0">
@@ -517,7 +596,16 @@ function PrivateThread({ ask, ready }: { ask: PreviewAction; ready:boolean }) {
         <div className={styles.day}>Solo tú · Sin pedidos ni envíos a clientes</div>
         <article className={styles.incoming}><p>¿Qué producto buscas? Escribe el nombre o código, o usa el dictado del teclado. La prueba se borra al salir.</p></article>
         {!turns.length && <div className={styles.prompts}>{["Ventiladores", "Parlantes", "Audífonos"].map(q => <button type="button" key={q} onClick={()=>void send(q)}>{q}</button>)}</div>}
-        {turns.map(message => <Fragment key={message.id}>{message.sheet ? (
+        {turns.map(message => <Fragment key={message.id}>{message.catalog ? (
+          <VisualCatalog first={message.catalog} readPage={readPage} choose={choose} busy={busy}/>
+        ) : message.chosen ? <article className={styles.outgoing} style={{maxWidth:"94%"}}>
+          <strong>Mi selección ({message.chosen.length})</strong>
+          <div style={{display:"flex",gap:6,maxWidth:"min(70vw,380px)",overflowX:"auto",paddingBlock:6}}>
+            {message.chosen.map(p=><button key={p.code} type="button" disabled={busy} style={{flex:"0 0 90px",fontWeight:600,fontSize:13}} onClick={()=>choose([p])}>
+              {p.src && <Image src={p.src} alt={p.title} unoptimized width={90} height={135} style={{borderRadius:6,objectFit:"contain"}}/>}{p.code}
+            </button>)}
+          </div><small>{message.chosen.length===1?"Puedes consultar precio o stock.":"Toca una ficha para consultar ese producto."}</small>
+        </article> : message.sheet ? (
           <article key={message.id} className={styles.incoming} aria-label={"Ficha " + message.sheet.code}
             style={{width:"min(80vw, 340px, 42dvh)",maxWidth:"95%",padding:4}}>
             <ProductPhoto variant="message" {...message.sheet} />
@@ -534,10 +622,15 @@ function PrivateThread({ ask, ready }: { ask: PreviewAction; ready:boolean }) {
       <label style={{display:"flex",alignItems:"center",gap:10,padding:"9px 16px",background:"white",color:"var(--ink)",fontSize:14,minHeight:44}}>
         <input type="checkbox" style={{width:18,height:18,flexShrink:0}} checked={consent} disabled={busy || !ready} onChange={e => {
           recent.current = [];
-          setConsent(e.target.checked && window.confirm("¿Activar ASTRA 2.0 con nueve herramientas de consulta? Se enviarán a OpenAI tu pregunta, hasta seis consultas previas con IA y datos de catálogo. Evita datos personales. Hasta 3 solicitudes y 8 usos de herramientas por turno. GPT-6.3-Astra estándar cobra US$8 por millón de tokens de entrada y US$40 de salida. Ejemplo de un turno de 6000 de entrada y 1500 de salida, US$0.108. El costo varía según el uso. Desmarca la opción para volver al modo sin IA."));
+          if (e.target.checked) setConsentOpen(true); else setConsent(false);
         }}/>
         {ready ? "IA con 9 herramientas (con costo)" : "IA sin configurar · Catálogo sin IA disponible"}
       </label>
+      {consentOpen && <Modal title="Activar IA" variant="sheet" close={()=>setConsentOpen(false)}>
+        <h2>Activar IA</h2><p style={{lineHeight:1.5,marginBottom:14}}>¿Activar ASTRA 2.0 con nueve herramientas de consulta? Se enviarán a OpenAI tu pregunta, hasta seis consultas previas con IA y datos de catálogo. Evita datos personales. Hasta 3 solicitudes y 8 usos de herramientas por turno. GPT-6.3-Astra estándar cobra US$8 por millón de tokens de entrada y US$40 de salida. Ejemplo de un turno de 6000 de entrada y 1500 de salida, US$0.108. El costo varía según el uso. Desmarca la opción para volver al modo sin IA.</p>
+        <button type="button" style={visualButton} onClick={()=>{setConsentOpen(false); setConsent(true);}}>Activar IA con costo</button>
+        <button type="button" style={{...visualButton,color:"var(--action)",background:"transparent"}} onClick={()=>setConsentOpen(false)}>Seguir sin IA</button>
+      </Modal>}
       <Composer key={revision} initialDraft="" busy={busy} send={send} covered={false} textOnly sendVoice={async()=>{throw new Error("Solo texto");}} />
     </section>
   </main>;
