@@ -432,7 +432,9 @@ function latestPosition(body: HTMLElement) {
   return Math.max(0, Math.min(bottom, top - 5));
 }
 
-type PreviewAction = (text: string, codes: string[], consent: boolean) => Promise<{ text: string; codes: string[]; ai: boolean }>;
+type PreviewPhoto = Pick<PhotoDetails, "src" | "title" | "code">;
+type PreviewTurn = ChatMessage & { sheet?: PreviewPhoto };
+type PreviewAction = (text: string, codes: string[], consent: boolean) => Promise<{ text: string; codes: string[]; ai: boolean; photo?: PreviewPhoto }>;
 
 // Mount only one conversation. A private test must never acquire a visitor
 // session, subscribe to customer events or initialize the checkout flow.
@@ -442,7 +444,7 @@ export function AssistantWorkspace(props: AssistantWorkspaceProps | { previewAct
 }
 
 function PrivateThread({ ask }: { ask: PreviewAction }) {
-  const [turns, setTurns] = useState<ChatMessage[]>([]);
+  const [turns, setTurns] = useState<PreviewTurn[]>([]);
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -476,10 +478,12 @@ function PrivateThread({ ask }: { ask: PreviewAction }) {
     const turn: ChatMessage = { id: newId(), role: "user", text, createdAt: new Date().toISOString() };
     setTurns(old => [...old.slice(-78), { ...turn, status: "pending" }]);
     let reply: string;
+    let sheet: PreviewPhoto | undefined;
     let failed = false;
     try {
       const result = await ask(text, codes.current, consent);
       codes.current = result.codes;
+      sheet = result.photo;
       reply = (result.ai ? "IA + catálogo\n" : "") + result.text;
     } catch {
       failed = true;
@@ -488,7 +492,7 @@ function PrivateThread({ ask }: { ask: PreviewAction }) {
       lock.current = false;
       setBusy(false);
     }
-    const answer: ChatMessage = { id: newId(), role: "assistant", text: reply, createdAt: new Date().toISOString() };
+    const answer: PreviewTurn = { id: newId(), role: "assistant", sheet, text: reply, createdAt: new Date().toISOString() };
     setTurns(old => [...old.slice(0,-1), { ...turn, status: failed ? "failed" : undefined }, answer]);
   }
   return <main className={styles.page} ref={shell} style={{ gridTemplateColumns: "minmax(0,1fr)", maxWidth: 840, zIndex: 1000 }}>
@@ -508,7 +512,12 @@ function PrivateThread({ ask }: { ask: PreviewAction }) {
         <div className={styles.day}>Solo tú · Sin pedidos ni envíos a clientes</div>
         <article className={styles.incoming}><p>¿Qué producto buscas? Escribe el nombre o código, o usa el dictado del teclado. La prueba se borra al salir.</p></article>
         {!turns.length && <div className={styles.prompts}>{["Ventiladores", "Parlantes", "Audífonos"].map(q => <button type="button" key={q} onClick={()=>void send(q)}>{q}</button>)}</div>}
-        {turns.map(message => <Bubble key={message.id} message={message} />)}
+        {turns.map(message => message.sheet ? (
+          <article key={message.id} className={styles.incoming} aria-label={"Ficha " + message.sheet.code}
+            style={{width:"min(80vw, 340px, 42dvh)",maxWidth:"95%",padding:4}}>
+            <ProductPhoto variant="message" {...message.sheet} />
+          </article>
+        ) : <Bubble key={message.id} message={message} />)}
         {busy && <div className={styles.thinking} role="status" aria-label="Consultando"><i/><i/><i/></div>}
       </div>
       <label style={{display:"flex",alignItems:"center",gap:10,padding:"9px 16px",background:"white",color:"var(--ink)",fontSize:14,minHeight:44}}>
