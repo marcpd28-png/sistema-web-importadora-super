@@ -30,7 +30,7 @@ async function ask(raw: string, previous: string[], consent: boolean) {
   await check();
   if ((await headers()).get("origin") !== "https://tiendavirtualsuper.com") notFound();
   let ai = false;
-  const done = (text: string, codes: string[] = []) => ({ text, codes, ai });
+  const done = (text: string, codes: string[] = [], photo?: { src: string; code: string; title: string }) => ({ text, codes, ai, photo });
   const valid = z.tuple([z.string().trim().min(1).max(160), z.array(z.string().regex(sku)).max(5), z.boolean()]);
   if (!valid.safeParse([raw, previous, consent]).success) return done("Escribe una consulta breve.");
   const message = correctedWebMessage(raw.trim());
@@ -49,7 +49,7 @@ async function ask(raw: string, previous: string[], consent: boolean) {
   const compare = /\b(compara\w*|diferencias?)\b/.test(s);
   let cheap = /mas (barat|economic)/.test(s) && previous.length > 0;
   const amount = s.replace(/\b(dos|tres|cuatro|cinco)\b/g, k => String(["","","dos","tres","cuatro","cinco"].indexOf(k))).match(/(?:^|\s)(\d+)\s*(?:unidad(?:es)?|unds?|uds?|piezas?|$)/);
-  const follow = previous.length === 1 && /^(?:y )?(?:por |para |quiero |dame )?(?:\d+|dos|tres|cuatro|cinco)(?:\s*(?:unidad(?:es)?|unds?|uds?|piezas?))?[?.! ]*$|^(?:stock|precio|detalles|caracteristicas|ficha|especificaciones)[?.! ]*$/.test(s);
+  const follow = previous.length === 1 && /^(?:y )?(?:por |para |quiero |dame )?(?:\d+|dos|tres|cuatro|cinco)(?:\s*(?:unidad(?:es)?|unds?|uds?|piezas?))?[?.! ]*$|^(?:stock|precio|detalles|caracteristicas|ficha|especificaciones|fotos?|imagen|ver foto|ver ficha)[?.! ]*$/.test(s);
   let query = s;
   if (consent && !code && !pos && !follow && !compare && !cheap) {
     if (process.env.ASTRA_PREVIEW_AI === "0" || process.env.SUPER_BOT_LIVE_AI_ENABLED !== "true" ||
@@ -77,7 +77,12 @@ async function ask(raw: string, previous: string[], consent: boolean) {
   if (cards.length > 1) return done((cheap ? "De menor a mayor entre estas opciones:\n" : "") + cards.map((p,i) => (i+1) + ". " + p.name + " · " + p.code + " · " + p.unitPrice).join("\n") + "\nDime el código o la posición.", cards.map(p => p.code));
   const p = cards[0];
   const codes = [p.code];
-  const qty = amount && !byCode(message) ? Number(amount[1]) : 1;
+  // Only the server can select a catalog photo, after refreshing the exact SKU.
+  const src = p.catalogPhotos?.[0];
+  const units = amount && !byCode(message) && (follow || !!pos || !!code || /\b(?:por|unidad(?:es)?|unds?|uds?|piezas?)\b/.test(s));
+  const quote = units || /\b(stock|disponibilidad|cuantos quedan|cotiza\w*|total)\b/.test(s);
+  if (src && !quote) return done("", codes, { src, code: p.code, title: p.name });
+  const qty = units && amount ? Number(amount[1]) : 1;
   if (qty < 1 || qty > 99 || /\d[.,]\d|[-+]\d+\s+unid/.test(s)) return done("Indica de 1 a 99 unidades enteras.", codes);
   if (qty > p.stockUnits) return done(p.code + " · Solo hay " + p.stockUnits + " unidades disponibles.", codes);
   const price = orderUnitPrice({mode:"unit", quantity:qty, unitPrice:p.unitPriceValue, wholesalePrice:p.wholesalePriceValue, wholesaleMinQty:p.wholesaleMinQty, boxPrice:null});
