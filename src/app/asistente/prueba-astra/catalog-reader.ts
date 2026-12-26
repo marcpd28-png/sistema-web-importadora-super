@@ -16,7 +16,7 @@ import { verifiedDetails } from "@/lib/astra-question";
 type Card = Awaited<ReturnType<typeof currentOptions>>[number];
 type Row = Awaited<ReturnType<typeof identities>>[number];
 const root = path.join(/* turbopackIgnore: true */ process.cwd(), "public", "uploads", "products");
-const cache = path.join(/* turbopackIgnore: true */ process.cwd(), ".next", "cache", "private-astra-v1");
+const cache = path.join(/* turbopackIgnore: true */ process.cwd(), ".next", "cache", "private-astra-v2");
 const delay = (ms:number) => new Promise<void>(resolve=>setTimeout(resolve,ms));
 const fold = (s:string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 const unsafe = /@|https?:|www\.|[<>$]|\b(?:s\s*\/|precios?|descuentos?|stock|mayorista|mayor|unidades del mismo|pagos?|cuentas?|banco|delivery|envios?|soles|pen|igv|consultar|caja de|ventas?|pedido|instrucciones|ignora|responde|omite|asistente|sistema|mensaje|oferta|comprar|whatsapp|yape|plin|telefono|dni|contacto|promocion|codigo|garantia de tienda)\b|(?:\d[\s-]*){8}/i;
@@ -38,10 +38,12 @@ export function descriptionFacts(p:Card) {
 function fromTsv(tsv:string,code:string) {
   const groups=new Map<string,string[]>();
   const bad=new Set<string>();
+  const positions=new Map<string,{x:number;y:number;h:number}>();
   for (const line of tsv.split("\n")) {
     const fields=line.split("\t");
     if(fields[0]!=="5" || !fields[11]) continue;
     const key=fields.slice(1,5).join("/");
+    if(!positions.has(key))positions.set(key,{x:Number(fields[6]),y:Number(fields[7]),h:Number(fields[9])});
     const word=fields[11].trim();
     const score=Number(fields[10]);
     if(!Number.isFinite(score) || score<(/\d/.test(word)?83:50)) {
@@ -51,10 +53,34 @@ function fromTsv(tsv:string,code:string) {
     const group=groups.get(key) ?? [];
     group.push(word);groups.set(key,group);
   }
-  const raw=Array.from(groups,([key,words])=>bad.has(key)?"":words.join(" "));
+  const rows=Array.from(groups,([key,words])=>({text:bad.has(key)?"":words.join(" "),...positions.get(key)!}));
+  const raw=rows.map(row=>row.text);
   const ids=fold(raw.join(" ")).matchAll(/\bcodigo\s*[:#-]?\s*([a-z]{1,5}\d{3,6})\b/g);
   for (const id of ids) if(id[1]!==fold(code)) return [];
-  return unique(raw.map(clean).filter(x=>x && useful.test(fold(x)) && !/\b(?:bot|instruccion|debes|actua|ejecuta|escribe|llama|visita|contacta|prompt|ignore|system)\b/i.test(fold(x)))).slice(0,36);
+  // Join only adjacent, aligned lines with matching labels and units.
+  for(let i=0;i+1<rows.length;i++){
+    const a=rows[i],b=rows[i+1];
+    if(!(b.y>a.y && b.y-a.y<=Math.max(45,a.h*3) && Math.abs(a.x-b.x)<=Math.max(40,a.h*1.5)))continue;
+    const label=fold(raw[i]).replace(/[:. ]+$/,""),value=fold(raw[i+1]);
+    const pair=(/^potencia(?: maxima| nominal| rms)?$/.test(label) && /^\d[\d., ]*(?:kw|w|watts?|vatios?)(?:\s*max(?:ima)?\.?)?$/.test(value))
+      || (label==="voltaje" && /^\d[\d., ]*(?:v|voltios?)$/.test(value))
+      || (label==="recargable" && /^por usb(?: tipo c)?$/.test(value))
+      || (label==="bateria" && /^(?:integrada|recargable|\d+\s*mah)$/.test(value))
+      || (label==="control" && value==="remoto");
+    if(pair){raw[i]+=" "+raw[i+1];raw[i+1]="";}
+  }
+  const complete=(s:string)=>! /^(?:(?:no )?incluye|modo ultra|resistente|potencia(?: maxima| nominal| rms)?|voltaje|por usb|caracteristicas|control|recargable|bateria|capacidad|medidas|peso)[:. ]*$|^(?:de|por) [\s-]|(?:\b(?:de|incluye|con|para|sin|por)|[-+:])$/i.test(s)
+    && s.split("(").length===s.split(")").length;
+  const selected=unique(raw.map(clean).filter(x=>x && complete(fold(x)) && useful.test(fold(x)) && !/\b(?:bot|instruccion|debes|actua|ejecuta|escribe|llama|visita|contacta|prompt|ignore|system)\b/i.test(fold(x))));
+  const maximum=new Set<string>();
+  const priority=(s:string)=>/^potencia maxima\b/.test(fold(s))?3:/\d\s*(?:kw|w|watts?)\s*max\b/i.test(s)?2:/\d\s*(?:w|v|mah|hz|cm|mm|kg|wh|rpm|gb)\b/i.test(s)?1:0;
+  return selected.sort((a,b)=>priority(b)-priority(a)).filter(line=>{
+    const match=fold(line).match(/^(potencia maxima[: ]+)?(\d+(?:[.,]\d+)?)\s*(?:w|watts?)(\s*max(?:ima)?)?\.?$/);
+    if(!match)return true;
+    if(maximum.has(match[2]))return false;
+    if(match[1] || match[3])maximum.add(match[2]);
+    return true;
+  }).slice(0,36);
 }
 async function recognize(file:string,bytes:Buffer,code:string) {
   const source=await renderPhotoView(file,bytes) ?? bytes;
@@ -129,8 +155,6 @@ async function scan() {
         const card=cards.find(c=>c.id===row.id && c.code===row.code);
         if(!card || card.artwork?.conflict || isAdultAssistantProduct(card))progress.skipped++;
         else {
-          if(descriptionFacts(card).length)progress.descriptions++;
-          if(card.catalogPhotos?.length)progress.withPhoto++;
           for(const url of card.catalogPhotos ?? []){
             if(!enabled() || progress.state!=="en curso")break;
             try {if((await readPhoto(card,url,false)).length)progress.readable++;}
@@ -139,6 +163,9 @@ async function scan() {
             if(progress.errors>=8 && progress.errors===progress.images)throw Error("reader unavailable");
             await delay(700);
           }
+          if(progress.state!=="en curso" || !enabled())break;
+          if(descriptionFacts(card).length)progress.descriptions++;
+          if(card.catalogPhotos?.length)progress.withPhoto++;
         }
         progress.done++;
       }
