@@ -505,8 +505,34 @@ function VisualCatalog({first,readPage,choose,busy}:{first:VisualPage;readPage:R
 }
 
 type PreviewTrace = { tools:string[]; requests:number; inputTokens:number; outputTokens:number };
-type PreviewTurn = ChatMessage & { sheet?: PreviewPhoto; trace?:PreviewTrace; catalog?:VisualPage; chosen?:VisualItem[] };
-type PreviewAction = (text: string, codes: string[], consent: boolean, history:string[]) => Promise<{ text: string; codes: string[]; ai: boolean; photo?: PreviewPhoto; trace?:PreviewTrace; catalog?:VisualPage }>;
+type PreviewQuote = { code:string; qty:number; cents:number };
+// Deliberately local. Never mount PaymentSheet or upload a receipt in the preview.
+function PreviewPayment() {
+  const [method,setMethod]=useState("");
+  const [reported,setReported]=useState(false);
+  const [delivery,setDelivery]=useState("");
+  return <section aria-label="Pago de prueba" className={styles.incoming} style={{width:330,maxWidth:"94%",display:"grid",gap:10,padding:14}}>
+    <strong>Pago de prueba</strong>
+    <small>Simulación sin cobro, reserva ni pedido real. No envíes dinero ni comprobantes.</small>
+    {!reported ? <>
+      <label>Medio de pago
+        <select value={method} onChange={e=>setMethod(e.target.value)} style={{display:"block",background:"white",color:"#193e35",width:"100%",minHeight:44,border:"1px solid #b7d4cb",borderRadius:10,padding:8,marginTop:5}}>
+          <option value="">Elige un medio</option><option>Yape</option><option>Plin</option><option>Transferencia</option>
+        </select>
+      </label>
+      <button type="button" style={{...visualButton,opacity:method?1:0.55}} disabled={!method} onClick={()=>setReported(true)}>Simular aviso de pago</button>
+    </> : <>
+      <span>Aviso simulado por {method}. En una compra real, se adjunta el comprobante para su revisión.</span>
+      {delivery ? <strong>{delivery} · Fin de la simulación</strong> : <>
+        <strong>¿Cómo recibirías tu pedido?</strong>
+        {["Recojo en tienda","Envío a Lima","Envío a provincia"].map(label=><button type="button" key={label} style={visualButton} onClick={()=>setDelivery(label)}>{label}</button>)}
+      </>}
+    </>}
+  </section>;
+}
+
+type PreviewTurn = ChatMessage & { quote?: PreviewQuote; payment?:boolean; sheet?: PreviewPhoto; trace?:PreviewTrace; catalog?:VisualPage; chosen?:VisualItem[] };
+type PreviewAction = (text: string, codes: string[], consent: boolean, history:string[], pending?:PreviewQuote) => Promise<{ quote?:PreviewQuote; payment?:boolean; text: string; codes: string[]; ai: boolean; photo?: PreviewPhoto; trace?:PreviewTrace; catalog?:VisualPage }>;
 
 // Mount only one conversation. A private test must never acquire a visitor
 // session, subscribe to customer events or initialize the checkout flow.
@@ -518,6 +544,7 @@ export function AssistantWorkspace(props: AssistantWorkspaceProps | { previewAct
 function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boolean; readPage:ReadPage }) {
   const [consentOpen,setConsentOpen]=useState(false);
   const [turns, setTurns] = useState<PreviewTurn[]>([]);
+  const greeted = useRef(false);
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -550,19 +577,31 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
     lock.current = true;
     setBusy(true);
     const turn: ChatMessage = { id: newId(), role: "user", text, createdAt: new Date().toISOString() };
+    const hello = /^[¡!¿? ]*(hola|buenas|buen(os)? d[ií]as|buenas (tardes|noches)|hola buenas|holi)[!.? ]*$/i.test(text);
+    if (hello && greeted.current) {
+      lock.current = false;
+      setBusy(false);
+      setTurns(old=>[...old.slice(-78),turn]);
+      return;
+    }
     setTurns(old => [...old.slice(-78), { ...turn, status: "pending" }]);
     let reply: string;
+    let quote: PreviewQuote | undefined;
+    let payment = false;
     let sheet: PreviewPhoto | undefined;
     let catalog: VisualPage | undefined;
     let trace: PreviewTrace | undefined;
     let failed = false;
     try {
-      const result = await ask(text, codes.current, consent, consent ? recent.current : []);
+      const result = await ask(text, codes.current, consent, consent ? recent.current : [], turns.at(-1)?.quote);
+      if (hello) greeted.current = true;
+      quote=result.quote;
+      payment=!!result.payment;
       trace = result.trace;
       if (consent && trace?.tools.length) recent.current = [...recent.current, text].slice(-6);
       codes.current = result.codes;
       sheet = result.photo; catalog=result.catalog;
-      reply = (result.ai ? "IA + catálogo\n" : "") + result.text;
+      reply = result.text;
     } catch {
       failed = true;
       reply = "No pude consultar la tienda. Revisa tu sesión e inténtalo de nuevo.";
@@ -570,7 +609,7 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
       lock.current = false;
       setBusy(false);
     }
-    const answer: PreviewTurn = { id: newId(), role: "assistant", sheet, trace, catalog, text: reply, createdAt: new Date().toISOString() };
+    const answer: PreviewTurn = { id: newId(), role: "assistant", sheet, trace, catalog, quote, payment, text: reply, createdAt: new Date().toISOString() };
     setTurns(old => [...old.slice(0,-1), { ...turn, status: failed ? "failed" : undefined }, answer]);
   }
   function choose(items:VisualItem[]) {
@@ -589,12 +628,12 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
           <span role="status">{busy ? "Consultando…" : "Chat Web · Prueba privada"}</span>
         </span></div>
         <button type="button" disabled={busy} aria-label="Reiniciar chat" onClick={()=>{
-          setTurns([]); codes.current = []; recent.current = []; setConsent(false); setRevision(n=>n+1);
+          setTurns([]); greeted.current = false; codes.current = []; recent.current = []; setConsent(false); setRevision(n=>n+1);
         }}><RotateCcw size={21}/></button>
       </header>
       <div className={styles.chatBody} ref={list} role="log" aria-label="Mensajes">
         <div className={styles.day}>Solo tú · Sin pedidos ni envíos a clientes</div>
-        <article className={styles.incoming}><p>¿Qué producto buscas? Escribe el nombre o código, o usa el dictado del teclado. La prueba se borra al salir.</p></article>
+        <article className={styles.incoming}><p>Escribe un nombre o código, o usa el dictado del teclado. El chat se borra al salir.</p></article>
         {!turns.length && <div className={styles.prompts}>{["Ventiladores", "Parlantes", "Audífonos"].map(q => <button type="button" key={q} onClick={()=>void send(q)}>{q}</button>)}</div>}
         {turns.map(message => <Fragment key={message.id}>{message.catalog ? (
           <VisualCatalog first={message.catalog} readPage={readPage} choose={choose} busy={busy}/>
@@ -611,6 +650,12 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
             <ProductPhoto variant="message" {...message.sheet} />
           </article>
         ) : <Bubble message={message} />}
+          {message.sheet && message.text && <Bubble message={message} />}
+          {!busy && message.role === "user" && !message.chosen && turns.at(-1)?.id===message.id && <div className={styles.prompts}>{["Ventiladores", "Parlantes", "Audífonos"].map(q=><button type="button" key={q} onClick={()=>void send(q)}>{q}</button>)}</div>}
+          {message.quote && turns.at(-1)?.id===message.id && <div style={{width:310,maxWidth:"94%",paddingBottom:8}}>
+            <button type="button" style={visualButton} disabled={busy} onClick={()=>void send("Confirmar y ver pago")}>Confirmar y ver pago de prueba</button>
+          </div>}
+          {message.payment && turns.at(-1)?.id===message.id && <PreviewPayment />}
           {message.trace && <details style={{background:"white",color:"#435966",fontSize:12,borderRadius:10,padding:"7px 11px",margin:"-2px 0 12px",maxWidth:"90%"}}>
             <summary style={{cursor:"pointer"}}>IA · {message.trace.tools.length} herramientas · {message.trace.requests} solicitudes</summary>
             <p>{message.trace.tools.map(s=>s.replaceAll("_"," ")).join(" · ") || "Sin consultas verificadas"}</p>
