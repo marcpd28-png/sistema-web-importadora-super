@@ -439,12 +439,12 @@ type PreviewAction = (text: string, codes: string[], consent: boolean, history:s
 
 // Mount only one conversation. A private test must never acquire a visitor
 // session, subscribe to customer events or initialize the checkout flow.
-export function AssistantWorkspace(props: AssistantWorkspaceProps | { previewAction: PreviewAction }) {
-  if ("previewAction" in props) return <PrivateThread ask={props.previewAction} />;
+export function AssistantWorkspace(props: AssistantWorkspaceProps | { previewAction: PreviewAction; previewReady: boolean }) {
+  if ("previewAction" in props) return <PrivateThread ask={props.previewAction} ready={props.previewReady} />;
   return <StoreThread {...props} />;
 }
 
-function PrivateThread({ ask }: { ask: PreviewAction }) {
+function PrivateThread({ ask, ready }: { ask: PreviewAction; ready:boolean }) {
   const [turns, setTurns] = useState<PreviewTurn[]>([]);
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -532,11 +532,11 @@ function PrivateThread({ ask }: { ask: PreviewAction }) {
         {busy && <div className={styles.thinking} role="status" aria-label="Consultando"><i/><i/><i/></div>}
       </div>
       <label style={{display:"flex",alignItems:"center",gap:10,padding:"9px 16px",background:"white",color:"var(--ink)",fontSize:14,minHeight:44}}>
-        <input type="checkbox" style={{width:18,height:18,flexShrink:0}} checked={consent} disabled={busy} onChange={e => {
+        <input type="checkbox" style={{width:18,height:18,flexShrink:0}} checked={consent} disabled={busy || !ready} onChange={e => {
           recent.current = [];
           setConsent(e.target.checked && window.confirm("¿Activar ASTRA 2.0 con nueve herramientas de consulta? Se enviarán a OpenAI tu pregunta, hasta seis consultas previas con IA y datos de catálogo. Evita datos personales. Hasta 3 solicitudes y 8 usos de herramientas por turno. GPT-6.3-Astra estándar cobra US$8 por millón de tokens de entrada y US$40 de salida. Ejemplo de un turno de 6000 de entrada y 1500 de salida, US$0.108. El costo varía según el uso. Desmarca la opción para volver al modo sin IA."));
         }}/>
-        IA con 9 herramientas (con costo)
+        {ready ? "IA con 9 herramientas (con costo)" : "IA sin configurar · Catálogo sin IA disponible"}
       </label>
       <Composer key={revision} initialDraft="" busy={busy} send={send} covered={false} textOnly sendVoice={async()=>{throw new Error("Solo texto");}} />
     </section>
