@@ -1,3 +1,4 @@
+import AstraWeb from "./prueba-astra/chat";
 import type { Metadata } from "next";
 import { AssistantStorefront, assistantViewport } from "@/components/catalog/assistant-storefront";
 
@@ -10,6 +11,7 @@ export const metadata: Metadata = {
   icons: { apple: "/icon.png", icon: "/icon.png" },
 };
 
-export default function AssistantPage() {
+export default async function AssistantPage({ searchParams }: { searchParams: Promise<{ astra?: string }> }) {
+  if ((await searchParams).astra === "2") return <AstraWeb />;
   return <AssistantStorefront />;
 }
