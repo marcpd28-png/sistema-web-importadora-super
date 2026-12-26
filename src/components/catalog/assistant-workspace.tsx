@@ -296,7 +296,8 @@ function CustomerPhoto({ session, id }: { session: string; id: string }) {
   return src ? <Image unoptimized className={styles.sentPhoto} src={src} alt="Imagen adjunta enviada" width={400} height={400} /> : null;
 }
 
-function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft }: {
+function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, textOnly = false }: {
+  textOnly?: boolean;
   initialDraft: string;
   sendVoice: SendVoice;
   covered: boolean;
@@ -312,6 +313,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft }:
   const input = useRef<HTMLTextAreaElement>(null);
 
   function setImage(file: File | null) {
+    if (textOnly) return;
     if (!file) return;
     if (!file.size || file.size > 6 * 1024 * 1024 || !/^image\/(?:png|webp|jpeg)$/.test(file.type)) {
       setFile(null);
@@ -387,6 +389,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft }:
         <button type="button" disabled={busy} onClick={()=>{setFile(null);setUploadError("");}}>Cancelar</button>
       </section>}
       <div className={styles.inputBar}>
+        {!textOnly && <>
         <input type="file" ref={attachment} hidden accept="image/jpeg,image/webp,image/png" onChange={e=>{
           const selected=e.currentTarget.files?.[0];
           e.currentTarget.value="";
@@ -395,6 +398,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft }:
         }}/>
         {!draft.trim() && <button type="button" disabled={busy} aria-label="Adjuntar foto de producto o comprobante" onClick={()=>{setEmojisOpen(false);attachment.current?.click();}}><ImagePlus size={21}/></button>}
         {!draft.trim() && <button type="button" disabled={busy} aria-label="Pegar imagen" title="Pegar imagen" onClick={() => void pasteFromClipboard()}><Clipboard size={20}/></button>}
+        </>}
         <button type="button" aria-label="Emojis" aria-expanded={emojisOpen}
           onPointerDown={event => { if (input.current === document.activeElement) event.preventDefault(); }}
           onClick={() => setEmojisOpen(!emojisOpen)}><Smile size={25} /></button>
@@ -405,11 +409,11 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft }:
               submit();
             }
           }}
-          rows={1} maxLength={1200} placeholder="Mensaje" aria-label={showPrompts ? "Mensaje para el asistente" : "Mensaje para el asesor"} enterKeyHint="send" onPaste={handlePaste} />
+          rows={1} maxLength={textOnly ? 160 : 1200} placeholder="Mensaje" aria-label={textOnly || showPrompts ? "Mensaje para el asistente" : "Mensaje para el asesor"} enterKeyHint="send" onPaste={textOnly ? undefined : handlePaste} />
         {showPrompts && <button type="button" aria-label="Consultas rápidas" disabled={busy} onClick={() => { setEmojisOpen(false); showPrompts(); }}><Zap size={22} /></button>}
       </div>
-      {draft.trim() ? (
-        <button className={styles.send} type="submit" disabled={busy} aria-label="Enviar mensaje">
+      {draft.trim() || textOnly ? (
+        <button className={styles.send} type="submit" disabled={busy || (textOnly && !draft.trim())} aria-label="Enviar mensaje">
           <SendHorizontal size={24} />
         </button>
       ) : (
@@ -428,7 +432,95 @@ function latestPosition(body: HTMLElement) {
   return Math.max(0, Math.min(bottom, top - 5));
 }
 
-export function AssistantWorkspace({ businessName, currencySymbol, initialCatalog }: AssistantWorkspaceProps) {
+type PreviewAction = (text: string, codes: string[], consent: boolean) => Promise<{ text: string; codes: string[]; ai: boolean }>;
+
+// Mount only one conversation. A private test must never acquire a visitor
+// session, subscribe to customer events or initialize the checkout flow.
+export function AssistantWorkspace(props: AssistantWorkspaceProps | { previewAction: PreviewAction }) {
+  if ("previewAction" in props) return <PrivateThread ask={props.previewAction} />;
+  return <StoreThread {...props} />;
+}
+
+function PrivateThread({ ask }: { ask: PreviewAction }) {
+  const [turns, setTurns] = useState<ChatMessage[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [consent, setConsent] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const codes = useRef<string[]>([]);
+  const lock = useRef(false);
+  const list = useRef<HTMLDivElement>(null);
+  const shell = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    function fit() {
+      if (!viewport || !shell.current || viewport.scale !== 1) return;
+      shell.current.style.setProperty("--visible-height", viewport.height + "px");
+      shell.current.style.setProperty("--visible-top", viewport.offsetTop + "px");
+    }
+    fit();
+    viewport?.addEventListener("resize", fit);
+    viewport?.addEventListener("scroll", fit);
+    return () => {
+      viewport?.removeEventListener("resize", fit);
+      viewport?.removeEventListener("scroll", fit);
+    };
+  }, []);
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [turns, busy]);
+  async function send(raw: string) {
+    const text = raw.trim();
+    if (!text || lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    const turn: ChatMessage = { id: newId(), role: "user", text, createdAt: new Date().toISOString() };
+    setTurns(old => [...old.slice(-78), { ...turn, status: "pending" }]);
+    let reply: string;
+    let failed = false;
+    try {
+      const result = await ask(text, codes.current, consent);
+      codes.current = result.codes;
+      reply = (result.ai ? "IA + catálogo\n" : "") + result.text;
+    } catch {
+      failed = true;
+      reply = "No pude consultar la tienda. Revisa tu sesión e inténtalo de nuevo.";
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+    const answer: ChatMessage = { id: newId(), role: "assistant", text: reply, createdAt: new Date().toISOString() };
+    setTurns(old => [...old.slice(0,-1), { ...turn, status: failed ? "failed" : undefined }, answer]);
+  }
+  return <main className={styles.page} ref={shell} style={{ gridTemplateColumns: "minmax(0,1fr)", maxWidth: 840, zIndex: 1000 }}>
+    <section className={styles.chat} aria-label="Chat Web · ASTRA 2.0">
+      <header className={styles.topbar}>
+        <Link href="/admin/mensajes/web" className={styles.back} aria-label="Volver a Chat Web"><ArrowLeft size={24}/></Link>
+        <span className={styles.avatar}><Image src={profilePhoto} alt="" width={44} height={44}/></span>
+        <div className={styles.brand}><span className={styles.identity}>
+          <OfficialStoreName name="ASTRA 2.0" />
+          <span role="status">{busy ? "Consultando…" : "Chat Web · Prueba privada"}</span>
+        </span></div>
+        <button type="button" disabled={busy} aria-label="Reiniciar chat" onClick={()=>{
+          setTurns([]); codes.current = []; setConsent(false); setRevision(n=>n+1);
+        }}><RotateCcw size={21}/></button>
+      </header>
+      <div className={styles.chatBody} ref={list} role="log" aria-label="Mensajes">
+        <div className={styles.day}>Solo tú · Sin pedidos ni envíos a clientes</div>
+        <article className={styles.incoming}><p>¿Qué producto buscas? Escribe el nombre o código, o usa el dictado del teclado. La prueba se borra al salir.</p></article>
+        {!turns.length && <div className={styles.prompts}>{["Ventiladores", "Parlantes", "Audífonos"].map(q => <button type="button" key={q} onClick={()=>void send(q)}>{q}</button>)}</div>}
+        {turns.map(message => <Bubble key={message.id} message={message} />)}
+        {busy && <div className={styles.thinking} role="status" aria-label="Consultando"><i/><i/><i/></div>}
+      </div>
+      <label style={{display:"flex",alignItems:"center",gap:10,padding:"9px 16px",background:"white",color:"var(--ink)",fontSize:14,minHeight:44}}>
+        <input type="checkbox" style={{width:18,height:18,flexShrink:0}} checked={consent} disabled={busy} onChange={e => setConsent(e.target.checked && window.confirm("¿Activar IA para interpretar tus consultas? Se enviarán el mensaje y las opciones visibles a OpenAI. Evita datos personales. GPT-6.3-Astra estándar cuesta US$8 por millón de tokens de entrada y US$40 de salida. Ejemplo sin extras de caché: US$0.028 por 1000 de entrada y 500 de salida. El costo varía según el uso."))}/>
+        Usar IA para interpretar consultas (con costo)
+      </label>
+      <Composer key={revision} initialDraft="" busy={busy} send={send} covered={false} textOnly sendVoice={async()=>{throw new Error("Solo texto");}} />
+    </section>
+  </main>;
+}
+
+function StoreThread({ businessName, currencySymbol, initialCatalog }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [initialDraft, setInitialDraft] = useState("");
