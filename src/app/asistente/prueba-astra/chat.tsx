@@ -28,6 +28,8 @@ async function check() {
 }
 
 const sku = /^[A-Za-z0-9][A-Za-z0-9_.-]{1,35}$/;
+const ready = () => process.env.ASTRA_PREVIEW_AI!=="0" && process.env.SUPER_BOT_LIVE_AI_ENABLED==="true" &&
+      !!process.env.OPENAI_API_KEY?.trim() && liveSuperBotModel()==="gpt-6.3-astra";
 let nextCall = 0;
 let inFlight = false;
 async function ask(raw: string, previous: string[], consent: boolean, history: string[] = []) {
@@ -43,8 +45,6 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
   if (/@|https?:|(?:\d[\s-]*){7}|\b(dni|telefono|direccion|clave|tarjeta|pagar|pago|pedido|reserva|comprar|carrito|yape)\b/.test(s))
     return done("Solo consultas de catálogo. Evita datos personales y de pago.", previous);
   if (consent) {
-    const ready = () => process.env.ASTRA_PREVIEW_AI!=="0" && process.env.SUPER_BOT_LIVE_AI_ENABLED==="true" &&
-      !!process.env.OPENAI_API_KEY?.trim() && liveSuperBotModel()==="gpt-6.3-astra";
     if (!ready()) return done("IA no disponible con la configuración actual. Desmarca IA para consultar el catálogo.",previous);
     if (confidential(message) || history.some(confidential)) return done("Evita datos privados o de pago. Reinicia el chat si hace falta.",previous);
     if (inFlight || Date.now()<nextCall) return done("Espera unos segundos antes de consultar la IA.",previous);
@@ -142,5 +142,5 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
 
 export default async function AstraWeb() {
   await check();
-  return <AssistantWorkspace previewAction={ask}/>;
+  return <AssistantWorkspace previewAction={ask} previewReady={ready()}/>;
 }
