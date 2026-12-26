@@ -27,7 +27,7 @@ function clean(s:string) {
 }
 function unique(values:string[]) {
   const seen=new Set<string>();
-  return values.filter(v=>{const k=fold(v).replace(/[^a-z0-9.,]+/g,"");if(!k || seen.has(k))return false;seen.add(k);return true;});
+  return values.filter(v=>{const k=fold(v).replace(/^caracteristica\s*\d+\s*[·:.-]?\s*/,"").replace(/\.$/,"").replace(/[^a-z0-9.,]+/g,"");if(!k || seen.has(k))return false;seen.add(k);return true;});
 }
 export function descriptionFacts(p:Card) {
   const lines=[...verifiedDetails(p),p.artwork?.note ?? "",p.technicalSpecs ?? "",p.published ?? "",p.description ?? ""];
@@ -61,7 +61,7 @@ async function recognize(file:string,bytes:Buffer,code:string) {
   const image=await sharp(source,{limitInputPixels:24000000}).rotate().resize({width:1580,height:2160,fit:"inside"}).greyscale().normalize().png().toBuffer();
   const tsv=await new Promise<string>((resolve,reject)=>{
     const child=execFile("nice",["-n","15","tesseract","stdin","stdout","-l","spa","--psm","11","tsv"],
-      {timeout:11000,maxBuffer:512000,env:{PATH:process.env.PATH,OMP_THREAD_LIMIT:"1",LANG:"C.UTF-8"}},
+      {timeout:11000,maxBuffer:512000,encoding:"utf8",env:{NODE_ENV:process.env.NODE_ENV,PATH:process.env.PATH,OMP_THREAD_LIMIT:"1",LANG:"C.UTF-8"}},
       (err,out)=>err?reject(err):resolve(out));
     child.stdin?.on("error",reject);child.stdin?.end(image);
   });
@@ -205,9 +205,9 @@ const technicalFields: [RegExp,RegExp,string][]=[
   [/\b(incluye|incluido|trae|accesorios|contenido|viene con)\b/,/incluye|incluido|contenido|accesorios|contiene|control remoto|cable|viene con/,"los accesorios"],
 ];
 export function fieldFor(s:string){return technicalFields.find(([pattern])=>pattern.test(s));}
-export function genericSpec(s:string){return /\b(detalles|caracteristicas|especificaciones|ficha tecnica|datos tecnicos|descripcion|funciones|como funciona|para que sirve)\b/.test(s);}
+export function genericSpec(s:string){return /\b(detalles|caracteristicas|especificaciones|ficha tecnica|datos tecnicos|descripcion|funciones|como funciona|para que sirve|que dice la imagen|que dice la foto)\b/.test(s);}
 export function technicalQuery(s:string){
-  let q=s.replace(/\b(que|y|tambien|me|dices|dime|hay|tienes?|tienen|esta|estan|cuant[ao]s?|el|la|lo|los|las|de|del|para|por|ese|esa|este|esta|eso|producto|modelo|en|son|es|su|sus|cuales?|favor|viene|usa|puede|se|sirve|quiero|saber|das|informacion|me|con|un|una|detalles|caracteristicas|especificaciones|ficha tecnica|datos tecnicos|descripcion|funciones|como funciona|puedes|decir|decirme|mas|a|tiene)\b/g," ");
+  let q=s.replace(/\b(?:que dice la imagen|que dice la foto|para que sirve)\b/g," ").replace(/\b(que|y|tambien|me|dices|dime|hay|tienes?|tienen|esta|estan|cuant[ao]s?|el|la|lo|los|las|de|del|para|por|ese|esa|este|esta|eso|producto|modelo|en|son|es|su|sus|cuales?|favor|viene|usa|puede|se|sirve|quiero|saber|das|informacion|me|con|un|una|detalles|caracteristicas|especificaciones|ficha tecnica|datos tecnicos|descripcion|funciones|como funciona|puedes|decir|decirme|mas|a|tiene)\b/g," ");
   for(const [pattern] of technicalFields)q=q.replace(pattern," ");
   return q.replace(/\s+/g," ").trim();
 }
@@ -218,17 +218,22 @@ export async function technicalAnswer(card:Card,question:string,reviewed:string[
     const v=fold(text);
     if(!fields.length)return generic;
     return fields.some(([pattern,test,label])=>{
+      if(label==="la potencia" && /\b(watts?|wats?|vatios?|potencia|w)\b/.test(question))return /\d\s*(?:w|kw|watts?|vatios?)\b/.test(v);
+      if(label==="el voltaje o la corriente" && /\b(voltaje|voltios?|tension)\b/.test(question))return /\d\s*(?:v|voltios?|volts?)\b/.test(v);
+      if(label==="esa función" && /\busb\b/.test(question) && /\busb\b/.test(v))return true;
       if(label!=="esa función")return test.test(v);
       const key=question.match(pattern)?.[0] ?? "";
       return key.length>0 && v.replace(/-/g,"").includes(key.replace(/-/g,""));
     });
   };
   const facts=unique([...reviewed,...descriptionFacts(card)]).filter(matches);
+  const wantsImage=/\bque dice la (imagen|foto)\b/.test(question);
   const title=clean(card.name);
   if(!facts.length && !generic && title && matches(title) && /\d\s*(w|kw|v|mah|ah|wh|hz|khz|rpm|db|bar|psi|cm|mm|m|kg|g|gb|tb|mb|mp|px|ml|litros?|l|lm|horas?|minutos?)\b/i.test(title))facts.push(title);
-  if(facts.length && (!generic || facts.length>=5))return "Según la ficha de "+card.code+"\n"+facts.slice(0,5).join("\n");
+  if(!wantsImage && facts.length && (!generic || facts.length>=5))return "Según la ficha de "+card.code+"\n"+facts.slice(0,5).join("\n");
   const visual=(await imageFacts(card)).filter(matches);
-  if(facts.length){
+  if(wantsImage && !visual.length)return "No pude verificar texto técnico en la imagen de "+card.code+"."+(facts.length?"\nSegún la descripción\n"+facts.slice(0,4).join("\n"):"");
+  if(!wantsImage && facts.length){
     const extra=visual.filter(v=>!facts.some(f=>fold(f).includes(fold(v))));
     return "Según la ficha de "+card.code+"\n"+facts.slice(0,5).join("\n")+(extra.length?"\nEn la imagen se lee\n"+extra.slice(0,2).join("\n"):"");
   }
