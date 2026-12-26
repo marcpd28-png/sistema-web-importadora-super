@@ -1,7 +1,8 @@
 import "server-only";
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdir, readFile, lstat, writeFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, lstat, writeFile, rename, unlink, readdir } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { catalogPhotoCode, getVerifiedLocalProductImageFileName } from "@/lib/telegram-product-image";
@@ -16,7 +17,35 @@ import { verifiedDetails } from "@/lib/astra-question";
 type Card = Awaited<ReturnType<typeof currentOptions>>[number];
 type Row = Awaited<ReturnType<typeof identities>>[number];
 const root = path.join(/* turbopackIgnore: true */ process.cwd(), "public", "uploads", "products");
-const cache = path.join(/* turbopackIgnore: true */ process.cwd(), ".next", "cache", "private-astra-v2");
+// Private PM2 account storage. Never put this index under public/uploads or a release folder.
+const cache = path.join(/* turbopackIgnore: true */ homedir(), ".local", "state", "importadora-astra", "catalog-v2");
+async function persist(file:string,value:unknown) {
+  await mkdir(cache,{recursive:true,mode:0o700});
+  const temp=path.join(cache,randomUUID()+".tmp");
+  try {
+    await writeFile(temp,JSON.stringify(value),{mode:0o600,flag:"wx"});
+    await rename(temp,path.join(cache,file));
+  } finally {await unlink(temp).catch(()=>{});}
+}
+async function readIndex(file:string){
+  try {
+    const stat=await lstat(file);
+    if(!stat.isFile() || stat.size>36000)return;
+    const cached:unknown=JSON.parse(await readFile(file,"utf8"));
+    if(Array.isArray(cached) && cached.length<=36 && cached.every(v=>typeof v==="string" && clean(v)===v))return cached as string[];
+  }catch{ /* missing, truncated or obsolete */ }
+}
+// Import only matching photo revisions from the previous verified OCR v2 release.
+async function previousIndex(){
+  const cwd=process.cwd();
+  const release=path.basename(cwd)==="standalone" ? path.dirname(path.dirname(cwd)) : cwd;
+  if(!/^github-[0-9a-f]{40}-\d+-\d+$/.test(path.basename(release)))return;
+  const parent=path.dirname(release);
+  const entries=await readdir(parent,{withFileTypes:true}).catch(()=>[]);
+  const old=entries.find(e=>e.isDirectory() && /^github-2eb4b65d61da9634c6d54eaf2a9b967d75798ddf-\d+-\d+$/.test(e.name));
+  if(old)return path.join(parent,old.name,path.relative(release,cwd),".next","cache","private-astra-v2");
+}
+let legacy:string|undefined;
 const delay = (ms:number) => new Promise<void>(resolve=>setTimeout(resolve,ms));
 const fold = (s:string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
 const unsafe = /@|https?:|www\.|[<>$]|\b(?:s\s*\/|precios?|descuentos?|stock|mayorista|mayor|unidades del mismo|pagos?|cuentas?|banco|delivery|envios?|soles|pen|igv|consultar|caja de|ventas?|pedido|instrucciones|ignora|responde|omite|asistente|sistema|mensaje|oferta|comprar|whatsapp|yape|plin|telefono|dni|contacto|promocion|codigo|garantia de tienda)\b|(?:\d[\s-]*){8}/i;
@@ -94,7 +123,7 @@ async function recognize(file:string,bytes:Buffer,code:string) {
   return fromTsv(tsv,code);
 }
 
-// Private per-release cache, keyed by SKU, product identity, view and local file revision.
+// Private persistent cache, keyed by SKU, product identity, view and local file revision.
 const memory=new Map<string,string[]>();
 let running:Promise<void>|undefined;
 let waiting=0;
@@ -102,7 +131,7 @@ function remember(key:string,lines:string[]) {
   if(memory.size>=500)memory.delete(memory.keys().next().value ?? "");
   memory.set(key,lines);return lines;
 }
-async function readPhoto(card:Card,url:string,urgent:boolean):Promise<string[]> {
+async function readPhoto(card:Card,url:string,urgent:boolean,onReuse?:()=>void):Promise<string[]> {
   if(catalogPhotoCode(url)!==card.code || !card.catalogPhotos?.includes(url))throw Error("unverified");
   const file=getVerifiedLocalProductImageFileName("/uploads/products/"+url.split("/").at(-1));
   if(!file)throw Error("image");
@@ -115,11 +144,17 @@ async function readPhoto(card:Card,url:string,urgent:boolean):Promise<string[]> 
   const key=createHash("sha256").update(JSON.stringify([card.id,card.code,card.name,file,stat.size,stat.mtimeMs,stat.ino])).digest("hex");
   const dest=path.join(cache,key+".json");
   const hit=memory.get(key);
-  if(hit)return hit;
-  try {
-    const cached:unknown=JSON.parse(await readFile(dest,"utf8"));
-    if(Array.isArray(cached) && cached.length<=36 && cached.every(v=>typeof v==="string" && clean(v)===v))return remember(key,cached);
-  } catch { /* unprocessed revision */ }
+  if(hit){onReuse?.();return hit;}
+  const stored=await readIndex(dest);
+  if(stored){onReuse?.();return remember(key,stored);}
+  if(legacy){
+    const prior=await readIndex(path.join(legacy,key+".json"));
+    if(prior){
+      await persist(key+".json",prior);
+      if(!urgent)progress.imported++;
+      onReuse?.();return remember(key,prior);
+    }
+  }
   while(running || (!urgent && waiting)) await (running ?? delay(120));
   const existing=memory.get(key);
   if(existing)return existing;
@@ -127,14 +162,14 @@ async function readPhoto(card:Card,url:string,urgent:boolean):Promise<string[]> 
     const lines=await recognize(file,await readFile(local),card.code);
     const after=await lstat(local);
     if(after.ino!==stat.ino || after.size!==stat.size || after.mtimeMs!==stat.mtimeMs)throw Error("changed");
-    try {await mkdir(cache,{recursive:true,mode:0o700});await writeFile(dest,JSON.stringify(lines),{mode:0o600,flag:"wx"});} catch { /* memory cache only */ }
+    await persist(key+".json",lines);
     return remember(key,lines);
   })();
   running=work.then(()=>{},()=>{});
   try{return await work;}finally{running=undefined;}
 }
 
-const fresh=()=>({state:"pendiente",total:0,done:0,descriptions:0,withPhoto:0,images:0,readable:0,errors:0,skipped:0,started:0});
+const fresh=()=>({state:"pendiente",total:0,done:0,descriptions:0,withPhoto:0,images:0,readable:0,errors:0,skipped:0,started:0,reused:0,imported:0,indexed:0});
 const host=globalThis as typeof globalThis & {astraPrivateScan?:ReturnType<typeof fresh>};
 const progress=host.astraPrivateScan ??= fresh();
 function allowed(r:Row) {
@@ -146,6 +181,8 @@ async function scan() {
   try {
     const rows=(await identities()).filter(allowed);
     progress.total=rows.length;
+    legacy=await previousIndex();
+    await persist("progress.json",progress);
     for(let i=0;i<rows.length;i+=12){
       if(!enabled() || progress.state!=="en curso")break;
       const batch=rows.slice(i,i+12);
@@ -155,29 +192,38 @@ async function scan() {
         const card=cards.find(c=>c.id===row.id && c.code===row.code);
         if(!card || card.artwork?.conflict || isAdultAssistantProduct(card))progress.skipped++;
         else {
+          const facts=descriptionFacts(card);
+          const id=createHash("sha256").update(JSON.stringify([card.id,card.code])).digest("hex");
+          const record={code:card.code,details:facts,photos:card.catalogPhotos ?? []};
+          const entry="item-"+id+".json";
+          if((await readFile(path.join(cache,entry),"utf8").catch(()=>""))!==JSON.stringify(record))await persist(entry,record);
           for(const url of card.catalogPhotos ?? []){
             if(!enabled() || progress.state!=="en curso")break;
-            try {if((await readPhoto(card,url,false)).length)progress.readable++;}
+            let reused=false;
+            try {if((await readPhoto(card,url,false,()=>{reused=true;})).length)progress.readable++;}
             catch {progress.errors++;}
             progress.images++;
             if(progress.errors>=8 && progress.errors===progress.images)throw Error("reader unavailable");
-            await delay(700);
+            if(reused)progress.reused++;else await delay(250);
           }
           if(progress.state!=="en curso" || !enabled())break;
-          if(descriptionFacts(card).length)progress.descriptions++;
+          progress.indexed++;
+          if(facts.length)progress.descriptions++;
           if(card.catalogPhotos?.length)progress.withPhoto++;
         }
         progress.done++;
       }
-      await delay(600);
+      await persist("progress.json",progress);
+      await delay(400);
     }
     progress.state=progress.done===progress.total?"finalizada":"pausada";
   }catch{progress.state="interrumpida";}
+  await persist("progress.json",progress).catch(()=>{progress.state="interrumpida";});
 }
 // Started only from an authenticated preview. No public endpoint or cron.
 export function startReading(force=false){
   if(!enabled() || ["en curso","pausando"].includes(progress.state))return;
-  if(!force && (progress.state==="pausada" || Date.now()-progress.started<86400000))return;
+  if(!force && (progress.state==="pausada" || (progress.state!=="interrumpida" && Date.now()-progress.started<86400000)))return;
   if(Date.now()-progress.started<30000 && progress.state!=="pausada")return;
   Object.assign(progress,fresh(),{state:"en curso",started:Date.now()});
   setTimeout(()=>void scan(),250).unref();
@@ -189,6 +235,7 @@ export function readingStatus(cmd:string){
     "Productos revisados: "+progress.done+" de "+progress.total,
     "Con datos escritos: "+progress.descriptions+" · Con fotos: "+progress.withPhoto,
     "Imágenes revisadas: "+progress.images+" · Con texto técnico: "+progress.readable,
+    "Índice privado: "+progress.indexed+" fichas · Reutilizadas: "+progress.reused+" fotos (importadas: "+progress.imported+")",
     "Imágenes con error: "+progress.errors+" · Productos omitidos: "+progress.skipped,
     "Puedes escribir «pausar lectura», «reanudar lectura» o «actualizar lectura»."].join("\n");
 }
