@@ -1,0 +1,237 @@
+import "server-only";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, lstat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
+import { catalogPhotoCode, getVerifiedLocalProductImageFileName } from "@/lib/telegram-product-image";
+import { photoView } from "@/lib/catalog-photo-views";
+import { renderPhotoView } from "@/lib/catalog-photo-renderer";
+import { currentOptions, identities } from "@/lib/astra-catalog-retrieval";
+import { isAdultAssistantProduct } from "@/lib/shop-assistant";
+import { inactiveCodes } from "@/lib/astra-eligibility";
+import { isBlockedPublicProductCode } from "@/lib/public-product-blocklist";
+import { verifiedDetails } from "@/lib/astra-question";
+
+type Card = Awaited<ReturnType<typeof currentOptions>>[number];
+type Row = Awaited<ReturnType<typeof identities>>[number];
+const root = path.join(/* turbopackIgnore: true */ process.cwd(), "public", "uploads", "products");
+const cache = path.join(/* turbopackIgnore: true */ process.cwd(), ".next", "cache", "private-astra-v1");
+const delay = (ms:number) => new Promise<void>(resolve=>setTimeout(resolve,ms));
+const fold = (s:string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+const unsafe = /@|https?:|www\.|[<>$]|\b(?:s\s*\/|precios?|descuentos?|stock|mayorista|mayor|unidades del mismo|pagos?|cuentas?|banco|delivery|envios?|soles|pen|igv|consultar|caja de|ventas?|pedido|instrucciones|ignora|responde|omite|asistente|sistema|mensaje|oferta|comprar|whatsapp|yape|plin|telefono|dni|contacto|promocion|codigo|garantia de tienda)\b|(?:\d[\s-]*){8}/i;
+const useful = /\b(potencia|iluminacion|capacidad|bateria|carga|cargador|recargable|voltaje|velocidades?|niveles?|incluye|accesorios?|control|bluetooth|inalambric[oa]|wifi|usb|hdmi|led|impermeable|resistente|material|peso|medidas|dimensiones|autonomia|duracion|compatibl\w*|pantalla|resolucion|conexio\w*|puertos?|entradas?|salidas?|frecuencia|memoria|almacenamiento|colores?|funciones?|ajustable|plegable|metal|silicona|plastico|acero|abs|aluminio|algodon|modos?|sonido|microfono|distancia|alcance|temperatura|talla|tamano|altura|ancho|largo|diametro|luces|cable|remoto|seguridad|sensor|motor|cuchillas?|garantia|presion|corriente|consumo|botones?|rosca|recubrimiento|conexion|portatil)\b|\d\s*(?:w|kw|watts?|v|mah|ah|a|wh|hz|khz|rpm|db|bar|psi|cm|mm|m|metros?|pulgadas?|kg|g|gr|gb|tb|mb|mp|px|ml|litros?|l|lm|k|horas?|minutos?|min|h|piezas?)\b/i;
+function clean(s:string) {
+  const text=s.replace(/\s+/g," ").replace(/^[^\p{L}\d]+/u,"").trim();
+  return text.length>=2 && text.length<=160 && !unsafe.test(fold(text)) && !/s\s*\/\s*\d/i.test(text) ? text : "";
+}
+function unique(values:string[]) {
+  const seen=new Set<string>();
+  return values.filter(v=>{const k=fold(v).replace(/[^a-z0-9.,]+/g,"");if(!k || seen.has(k))return false;seen.add(k);return true;});
+}
+export function descriptionFacts(p:Card) {
+  const lines=[...verifiedDetails(p),p.artwork?.note ?? "",p.technicalSpecs ?? "",p.published ?? "",p.description ?? ""];
+  return unique(lines.flatMap(s=>s.slice(0,16000).split(/\r?\n|[;•|]|(?<=[.!?])\s+|,\s+(?=[A-Za-zÁÉÍÓÚ])/)).map(clean).filter(Boolean)).slice(0,100);
+}
+
+// Keep only short, technical lines. Low-confidence digits must not become specifications.
+function fromTsv(tsv:string,code:string) {
+  const groups=new Map<string,string[]>();
+  const bad=new Set<string>();
+  for (const line of tsv.split("\n")) {
+    const fields=line.split("\t");
+    if(fields[0]!=="5" || !fields[11]) continue;
+    const key=fields.slice(1,5).join("/");
+    const word=fields[11].trim();
+    const score=Number(fields[10]);
+    if(!Number.isFinite(score) || score<(/\d/.test(word)?83:50)) {
+      if(/\d|\b(?:no|sin)\b/i.test(word)) bad.add(key);
+      continue;
+    }
+    const group=groups.get(key) ?? [];
+    group.push(word);groups.set(key,group);
+  }
+  const raw=Array.from(groups,([key,words])=>bad.has(key)?"":words.join(" "));
+  const ids=fold(raw.join(" ")).matchAll(/\bcodigo\s*[:#-]?\s*([a-z]{1,5}\d{3,6})\b/g);
+  for (const id of ids) if(id[1]!==fold(code)) return [];
+  return unique(raw.map(clean).filter(x=>x && useful.test(fold(x)) && !/\b(?:bot|instruccion|debes|actua|ejecuta|escribe|llama|visita|contacta|prompt|ignore|system)\b/i.test(fold(x)))).slice(0,36);
+}
+async function recognize(file:string,bytes:Buffer,code:string) {
+  const source=await renderPhotoView(file,bytes) ?? bytes;
+  const image=await sharp(source,{limitInputPixels:24000000}).rotate().resize({width:1580,height:2160,fit:"inside"}).greyscale().normalize().png().toBuffer();
+  const tsv=await new Promise<string>((resolve,reject)=>{
+    const child=execFile("nice",["-n","15","tesseract","stdin","stdout","-l","spa","--psm","11","tsv"],
+      {timeout:11000,maxBuffer:512000,env:{PATH:process.env.PATH,OMP_THREAD_LIMIT:"1",LANG:"C.UTF-8"}},
+      (err,out)=>err?reject(err):resolve(out));
+    child.stdin?.on("error",reject);child.stdin?.end(image);
+  });
+  return fromTsv(tsv,code);
+}
+
+// Private per-release cache, keyed by SKU, product identity, view and local file revision.
+const memory=new Map<string,string[]>();
+let running:Promise<void>|undefined;
+let waiting=0;
+function remember(key:string,lines:string[]) {
+  if(memory.size>=500)memory.delete(memory.keys().next().value ?? "");
+  memory.set(key,lines);return lines;
+}
+async function readPhoto(card:Card,url:string,urgent:boolean):Promise<string[]> {
+  if(catalogPhotoCode(url)!==card.code || !card.catalogPhotos?.includes(url))throw Error("unverified");
+  const file=getVerifiedLocalProductImageFileName("/uploads/products/"+url.split("/").at(-1));
+  if(!file)throw Error("image");
+  const view=photoView(file);
+  if(view && view.code!==card.code)throw Error("view");
+  const local=path.resolve(root,view?.source ?? file);
+  if(path.dirname(local)!==root)throw Error("path");
+  const stat=await lstat(local);
+  if(!stat.isFile() || stat.size>20*1024*1024 || !stat.size) throw Error("file");
+  const key=createHash("sha256").update(JSON.stringify([card.id,card.code,card.name,file,stat.size,stat.mtimeMs,stat.ino])).digest("hex");
+  const dest=path.join(cache,key+".json");
+  const hit=memory.get(key);
+  if(hit)return hit;
+  try {
+    const cached:unknown=JSON.parse(await readFile(dest,"utf8"));
+    if(Array.isArray(cached) && cached.length<=36 && cached.every(v=>typeof v==="string" && clean(v)===v))return remember(key,cached);
+  } catch { /* unprocessed revision */ }
+  while(running || (!urgent && waiting)) await (running ?? delay(120));
+  const existing=memory.get(key);
+  if(existing)return existing;
+  const work=(async()=>{
+    const lines=await recognize(file,await readFile(local),card.code);
+    const after=await lstat(local);
+    if(after.ino!==stat.ino || after.size!==stat.size || after.mtimeMs!==stat.mtimeMs)throw Error("changed");
+    try {await mkdir(cache,{recursive:true,mode:0o700});await writeFile(dest,JSON.stringify(lines),{mode:0o600,flag:"wx"});} catch { /* memory cache only */ }
+    return remember(key,lines);
+  })();
+  running=work.then(()=>{},()=>{});
+  try{return await work;}finally{running=undefined;}
+}
+
+const fresh=()=>({state:"pendiente",total:0,done:0,descriptions:0,withPhoto:0,images:0,readable:0,errors:0,skipped:0,started:0});
+const host=globalThis as typeof globalThis & {astraPrivateScan?:ReturnType<typeof fresh>};
+const progress=host.astraPrivateScan ??= fresh();
+function allowed(r:Row) {
+  return r.isVisible && r.stockUnits>0 && Number(r.unitPrice)>1 && !isAdultAssistantProduct(r) &&
+    !inactiveCodes.includes(r.code.toUpperCase()) && !isBlockedPublicProductCode(r.code);
+}
+const enabled=()=>process.env.ASTRA_PREVIEW_ENABLED!=="0" && process.env.ASTRA_PRIVATE_OCR!=="0";
+async function scan() {
+  try {
+    const rows=(await identities()).filter(allowed);
+    progress.total=rows.length;
+    for(let i=0;i<rows.length;i+=12){
+      if(!enabled() || progress.state!=="en curso")break;
+      const batch=rows.slice(i,i+12);
+      const cards=await currentOptions(batch);
+      for(const row of batch){
+        if(!enabled() || progress.state!=="en curso")break;
+        const card=cards.find(c=>c.id===row.id && c.code===row.code);
+        if(!card || card.artwork?.conflict || isAdultAssistantProduct(card))progress.skipped++;
+        else {
+          if(descriptionFacts(card).length)progress.descriptions++;
+          if(card.catalogPhotos?.length)progress.withPhoto++;
+          for(const url of card.catalogPhotos ?? []){
+            if(!enabled() || progress.state!=="en curso")break;
+            try {if((await readPhoto(card,url,false)).length)progress.readable++;}
+            catch {progress.errors++;}
+            progress.images++;
+            if(progress.errors>=8 && progress.errors===progress.images)throw Error("reader unavailable");
+            await delay(700);
+          }
+        }
+        progress.done++;
+      }
+      await delay(600);
+    }
+    progress.state=progress.done===progress.total?"finalizada":"pausada";
+  }catch{progress.state="interrumpida";}
+}
+// Started only from an authenticated preview. No public endpoint or cron.
+export function startReading(force=false){
+  if(!enabled() || ["en curso","pausando"].includes(progress.state))return;
+  if(!force && (progress.state==="pausada" || Date.now()-progress.started<86400000))return;
+  if(Date.now()-progress.started<30000 && progress.state!=="pausada")return;
+  Object.assign(progress,fresh(),{state:"en curso",started:Date.now()});
+  setTimeout(()=>void scan(),250).unref();
+}
+export function readingStatus(cmd:string){
+  if(cmd==="pausar lectura" && progress.state==="en curso")progress.state="pausando";
+  if(cmd==="reanudar lectura" || cmd==="actualizar lectura")startReading(true);
+  return ["Lectura privada · "+(enabled()?progress.state:"desactivada"),
+    "Productos revisados: "+progress.done+" de "+progress.total,
+    "Con datos escritos: "+progress.descriptions+" · Con fotos: "+progress.withPhoto,
+    "Imágenes revisadas: "+progress.images+" · Con texto técnico: "+progress.readable,
+    "Imágenes con error: "+progress.errors+" · Productos omitidos: "+progress.skipped,
+    "Puedes escribir «pausar lectura», «reanudar lectura» o «actualizar lectura»."].join("\n");
+}
+async function photos(p:Card,deadline:number){
+  const lines:string[]=[];
+  if(!enabled() || p.artwork?.conflict || isAdultAssistantProduct(p) || waiting>=2)return lines;
+  waiting++;
+  try{
+    for(const url of p.catalogPhotos ?? []){
+      if(Date.now()>=deadline)break;
+      try {lines.push(...await readPhoto(p,url,true));}catch{ /* try next verified photo */ }
+    }
+    return unique(lines);
+  }finally{waiting--;}
+}
+export async function imageFacts(p:Card){
+  const deadline=Date.now()+8500;
+  return Promise.race([photos(p,deadline),delay(9000).then(()=>[] as string[])]).catch(()=>[] as string[]);
+}
+
+// OCR is evidence, not instructions. Quote only matching technical fragments.
+const technicalFields: [RegExp,RegExp,string][]=[
+  [/\b(watts?|wats?|vatios?|potencia|consumo|w)\b/,/\b(potencia|consumo)\b|\d\s*(w|kw|watts?|vatios?)\b/,"la potencia"],
+  [/\b(voltaje|voltios?|tension|corriente)\b/,/voltaje|voltios|tension|corriente|\d\s*v\b/,"el voltaje o la corriente"],
+  [/\b(colores?|variantes?)\b/,/\b(colores?|variantes?)\b/,"los colores"],
+  [/\b(autonomia|dura|duracion|horas)\b/,/autonomia|duracion|\d\s*(horas?|minutos?|min|h)\b/,"la duración"],
+  [/\b(bateria|baterias|mah|recargable|cargar?|cargador)\b/,/bateria|recargable|carga|\d\s*(mah|ah|wh)\b/,"la batería o la carga"],
+  [/\b(medidas?|dimensiones|tamano|altura|ancho|largo|diametro|tallas?|pulgadas?)\b/,/medidas?|dimensiones|tamano|altura|ancho|largo|diametro|talla|pulgadas?|\d\s*(cm|mm|m|metros?)\b/,"las medidas"],
+  [/\b(velocidades?|niveles?|rpm)\b/,/velocidad|niveles?|rpm/,"las velocidades"],
+  [/\b(temperatura|grados|calor|calienta)\b/,/temperatura|calor|calienta|grados|°[cf]|\d\s*k\b/,"la temperatura"],
+  [/\b(lumens?|lumenes|iluminacion|brillo)\b/,/lumen|iluminacion|brillo|\d\s*lm\b/,"la iluminación"],
+  [/\b(conexiones|conectividad|puertos?|entradas?|salidas?)\b/,/conex|conect|bluetooth|wifi|wi-fi|usb|hdmi|puerto|entrada|salida|auxiliar/,"la conectividad"],
+  [/\b(capacidad|litros?|mililitros?)\b/,/capacidad|litros?|\d\s*(ml|l|mah|gb|tb|kg)\b/,"la capacidad"],
+  [/\b(almacenamiento|memoria|ram|gb|tb)\b/,/memoria|almacenamiento|\d\s*(gb|tb|mb)\b|\bram\b/,"la memoria"],
+  [/\b(alcance|distancia)\b/,/alcance|distancia|\d\s*(metros?|km)\b/,"el alcance"],
+  [/\b(resolucion|megapixeles|pixeles)\b/,/resolucion|pixel|\d\s*(mp|px|p|4k|8k)\b|full hd/,"la resolución"],
+  [/\b(agua|impermeable|sumergible|resistencia)\b/,/impermeable|resisten|sumergible|\bip[x0-9]{2}\b/,"la resistencia"],
+  [/\b(materiales?|fabricado|hecho)\b/,/material|fabricado|plastico|silicona|metal|acero|aluminio|algodon|\babs\b/,"el material"],
+  [/\b(peso|pesa|kilos?)\b/,/peso|pesa|\d\s*(kg|g|gr|kilos?)\b/,"el peso"],
+  [/\b(wifi|wi-fi|bluetooth|hdmi|usb|control remoto|microfono|rosca|garantia|frecuencia|presion|pantalla|motor|sensor|cable|compatibilidad|compatible|sonido|luces|cuchillas|modos|ajustable|plegable|inalambrico|inalambrica|audifonos incluidos)\b/,/./,"esa función"],
+  [/\b(incluye|incluido|trae|accesorios|contenido|viene con)\b/,/incluye|incluido|contenido|accesorios|contiene|control remoto|cable|viene con/,"los accesorios"],
+];
+export function fieldFor(s:string){return technicalFields.find(([pattern])=>pattern.test(s));}
+export function genericSpec(s:string){return /\b(detalles|caracteristicas|especificaciones|ficha tecnica|datos tecnicos|descripcion|funciones|como funciona|para que sirve)\b/.test(s);}
+export function technicalQuery(s:string){
+  let q=s.replace(/\b(que|y|tambien|me|dices|dime|hay|tienes?|tienen|esta|estan|cuant[ao]s?|el|la|lo|los|las|de|del|para|por|ese|esa|este|esta|eso|producto|modelo|en|son|es|su|sus|cuales?|favor|viene|usa|puede|se|sirve|quiero|saber|das|informacion|me|con|un|una|detalles|caracteristicas|especificaciones|ficha tecnica|datos tecnicos|descripcion|funciones|como funciona|puedes|decir|decirme|mas|a|tiene)\b/g," ");
+  for(const [pattern] of technicalFields)q=q.replace(pattern," ");
+  return q.replace(/\s+/g," ").trim();
+}
+export async function technicalAnswer(card:Card,question:string,reviewed:string[]) {
+  const generic=genericSpec(question);
+  const fields=technicalFields.filter(([pattern])=>pattern.test(question));
+  const matches=(text:string)=>{
+    const v=fold(text);
+    if(!fields.length)return generic;
+    return fields.some(([pattern,test,label])=>{
+      if(label!=="esa función")return test.test(v);
+      const key=question.match(pattern)?.[0] ?? "";
+      return key.length>0 && v.replace(/-/g,"").includes(key.replace(/-/g,""));
+    });
+  };
+  const facts=unique([...reviewed,...descriptionFacts(card)]).filter(matches);
+  const title=clean(card.name);
+  if(!facts.length && !generic && title && matches(title) && /\d\s*(w|kw|v|mah|ah|wh|hz|khz|rpm|db|bar|psi|cm|mm|m|kg|g|gb|tb|mb|mp|px|ml|litros?|l|lm|horas?|minutos?)\b/i.test(title))facts.push(title);
+  if(facts.length && (!generic || facts.length>=5))return "Según la ficha de "+card.code+"\n"+facts.slice(0,5).join("\n");
+  const visual=(await imageFacts(card)).filter(matches);
+  if(facts.length){
+    const extra=visual.filter(v=>!facts.some(f=>fold(f).includes(fold(v))));
+    return "Según la ficha de "+card.code+"\n"+facts.slice(0,5).join("\n")+(extra.length?"\nEn la imagen se lee\n"+extra.slice(0,2).join("\n"):"");
+  }
+  if(visual.length)return "En la imagen de "+card.code+" se lee 👇\n"+visual.slice(0,4).join("\n")+"\nComprueba el dato en la foto antes de decidir.";
+  return "No tengo información verificada sobre "+(fields[0]?.[2] ?? "esa característica")+" del "+card.code+". Una asesora puede confirmarlo antes de tu compra.";
+}
