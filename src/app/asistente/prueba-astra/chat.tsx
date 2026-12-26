@@ -32,6 +32,29 @@ const ready = () => process.env.ASTRA_PREVIEW_AI!=="0" && process.env.SUPER_BOT_
       !!process.env.OPENAI_API_KEY?.trim() && liveSuperBotModel()==="gpt-6.3-astra";
 let nextCall = 0;
 let inFlight = false;
+// Never send the whole inventory to the browser or to the model.
+async function catalogPage(raw: string, offset: number) {
+  "use server";
+  await check();
+  if ((await headers()).get("origin") !== "https://tiendavirtualsuper.com") notFound();
+  const valid = z.tuple([z.string().trim().min(1).max(160),z.number().int().min(0).max(100000)]);
+  if (!valid.safeParse([raw,offset]).success || !productQueryTerms(raw).length || confidential(raw)) return;
+  const rows = (await identities()).filter(p=>p.isVisible && p.stockUnits>0 && Number(p.unitPrice)>1 && sku.test(p.code) &&
+    !inactiveCodes.includes(p.code.toUpperCase()) && !isBlockedPublicProductCode(p.code) && !isAdultAssistantProduct(p) && matchesProductQuery(p,raw));
+  const items: {src:string; title:string; code:string; price:string}[]=[];
+  let index=offset;
+  do {
+    const batch=rows.slice(index,index+16);
+    if (!batch.length) break;
+    index+=batch.length;
+    for (const p of await currentOptions(batch)) {
+      if (p.artwork?.conflict || isAdultAssistantProduct(p) || p.stockUnits<1 || !(p.unitPriceValue>1) || !/^(?:S\/\.?|PEN)\s/.test(p.unitPrice)) continue;
+      items.push({src:p.catalogPhotos?.[0] || "",title:p.name,code:p.code,price:p.unitPrice});
+    }
+  } while (items.length<5 && index<rows.length && index-offset<64);
+  return {query:raw,items,next:index<rows.length?index:null};
+}
+
 async function ask(raw: string, previous: string[], consent: boolean, history: string[] = []) {
   "use server";
   await check();
@@ -44,6 +67,11 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
   const s = message.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (/@|https?:|(?:\d[\s-]*){7}|\b(dni|telefono|direccion|clave|tarjeta|pagar|pago|pedido|reserva|comprar|carrito|yape)\b/.test(s))
     return done("Solo consultas de catálogo. Evita datos personales y de pago.", previous);
+  const browse=s.replace(/[?.!¿¡]/g,"").trim().replace(/^(?:hola[,! ]+)?(?:tienes?|tienen|busco|buscaba|muestrame|quiero ver|ver|catalogo de|me muestras|quisiera ver|hay)\b\s*/i,"").trim();
+  if (browse && !/\d|\b(precio|stock|stok|envio|envios|delivery|caja|cajon|compara\w*|primero|segundo|tercero|cuarto|quinto|cuanto|unidades|baratos?|cotiza\w*|ese|esa|estos|esas|detalles|ficha|foto|caracteristicas|disponibilidad|tres|dos|cuatro|mas|hola|anterior|mismo|lo|precio|presupuesto)\b/.test(browse) && productQueryTerms(browse).length) {
+    const catalog=await catalogPage(browse,0);
+    if (catalog?.items.length) return {...done("",catalog.items.slice(0,5).map(p=>p.code)),catalog};
+  }
   if (consent) {
     if (!ready()) return done("IA no disponible con la configuración actual. Desmarca IA para consultar el catálogo.",previous);
     if (confidential(message) || history.some(confidential)) return done("Evita datos privados o de pago. Reinicia el chat si hace falta.",previous);
@@ -67,10 +95,12 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
             cents:Math.round(p.unitPriceValue*100),src:p.catalogPhotos?.[0]}];
         });
       };
+      let search="";
       const result=await runPrivateAgent(message, previous, history, {
         authorized:async()=>ready() && canTestAstra(await getMessageCenterSession()),
         select: codes=>load(codes.flatMap(c=>byCode(c) ?? [])),
         find: async(q,limit,alt)=>{
+          if (!alt) search=q;
           const exact=byCode(q);
           if (!alt && exact) return load([exact]);
           if (!productQueryTerms(q).length) return [];
@@ -100,6 +130,10 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
         },
       });
       await check();
+      if (search && result.trace.tools.includes("buscar_productos") && result.trace.tools.every(n=>["buscar_productos","consultar_contexto_comercial"].includes(n)) && result.codes.length && !/\b(stock|cotiza|precio|unidades)\b/.test(s)) {
+        const catalog=await catalogPage(search,0);
+        if (catalog?.items.length) return {...result,text:"",codes:catalog.items.slice(0,5).map(p=>p.code),catalog};
+      }
       return result;
     } finally { inFlight=false; nextCall=Date.now()+1200; }
   }
@@ -114,7 +148,7 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
   const pos = ord ? ["pri","seg","ter","cua","qui"].indexOf(ord.slice(0,3)) + 1 : 0;
   const compare = /\b(compara\w*|diferencias?)\b/.test(s);
   const cheap = /mas (barat|economic)/.test(s) && previous.length > 0;
-  const amount = s.replace(/\b(dos|tres|cuatro|cinco)\b/g, k => String(["","","dos","tres","cuatro","cinco"].indexOf(k))).match(/(?:^|\s)(\d+)\s*(?:unidad(?:es)?|unds?|uds?|piezas?|$)/);
+  const amount = s.replace(/\b(dos|tres|cuatro|cinco)\b/g, k => String(["","","dos","tres","cuatro","cinco"].indexOf(k))).match(/(?:^|\s)(\d+)\s*(?:unidad(?:es)?|unds?|uds?|piezas?|(?=(?:de(?:l)?\s+)?[a-z]{1,8}-?\d{2,})|$)/);
   const follow = previous.length === 1 && /^(?:y )?(?:por |para |quiero |dame )?(?:\d+|dos|tres|cuatro|cinco)(?:\s*(?:unidad(?:es)?|unds?|uds?|piezas?))?[?.! ]*$|^(?:stock|precio|detalles|caracteristicas|ficha|especificaciones|fotos?|imagen|ver foto|ver ficha)[?.! ]*$/.test(s);
   const query = s;
   const reuse = !code && (pos > 0 || follow || compare || cheap);
@@ -124,7 +158,13 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
   const cards = (await currentOptions(candidates)).filter(p => !p.artwork?.conflict && !isAdultAssistantProduct(p) && p.stockUnits > 0 && p.unitPriceValue > 1 && /^(?:S\/\.?|PEN)\s/.test(p.unitPrice));
   if (!cards.length) return done("No encontré una opción disponible con precio confirmado. Prueba otro nombre o código.", previous);
   if (cheap) cards.sort((a,b) => a.unitPriceValue - b.unitPriceValue);
-  if (cards.length > 1) return done((cheap ? "De menor a mayor entre estas opciones:\n" : "") + cards.map((p,i) => (i+1) + ". " + p.name + " · " + p.code + " · " + p.unitPrice).join("\n") + "\nDime el código o la posición.", cards.map(p => p.code));
+  if (cards.length > 1) {
+    const codes=cards.map(p=>p.code);
+    if (compare) return done(cards.map(p=>p.code+" · "+p.unitPrice+" · Stock: "+p.stockUnits).join("\n"),codes);
+    const expanded = reuse ? undefined : await catalogPage(query,0);
+    const catalog=expanded?.items.length ? expanded : {query,items:cards.map(p=>({title:p.name,code:p.code,price:p.unitPrice,src:p.catalogPhotos?.[0]||""})),next:null};
+    return {...done("",catalog.items.slice(0,5).map(p=>p.code)),catalog};
+  }
   const p = cards[0];
   const codes = [p.code];
   // Only the server can select a catalog photo, after refreshing the exact SKU.
@@ -142,5 +182,5 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
 
 export default async function AstraWeb() {
   await check();
-  return <AssistantWorkspace previewAction={ask} previewReady={ready()}/>;
+  return <AssistantWorkspace previewAction={ask} previewPage={catalogPage} previewReady={ready()}/>;
 }
