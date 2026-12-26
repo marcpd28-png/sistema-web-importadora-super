@@ -1,5 +1,6 @@
 import { MessagesWorkspace } from "@/components/admin/messages/MessagesWorkspace";
 import { MissedWebCalls } from "@/components/admin/messages/MissedWebCalls";
+import callStyles from "@/components/admin/messages/MissedWebCalls.module.css";
 import { requireMessagingOwner } from "@/lib/auth";
 import { getAssignableAdvisors } from "@/lib/messages-service";
 import { prisma } from "@/lib/prisma";
@@ -24,9 +25,11 @@ export default async function AdminWebInboxPage({searchParams}:{searchParams:Pro
           <h1>Chat Web</h1>
           <p>Busca al visitante por código de chat, nombre o celular. Cada sesión conserva su historial.</p>
         </div>
-        <span className="messages-result-count">{total} consultas · {productReplies} con productos</span>
+        <div className={callStyles.headerActions}>
+          <span className="messages-result-count">{total} consultas · {productReplies} con productos</span>
+          <MissedWebCalls href="/admin/mensajes/web" />
+        </div>
       </header>
-      <MissedWebCalls href="/admin/mensajes/web" />
       <div className="messages-inbox-workspace">
         <MessagesWorkspace initialId={initialId} key={initialId} initialChannel="WEB" advisorTargets={advisors}
           viewer={{ id: session.userId, name: session.name, isMessagingOwner: true }} />
