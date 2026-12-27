@@ -4,7 +4,7 @@ import { reviewQueue } from "./astra-payment-review";
 import { realOrders } from "./order-scope";
 import {paymentEvidence,type MethodKey} from "./payment-evidence";
 
-export async function getAdminOrders(input: { page?: number; status: OrderStatus | "all" | "REVIEW"; proof?: "with" | "without";method?:MethodKey }) {
+export async function getAdminOrders(input: { expandReview?: boolean; page?: number; status: OrderStatus | "all" | "REVIEW"; proof?: "with" | "without";method?:MethodKey }) {
   const pageSize = 10;
   const withProof: Prisma.OrderWhereInput = { AND: [reviewQueue, { astraSale: { is: { proofs: { some: {} } } } }] };
   const withoutProof: Prisma.OrderWhereInput = { AND: [reviewQueue, { astraSale: { is: { proofs: { none: {} } } } }] };
@@ -44,12 +44,15 @@ export async function getAdminOrders(input: { page?: number; status: OrderStatus
     const totalPages = Math.max(1, Math.ceil(totalResults / pageSize));
     const requested = input.page ?? 1;
     const page = Number.isSafeInteger(requested) ? Math.min(totalPages, Math.max(1, requested)) : 1;
+    // Read one continuous prefix in the same snapshot as the counters.
+    // Refreshing it also handles new notices or settlements between scrolls.
+    const expand = input.status === "REVIEW" && input.expandReview;
     const orders = await tx.order.findMany({
       where:narrowed?{AND:[where,{id:{in:selected}}]}:where,
-      orderBy: input.status === "REVIEW" ? [{ astraSale: { paymentReportedAt: "asc" } }, { id: "asc" }]
+      orderBy: input.status === "REVIEW" ? [{ astraSale: { paymentReportedAt: "desc" } }, { id: "desc" }]
         : [{ createdAt: "desc" }, { id: "desc" }],
-      skip: (page - 1) * pageSize,
-      take: pageSize,
+      skip: expand ? 0 : (page - 1) * pageSize,
+      take: expand ? page * pageSize : pageSize,
       include: {
         items: { select: { quantity: true } },
         astraSale: { select: { conversationId: true, channel: true, paymentReportedAt: true, reportedMethod: true,
