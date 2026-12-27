@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import base64
 import mimetypes
 import os
@@ -471,6 +472,14 @@ def _text_with_store_actions(text: str, reply: dict[str, Any]) -> str:
             return link[:MAX_TEXT]
         text = f"{text[:available]}{separator}{link}"
     return text
+
+
+def _is_more_models_request(message: Any) -> bool:
+    """Detect the follow-up that asks for the rest of a product family."""
+    if not isinstance(message, str):
+        return False
+    normalized = " ".join(message.lower().split())
+    return bool(re.search(r"\b(?:mas|más)\s+(?:modelos|opciones|productos)\b|\botros\s+(?:modelos|productos)\b|\bque\s+otros\b", normalized))
 
 
 def _stable_id(conversation_id: str, first_id: str, last_id: str) -> str:
@@ -1372,8 +1381,18 @@ class Bridge:
                 self.chatbot.send_media(conversation_id, inbox_id, media_id, key)
                 self._remember_delivery(batch_id, key)
 
-        text = _text_with_store_actions(_message_text(reply.get("text"), 1000), reply)
         batch_text = _clean_text(payload.get("message"))
+        # Product cards are rendered as images in the social channels. Their
+        # artwork already contains the name, price and code, so sending the
+        # generated card text afterwards duplicates those fields. Keep the
+        # follow-up useful with one neutral category note only.
+        if images:
+            if _is_more_models_request(batch_text):
+                text = "Aquí se encuentran todos los productos de la categoría que estás buscando."
+            else:
+                text = ""
+        else:
+            text = _text_with_store_actions(_message_text(reply.get("text"), 1000), reply)
         if document_delivery_unavailable:
             if CHANNEL == "tiktok":
                 text = "No puedo adjuntar ese catálogo completo por el límite de archivo de TikTok. Puedes verlo actualizado aquí: https://tiendavirtualsuper.com/"
@@ -1382,7 +1401,7 @@ class Bridge:
         # The verified server may intentionally pair reference images with a
         # filtered-store URL and a catalogue question. Do not replace that
         # information with a generic closing sentence after the photos.
-        if not text:
+        if not text and not images:
             text = "¿Cuál de estas opciones te interesa?" if images else "¿Qué detalle necesitas confirmar?"
         if self.typing_active(conversation_id):
             raise TypingDeferred("Un asesor está escribiendo.", 409)
