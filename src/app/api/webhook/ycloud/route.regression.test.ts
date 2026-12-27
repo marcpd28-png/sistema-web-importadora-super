@@ -73,6 +73,9 @@ if (process.env.WEB_HISTORY_TEST === "1") test("recuperación privada con WhatsA
     await confirm(start.url, other);
     assert.equal((await check(start.browser)).status, 202);
     await confirm(start.url);
+    // The tab could be closed. Confirmation alone must persist the binding.
+    assert.equal((await prisma.webHistoryBinding.count({ where: { conversationId: webIdentity(original, "").conversationId } })), 1);
+    assert.deepEqual(await (await send(link, original)).json(), {linked:true});
     assert.deepEqual(await (await check(start.browser)).json(), { linked: true });
     const login = await (await send(recover)).json();
     await confirm(start.url);
