@@ -960,7 +960,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const { timeline, label, incoming } = useWebChat(sessionId, messages);
   const {labels:captions,endings,hidden}=photoPresentation(timeline);
   const webPick=useRef<HTMLInputElement>(null);
-  const [chatCode, setChatCode] = useState("");
   const [calling, setCalling] = useState(false);
   const [contactError, setContactError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -1065,7 +1064,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         const payload = await response.json() as { messages?: ChatMessage[]; chatCode?: string };
         if (history.signal.aborted) return;
         if (response.ok && Array.isArray(payload.messages)) {
-          setChatCode(payload.chatCode ?? "");
           restored = payload.messages.filter(message => message && typeof message.text === "string")
             .map(message => ({ ...message, createdAt: message.createdAt || new Date().toISOString() }));
         }
@@ -1185,7 +1183,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     }
     if (controller.signal.aborted) return;
     active.current = null;
-    if (reply.chatCode) setChatCode(reply.chatCode);
     const createdAt = reply.createdAt || new Date().toISOString();
     const answer: ChatMessage = { ...reply, id: newId(), role: "assistant", createdAt };
     setMessages(current => {
@@ -1214,7 +1211,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         throw new Error(result?.error || "No se pudo enviar. Revisa tu conexión y vuelve a intentarlo.");
       }
       if (active.current !== controller) return;
-      if (result?.chatCode) setChatCode(result.chatCode);
       setMessages(current => current.some(m => m.id === saved.id) ? current : [...current, saved]);
     } finally {
       window.clearTimeout(timeout);
@@ -1281,7 +1277,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       const saved = result.message;
       if (!saved?.webOrder || !saved.id) throw new Error("order_response");
       setMessages(history => history.some(m => m.id === saved.id) ? history : [...history, saved]);
-      if (result.chatCode) setChatCode(result.chatCode);
       pendingOrder.current = null;
       if (!direct) {
         referral.current = undefined;
@@ -1343,7 +1338,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       }
       const createdAt = result.createdAt || new Date().toISOString();
       saveStoreVisitorProfile(contact);
-      setChatCode(result.chatCode);
       setMessages(current => [...current,
         { id: newId(), role: "user", createdAt, text: result.userMessage, meta: { intent: "web-contact" } },
         ...(result.text ? [{ id: newId(), role: "assistant" as const, createdAt, text: result.text, meta: { intent: "web-contact" } }] : []),
@@ -1376,7 +1370,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     setAgency("");
     setPhone("");
     setRecipient("");
-    setChatCode("");
     setMessages([]);
     setLoading(false);
     setNote("");
@@ -1507,15 +1500,16 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           <button className={styles.avatar} type="button" aria-haspopup="dialog" aria-label="Ver foto de perfil de Importaciones Super" onClick={() => setBrandPosterOpen(true)}>
             <Image src={profilePhoto} alt="" width={44} height={44} />
           </button>
-          <button className={styles.brand} type="button" aria-label={businessName + " · Tienda oficial · Abrir catálogo"} onClick={openCatalog}>
+          <button className={styles.brand} type="button" aria-label={businessName + " · Ver catálogo completo"} onClick={openCatalog}>
             <span className={styles.identity}>
               <OfficialStoreName name={businessName} />
-              <span role="status">{label || (loading ? "Enviando…" : chatCode ? "Chat " + chatCode : "Atención de la tienda")}</span>
+              <span style={{display:"inline-flex",alignItems:"center",gap:4,fontWeight:600}}>
+                <BookOpen size={13} aria-hidden="true"/>Ver catálogo completo<ChevronRight size={13} aria-hidden="true"/>
+              </span>
             </span>
           </button>
           <CustomerCalls key={sessionId} name={businessName} session={sessionId || ""} disabled={busy}
-            onOpen={setCalling} onRequest={(message, code) => {
-              setChatCode(code);
+            onOpen={setCalling} onRequest={(message) => {
               setMessages(current => [...current, message]);
             }} />
           <button type="button" className={styles.cart} onClick={() => setOverlay("order")} aria-label={!count && chatReceipt?"Ver pedido en el chat":`Mi pedido, ${count} ${count === 1 ? "unidad" : "unidades"}`}>
@@ -1526,6 +1520,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         </header>
 
         <div className={styles.chatBody} ref={chatBody} role="log" aria-label="Mensajes">
+          {label && <div className={styles.day} role="status">{label}</div>}
           {startedAt && <>
             <div className={styles.day}>{dayLabel(new Date(startedAt))}</div>
             <Bubble message={{ id: "welcome", role: "assistant", createdAt: startedAt,
