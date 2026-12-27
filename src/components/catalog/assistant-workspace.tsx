@@ -877,6 +877,10 @@ function photoPresentation(messages:readonly ChatMessage[]){
     if(listed.length){
       if(listed.length!==codes.length||listed.some((line,i)=>!line.includes("("+codes[i]+")")&&!line.includes(codes[i]+" ·")))continue;
       if(!/¿Cuál prefieres\?|Responde con el número de opción|¿Cuál te interesa\?/i.test(text))continue;
+    }else if(/¿Cuál te interesa\?\s*$/i.test(text)){
+      const rows=text.split("\n").map(line=>line.trim()).filter(Boolean);
+      if(rows.pop()!=="¿Cuál te interesa?"||rows.length!==codes.length||rows.some((line,i)=>
+        !line.includes("("+codes[i]+")")||! /\) (?:a|·) S\/\.?\s*[\d,.]+ por unidad\.(?: Hay \d+ disponibles?\.)?$/i.test(line)))continue;
     }else if(codes.length!==1||!text.includes("por unidad")||text.split("\n").length>3)continue;
     const unavailable=text.match(/^No tengo stock confirmado de [^.!?\n]{1,80}\./i)?.[0];
     const sold=text.match(/^(.{1,70}?) est[áa] agotad[oa]\./i)?.[1];
