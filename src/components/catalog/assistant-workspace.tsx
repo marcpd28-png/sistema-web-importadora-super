@@ -273,8 +273,8 @@ function FreightRequest({send,busy,initial=false}:{send:(text:string)=>void;busy
         send("Solicito cotización de "+qty+" × "+item.trim()+" · "+method+(method==="Recojo en tienda"?"":" · "+dest.trim()));setOpen(false);}}>
         <h2>Solicitar cotización</h2><label>Producto o código<input style={field} required maxLength={100} value={item} onChange={e=>setItem(e.target.value)}/></label>
         <label>Cantidad<input style={field} type="number" inputMode="numeric" required min={1} max={9999} value={qty} onChange={e=>setQty(e.target.value)}/></label>
-        <label>¿Cómo lo recibirás?<select style={field} value={method} required onChange={e=>{setMethod(e.target.value);setDest("");}}><option value="">Elige una opción</option><option>Recojo en tienda</option><option>Delivery en Lima</option><option>Agencia a provincia</option></select></label>
-        {method&&method!=="Recojo en tienda"&&<label>{method==="Delivery en Lima"?"Distrito de Lima":"Ciudad, distrito y agencia de preferencia"}<input style={field} maxLength={140} required value={dest} onChange={e=>setDest(e.target.value)}/></label>}
+        <label>¿Cómo lo recibirás?<select style={field} value={method} required onChange={e=>{setMethod(e.target.value);setDest("");}}><option value="">Elige una opción</option><option>Recojo en tienda</option><option>Lima y Callao</option><option>Shalom</option><option>Otro envío</option></select></label>
+        {method&&method!=="Recojo en tienda"&&<label>{method==="Lima y Callao"?"Distrito de Lima o Callao":method==="Shalom"?"Ciudad y agencia Shalom":"Ciudad, distrito y agencia de preferencia"}<input style={field} maxLength={140} required value={dest} onChange={e=>setDest(e.target.value)}/></label>}
         <small>Un asesor confirmará el costo antes del pago. Esta consulta no crea un pedido.</small>
         <button type="submit" style={visualButton} disabled={busy}>Enviar consulta al chat</button><button type="button" onClick={()=>setOpen(false)}>Cancelar</button>
       </form></Modal>}
