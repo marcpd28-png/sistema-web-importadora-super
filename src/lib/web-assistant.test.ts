@@ -8,7 +8,7 @@ import type { ShopAssistantReply } from "./shop-assistant-types";
 import type { SuperBotInput } from "./super-bot";
 import { finalizeStoreReply } from "./store-reply-policy";
 import { webSession } from "./web-assistant-session";
-import { webPrompts } from "./web-assistant-shortcuts";
+import { webPrompts, webFirstName, webWelcome, visibleWebMessages } from "./web-assistant-shortcuts";
 
 function product(n: number): AssistantProductRecord {
   return {
@@ -327,4 +327,22 @@ test("conserva el chat de la pestaña cuando el navegador bloquea el almacenamie
   const create = () => crypto.randomUUID();
   const id = webSession(create, null, false, tab);
   assert.equal(webSession(create, "invalid", false, tab), id);
+});
+
+test("el saludo usa solo el nombre de esta conversación y nunca el código de la tienda", () => {
+  assert.equal(webWelcome(webFirstName("  MARK Pérez  ")), "¡Hola, Mark! Soy Super Bot 🦁 de Importaciones Super. ¿Qué producto buscas?");
+  assert.equal(webFirstName("maría López · WEB-123456789A", "WEB-123456789A"), "María");
+  assert.equal(webFirstName("Mark · WEB-123456789A", "WEB-987654321B"), "");
+  assert.equal(webFirstName("Visitante WEB-123456789A", "WEB-123456789A"), "");
+  assert.equal(webFirstName("987654321"), "");
+  assert.equal(webWelcome(""), "¡Hola! Soy Super Bot 🦁 de Importaciones Super. ¿Qué producto buscas?");
+});
+
+test("los avisos de contacto quedan internos incluso al actualizar datos, sin ocultar textos reales ni menús", () => {
+  const event = { text: "Compartí mis datos de contacto.", meta: {intent: "web-contact"} };
+  const menu = { text: "Opciones", quickActions: [{label:"Abrir",href:"https://example.com"}] };
+  const typed = { text: event.text };
+  const history = [event, menu, typed, event];
+  assert.deepEqual(visibleWebMessages(history), [menu, typed]);
+  assert.equal(history.length, 4);
 });

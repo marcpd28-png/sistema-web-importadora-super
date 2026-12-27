@@ -4,7 +4,7 @@ import { customerLookup } from "./customer-lookup";
 import Link from "next/link";
 import Image from "next/image";
 import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
-import { Fragment, createContext, useContext, useImperativeHandle, useEffectEvent, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
+import { Fragment, createContext, useContext, useImperativeHandle, useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
   EllipsisVertical, Globe2, Headset, ImagePlus, MapPin, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal,
@@ -33,7 +33,7 @@ import { readStoreVisitorProfile, saveStoreVisitorProfile } from "@/lib/store-vi
 import { catalogPhotoCode } from "@/lib/telegram-product-image";
 import { galleryGroups, galleryIntro } from "@/lib/web-catalog";
 import { webGalleryTopic, webPreviewSize, webBrowseFilter } from "@/lib/astra-catalog-search";
-import { catalogDraft, webPrompts } from "@/lib/web-assistant-shortcuts";
+import { catalogDraft, webPrompts, webBotName as customerBotName, webFirstName, webWelcome, visibleWebMessages } from "@/lib/web-assistant-shortcuts";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import { trackStoreEvent } from "@/lib/store-analytics-client";
 import { MessageText, ProductActions } from "./store-assistant";
@@ -54,9 +54,8 @@ type AssistantWorkspaceProps = { businessName: string; currencySymbol: string; i
 type CheckoutMode = "pickup" | "lima" | "shalom";
 type Overlay = "linkPhone" | "recoverPhone" | "customerTools" | "shippingInfo" | "catalog" | "order" | CheckoutMode | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
-const customerBotName = "Super Bot 🦁";
 const publicPrompts = [
-  ["Ver catálogo", BookOpen], ["Envíos y pagos", Truck],
+  ["Ver catálogo", BookOpen], ["Mi selección", ShoppingCart], ["Envíos y pagos", Truck],
   ["Ubicación", MapPin], ["Horarios", Clock3],
 ] as const;
 
@@ -998,7 +997,7 @@ function photoPresentation(messages:readonly ChatMessage[]){
   return {labels,endings,hidden};
 }
 
-type ToolTab="tools"|"save"|"load"|"forget"|"last"|"week"|"media"|"compare";
+type ToolTab="save"|"load"|"forget"|"last"|"week"|"media"|"compare";
 type SavedLine={code:string;qty:number;mode:"unit"|"box"};
 type SavedChoice={at:number;lines:SavedLine[];budget:string;color:string};
 const selectionTTL=7*86400000;
@@ -1059,14 +1058,13 @@ function CustomerTools({session,initial,close,ask,basket,photos}:{
   const [budget,setBudget]=useState(saved?.budget??"");
   const [color,setColor]=useState(saved?.color??"");
   const [query,setQuery]=useState("");
-  const [tab,setTab]=useState(initial);
+  const tab = initial;
   const [file,setFile]=useState<File>();
   const [found,setFound]=useState<string[]>([]);
   const [status,setStatus]=useState("");
   const [working,setWorking]=useState(false);
   const mounted=useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-  function select(next:ToolTab){setStatus("");setFile(undefined);setFound([]);setTab(next);}
   const lineCodes=[...new Set(items.map(i=>i.code))];
   const refs=lineCodes.length>=2?lineCodes:photos;
   const compact={...visualButton,background:"#e5f6f0",color:"#075c50"};
@@ -1111,17 +1109,9 @@ function CustomerTools({session,initial,close,ask,basket,photos}:{
   }
   const previous=tab==="last"||tab==="week";
   const documentFile=file&&["application/pdf","text/plain"].includes(file.type);
-  return <Modal title={"Herramientas de "+customerBotName} variant="sheet" close={close}>
+  return <Modal title={customerBotName} variant="sheet" close={close}>
     <h2>{customerBotName}</h2>
     <div style={{display:"grid",gap:10,color:"#173d36",lineHeight:1.4}}>
-      {tab==="tools"&&<>
-        <button type="button" style={compact} onClick={()=>select("media")}><ImagePlus size={19}/>Buscar por foto, video o audio</button>
-        <button type="button" style={compact} onClick={()=>select("compare")}>Comparar productos</button>
-        <button type="button" style={compact} onClick={()=>select("save")}>Guardar selección y preferencias</button>
-        <button type="button" style={compact} onClick={()=>select("load")}>Recuperar selección</button>
-        {saved&&<button type="button" style={compact} onClick={()=>select("forget")}>Olvidar memoria</button>}
-        <button type="button" style={compact} onClick={()=>select("last")}>Mis compras anteriores</button>
-      </>}
       {tab==="compare"&&<>
         <strong>Comparar productos</strong>
         <p>Usa los modelos de tu selección o escribe de dos a cinco códigos separados por espacios.</p>
@@ -1150,7 +1140,7 @@ function CustomerTools({session,initial,close,ask,basket,photos}:{
         }}>Buscar con estas preferencias</button>
       </>}
       {tab==="forget"&&<><p>Se eliminará solo la copia guardada en este navegador. Tu carrito y tus pedidos se conservarán.</p>
-        <button type="button" style={visualButton} onClick={()=>{try{localStorage.removeItem(memoryKey(session));setSaved(undefined);setBudget("");setColor("");select("tools");setStatus("Memoria eliminada.");}catch{setStatus("No pude eliminar la copia.");}}}>Olvidar memoria</button></>}
+        <button type="button" style={visualButton} onClick={()=>{try{localStorage.removeItem(memoryKey(session));setSaved(undefined);setBudget("");setColor("");setStatus("Memoria eliminada.");}catch{setStatus("No pude eliminar la copia.");}}}>Olvidar memoria</button></>}
       {previous&&<>
         <p>Consulta tus compras confirmadas con tu cuenta de cliente. Los precios y la disponibilidad se actualizan al consultar.</p>
         <button type="button" style={compact} disabled={working} onClick={()=>void lookup("last")}>Mi última compra</button>
@@ -1168,7 +1158,7 @@ function CustomerTools({session,initial,close,ask,basket,photos}:{
       </>}
       <div role="status" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{working?"Consultando…":status}</div>
       {found.map(code=><button style={compact} type="button" key={code} onClick={()=>ask("Muéstrame "+code)}>Consultar {code} en el chat</button>)}
-      {tab!=="tools"&&<button type="button" style={{minHeight:44,color:"#006453"}} disabled={working} onClick={()=>select("tools")}>Volver a herramientas</button>}
+      <button type="button" style={{minHeight:44,color:"#006453"}} disabled={working} onClick={close}>Volver al chat</button>
     </div>
   </Modal>;
 }
@@ -1284,18 +1274,28 @@ async function readHistory(id: string, signal: AbortSignal, before?: string) {
     cache: "no-store", signal,
   });
   if (!response.ok) throw new Error("history");
-  const payload = await response.json() as { messages?: ChatMessage[]; older?: string };
+  const payload = await response.json() as { messages?: ChatMessage[]; older?: string; firstName?: string };
   if (!Array.isArray(payload.messages)) throw new Error("history");
   return {
     messages: payload.messages.filter(message => message && typeof message.text === "string")
       .map(message => ({ ...message, createdAt: message.createdAt || new Date().toISOString() })),
     older: payload.older || null,
+    firstName: payload.firstName ?? "",
   };
+}
+
+function webQuoteText(message?: ChatMessage) {
+  return message?.agent && /^astra-web-[a-f0-9]{64}$/.test(message.id) ? message.text : "";
+}
+
+function webProposal(message?: ChatMessage) {
+  return message?.agent && message.proposal?.items.every(line =>
+    line.mode === "unit" && line.priceCents > 100) ? message.proposal : undefined;
 }
 
 function StoreThread({ businessName, currencySymbol, initialCatalog }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [toolTab,setToolTab]=useState<ToolTab>("tools");
+  const [toolTab,setToolTab]=useState<ToolTab>("media");
   const [linkedQuote,setLinkedQuote]=useState(false);
   useEffect(()=>{const check=()=>setLinkedQuote(/^#cotizar-(envio|producto)$/.test(window.location.hash));check();window.addEventListener("hashchange",check);return()=>window.removeEventListener("hashchange",check);},[]);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -1309,7 +1309,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [paging, setPaging] = useState<"idle" | "loading" | "failed">("idle");
   const pageRequest = useRef<AbortController | null>(null);
   const scrollAnchor = useRef<{ node: Element; top: number } | null>(null);
-  const { timeline, label, incoming } = useWebChat(sessionId, messages);
+  const [firstName, setFirstName] = useState("");
+  // Keep contact events for inbox and polling, never for the conversation bubbles.
+  const { timeline: events, label, incoming } = useWebChat(sessionId, messages);
+  const timeline = useMemo(() => visibleWebMessages(events), [events]);
   const {labels:captions,endings,hidden}=photoPresentation(timeline);
   const webPick=useRef<HTMLInputElement>(null);
   const question = useRef<((code: string) => void) | null>(null);
@@ -1419,6 +1422,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         const result = await readHistory(id, history.signal);
         if (history.signal.aborted) return;
         restored = result.messages;
+        setFirstName(result.firstName);
         setOlder(result.older);
       } catch {
         if (!disposed) setRestoreError(true);
@@ -1453,6 +1457,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     try {
       const result = await readHistory(sessionId, request.signal, older);
       if (pageRequest.current !== request) return;
+      if (result.firstName) setFirstName(result.firstName);
       const node = chatBody.current?.querySelector("article");
       if (node) scrollAnchor.current = { node, top: node.getBoundingClientRect().top };
       setMessages(current => {
@@ -1509,8 +1514,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   }, []);
 
   const lastText=[...timeline].reverse().find(m=>!m.agent || !m.catalogPhoto);
-  const proposal = !label && lastText?.agent && lastText.proposal?.items.every(line =>
-    line.mode === "unit" && line.priceCents > 100) ? lastText.proposal : undefined;
+  const proposal = !label ? webProposal(lastText) : undefined;
   const directMode = overlay === "shalom" || overlay === "lima" || overlay === "pickup" ? overlay : undefined;
   const direct = directMode && lastText?.id === proposalId ? proposal : undefined;
   const mode = directMode ?? delivery;
@@ -1537,13 +1541,52 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const submitLabel = sendingOrder ? "Enviando pedido…" : carton ? "Consultar a una asesora" :
     reviewFreight ? "Solicitar cotización de envío" : label === "Te atiende un asesor" ? "Enviar pedido a la asesora" :
     direct ? "Confirmar pedido y ver QR" : "Enviar pedido y ver QR";
-  const activeQuote=lastText?.agent && /^astra-web-[a-f0-9]{64}$/.test(lastText.id) && !label ? lastText.text : "";
-  const orderNumber=chatOrderHeading.exec(activeQuote)?.[1];
+  const orderNumber = !label ? chatOrderHeading.exec(webQuoteText(lastText))?.[1] : undefined;
   const chatReceipt=lastText?.agent && (orderNumber || lastText.paymentSheet ||
     /^astra-(?:handoff|payment)-/.test(lastText.id) && /pedido /i.test(lastText.text) && chatOrderReferences(lastText.text).length>0)
     ? lastText.text : "";
-  const choices=(activeQuote.startsWith("¿Cuál prefieres?")&&!!lastText&&!captions.has(lastText.id)&&!timeline.some(m=>m.catalogPhoto&&m.id.startsWith(lastText.id+"-photo-")&&catalogPhotoCode(m.catalogPhoto))) ?
-    [...activeQuote.matchAll(/^([1-5])\. /gm)].map(m=>m[1]):[];
+  // Keep each menu with the turn that created it. Old prompts must never
+  // send a bare selection or a cancellation against a different order.
+  function messageMenus(message: ChatMessage) {
+    if (!message.agent) return null;
+    const quote = webQuoteText(message);
+    const proposal = webProposal(message);
+    const orderNumber = chatOrderHeading.exec(quote)?.[1];
+    const choices = quote.startsWith("¿Cuál prefieres?") && !captions.has(message.id) &&
+      !timeline.some(m => m.catalogPhoto && m.id.startsWith(message.id + "-photo-") && catalogPhotoCode(m.catalogPhoto))
+      ? [...quote.matchAll(/^([1-5])\. /gm)].map(m => m[1]) : [];
+    if (!proposal && !orderNumber && choices.length < 2) return null;
+    const archived = !!label || message.id !== lastText?.id;
+    const disabled = archived || busy;
+    const archivedStyle = archived ? { opacity: 0.7 } : undefined;
+    return <>
+      {(orderNumber || proposal) && <div className={styles.prompts} style={archivedStyle} aria-label="Continuar pedido">
+        {proposal ? <>
+          <button type="button" disabled={disabled} onClick={() => chooseDelivery("lima",true)}>
+            <Truck size={18} /> Lima y Callao · Cotizar por distrito
+          </button>
+          <button type="button" disabled={disabled} onClick={() => chooseDelivery("pickup",true)}>
+            <Store size={18} /> Recojo en tienda · Gratis
+          </button>
+          <button type="button" disabled={disabled} onClick={() => chooseDelivery("shalom",true)}>
+            <Package size={18} /> Shalom · Envío al recoger
+          </button>
+          <button type="button" disabled={disabled} onClick={() => void send(proposal.shippingPending ?
+            "Confirmo mi pedido " + proposal.number : "Quiero envío")}>Otro envío por cotizar</button>
+        </> : orderNumber && quote.includes("«Confirmo mi pedido»") ?
+          <button type="button" disabled={disabled} onClick={()=>void send("Confirmo mi pedido "+orderNumber)}>
+            {quote.includes("solicitar la cotización")?"Confirmar y cotizar envío":"Confirmar pedido y ver QR"}
+          </button> : quote.includes("¿Recojo en tienda o envío?") && <>
+            <button type="button" disabled={disabled} onClick={()=>void send("Recojo en tienda")}>Recojo en tienda</button>
+            <button type="button" disabled={disabled} onClick={()=>void send("Quiero envío")}>Envío por cotizar</button>
+          </>}
+        <button type="button" disabled={disabled} onClick={()=>void send("Cancelar mi pedido")}>Descartar resumen</button>
+      </div>}
+      {choices.length>1 && <div className={styles.prompts} style={archivedStyle} aria-label="Elegir producto">
+        {choices.map(n=><button key={n} type="button" disabled={disabled} onClick={()=>void send(n)}>Opción {n}</button>)}
+      </div>}
+    </>;
+  }
 
   function openTools(which:ToolTab){setToolTab(which);setOverlay("customerTools");}
   async function send(text: string, fromTools=false) {
@@ -1554,7 +1597,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         ["guardar memoria","save"],["recuperar memoria","load"],["olvidar memoria","forget"],
         ["mi ultima compra","last"],["mi ultimo pedido","last"],["compra de la semana pasada","week"],
         ["buscar por foto","media"],["buscar por video","media"],["comparar productos","compare"],
-        ["herramientas de astra","tools"],["herramientas de super bot","tools"]
       ]);
       const command=commands.get(q);
       if(command)return openTools(command);
@@ -1744,6 +1786,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       }
       const createdAt = result.createdAt || new Date().toISOString();
       saveStoreVisitorProfile(contact);
+      setFirstName(webFirstName(contact.name));
       setMessages(current => [...current,
         { id: newId(), role: "user", createdAt, text: result.userMessage, meta: { intent: "web-contact" } },
         ...(result.text ? [{ id: newId(), role: "assistant" as const, createdAt, text: result.text, meta: { intent: "web-contact" } }] : []),
@@ -1778,6 +1821,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     setOverlay(null);
     setGallery(undefined);
     setLinkNumber("");
+    setFirstName("");
     setCatalogKey(key => key + 1);
     setSessionId(next);
     setLocalDistrict(undefined);
@@ -1796,11 +1840,13 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     referral.current = undefined;
   }
 
+  const welcomeAt = messages[0]?.createdAt || startedAt;
   const promptButtons = (
-    <div className={styles.prompts}>
+    <div className={styles.prompts} role="group" aria-label="Menú principal">
       {publicPrompts.map(([prompt,Icon]) => (
         <button key={prompt} type="button" disabled={busy} onClick={() => {
           if (prompt === "Ver catálogo") return openCatalog();
+          if (prompt === "Mi selección") { setOrderError(""); setOverlay("order"); return; }
           if (prompt === "Envíos y pagos") return setOverlay("shippingInfo");
           setOverlay(null);
           void send(prompt === "Horarios" ? "Horario de atención" : "Ubicación");
@@ -1951,24 +1997,19 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
               {paging === "loading" ? "Cargando…" : paging === "failed" ? "Reintentar carga de mensajes anteriores" : "Ver mensajes anteriores"}
             </button>
           </div>}
-          {startedAt && <div className={styles.day}>{dayLabel(new Date(timeline[0]?.createdAt || startedAt))}</div>}
-          {startedAt && !older && <>
-            <Bubble message={{ id: "welcome", role: "assistant", createdAt: startedAt,
-              text: "¡Hola! Soy "+customerBotName+" de Importaciones Super. ¿Qué producto buscas?" }} />
-            {!messages.length && <>{promptButtons}{contactButton}</>}
+          {startedAt && !showWelcome && <>
+            <div className={styles.day}>{dayLabel(new Date(older ? timeline[0]?.createdAt || startedAt : welcomeAt))}</div>
+            {!older && <Bubble message={{ id: "welcome", role: "assistant", createdAt: welcomeAt, text: webWelcome(firstName) }} />}
+            {promptButtons}
           </>}
           {linkedQuote&&sessionId&&<FreightRequest initial send={send} busy={busy}/>}
           {timeline.map((message, i) => message.replacedSheet || hidden.has(message.id) ? null : (
             <Fragment key={message.id}>
-              {i > 0 && new Date(message.createdAt).toDateString() !== new Date(timeline[i - 1].createdAt).toDateString()
+              {new Date(message.createdAt).toDateString() !== new Date(timeline[i - 1]?.createdAt || (older ? message.createdAt : welcomeAt)).toDateString()
                 && <div className={styles.day}>{dayLabel(new Date(message.createdAt))}</div>}
               {captions.get(message.id)===""&&!message.catalogPhoto?<span data-message-id={message.id} aria-hidden="true" style={{height:1,width:1}}/>:
                 <Bubble message={captions.has(message.id)?{...message,text:captions.get(message.id)!}:message} sessionId={sessionId} busy={busy} onPreview={setOverlay} latest={i===timeline.length-1}/>} 
               {message.agent&&requestLink.test(message.text)&&<FreightRequest send={send} busy={busy}/>} 
-              {message.meta?.intent === "web-contact" && i === timeline.length - 1 && !label && <>
-                {promptButtons}
-                <button type="button" style={{...visualButton,width:"min(100%,360px)",margin:"4px auto 10px",background:"#006453"}} disabled={busy} onClick={()=>openTools("tools")}><Zap size={18}/> Herramientas de {customerBotName}</button>
-              </>}
               {message.role === "assistant" && message.quickActions?.some(action => action.href.startsWith("https://")) && (
                 <div className={styles.prompts}>
                   {message.meta?.intent === "web-catalog" && <button type="button" onClick={openCatalog}>
@@ -1986,42 +2027,18 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
                   latest={i === timeline.length - 1} />
               ) : null}
               {endings.has(message.id)&&<CategoryEndButton group={endings.get(message.id)!} open={showCategory} busy={busy} preview={setOverlay}/>}
-              {"webOrder" in message && message.webOrder && !hasContact && i === timeline.length - 1 && contactButton}
+              {messageMenus(message)}
+              {"webOrder" in message && message.webOrder && !hasContact && contactButton}
               {(message.meta?.intent === "web-advisor" || message.meta?.intent === "human-assistance") && !hasContact && contactButton}
             </Fragment>
           ))}
-          {(orderNumber || proposal) && <div className={styles.prompts} aria-label="Continuar pedido">
-            {proposal ? <>
-              <button type="button" disabled={busy} onClick={() => chooseDelivery("lima",true)}>
-                <Truck size={18} /> Lima y Callao · Cotizar por distrito
-              </button>
-              <button type="button" disabled={busy} onClick={() => chooseDelivery("pickup",true)}>
-                <Store size={18} /> Recojo en tienda · Gratis
-              </button>
-              <button type="button" disabled={busy} onClick={() => chooseDelivery("shalom",true)}>
-                <Package size={18} /> Shalom · Envío al recoger
-              </button>
-              <button type="button" disabled={busy} onClick={() => void send(proposal.shippingPending ?
-                "Confirmo mi pedido " + proposal.number : "Quiero envío")}>Otro envío por cotizar</button>
-            </> : orderNumber && activeQuote.includes("«Confirmo mi pedido»") ?
-              <button type="button" disabled={busy} onClick={()=>void send("Confirmo mi pedido "+orderNumber)}>
-                {activeQuote.includes("solicitar la cotización")?"Confirmar y cotizar envío":"Confirmar pedido y ver QR"}
-              </button> : activeQuote.includes("¿Recojo en tienda o envío?") && <>
-                <button type="button" disabled={busy} onClick={()=>void send("Recojo en tienda")}>Recojo en tienda</button>
-                <button type="button" disabled={busy} onClick={()=>void send("Quiero envío")}>Envío por cotizar</button>
-              </>}
-            <button type="button" disabled={busy} onClick={()=>void send("Cancelar mi pedido")}>Descartar resumen</button>
-          </div>}
-          {choices.length>1 && <div className={styles.prompts} aria-label="Elegir producto">
-            {choices.map(n=><button key={n} type="button" disabled={busy} onClick={()=>void send(n)}>Opción {n}</button>)}
-          </div>}
           {busy && !sendingVoice && !sendingOrder && !label && <div className={styles.thinking} role="status" aria-label={loading ? "Enviando mensaje" : "Cargando conversación"}><i /><i /><i /></div>}
         </div>
 
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>
           <ShoppingCart size={18} /> Ver pedido ({count}) <b>{money(cartCents / 100, currencySymbol)}</b><ChevronRight size={19} />
         </button>}
-        <Composer key={sessionId} webPick={webPick} initialDraft={initialDraft} send={send} sendVoice={sendVoice} covered={!!overlay || calling || !!incoming} busy={busy} showPrompts={label ? undefined : () => setOverlay("prompts")} />
+        <Composer key={sessionId} webPick={webPick} initialDraft={initialDraft} send={send} sendVoice={sendVoice} covered={!!overlay || calling || !!incoming} busy={busy} showPrompts={() => setOverlay("prompts")} />
       </section>
       </QuestionContext.Provider>
       {sessionId && <CustomerIncomingCall key={"incoming-" + sessionId} session={sessionId} incoming={incoming} />}
@@ -2050,7 +2067,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <button type="button" style={{minHeight:44}} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={18}/> Hablar con un asesor</button>
       </Modal>}
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
-        {!label&&<button type="button" disabled={busy} onClick={()=>openTools("tools")}><Zap size={19}/> Herramientas de {customerBotName}</button>}
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         {!label&&<button type="button" disabled={busy} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={19}/> Hablar con un asesor</button>}
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
@@ -2109,10 +2125,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
             </fieldset>
           </section>}
       </Modal>}
-      {overlay === "prompts" && !label && <Modal title="Consultas rápidas" variant="sheet" close={closeOverlay}>
+      {overlay === "prompts" && <Modal title="Consultas rápidas" variant="sheet" close={closeOverlay}>
         <h2>Consultas rápidas</h2>
         {promptButtons}
-        <button type="button" style={{...visualButton,marginTop:10}} disabled={busy} onClick={()=>openTools("tools")}><Zap size={18}/> Herramientas de {customerBotName}</button>
       </Modal>}
       {overlay && typeof overlay === "object" && <PhotoViewer photo={overlay} close={closeOverlay} />}
       {brandPosterOpen && <StoreProfilePhoto close={() => setBrandPosterOpen(false)} />}

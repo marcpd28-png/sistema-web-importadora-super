@@ -2,6 +2,7 @@ import { historyRecovery } from "@/lib/web-history-recovery";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { webChatState, webMode, readWebAgents, olderThan } from "@/lib/web-chat";
+import { webFirstName } from "@/lib/web-assistant-shortcuts";
 import { webIdentity } from "@/lib/web-inbox";
 import { storedWebOrder } from "@/lib/web-order";
 import { customerInvite } from "@/lib/web-calls";
@@ -77,7 +78,15 @@ export async function GET(request: Request) {
         : null,
     ].filter(item => item !== null));
   const messages = [...turns, ...agents].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-  return Response.json({ chatCode: webIdentity(parsed.data.sessionId, "").code, mode, messages, older }, { headers });
+  const { code, externalId } = webIdentity(parsed.data.sessionId, "");
+  // Avoid fetching contact details on live polls or on pages without a contact event.
+  const contact = rows.some(row => row.intent === "web-contact")
+    ? await prisma.chatContact.findUnique({
+        where: { channel_externalId: { channel: "WEB", externalId } }, select: { name: true },
+      })
+    : null;
+  const firstName = contact ? webFirstName(contact.name, code) : undefined;
+  return Response.json({ chatCode: code, mode, messages, older, firstName }, { headers });
 }
 
 const readSchema = z.object({ ids: z.array(z.string().min(1).max(180)).min(1).max(20) }).strict();

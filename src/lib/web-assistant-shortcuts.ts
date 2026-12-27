@@ -2,6 +2,28 @@ import type { ShopAssistantReply } from "./shop-assistant-types";
 import { slugify } from "./utils";
 import { catalogRequest, catalogFilter } from "./astra-catalog-search";
 
+export const webBotName = "Super Bot 🦁";
+
+// Only use an inbox name when its suffix belongs to this conversation.
+// The browser profile may belong to a different person or a different chat.
+export function webFirstName(name: string, code?: string) {
+  const suffix = code ? " · " + code : "";
+  if (suffix && !name.endsWith(suffix)) return "";
+  const first = name.slice(0, name.length - suffix.length).trim().split(/\s+/)[0];
+  if (!/^\p{L}[\p{L}\p{M}’'.-]{0,49}$/u.test(first)) return "";
+  const word = first === first.toLocaleUpperCase("es") ? first.toLocaleLowerCase("es") : first;
+  return word.charAt(0).toLocaleUpperCase("es") + word.slice(1);
+}
+
+export function webWelcome(firstName: string) {
+  return (firstName ? "¡Hola, " + firstName + "! " : "¡Hola! ") +
+    "Soy " + webBotName + " de Importaciones Super. ¿Qué producto buscas?";
+}
+
+export function visibleWebMessages<T extends { text: string; meta?: { intent?: string | null } }>(messages: readonly T[]) {
+  return messages.filter(message => message.meta?.intent !== "web-contact");
+}
+
 export const catalogPortalUrl = "https://tiendavirtualsuper.com/catalogo";
 export const salesChannelUrl = "https://tiendavirtualsuper.com/canal-de-ventas-whatsapp-importaciones-super";
 export const salesDraftUrl = "https://tiendavirtualsuper.com/asistente#consulta=";
