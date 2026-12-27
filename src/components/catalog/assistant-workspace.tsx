@@ -850,6 +850,9 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
 // same-reply group of verified product photos in the customer presentation.
 function specificQuestion(raw:string){
   const q=raw.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  // Requests for more options are browsing, even when they begin with «tiene».
+  const browse=q.replace(/[^a-z0-9]+/g," ").trim().replace(/^(?:por favor|porfa) /,"").replace(/ (?:por favor|porfa)$/,"");
+  if(/^(?:y |que |cuales )?(?:(?:tiene|tienes|tienen|hay|vende|venden|manejan|manejas|ofrecen|ofreces) )?(?:mas|otras?|otros?|algun otro|alguna otra)(?: (?:opcion(?:es)?|modelos?|productos?|alternativas?|fotos?|variedades?|disponibles?|marcas?|tipos?))?(?: disponibles?)?(?: tiene| tienes| tienen| hay)?$/.test(browse)||/^(?:que mas|cuales mas) (?:tiene|tienes|tienen|hay|ofrecen)$/.test(browse))return false;
   return /\b(?:cuant\w*|precio\w*|cuesta\w*|costo\w*|vale\w*|que incluye|que tiene|como|cual\w*|que trae|sirve|viene|tiene|trae|incluye|dura\w*|potencia|volt\w*|watt\w*|bateria\w*|stock|stok|compara\w*|diferencia\w*|detalle\w*|especific\w*|caracteristica\w*|medidas?|garantia|mayor\w*|unidad\w*|cotiza\w*|total|envio\w*|pago\w*|pedido\w*|comprar|quiero pagar|confirm\w*|agrega\w*|quita\w*|dame \d+)\b/.test(q);
 }
 function photoPresentation(messages:readonly ChatMessage[]){
