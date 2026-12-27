@@ -42,12 +42,6 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
   // Ordered references never enter the purchase quantities or the cart.
   const [references, setReferences] = useState<string[]>([]);
   const asking = Boolean(consult);
-  useLayoutEffect(() => {
-    if (!open) return;
-    setReferences([]);
-    setNotice("");
-    setReview(false);
-  }, [open, asking]);
   function toggleReference(code: string) {
     setReferences(previous => {
       if (previous.includes(code)) return previous.filter(item => item !== code);
@@ -85,14 +79,23 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
   const count = lines.reduce((sum, l) => sum + l.quantity, 0);
   const total = lines.reduce((sum, l) => sum + l.subtotal, 0);
 
-  useLayoutEffect(() => {
-    if (!open || !initialFilter) return;
-    const scope = catalogQuery(initialFilter);
-    if (scope?.filter) {
-      initialized.current = true;
-      setCategory(""); setShared([]); setReview(false); setQuery(scope.label); setLimit(pageSize);
+  // Derive the opening state before painting, without clearing purchase quantities.
+  const view = open ? JSON.stringify([asking, initialFilter]) : "";
+  const [lastView, setLastView] = useState("");
+  if (lastView !== view) {
+    setLastView(view);
+    if (open) {
+      setReferences([]);
+      setNotice("");
+      setReview(false);
+      const scope = initialFilter && catalogQuery(initialFilter);
+      if (scope && scope.filter) {
+        setCategory(""); setShared([]); setQuery(scope.label); setLimit(pageSize);
+      } else if (asking && !initialCodes?.length) {
+        setCategory(""); setShared([]); setQuery(""); setLimit(pageSize);
+      }
     }
-  }, [open, initialFilter]);
+  }
 
   useLayoutEffect(() => {
     const el = dialog.current!;
@@ -108,7 +111,9 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
         if (!response.ok) throw new Error("catalog");
         const data: { products: WebProduct[] } = await response.json();
         if (controller.signal.aborted) return;
-        if (initialCodes?.length) {
+        if (initialFilter || (asking && !initialCodes?.length)) {
+          initialized.current = true;
+        } else if (initialCodes?.length) {
           initialized.current = true;
           const keys = photoCategoryKeys(data.products, initialCodes);
           const scope = catalogScope(data.products, keys);
@@ -133,7 +138,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
         setLoadError(!data.products.length);
       }).catch(() => { if (!controller.signal.aborted) setLoadError(true); });
     return () => controller.abort();
-  }, [open, request, initialCodes]);
+  }, [open, request, initialCodes, initialFilter, asking]);
 
   useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0; }, [category, review, query, open]);
 

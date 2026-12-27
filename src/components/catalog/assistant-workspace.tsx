@@ -450,19 +450,26 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
   send: (text: string) => void;
   showPrompts?: () => void;
 }) {
-  const attachment=useRef<HTMLInputElement>(null);
+  const localAttachment = useRef<HTMLInputElement>(null);
+  const attachment = webPick ?? localAttachment;
   const [file,setFile]=useState<File | null>(null);
   const [uploadError,setUploadError]=useState("");
   const [draft, setDraft] = useState(initialDraft);
   const [emojisOpen, setEmojisOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const question = useContext(QuestionContext);
+  const lastPhotoPrefix = useRef("");
   useImperativeHandle(question, () => (code: string) => {
     const field = input.current;
     if (!field || covered) return;
     const prefix = code + " ";
-    const next = draft.startsWith(prefix) ? draft : prefix + draft;
-    if (next.length <= field.maxLength) setDraft(next);
+    const body = lastPhotoPrefix.current && draft.startsWith(lastPhotoPrefix.current)
+      ? draft.slice(lastPhotoPrefix.current.length) : draft;
+    const next = body.startsWith(prefix) ? body : prefix + body;
+    if (next.length <= field.maxLength) {
+      lastPhotoPrefix.current = prefix;
+      setDraft(next);
+    }
     field.focus({preventScroll:true});
     requestAnimationFrame(() => field.setSelectionRange(field.value.length, field.value.length));
   }, [draft,covered]);
@@ -496,6 +503,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
   function submit() {
     if (!draft.trim() || busy) return;
     send(draft);
+    lastPhotoPrefix.current = "";
     setDraft("");
     setEmojisOpen(false);
     input.current?.focus({ preventScroll: true });
@@ -528,7 +536,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
       <div className={styles.inputBar}>
         {privatePick&&<button type="button" disabled={busy} onClick={privatePick} aria-label="Adjuntar foto, video, audio o documento"><Plus size={23}/></button>}
         {!textOnly && <>
-        <input type="file" ref={node=>{attachment.current=node;if(webPick)webPick.current=node;}} hidden accept="image/jpeg,image/webp,image/png" onChange={e=>{
+        <input type="file" ref={attachment} hidden accept="image/jpeg,image/webp,image/png" onChange={e=>{
           const selected=e.currentTarget.files?.[0];
           e.currentTarget.value="";
           if (!selected)return;
@@ -939,6 +947,10 @@ function photoPresentation(messages:readonly ChatMessage[]){
     const cards=m.products?.length&&m.products.every(p=>p.imageUrl)?m.products:undefined;
     if(!photos&&!cards)continue;
     const text=m.text.replace(/\r/g,"").trim();
+    // Older replies can mix product cards and a transaction or stock notice.
+    // Preserve those notices even when the remaining lines look like a gallery.
+    if (/\b(?:pedidos?|pagos?|pagar|abonos?|subtotal|total|confirm\w*|reservas?|reclamos?|comprobantes?|transfiere|monto|transferencias?|dep[oó]sitos?|env[ií]os?|asesor(?:a|es|as)?|direcci[oó]n|devoluci[oó]n|no hay|sin stock|no disponible[s]?|no queda[n]?)\b|×/i.test(text)) continue;
+    if (/\bagotad[oa]s?\b/i.test(text) && !/^.{1,70}? est[áa] agotad[oa]\./i.test(text)) continue;
     if(photos?.size) {
       const codes=[...photos.keys()];
       const subject=raw.replace(/^(?:hola[,! ]+)?(?:(?:quiero|deseo|necesito|quisiera|dame|me das) )?info(?:rmaci[oó]n)? (?:de|sobre|del) /i,"");
@@ -1903,7 +1915,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           <button className={styles.avatar} type="button" aria-haspopup="dialog" aria-label="Ver foto de perfil de Importaciones Super" onClick={() => setBrandPosterOpen(true)}>
             <Image src={profilePhoto} alt="" width={44} height={44} />
           </button>
-          <button className={styles.brand} type="button" aria-label={businessName + " · Ver catálogo completo"} onClick={openCatalog}>
+          <button className={styles.brand} type="button" aria-label={businessName + " · Ver catálogo completo"} onClick={() => showCategory({codes:[],complete:true})}>
             <span className={styles.identity}>
               <OfficialStoreName name={businessName} />
               <span style={{display:"inline-flex",alignItems:"center",gap:4,fontWeight:600}}>
@@ -2016,7 +2028,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
 
       <aside className={styles.sidebar}>{overlay !== "order" && !directMode && order}</aside>
 
-      <AssistantCatalog key={catalogKey} initialFilter={gallery?.filter} initialCodes={gallery?.filter ? undefined : gallery?.codes} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
+      <AssistantCatalog key={catalogKey} initialFilter={gallery?.filter} initialCodes={gallery?.filter || !gallery?.codes.length ? undefined : gallery.codes} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
         resumeChat={initialCatalog && !gallery && messages.length > 0}
         chatBusy={busy || !!incoming || calling}
         consult={gallery ? message => {
