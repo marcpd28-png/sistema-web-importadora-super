@@ -1,4 +1,5 @@
 import "server-only";
+import { productFact, technicalTopic } from "@/lib/astra-product-facts";
 import { privateContext } from "./visual-memory";
 import { mkdir, readFile, readdir, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -276,6 +277,10 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
     return done("¡Con gusto! 😊 Si quieres ver otro producto, dime su nombre o código.", previous);
   if (/^[¡! ]*(adios|hasta luego|chau|chao)[!. ]*$/.test(s))
     return done("¡Hasta pronto! Que tengas un buen día 😊", previous);
+  if(!pilot&&!pending&&technicalTopic(message)){
+    const spec=await productFact(message,previous,await identities(),consent&&ready());
+    if(spec && (consent || spec.text.includes("https://")))return done(spec.text,spec.products.map(p=>p.code));
+  }
   const stock = /\b(stock|stok|disponibilidad|disponibles?|cuant[ao]s (?:unidades )?(?:hay|quedan|tienes|tienen))\b/.test(s);
   const count = /\b(cuant[ao]s? (?:unidades |en )?(?:stock|hay|quedan|tienes|tienen|disponibles?)|stock (?:exacto|total|actual)|cantidad (?:disponible|en stock))\b/.test(s);
   const topic = fieldFor(s);
