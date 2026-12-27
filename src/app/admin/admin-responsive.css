@@ -395,3 +395,27 @@ body[data-admin-theme="dark"] .admin-shell .status-badge.is-visible { color: #6e
   .admin-shell .admin-user-identity small { overflow-wrap: anywhere; white-space: normal; }
   .admin-shell #product-commerce .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 }
+
+/* Mobile-first admin shell refinements.
+   Keep the primary work area visible instead of stacking desktop chrome. */
+@media (max-width: 600px) {
+  html:has(.admin-shell),
+  body:has(.admin-shell) { overflow-x: hidden; }
+
+  body .admin-shell .admin-sidebar { padding: 0 !important; }
+  .admin-mobile-header {
+    min-height: 56px;
+    padding: 0.5rem 0.75rem 0.5rem 1rem;
+    background: var(--surface-strong);
+  }
+  .admin-mobile-menu-button { min-height: 44px; padding-inline: 0.7rem; }
+  body .admin-sidebar .admin-sidebar-main {
+    max-height: calc(100dvh - 56px - var(--admin-dock-height));
+    padding: 0.5rem 0.75rem 1rem;
+  }
+  body .admin-sidebar .admin-nav-links { grid-template-columns: 1fr; }
+  .admin-shell .admin-content { padding-inline: 0 !important; }
+  .admin-shell .admin-content > .panel { border-radius: 0; border-inline: 0; }
+  .admin-mobile-dock { min-height: calc(60px + env(safe-area-inset-bottom)); }
+  .admin-mobile-dock a { min-height: 50px; font-size: 0.68rem; }
+}
