@@ -1,5 +1,5 @@
 import { requireQuoteManager } from "@/lib/auth";
-import { QuoteDetailPage } from "@/app/admin/quotes/[id]/page";
+import { QuoteDetailPage } from "@/app/admin/quotes/quote-detail-view";
 
 type AdvisorQuoteDetailPageProps = {
   params: Promise<{ id: string }>;
