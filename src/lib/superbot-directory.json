@@ -431,6 +431,21 @@
   },
   {
     "topic": "Conversación y memoria",
+    "title": "Consultas de catálogo en Chat Web",
+    "description": "Para comparar modelos y consultar características, ASTRA puede usar nueve herramientas de lectura. El catálogo valida los datos y la tienda conserva el control de pedidos y pagos.",
+    "example": "«Compara estos dos ventiladores» consulta las fichas sin crear un pedido.",
+    "edit": "Configuración del servidor",
+    "sources": [
+      "astra-web-tools"
+    ],
+    "details": [],
+    "option": "",
+    "note": "",
+    "scope": "",
+    "choices": []
+  },
+  {
+    "topic": "Conversación y memoria",
     "title": "Compra por mensajes en Chat Web",
     "description": "Conserva la selección dentro del chat y comprueba precio, cantidad y forma de entrega. Solo la confirmación explícita del último resumen registra el pedido pendiente de pago.",
     "example": "Con recojo muestra el QR. Con envío espera la cotización de la asesora antes de cobrar.",
@@ -790,12 +805,13 @@
   {
     "topic": "Búsqueda y productos",
     "title": "Ficha técnica",
-    "description": "Consulta campos de producto y especificaciones publicadas. Cuando falta una característica no debe asegurar que el producto la tiene.",
-    "example": "Una batería recargable no indica por sí sola cuántas horas dura.",
+    "description": "Para consultas técnicas en Chat Web, identifica el modelo exacto y busca la ficha oficial en Internet. Si no hay una fuente verificable o una ficha revisada, pide la etiqueta o el manual.",
+    "example": "No atribuye la resistencia al agua del JBL Clip 5 a otro parlante con un nombre parecido.",
     "edit": "Aquí",
     "sources": [
       "astra-fact-sheet",
-      "astra-product-specs"
+      "astra-product-specs",
+      "astra-product-facts"
     ],
     "details": [],
     "option": "specs",

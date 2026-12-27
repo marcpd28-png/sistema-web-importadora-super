@@ -47,4 +47,14 @@ const nextConfig: NextConfig = {
   },
 };
 
+// Each VPS build uses a new directory and discards the webpack cache.
+// Avoid filling the production disk with packs we will never read again.
+if (process.env.NEXT_SKIP_TYPECHECK === "1") {
+  nextConfig.experimental = { ...nextConfig.experimental, webpackBuildWorker: true };
+  nextConfig.webpack = (config, { dev }) => {
+    if (!dev) config.cache = false;
+    return config;
+  };
+}
+
 export default nextConfig;
