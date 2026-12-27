@@ -1,4 +1,6 @@
 import sharp from "sharp";
+import { inFilter } from "./astra-brief-offer";
+import { catalogFilter, webPreviewSize } from "./astra-catalog-search";
 import { prisma } from "./prisma";
 import { salesGuard } from "./astra-eligibility";
 import { buildSellableProductWhere } from "./store-shared";
@@ -38,7 +40,16 @@ export function photoCodes(answer: Answer) {
 export async function salesPhotos(answer: Answer, raw: string, prior: Cart, db: import("@prisma/client").Prisma.TransactionClient=prisma) {
   const intent = photoIntent(raw);
   if (intent === "avoid" || (prior.noPhotos && intent !== "request")) return [];
-  const codes = photoCodes(answer);
+  const photos = await verifiedPhotos(photoCodes(answer), db);
+  if (intent !== "request" && photos.every((p) => prior.shown?.includes(p.url))) return [];
+  // Keep all candidates together for comparisons, even if one is familiar.
+  return photos.filter(
+    (p) => intent === "request" || answer.kind === "select" || !prior.shown?.includes(p.url),
+  );
+}
+
+type Reader = Pick<import("@prisma/client").Prisma.TransactionClient, "product">;
+async function verifiedPhotos(codes: string[], db: Reader, filter?: string) {
   if (!codes.length) return [];
   const rows = await db.product.findMany({
     where: {
@@ -53,6 +64,7 @@ export async function salesPhotos(answer: Answer, raw: string, prior: Cart, db: 
       name: true,
       brand: true,
       category: true,
+      technicalSpecs: true,
       localImageUrl: true,
       unitPrice: true,
       wholesalePrice: true,
@@ -61,18 +73,33 @@ export async function salesPhotos(answer: Answer, raw: string, prior: Cart, db: 
     },
   });
   // Only use a current, unambiguous catalog image for a cited SKU.
-  const photos = codes.flatMap((code) => {
+  return codes.flatMap((code) => {
     const row = rows.find((p) => p.code === code);
-    if (!row || isAdultAssistantProduct(row) || reviewedArtwork(row)?.conflict) return [];
+    if (!row || isAdultAssistantProduct(row) || reviewedArtwork(row)?.conflict || (filter && !inFilter(row, filter))) return [];
     const url = catalogPhotoUrls(code, row)[0];
     if (!url || catalogPhotoCode(url) !== code) return [];
     return [{ code, url }];
   });
-  if (intent !== "request" && photos.every((p) => prior.shown?.includes(p.url))) return [];
-  // Keep all candidates together for comparisons, even if one is familiar.
-  return photos.filter(
-    (p) => intent === "request" || answer.kind === "select" || !prior.shown?.includes(p.url),
-  );
+}
+
+// Read only official photos. Recheck the cached candidates against the live
+// inventory and continue past a missing, ambiguous or withdrawn image.
+export async function webCategoryPhotos(filter: string, db: Reader = prisma) {
+  if (catalogFilter(filter) !== filter) return [];
+  const { identities } = await import("./astra-catalog-retrieval");
+  return selectWebCategoryPhotos(filter, await identities(), db);
+}
+
+export async function selectWebCategoryPhotos(filter:string, rows:readonly import("./catalog-query").CatalogIdentity[], db:Reader) {
+  const candidates = rows.filter(p => p.isVisible && p.stockUnits > 0 &&
+    Number(p.unitPrice) > 1 && printableCode(p.code) && !isAdultAssistantProduct(p) && inFilter(p, filter))
+    .sort((a,b) => Number(a.unitPrice) - Number(b.unitPrice) || a.code.localeCompare(b.code));
+  const codes = [...new Set(candidates.map(p => p.code))];
+  const found: ProductPhoto[] = [];
+  for (let i=0; i<codes.length && found.length<webPreviewSize; i+=32) {
+    found.push(...await verifiedPhotos(codes.slice(i,i+32), db, filter));
+  }
+  return found.slice(0, webPreviewSize);
 }
 
 // Preserve the original choice numbers even when one image is unavailable.
