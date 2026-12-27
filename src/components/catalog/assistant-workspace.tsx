@@ -7,7 +7,7 @@ import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
-  EllipsisVertical, Globe2, Headset, ImagePlus, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal, Share2,
+  EllipsisVertical, Globe2, Headset, ImagePlus, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal,
   ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
@@ -52,7 +52,7 @@ type ChatMessage = ShopAssistantReply & {
 };
 type AssistantWorkspaceProps = { businessName: string; currencySymbol: string; initialCatalog: boolean };
 type CheckoutMode = "pickup" | "lima" | "shalom";
-type Overlay = "customerTools" | "shippingInfo" | "catalog" | "order" | CheckoutMode | "menu" | "social" | "prompts" | "contact" | "alerts" | PhotoDetails;
+type Overlay = "customerTools" | "shippingInfo" | "catalog" | "order" | CheckoutMode | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
 const promptIcons = [BookOpen, ImagePlus, ShoppingCart, Truck];
 const profilePhoto = "/brand/importaciones-super-dayana.png";
@@ -1789,18 +1789,14 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         {!label&&<button type="button" disabled={busy} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={19}/> Hablar con un asesor</button>}
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
-        <button type="button" aria-haspopup="dialog" onClick={() => setOverlay("social")}><Share2 size={19} /> Redes</button>
+        <a href="https://www.tiktok.com/@super_importaciones" target="_blank" rel="noreferrer"><Music2 size={19} /> TikTok</a>
+        <a href="https://www.facebook.com/importacionessuperoficial/?locale=es_LA" target="_blank" rel="noreferrer"><Globe2 size={19} /> Facebook</a>
+        <a href="https://chat.whatsapp.com/DzC3uepgwGE5vrdMtDpPpF" target="_blank" rel="noreferrer"><MessageCircleMore size={19} /> WhatsApp</a>
         <button type="button" onClick={() => showAlerts()} disabled={!sessionId}>
           {alerts.enabled ? <BellRing size={19} /> : <Bell size={19} />} Notificaciones
         </button>
         <button type="button" onClick={reset} disabled={busy}><RotateCcw size={19} /> Nueva consulta</button>
         <Link href="/"><Store size={19} /> Ir a la tienda</Link>
-      </Modal>}
-      {overlay === "social" && <Modal title="Redes" variant="menu" close={closeOverlay}>
-        <button type="button" onClick={() => setOverlay("menu")}><ArrowLeft size={19} /> Volver</button>
-        <a href="https://www.tiktok.com/@super_importaciones" target="_blank" rel="noreferrer"><Music2 size={19} /> TikTok</a>
-        <a href="https://www.facebook.com/importacionessuperoficial/?locale=es_LA" target="_blank" rel="noreferrer"><Globe2 size={19} /> Facebook</a>
-        <a href="https://chat.whatsapp.com/DzC3uepgwGE5vrdMtDpPpF" target="_blank" rel="noreferrer"><MessageCircleMore size={19} /> WhatsApp</a>
       </Modal>}
       {overlay === "alerts" && <Modal title="Notificaciones" variant="sheet" close={closeOverlay}>
         <ChatAlertSettings alerts={alerts} close={closeOverlay} />
