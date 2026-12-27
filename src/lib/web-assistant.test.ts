@@ -284,3 +284,47 @@ test("reanuda la sesión local tras cerrar la pestaña, aísla enlaces privados 
   for (const k of data.keys()) data.set(k, JSON.stringify({ id: next, expires: 0 }));
   assert.notEqual(webSession(create, null, false, tab), next);
 });
+
+test("renueva el chat después de 24 horas y una pestaña antigua no revierte la nueva consulta", t => {
+  const day = 86_400_000;
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  function storage(): Storage {
+    const data = new Map<string, string>();
+    return {
+      getItem: key => data.get(key) ?? null,
+      setItem: (key, value) => { data.set(key, value); },
+      removeItem: key => { data.delete(key); },
+      clear: () => data.clear(), length: 0, key: () => null,
+    };
+  }
+  const localStorage = storage();
+  const openTab = () => ({ sessionStorage: storage(), localStorage });
+  const create = () => crypto.randomUUID();
+  const original = openTab();
+  const id = webSession(create, null, false, original);
+  now += 30 * day;
+  assert.equal(webSession(create, null, false, openTab()), id);
+  now += 350 * day;
+  assert.equal(webSession(create, null, false, openTab()), id);
+  const next = webSession(create, null, true, openTab());
+  assert.notEqual(next, id);
+  assert.equal(webSession(create, null, false, original), next);
+  assert.notEqual(webSession(create, null, false, { ...openTab(), localStorage: storage() }), next);
+  now += 366 * day;
+  assert.notEqual(webSession(create, null, false, original), next);
+});
+
+test("conserva el chat de la pestaña cuando el navegador bloquea el almacenamiento persistente", () => {
+  let value: string | null = null;
+  const tab = {
+    get localStorage(): Storage { throw new Error("blocked"); },
+    sessionStorage: {
+      getItem: () => value, setItem: (_: string, id: string) => { value = id; },
+      removeItem: () => {}, clear: () => {}, length: 0, key: () => null,
+    },
+  };
+  const create = () => crypto.randomUUID();
+  const id = webSession(create, null, false, tab);
+  assert.equal(webSession(create, "invalid", false, tab), id);
+});
