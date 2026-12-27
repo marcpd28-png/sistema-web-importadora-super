@@ -11,6 +11,7 @@ interface Props {
   attachmentsEnabled?: boolean;
   accept?: string;
   onUploadFile?: (file: File) => Promise<string>;
+  uploadEndpoint?: string;
   replyTo?: MessageReply | null;
   onCancelReply?: () => void;
   onDraftActivity?: (typing: boolean) => void;
