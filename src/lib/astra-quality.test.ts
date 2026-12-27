@@ -1,3 +1,5 @@
+import { webQuoteRequest } from "./web-quote-request";
+import { webPhotoQuestion } from "./web-photo-price";
 import { quoteSubject, modelClarification, bulkHeadset, splitStockQuery } from "./astra-sales-context";
 import {currentBatch,missingReference} from "./astra-dispatch";
 import {defaults,type Evidence} from "./astra-policy";
@@ -187,4 +189,42 @@ test("Waits for assistance, excludes orders, opt-outs and explicit next steps", 
     check("Precio", "N2564 S/ 77 ¿Cuántos deseas?", "", 3600000),
     null,
   );
+});
+
+test("Chat web identifica consultas de dispensadores sin suponer que son fabricadores de hielo",()=>{
+  for(const message of ["Dispensadora de hielo","Buenos días precio de la maquina dispensador de hielo",
+    "Deseo saber el precio de la dispensadora de hielo"]){
+    const request=webQuoteRequest([message]);
+    assert.match(request?.clarification??"",/hielo/);
+    assert.equal(request?.query,undefined);
+  }
+  assert.equal(webQuoteRequest(["Precio de máquina para hacer hielo"])?.query,"precio de maquina para hacer hielo");
+  for(const message of ["pagué la dispensadora de hielo","asesor dispensador de hielo","dispensador de agua",
+    "no quiero el dispensador de hielo","comprobante dispensadora de hielo"])
+    assert.equal(webQuoteRequest([message]),undefined);
+});
+
+test("La aclaración por fotos respeta el historial, la vigencia y la revisión manual",()=>{
+  const latest:Turn={id:"shop:latest:0",content:"¿Tienen los dos productos?",senderType:"CUSTOMER",
+    direction:"INBOUND",messageType:"TEXT",status:"sent",createdAt:new Date(now-9000)};
+  const photo=(letter:string):Turn=>{
+    const id="shop:photo-"+letter.repeat(64)+":0";
+    return {...latest,id,content:"Foto de producto",media:{kind:"image",id},createdAt:new Date(now-30000)};
+  };
+  const turns=[latest,photo("a"),photo("b")];
+  const ev:Evidence={products:[],writer:"Respaldo",reason:"Consulta de disponibilidad",history:12,
+    batchDigest:inquiryDigest(turns,defaults.history)};
+  const check=(edits:Partial<Evidence>={},settings:Partial<typeof defaults>={},time=now,rows=turns)=>
+    webPhotoQuestion(rows,new Date(0),{...ev,...edits},{...defaults,...settings},time);
+  assert.match(check()?.text??"",/fotos/);
+  assert.equal(check({batchDigest:"otro"}),undefined);
+  assert.equal(check({medium:"image",writer:"Solicitud de aclaración",reason:"Revisión personal de la operación"}),undefined);
+  assert.equal(check({},{enabled:false}),undefined);
+  assert.equal(check({},{images:false}),undefined);
+  assert.equal(check({},{matchPhoto:false}),undefined);
+  assert.equal(check({},{history:1}),undefined);
+  assert.equal(check({},{},now+111000),undefined);
+  assert.equal(check({},{},now-5000),undefined);
+  assert.equal(check({},{},now,[latest,photo("a"),{...photo("b"),status:"deleted"}]),undefined);
+  assert.equal(check({},{},now,[...turns,photo("c"),photo("d")]),undefined);
 });

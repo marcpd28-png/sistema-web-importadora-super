@@ -1,9 +1,10 @@
-import { normalizeRequest, priceRequest, protectedInquiry } from "./astra-sales-context";
+import { isGreeting, normalizeRequest, priceRequest, protectedInquiry } from "./astra-sales-context";
 import { companionShopping } from "./astra-catalog-context";
 import { deliveryDestination, provinceQuestion } from "./astra-brief-offer";
 import { cartCategory, planCart, type Answer, type Cart } from "./astra-chat-cart";
 import type { Prisma } from "@prisma/client";
 import type { Policy } from "./astra-policy";
+import { isIceDispenser, iceDispenserQuestion } from "./web-photo-price";
 
 export function shortPriceQuestion(raw:string) {
   return priceRequest(raw)==="precio" ||
@@ -16,11 +17,17 @@ export const fanPower=(q:string)=>/^(?:(?:precio|cotizar|cuanto cuesta) (?:del |
 // The only allowed output for a group of messages is a read-only quote
 // or a question. A quantity, order confirmation or payment must stand alone.
 export function webQuoteRequest(messages:string[]):Request|undefined {
-  if(!messages.length || messages.length>5)return;
+  if(!messages.length || messages.length>5 || messages.some(m=>m.length>140))return;
+  const ice=messages.some(m=>isIceDispenser(normalizeRequest(m)));
   let query:string|undefined, place:string|undefined, clarification:string|undefined,watts:string|undefined;
   for(const raw of messages){
-    if(raw.length>140 || protectedInquiry(raw) || /[<>@:$\/]|\d[.,]\d/.test(raw))return;
+    if(protectedInquiry(raw) || /[<>@:$\/]|\d[.,]\d/.test(raw))return;
     const text=normalizeRequest(raw);
+    if(ice){
+      if(!isIceDispenser(text) && !shortPriceQuestion(raw) && !isGreeting(text))return;
+      clarification=iceDispenserQuestion;
+      continue;
+    }
     if(shortPriceQuestion(raw) || /^(?:quiero comprar|deseo comprar|hola|buenas|por favor)$/.test(text))continue;
     const region=provinceQuestion(text);
     if(region) {
@@ -57,6 +64,7 @@ export function webQuoteRequest(messages:string[]):Request|undefined {
 }
 
 export async function quoteOnly(tx:Prisma.TransactionClient,request:Request,number:string,cart:Cart,policy:Policy):Promise<Answer|undefined>{
+  if(request.clarification===iceDispenserQuestion && (cart.pendingUnits || cart.quantity || cart.asking))return;
   if(request.clarification)return {kind:"ask",text:request.clarification,cart:{}};
   if(!request.query)return;
   const quote=await planCart(tx,"WEB",request.query,number,{noPhotos:cart.noPhotos},[],policy);

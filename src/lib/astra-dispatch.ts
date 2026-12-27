@@ -45,7 +45,7 @@ import { saveSocialAuthor } from "./social-message-authors";
 import { locationQuestion,hoursQuestion } from "./astra-commerce";
 import { catalogReferral } from "./astra-sale-order";
 import { photoSubjectHint } from "./astra-photo-context";
-import { webPhotoPrice } from "./web-photo-price";
+import { unclearPhotoReasons, webPhotoPrice, webPhotoQuestion } from "./web-photo-price";
 import { validPhotoSku } from "./astra-local-photo";
 import { protectedPhoto } from "./astra-photo-guide";
 
@@ -69,8 +69,7 @@ export function missingReference(key:Key,turns:Turn[]|null,since:Date,ev:Evidenc
         turns.slice(0,8).some(t=> +a.createdAt- +t.createdAt<windowMs &&
           (protectedPhoto(t.content) || protectedInquiry(t.content) || (t.senderType==="AGENT" && !t.astraReply))) ||
         matchRule(p,subject.content)) return;
-    if(webPhotoPrice(turns,since) && ["Análisis visual no disponible","Foto sin coincidencia única","Foto no legible",
-      "Categoría visible en la captura, modelo por verificar","Adjunto no disponible o de más de 12 MB"].includes(ev.reason))
+    if(webPhotoPrice(turns,since) && unclearPhotoReasons.has(ev.reason))
       return "Para cotizar el producto de la foto, ¿puedes enviarme un acercamiento a la etiqueta o escribir la marca y el modelo?";
     return photoSubjectHint(subject.content);
   }
@@ -456,9 +455,12 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     if(pair && (!policy.config.matchPhoto || !policy.config.interpretNames || policy.config.training?.behavior?.clarification==="review" ||
         matchRule(policy.config,pair.text.content)))return;
     const askReference=async()=>missingReference(key,await io.read(target,policy.config.history),since,ev,policy.config);
-    const prompt=!raw && ((channel==="MESSENGER" && ["Análisis visual no disponible","Verificación de catálogo"].includes(ev.reason)) ||
+    const reference=!raw && ((channel==="MESSENGER" && ["Análisis visual no disponible","Verificación de catálogo"].includes(ev.reason)) ||
       (channel==="WEB" && ev.medium==="image"))
       ? await askReference() : undefined;
+    const followUp = !raw && !reference && !manualAttention && channel==="WEB" && initial?.[0]?.id===messageId
+      ? webPhotoQuestion(initial,since,ev,policy.config) : undefined;
+    const prompt = reference || followUp?.text;
     if(!raw && !prompt)return;
     if(prompt && (await prisma.astraHandoff.findFirst({where:{channel,conversationId,closedAt:null}}) ||
       await prisma.astraSale.findFirst({where:{channel,conversationId,order:{status:"PENDING"}}})))return;
@@ -472,7 +474,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
       if(prior?.astraReply && prior.status!=="failed" && prior.status!=="deleted" &&
         +initial[0].createdAt- +prior.createdAt<=windowMs && words(prior.content)===words(base))return;
     }
-    const text = base && channel==="WEB" && !ev.products.length && !ev.medium && !matchRule(policy.config,raw)
+    const text = base && !followUp && channel==="WEB" && !ev.products.length && !ev.medium && !matchRule(policy.config,raw)
       ? await learnedClosing(channel,policy.config,base) : base;
     if (!text || text.length > 1000) {
       if (job.attempts < 2) status = "deferred";
@@ -529,9 +531,24 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
           orderBy: { revision: "desc" },
         });
         if (revision && revision.revision !== policy.revision) return false;
+        // Recheck the exact photos and intervening messages under the chat lock.
+        // A receipt or an edit to an earlier attachment invalidates the whole group.
+        if (followUp) {
+          const current=await tx.chatMessage.findMany({
+            where:{conversationId}, orderBy:[{createdAt:"desc"},{id:"desc"}],take:followUp.group.length,
+            select:{id:true,createdAt:true,content:true,direction:true,senderType:true,status:true,messageType:true},
+          });
+          if (current.length!==followUp.group.length || current.some((row,i)=>{
+            const turn=followUp.group[i];
+            return row.id!==turn.id || row.status!==turn.status || +row.createdAt!==+turn.createdAt ||
+              row.content.trim()!==turn.content || row.direction!=="INBOUND" || row.senderType!=="CUSTOMER" ||
+              row.messageType!==(turn.media ? "IMAGE" : "TEXT");
+          })) return false;
+        }
+        const checkedIds=followUp?.group.map(t=>t.id) ?? (pair?[messageId,pair.image.id,pair.text.id]:[messageId]);
         if ((pair || prompt) && (await tx.astraHandoff.findFirst({where:{channel,conversationId,closedAt:null}}) ||
           await tx.astraSale.findFirst({where:{channel,conversationId,order:{status:"PENDING"}}}) ||
-          await tx.astraProof.findFirst({where:{channel,conversationId,messageId:pair?{in:[messageId,pair.image.id,pair.text.id]}:messageId}}))) return false;
+          await tx.astraProof.findFirst({where:{channel,conversationId,messageId:{in:checkedIds}}}))) return false;
         const createdAt = new Date();
         await tx.chatMessage.create({
           data: {

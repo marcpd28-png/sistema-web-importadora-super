@@ -20,7 +20,9 @@ import { defaults } from "./astra-policy";
 import { resolveSales } from "./astra-sales-resolution";
 import { inquiryDigest, reelQuestion } from "./astra-sales-context";
 import { catalogPhotoUrls } from "./telegram-product-image";
-import { reviewThread } from "./astra-review";
+import { reviewThread, runDraft } from "./astra-review";
+import { draftServices } from "./whatsapp-draft";
+import { webChatSale } from "./web-chat-sales";
 import type { AstraDraft } from "@prisma/client";
 import type { Turn } from "./whatsapp-draft";
 const url = new URL(process.env.DATABASE_URL || "file:///unset");
@@ -479,3 +481,79 @@ test(
     assert.equal(uploads, 2);
   },
 );
+
+test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o un cambio", {skip: !isolated}, async t => {
+  const channel = "WEB" as const;
+  const since = new Date(Date.now() - 600_000);
+  await prisma.astraDeliveryChannel.upsert({where:{channel},create:{channel,enabledFrom:since},update:{enabledFrom:since}});
+  const io = {...deliveryIO, enabled:async()=>true, policy:async()=>({config:defaults,revision:0,date:null})};
+  t.mock.method(draftServices,"enabled",async()=>true);
+  t.mock.method(draftServices,"compose",async ({verifiedReply}:Parameters<typeof draftServices.compose>[0])=>verifiedReply);
+  t.mock.method(globalThis,"fetch",async()=>{throw Error("Sin red en las pruebas")});
+  await prisma.storeSettings.upsert({where:{id:1},create:{id:1,botMasterSwitch:true},update:{botMasterSwitch:true}});
+  t.after(async()=>{await prisma.$disconnect()});
+  await t.test("Pregunta escrita, sin conexión a OpenAI, reintento concurrente", async()=>{
+    const sessionId=randomUUID(), conversationId=webIdentity(sessionId,"").conversationId;
+    await createShopAssistantLog({sessionId,userMessage:"Buenos días precio de la maquina dispensador de hielo"});
+    const message=await prisma.chatMessage.findFirstOrThrow({where:{conversationId}});
+    const deliver=()=>webChatSale(conversationId,message.id,message.createdAt);
+    await Promise.all([deliver(),deliver()]);
+    const replies=await readWebAgents(sessionId);
+    assert.equal(replies.length,1);
+    assert.match(replies[0].text,/dispensador.*hielo/);
+    assert.equal(await prisma.astraSale.count({where:{conversationId}}),0);
+  });
+  for (const mode of ["precio","dos fotos","comprobante","asesor","nuevo mensaje","foto eliminada","pago","pausa"]) {
+    await t.test(mode, async()=>{
+      const sessionId=randomUUID(), conversationId=webIdentity(sessionId,"").conversationId;
+      const multiple=mode==="dos fotos";
+      const texts=multiple ? ["Buenos días","Tienes los días probuctos"] :
+        ["Precio","Del dispensador de hielo","Buenos días","Deseo el precio"];
+      for(const userMessage of texts) await createShopAssistantLog({sessionId,userMessage});
+      const receivedAt=new Date(Date.now()-9000);
+      for(const [i,content] of texts.entries()) {
+        await prisma.chatMessage.updateMany({where:{conversationId,content},data:{
+          createdAt:new Date(+receivedAt-(texts.length-i-1)*50000)}});
+      }
+      const photoId=()=>"shop:photo-"+randomUUID().replaceAll("-","").repeat(2)+":0";
+      const photo=photoId();
+      const ids=multiple?[photo,photoId()]:[photo];
+      await prisma.chatMessage.createMany({data:ids.map((id,i)=>({id,conversationId,
+        content:"Foto de producto",senderType:"CUSTOMER" as const,direction:"INBOUND" as const,
+        messageType:"IMAGE" as const,createdAt:new Date(+receivedAt-(multiple?60000:200000)+i*1000)}))});
+      await prisma.conversation.update({where:{id:conversationId},data:{lastMessageAt:receivedAt,botEnabled:true,status:"REQUIERE_ASESOR"}});
+      const last=await prisma.chatMessage.findFirstOrThrow({where:{conversationId},orderBy:{createdAt:"desc"}});
+      const target={conversationId,channel,messageId:last.id};
+      const thread=(await reviewThread(target,12))!;
+      const evidence={products:[],writer:"Respaldo",reason:"Consulta de disponibilidad",history:12};
+      let job:AstraDraft={...target,receivedAt,dueAt:receivedAt,policyRevision:0,state:"ready",attempts:1,
+        text:"NO COPIAR",evidence:{...evidence,batchDigest:inquiryDigest(thread,12,evidence)}};
+      if(mode==="precio" || multiple) {
+        assert.equal(await webChatSale(conversationId,last.id,receivedAt),false);
+        const pending=await prisma.astraDraft.create({data:{...target,receivedAt,state:"running",attempts:1}});
+        await runDraft(pending);
+        job=await prisma.astraDraft.findUniqueOrThrow({where:{channel_conversationId_messageId:target}});
+        assert.equal(job.state,"ready");
+      }
+      if(mode==="comprobante")await prisma.astraProof.create({data:{...target,id:randomUUID(),messageId:photo,
+        attachmentId:photo,receivedAt,kind:"IMAGE"}});
+      if(mode==="asesor")await prisma.astraHandoff.create({data:{channel,conversationId,id:randomUUID(),kind:"technical"}});
+      if(mode==="pausa")await prisma.conversation.update({where:{id:conversationId},data:{botEnabled:false}});
+      if(mode==="pago")await prisma.chatMessage.updateMany({where:{conversationId,content:"Precio"},data:{content:"Ya pagué por Yape"}});
+      if(mode==="nuevo mensaje")await createShopAssistantLog({sessionId,userMessage:"Espera"});
+      const reader=mode==="foto eliminada" ? {...io,read:async (...args:Parameters<typeof reviewThread>)=>{
+        const snapshot=await reviewThread(...args);
+        await prisma.chatMessage.update({where:{id:photo},data:{status:"deleted"}});
+        return snapshot;
+      }} : io;
+      await Promise.all([dispatchVerified(job,reader),dispatchVerified(job,reader)]);
+      const replies=await readWebAgents(sessionId);
+      if(mode==="precio"||multiple){
+        assert.equal(replies.length,1);
+        assert.match(replies[0].text,multiple?/fotos/i:/hielo/i);
+        assert.doesNotMatch(replies[0].text,/NO COPIAR|S\/|pedido confirmado/);
+      }else assert.equal(replies.length,0);
+      assert.equal(await prisma.astraSale.count({where:{conversationId}}),0);
+    });
+  }
+});
