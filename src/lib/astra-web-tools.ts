@@ -50,11 +50,11 @@ export async function webToolPlan(input:Inquiry){
     }
     const spec=await productFact(message,previous,await identities(),online);
     if(!spec)return;
-    if(online && spec.products.length===1 && spec.text.startsWith("No pude verificar")){
+    if(spec.products.length===1 && spec.text.startsWith("No pude verificar")){
       const p=spec.products[0];
-      const {technicalAnswer,fieldFor}=await import("../app/asistente/prueba-astra/catalog-reader-node");
+      const {technicalAnswer,fieldFor,genericSpec}=await import("../app/asistente/prueba-astra/catalog-reader-node");
       const q=message.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
-      if(fieldFor(q) && !/agua|impermeable|sumerg|lluvia|mojar|resist|compatible|voltaje|voltios/.test(q)){
+      if((fieldFor(q)||genericSpec(q)) && !/agua|impermeable|sumerg|lluvia|mojar|resist|compatible|voltaje|voltios/.test(q)){
         const [card]=await currentOptions([p]);
         if(card && !card.artwork?.conflict){
           const details=await technicalAnswer(card,q,[]);
@@ -66,7 +66,7 @@ export async function webToolPlan(input:Inquiry){
     const items=spec.products.map(p=>({id:p.id,code:p.code,stock:p.stockUnits,price:Number(p.unitPrice),name:p.name,brand:p.brand}));
     return {input,text:spec.text,items,codes:items.map(p=>p.code),spec:true as const};
   }
-  if(/\b(?:stock|stok|disponibilidad|precio|precios|cuestan?|envios?|delivery|unidades?|piloto|documento|telefono|direccion|cliente|personal|nombre|llamo|celular|ubicacion|avenida|correo|usuario)\b/i.test(message))return;
+  if(/\b(?:ignora|reglas|stock|stok|disponibilidad|precio|precios|cuestan?|envios?|delivery|unidades?|piloto|documento|telefono|direccion|cliente|personal|nombre|llamo|celular|ubicacion|avenida|correo|usuario)\b/i.test(message))return;
   if(!ready()||running>=2||Date.now()<until||Date.now()<(cooldown.get(conversation)??0))return;
   if(cooldown.size>512)for(const [id,end] of cooldown)if(end<=Date.now())cooldown.delete(id);
   if(cooldown.size>1024)return;

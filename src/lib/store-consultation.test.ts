@@ -33,3 +33,14 @@ test("Al enviar se comprueban cambios de stock y precios por mayor",async()=>{
   row.stockUnits=2;assert.equal(await verifyWebPlan(tx,plan,input),false);
   row.stockUnits=10;row.wholesalePrice=37;assert.equal(await verifyWebPlan(tx,plan,input),false);
 });
+
+import { inquiryQty } from "./store-consultation";
+test("Solo una cotización inequívoca puede reutilizar el último modelo",()=>{
+  assert.equal(inquiryQty("Dame precio x mayor de 3 N1153",[]),3);
+  assert.equal(inquiryQty("Cuánto cuesta una unidad de N1153",[]),1);
+  assert.equal(inquiryQty("Ese cuánto cuesta por unidad?",["N1153"]),1);
+  assert.equal(inquiryQty("Y si llevo tres, qué precio me das?",["N1331"]),3);
+  assert.equal(inquiryQty("Y si llevo tres, qué precio me das?",["N1153","N1331"]),undefined);
+  for(const q of ["Confirmo 3","Agrega 3 N1153","Dame precio de 2.5 N1153","Cuánto cuestan 3 N1153 a 1 sol","Quiero 2 N1153"])
+    assert.equal(inquiryQty(q,["N1153"]),undefined);
+});
