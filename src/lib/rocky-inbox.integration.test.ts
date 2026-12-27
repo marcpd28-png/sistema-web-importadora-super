@@ -210,7 +210,7 @@ test("first greeting and catalog request receive only the new universal welcome"
   assert.match(replies[0].content, /Bienvenido/);
   assert.match(replies[0].content, /https:\/\/mc.ht\/s\/rwQ7BMz/);
   assert.match(replies[0].content, /14 catálogos en PDF/);
-  assert.match(replies[0].content, /incluidos domingos/);
+  assert.match(replies[0].content, /lunes a sábado de 8:00 a\. m\. a 7:00 p\. m\. y los domingos de 8:00 a\. m\. a 8:00 p\. m\./i);
   assert.doesNotMatch(replies[0].content, /9:00|Te derivé/);
 });
 
@@ -395,5 +395,6 @@ test("public assistant stays informational for products, quotes and previous cod
     assert.doesNotMatch(rockyInformationReply(query), /S\/|Precio unitario|Disponibilidad:/);
   }
   assert.match(rockyInformationReply("catálogo televisores"), /mc.ht/);
-  assert.match(rockyInformationReply("horarios"), /incluidos domingos/);
+  assert.match(rockyInformationReply("horarios"), /lunes a sábado de 8:00 a\. m\. a 7:00 p\. m\. y los domingos de 8:00 a\. m\. a 8:00 p\. m\./i);
+  assert.match(rockyInformationReply("Se abre los domingo también a qué hora"), /^Los domingos atendemos de 8:00 a\. m\. a 8:00 p\. m\./);
 });

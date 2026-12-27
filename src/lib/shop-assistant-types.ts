@@ -32,6 +32,8 @@ export type ShopAssistantProductCard = {
 
 export type ShopAssistantReply = {
   text: string;
+  /** Visual category preview: rendered as images without product copy. */
+  imageGallery?: Array<Pick<ShopAssistantProductCard, "id" | "imageUrl" | "outboundImageUrl" | "imageAlt">>;
   searchClarification?: Array<{ code: string; name: string }>;
   contextProductCode?: string | null;
   contextCategorySlug?: string | null;

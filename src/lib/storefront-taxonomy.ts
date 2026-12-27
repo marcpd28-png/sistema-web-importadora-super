@@ -1,14 +1,19 @@
+import { REVIEWED_STOREFRONT_CATEGORIES } from "./storefront-category-review";
+import { REVIEWED_PUBLIC_CATEGORIES } from "./storefront-public-review";
 import { getPublicProductName } from "@/lib/product-name";
 
 // Commercial navigation is independent of ERP category labels and synchronization.
 export const STOREFRONT_FAMILIES = [
-  ["audio", "Audio"], ["moviles", "Celulares y tablets"],
-  ["carga", "Cargadores y accesorios"], ["relojes", "Relojes inteligentes"],
+  ["audio", "Audio"], ["moviles", "Celulares, tablets y dispositivos"],
+  ["carga", "Cargadores y accesorios"], ["relojes", "Relojes y accesorios"],
   ["computacion", "Computación"], ["tv-videojuegos", "TV, proyectores y videojuegos"],
   ["foto-video", "Drones, foto y video"], ["hogar", "Hogar y cocina"],
-  ["seguridad", "Hogar inteligente y seguridad"], ["auto", "Autos y motos"],
+  ["seguridad", "Hogar inteligente y seguridad"], ["auto", "Autos, motos y movilidad"],
+  ["robotica", "Robótica"],
   ["cuidado", "Cuidado personal"], ["juguetes-escolares", "Juguetes y escolares"],
   ["bolsos", "Bolsos y accesorios"], ["intimo", "Bienestar íntimo"],
+  ["deporte-ropa", "Deporte y ropa"],
+  ["combos-ofertas", "Combos y ofertas"],
 ] as const;
 
 export const STOREFRONT_CATEGORIES = [
@@ -18,10 +23,12 @@ export const STOREFRONT_CATEGORIES = [
   ["accesorios-tablets", "Accesorios para tablets", "moviles"],
   ["cargadores", "Cargadores", "carga"], ["cables", "Cables y adaptadores", "carga"],
   ["power-banks", "Power banks y energía", "carga"], ["soportes-celular", "Soportes para celular", "carga"],
+  ["enchufes-adaptadores", "Tomacorrientes y adaptadores de enchufe", "carga"],
   ["smartwatches", "Relojes y pulseras inteligentes", "relojes"], ["correas", "Correas y accesorios", "relojes"],
   ["mouse-teclados", "Mouse y teclados", "computacion"], ["monitores", "Monitores y extensores de pantalla", "computacion"],
   ["accesorios-pc", "Accesorios para computadora", "computacion"], ["memorias", "Memorias USB y microSD", "computacion"],
   ["redes", "Redes y conectividad", "computacion"],
+  ["sillas-gamer", "Sillas gamer", "computacion"],
   ["proyectores", "Proyectores", "tv-videojuegos"], ["pantallas-proyeccion", "Pantallas y accesorios de proyección", "tv-videojuegos"],
   ["televisores", "Televisores y accesorios", "tv-videojuegos"], ["tv-box", "TV Box y streaming", "tv-videojuegos"],
   ["consolas", "Consolas de videojuegos", "tv-videojuegos"], ["mandos", "Mandos y accesorios de videojuegos", "tv-videojuegos"],
@@ -29,13 +36,40 @@ export const STOREFRONT_CATEGORIES = [
   ["foto-video", "Cámaras y accesorios de foto y video", "foto-video"],
   ["cocina", "Cocina y electrodomésticos", "hogar"], ["iluminacion", "Iluminación", "hogar"],
   ["herramientas", "Herramientas y limpieza", "hogar"], ["hogar", "Organización y accesorios del hogar", "hogar"],
+  ["cintas-adhesivas", "Cintas adhesivas y de embalaje", "hogar"],
+  ["griferia", "Grifería y calentadores de agua", "hogar"],
+  ["encendedores", "Encendedores y mecheros", "hogar"],
+  ["control-insectos", "Control de insectos", "hogar"],
   ["alexas", "Amazon Echo y Alexa", "seguridad"], ["hogar-inteligente", "Enchufes y hogar inteligente", "seguridad"],
   ["camaras-seguridad", "Cámaras y grabadores de seguridad", "seguridad"],
+  ["robots-compania", "Robots de compañía", "robotica"],
+  ["robots-servicio", "Robots de servicio", "robotica"],
   ["autos-motos", "Accesorios para autos y motos", "auto"],
   ["afeitadoras", "Afeitadoras y cortadoras", "cuidado"], ["cabello", "Secadoras y alisadores", "cuidado"],
   ["cuidado-personal", "Masajeadores y cuidado personal", "cuidado"],
   ["juguetes", "Juguetes", "juguetes-escolares"], ["escolares", "Útiles escolares", "juguetes-escolares"],
   ["bolsos", "Mochilas, carteras y bolsos", "bolsos"], ["bienestar-intimo", "Bienestar íntimo", "intimo"],
+  ["mezcladoras-audio", "Mezcladoras e interfaces de audio", "audio"],
+  ["accesorios-audio", "Accesorios y repuestos de audio", "audio"],
+  ["reproductores-audio", "Reproductores de CD y cassette", "audio"],
+  ["lentes-inteligentes", "Lentes inteligentes y con cámara", "moviles"],
+  ["traductores", "Traductores electrónicos", "moviles"],
+  ["protectores-celular", "Fundas y protección para celular", "carga"],
+  ["relojes-convencionales", "Relojes de pulsera", "relojes"],
+  ["computadoras", "Computadoras y mini PC", "computacion"],
+  ["impresoras", "Impresoras", "computacion"],
+  ["climatizacion", "Ventiladores y climatización", "hogar"],
+  ["planchado", "Planchas, lavado y cuidado de prendas", "hogar"],
+  ["mascotas", "Productos para mascotas", "hogar"],
+  ["alarmas-sensores", "Alarmas y sensores", "seguridad"],
+  ["cerraduras", "Cerraduras y candados inteligentes", "seguridad"],
+  ["localizadores", "Localizadores de objetos", "seguridad"],
+  ["movilidad-electrica", "Scooters, bicicletas y motos eléctricas", "auto"],
+  ["deporte", "Deporte y ejercicio", "deporte-ropa"],
+  ["ropa", "Ropa y protección contra lluvia", "deporte-ropa"],
+  ["sombreros-gorras", "Sombreros y gorras", "deporte-ropa"],
+  ["combos", "Combos de productos", "combos-ofertas"],
+  ["lotes-oferta", "Lotes surtidos en oferta", "combos-ofertas"],
   ["otros", "Más productos", "hogar"],
 ] as const;
 
@@ -59,9 +93,17 @@ const OVERRIDES: Record<string, string> = {
 
 type Classifiable = { code: string; name: string; category?: string | null };
 export function getStorefrontCategorySlug(product: Classifiable): string {
-  const override = OVERRIDES[product.code.trim().toUpperCase()];
+  const code = product.code.trim().toUpperCase();
+  const reviewed = REVIEWED_STOREFRONT_CATEGORIES[code];
+  if (reviewed && normalizeCatalogText(product.name) === normalizeCatalogText(reviewed[0])) return reviewed[1];
+  const override = OVERRIDES[code];
   if (override) return override;
   const name = normalizeCatalogText(getPublicProductName(product.name));
+  const decision = REVIEWED_PUBLIC_CATEGORIES.get(code);
+  if (decision) {
+    const [model, slug] = decision;
+    if (typeof model === "string" ? name === normalizeCatalogText(model) : model.test(name)) return slug;
+  }
   const rules: Array<[RegExp, string]> = [
     [/consolador|vibrador|dildo|juguete sex/, "bienestar-intimo"],
     [/enchufe inteligente|tomacorriente.*wifi|smart plug|localizador|smart tag|candado inteligente|timbre/, "hogar-inteligente"],

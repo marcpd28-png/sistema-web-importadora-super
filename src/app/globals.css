@@ -3292,6 +3292,15 @@ body {
   align-items: flex-end;
 }
 
+.admin-products-head-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem;
+}
+
 .admin-products-page-head .panel-copy {
   margin-top: 0.35rem;
 }
@@ -4098,6 +4107,14 @@ body[data-admin-theme="dark"] .category-danger-form .button-danger { border-colo
 
   .admin-products-new-button {
     width: 100%;
+  }
+
+  .admin-products-head-actions {
+    width: 100%;
+  }
+
+  .admin-products-head-actions .button {
+    flex: 1 1 auto;
   }
 
   .admin-filters,

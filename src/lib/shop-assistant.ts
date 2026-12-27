@@ -4,6 +4,8 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getPreferredProductImageUrl } from "@/lib/product-media";
 import { buildRealProductPhotoWhere } from "@/lib/store-shared";
+import { DEFAULT_STORE_HOURS } from "./store-hours";
+import { wholesaleInquiry, wholesaleRule } from "./wholesale-policy";
 import { buildPublicWhatsappHref, formatCurrency } from "@/lib/utils";
 import type {
   ShopAssistantProductCard,
@@ -11,6 +13,7 @@ import type {
   ShopAssistantReply,
 } from "@/lib/shop-assistant-types";
 import { isGenericProductPhotoUrl } from "@/lib/store-shared";
+import type { AstraCatalog } from "./astra/skills";
 import {
   buildGiftReply,
   detectGiftIntent,
@@ -901,7 +904,7 @@ function formatProductAnswer(product: AssistantProductRecord, currencySymbol: st
   const pricingLines = [
     `Precio unitario: ${formatCurrency(unitPrice, currencySymbol)}`,
     wholesalePrice
-      ? `Mayorista desde ${product.wholesaleMinQty}: ${formatCurrency(wholesalePrice, currencySymbol)}`
+      ? `Mayorista desde ${product.wholesaleMinQty} unidades del mismo producto: ${formatCurrency(wholesalePrice, currencySymbol)}`
       : "Mayorista: mantiene el precio unitario",
   ];
 
@@ -923,7 +926,7 @@ function createRealRepository(): ShopAssistantRepository {
         settings: {
           businessName: settings?.businessName ?? "Importaciones Super",
           currencySymbol: settings?.currencySymbol ?? "S/",
-          supportHours: settings?.supportHours ?? "Lun a sáb 8:00 am - 7:00 pm",
+          supportHours: settings?.supportHours ?? DEFAULT_STORE_HOURS,
           whatsappNumber: settings?.whatsappNumber ?? "51999999999",
         },
         categories,
@@ -1028,6 +1031,10 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
     recentMessages?: Array<{ role: "assistant" | "user"; text: string }>;
   }): Promise<ShopAssistantReply> {
     const trimmedMessage = input.message.trim();
+    const wholesale = wholesaleInquiry(trimmedMessage);
+    if (wholesale === "minimum" || (wholesale === "general" && !input.productContextCode)) {
+      return { text: wholesaleRule, contextProductCode: input.productContextCode };
+    }
     const normalized = normalizeAssistantText(trimmedMessage);
     const baseData = await repository.getBaseData();
     const whatsappHref = buildPublicWhatsappHref();
@@ -1176,7 +1183,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
       return {
         text:
           `Puedes armar el carrito, revisar si ya aplica el precio mayorista y luego pulsar “Registrar cotización ERP” o “Enviar pedido” por WhatsApp. ` +
-          `Horario configurado: ${baseData.settings.supportHours}. ` +
+          `Horario de atención: ${baseData.settings.supportHours.replace(/\.$/, "")}. ` +
           "Si necesitas confirmar entrega o pago, conviene cerrar el pedido por WhatsApp.",
         quickActions: buildQuickActions([
           { label: "Ir al catálogo", href: "/?focus=search", accent: true },
@@ -1325,7 +1332,7 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
         contextProduct.wholesalePrice !== null && quantity >= contextProduct.wholesaleMinQty
           ? `Ya aplica mayorista: ${formatCurrency(effectivePrice, baseData.settings.currencySymbol)} c/u.`
           : contextProduct.wholesalePrice !== null
-            ? `Para mayorista necesitas ${contextProduct.wholesaleMinQty} unidades.`
+            ? `Para mayorista necesitas ${contextProduct.wholesaleMinQty} unidades del mismo producto.`
             : "Este producto mantiene precio unitario.";
 
       return {
@@ -1583,6 +1590,42 @@ export function createShopAssistantService(repository: ShopAssistantRepository) 
 
 const realRepository = createRealRepository();
 const answerWithRealRepository = createShopAssistantService(realRepository);
+
+/** Read-only adapter for the storefront assistant. Unlike the legacy lookup,
+ * an explicit SKU is resolved against the internal code only. */
+export function createAstraCatalog(): AstraCatalog {
+  return {
+    async getCurrency() {
+      const settings = await prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } });
+      return settings?.currencySymbol || "S/";
+    },
+    async findExactProducts(code, message) {
+      const products = await prisma.product.findMany({
+        where: { code: { equals: code, mode: "insensitive" }, isVisible: true },
+        select: ASSISTANT_PRODUCT_SELECT,
+        take: 2,
+      });
+      return filterSensitiveProducts(products, isAdultIntent(message));
+    },
+    async searchProducts(query, message) {
+      const result = await searchCatalogIdentity(query, MAX_SEARCH_CANDIDATES);
+      const ids = [...result.ids, ...result.unavailableIds];
+      if (!ids.length) return [];
+      const products = await prisma.product.findMany({
+        where: { id: { in: ids }, isVisible: true },
+        select: ASSISTANT_PRODUCT_SELECT,
+      });
+      return filterSensitiveProducts(products, isAdultIntent(message))
+        .filter(product => matchesProductQuery(product, result.query))
+        .sort((left, right) => scoreAssistantProduct(right, result.query) - scoreAssistantProduct(left, result.query));
+    },
+    async relatedProducts(product, message) {
+      if (!product.categoryId && !product.category) return [];
+      return filterSensitiveProducts(await realRepository.getRelatedProducts(product), isAdultIntent(message));
+    },
+    toCard: mapAssistantProduct,
+  };
+}
 
 export async function answerShopAssistant(input: {
   message: string;

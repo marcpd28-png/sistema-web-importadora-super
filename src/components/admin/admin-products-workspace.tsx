@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Boxes,
+  Download,
   Eye,
   EyeOff,
   ImageOff,
@@ -395,10 +396,16 @@ export function AdminProductsWorkspace({
           <h1><span className="admin-desktop-copy">Catálogo de productos</span><span className="admin-mobile-copy">Productos</span></h1>
           <p className="panel-copy">Busca, corrige y publica productos desde una sola vista.</p>
         </div>
-        <Link className="button button-primary admin-products-new-button" href="/admin/products/new" aria-label="Nuevo producto">
-          <Plus size={17} />
-          <span className="admin-desktop-copy">Nuevo producto</span><span className="admin-mobile-copy">Nuevo</span>
-        </Link>
+        <div className="admin-products-head-actions">
+          <a className="button button-secondary" href="/api/admin/products/catalog-export" download>
+            <Download size={16} />
+            <span className="admin-desktop-copy">Descargar catálogo</span><span className="admin-mobile-copy">Descargar</span>
+          </a>
+          <Link className="button button-primary admin-products-new-button" href="/admin/products/new" aria-label="Nuevo producto">
+            <Plus size={17} />
+            <span className="admin-desktop-copy">Nuevo producto</span><span className="admin-mobile-copy">Nuevo</span>
+          </Link>
+        </div>
       </div>
 
       {toast ? (

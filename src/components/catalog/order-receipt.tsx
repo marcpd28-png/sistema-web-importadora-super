@@ -29,9 +29,9 @@ export type ReceiptData = {
 };
 
 const DELIVERY_LABELS: Record<string, string> = {
-  DELIVERY: "🛵 Delivery a domicilio (Lima)",
-  PICKUP: "🏪 Recojo en tienda",
-  PROVINCE: "📦 Envío a provincia vía courier",
+  DELIVERY: "🛵 Lima y Callao — Motorizado",
+  PICKUP: "🛵 Enviar mi propio motorizado",
+  PROVINCE: "📦 Shalom (Lima y provincias) — Envío al recoger",
 };
 
 const PAYMENT_LABELS: Record<string, string> = {

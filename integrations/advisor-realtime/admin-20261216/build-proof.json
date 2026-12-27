@@ -1,0 +1,13 @@
+{
+  "build": "t_2S9H-jwnRutuWFkxlOt",
+  "previous": "6TRhsEGW2YL6rL4HUV1z8",
+  "sha256": "365ad0312a8d6dbef314ba3ba5629c90d66657478457e957e4c8a11efe5fe654",
+  "bytes": 42989134,
+  "sources": 597,
+  "changed": [
+    "src/components/admin/messages/MessagesWorkspace.tsx",
+    "src/lib/social-inbox-realtime.ts",
+    "src/lib/social-inbox-event-stream.ts",
+    "src/lib/social-inbox-realtime.test.ts"
+  ]
+}

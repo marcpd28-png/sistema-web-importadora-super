@@ -196,6 +196,7 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
           <span className={styles.speaker}>{message.role === "user" ? "Tú" : "Rocky"}</span>
           <MessageText text={message.text} />
           {message.role === "assistant" && <>
+            {message.imageGallery?.length ? <div className={styles.gallery} aria-label="Vista previa de categoría">{message.imageGallery.map(image => <img key={image.id} src={image.imageUrl || image.outboundImageUrl || ""} alt={image.imageAlt || "Producto"} loading="lazy" />)}</div> : null}
             {message.products?.map(product => <ProductActions key={product.id} product={product} />)}
             {message.quickActions?.filter(action => safeHref(action.href)).map(action => <a className={styles.actionLink} key={action.href} href={action.href} target={action.href.startsWith("https://wa.me/") ? "_blank" : undefined} rel="noreferrer">{action.label}<span aria-hidden="true">↗</span></a>)}
           </>}

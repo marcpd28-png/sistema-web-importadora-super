@@ -536,8 +536,10 @@ ya tuvieron respuesta automática ni conversaciones pausadas por intervención h
 
 Incluye el enlace `https://mc.ht/s/rwQ7BMz`, la referencia a 14 PDFs y las preguntas
 Lima/provincia y unidad/mayorista. Se utiliza negrita de WhatsApp (un asterisco).
-Horario de bienvenida, ubicación y consulta de horario unificado en 8:00 a. m.
-a 8:00 p. m. todos los días, incluidos domingos, según indicación del propietario.
+El 16 de diciembre de 2026 el propietario confirmó el horario comercial para
+la bienvenida, la ubicación y las consultas de horario. Atendemos de lunes a
+sábado de 8:00 a. m. a 7:00 p. m. y los domingos de 8:00 a. m. a 8:00 p. m.
+(hora de Lima). Cuando pregunten por el domingo, indicar primero ese horario.
 62 pruebas de conversación, pausa, outbox y webhook aprobadas; TypeScript correcto.
 
 ## 16. Rocky informativo, sin asesoría automática de productos

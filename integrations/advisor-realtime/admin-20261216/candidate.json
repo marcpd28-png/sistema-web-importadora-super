@@ -1,0 +1,6 @@
+{
+  "src/components/admin/messages/MessagesWorkspace.tsx": "9b2b1fa0f7c23783f4eacc2c4efa7bd061c0ed6b04eb4615edf530027d7cc307",
+  "src/lib/social-inbox-realtime.ts": "76f5829e36a4d7b4969e055c60fe99bd4c8f6296834bc1ffe1e2f21b23f79fad",
+  "src/lib/social-inbox-event-stream.ts": "ebe61350f8318fdc41c8a6c437c88a4b1c1473b4da7d3ca803a7fad0e32109bb",
+  "src/lib/social-inbox-realtime.test.ts": "13c1768e2ce5f54e0f74875b0bc858fb06a232a13add1830726a8c89f13e85b1"
+}

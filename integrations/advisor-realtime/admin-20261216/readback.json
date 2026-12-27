@@ -1,0 +1,17 @@
+{
+  "build": "t_2S9H-jwnRutuWFkxlOt",
+  "uptimeSeconds": 72,
+  "status": "online",
+  "workers": {
+    "importadora-messenger-queue": "online",
+    "importadora": "online"
+  },
+  "previousSaved": true,
+  "adminOnly": true,
+  "verifiedSourceFiles": 597,
+  "checkedAt": "2026-12-16T19:45:08Z",
+  "store": "200",
+  "login": "200",
+  "category": "200",
+  "product": "200"
+}

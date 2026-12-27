@@ -1,0 +1,16 @@
+[Unit]
+Description=Recover the Importadora ChatbotX realtime listener
+After=docker.service
+ConditionPathExists=/run/docker.sock
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /usr/local/sbin/importadora-realtime-check.py
+TimeoutStartSec=85
+RuntimeDirectory=importadora-realtime
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes

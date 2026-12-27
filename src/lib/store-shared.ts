@@ -7,6 +7,7 @@ import type {
   TrendDirection,
 } from "@prisma/client";
 import { cache } from "react";
+import { DEFAULT_STORE_HOURS } from "./store-hours";
 import { prisma } from "@/lib/prisma";
 import type {
   CatalogProduct,
@@ -60,7 +61,7 @@ const DEFAULT_STORE_SETTINGS: StoreSettingsView = {
   orderFooter: "Quedo atento a la confirmación de stock y total final.",
   currencySymbol: "S/",
   highlightMessage: "Precios por unidad y mayorista sincronizados con el ERP.",
-  supportHours: "Lun a sáb 8:00 am - 7:00 pm",
+  supportHours: DEFAULT_STORE_HOURS,
   primaryColor: BRAND_BLUE,
   accentColor: BRAND_BLUE,
 };

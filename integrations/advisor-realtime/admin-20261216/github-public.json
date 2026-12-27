@@ -1,0 +1,65 @@
+{
+  "build": "FKm1ukQI6C9ZQ0WnS5tsK",
+  "mode": "public",
+  "results": [
+    {
+      "test": "anonymous-denied",
+      "status": 403
+    },
+    {
+      "test": "advisor-admin-denied",
+      "status": 403
+    },
+    {
+      "test": "other-origin-denied",
+      "status": 403
+    },
+    {
+      "test": "admin-inbox",
+      "status": 200
+    },
+    {
+      "test": "admin-messenger",
+      "status": 200
+    },
+    {
+      "test": "chat-code",
+      "status": 200
+    },
+    {
+      "test": "admin-ready",
+      "status": 200,
+      "ms": 99
+    },
+    {
+      "test": "admin-empty-event",
+      "status": 200,
+      "ms": 240
+    },
+    {
+      "test": "advisor-1-ready",
+      "status": 200,
+      "ms": 66
+    },
+    {
+      "test": "advisor-2-ready",
+      "status": 200,
+      "ms": 73
+    },
+    {
+      "test": "advisor-3-ready",
+      "status": 200,
+      "ms": 79
+    },
+    {
+      "test": "filtered-queue",
+      "status": 200
+    }
+  ],
+  "completedAt": "2026-12-16T20:57:05.275Z",
+  "revision": "d75c94f6fe5144ecc4000cca1fbe35a78f3fc85a",
+  "workflow": "https://github.com/marcpd28-png/sistema-web-importadora-super/actions/runs/49901215808",
+  "deployAttempt": 2,
+  "sourceFilesMatched": 4,
+  "adminConfigMatchesTemplate": true
+}

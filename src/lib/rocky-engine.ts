@@ -1,4 +1,6 @@
 import { deliveryLocation, isRockyGreeting } from "./rocky-conversation-policy";
+import { DEFAULT_STORE_HOURS, isStoreHoursQuestion, storeHoursAnswer } from "./store-hours";
+import { wholesaleInquiry, wholesaleRule } from "./wholesale-policy";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { getAutomationConversationContext } from "./messages-service";
@@ -18,7 +20,7 @@ Encontrarás *14 catálogos en PDF* con nuestros productos. 😉
 📸 Si ya viste un producto, *envíame la foto, nombre o modelo* y un asesor te ayudará con la información.
 🚚 Hacemos *envíos a Lima y a todo el Perú*.
 📍 También puedes visitarnos en *Av. Abancay 752, Cercado de Lima*.
-🕐 Atendemos *todos los días de 8:00 a. m. a 8:00 p. m., incluidos domingos*.
+🕐 *${DEFAULT_STORE_HOURS}*
 Para atenderte más rápido, indícame:
 *📍 ¿Es para Lima o provincia?*
 *📦 ¿Deseas comprar por unidad o por mayor?*
@@ -26,24 +28,20 @@ Si deseas hablar con una persona, escribe *“solicito asesor”* y te derivamos
 const LIMA_DELIVERY_MESSAGE = "¡Claro! Para coordinar tu delivery en Lima, indícame por favor el distrito y la dirección exacta de entrega.";
 const ADVISOR_MESSAGE = "¡Claro! Te derivé con un asesor. Te atenderemos por este mismo chat lo antes posible.";
 const PRODUCT_PROMPT_MESSAGE = "¡Hola! Puedo compartirte nuestros catálogos, enlaces, horarios y medios de pago. Para precios, disponibilidad o detalles de productos, te atiende un asesor.";
-const LOCATION_MESSAGE = "Nuestra tienda está en Av. Abancay 752, Cercado de Lima. Atendemos todos los días de 8:00 a. m. a 8:00 p. m., incluidos domingos. Ubicación: https://www.google.com/maps/search/?api=1&query=Avenida+Abancay+752%2C+Centro+de+Lima";
+const LOCATION_MESSAGE = `Nuestra tienda está en Av. Abancay 752, Cercado de Lima. ${storeHoursAnswer("", DEFAULT_STORE_HOURS)} Ubicación: https://www.google.com/maps/search/?api=1&query=Avenida+Abancay+752%2C+Centro+de+Lima`;
 const SHIPPING_MESSAGE = "Hacemos envíos por Shalom a todo el Perú. En Lima también coordinamos delivery por inDrive; indícanos tu distrito y dirección para ayudarte.";
-const HOURS_MESSAGE = "Atendemos todos los días de 8:00 a. m. a 8:00 p. m., incluidos domingos.";
 const GENERAL_CATALOG_MESSAGE = "📚 Nuestros catálogos en PDF: https://mc.ht/s/rwQ7BMz\n🛍️ Tienda virtual: https://tiendavirtualsuper.com\nPuedes pedirme un catálogo por categoría. Un asesor te ayudará con precios, disponibilidad y detalles de productos.";
 const PAYMENT_NOTICE_URL = buildPublicUrl("/uploads/communications/metodos-pago-importaciones-super-20260929-v2.jpeg");
 const PAYMENT_NOTICE_MESSAGE = "Gracias. Te comparto nuestras cuentas autorizadas y medios de pago. Por seguridad, realiza depósitos únicamente a las cuentas indicadas en este comunicado.";
-async function sendWelcomeMessage(conversationId: string, recipient: string) {
-  await sendBotText(conversationId, recipient, WELCOME_MESSAGE, "conversation_welcome");
-}
-
-async function sendWelcomeIfNeeded(conversationId: string, recipient: string) {
+async function sendWelcomeIfNeeded(conversationId: string, recipient: string, prefix: string) {
   const priorBotReply = await prisma.chatMessage.findFirst({
     where: { conversationId, senderType: "BOT", status: { notIn: ["cancelled", "failed", "uncertain"] } },
     select: { id: true },
   });
   if (priorBotReply) return false;
 
-  await sendWelcomeMessage(conversationId, recipient);
+  const welcome = prefix ? WELCOME_MESSAGE.replace("\n", "\n" + prefix) : WELCOME_MESSAGE;
+  await sendBotText(conversationId, recipient, welcome, "conversation_welcome");
   return true;
 }
 
@@ -77,16 +75,17 @@ function isShippingRequest(content: string) {
   return hasIntent(content, ["envio", "envios", "delivery", "entrega", "despacho", "shalom", "reparto", "provincia", "regiones", "agencia"]);
 }
 
-function isHoursRequest(content: string) {
-  return hasIntent(content, ["horario", "horarios", "hora atienden", "a que hora", "abren", "cierran", "atienden hoy", "atienden domingo"]);
+function hoursReply(content: string) {
+  const text = normalizedText(content).replace(/[^a-z0-9]+/g, " ").trim();
+  return isStoreHoursQuestion(text) ? storeHoursAnswer(text, DEFAULT_STORE_HOURS) : null;
 }
 
 function isPaymentRequest(content: string) {
   return hasIntent(content, ["pago", "pagos", "pagar", "cuenta", "cuentas", "transferencia", "yape", "plin", "deposito", "banco", "datos para transferir"]);
 }
 
-async function handOffToAdvisor(conversationId: string, recipient: string, source: string) {
-  await rockyOutbox.handoff({ conversationId, recipient, content: ADVISOR_MESSAGE, source });
+async function handOffToAdvisor(conversationId: string, recipient: string, source: string, content = ADVISOR_MESSAGE) {
+  await rockyOutbox.handoff({ conversationId, recipient, content, source });
 }
 
 async function sendBotText(conversationId: string, recipient: string, content: string, source: string) {
@@ -97,9 +96,9 @@ async function sendBotImage(conversationId: string, recipient: string, mediaUrl:
   await rockyOutbox.enqueue({ conversationId, recipient, mediaUrl, content: caption, source, type: "image" });
 }
 
-async function sendCatalog(conversationId: string, recipient: string, content: string) {
+async function sendCatalog(conversationId: string, recipient: string, content: string, prefix: string) {
   if (isGeneralCatalogRequest(content)) {
-    await sendBotText(conversationId, recipient, GENERAL_CATALOG_MESSAGE, "general_catalog");
+    await sendBotText(conversationId, recipient, prefix + GENERAL_CATALOG_MESSAGE, "general_catalog");
 
     return true;
   }
@@ -110,7 +109,7 @@ async function sendCatalog(conversationId: string, recipient: string, content: s
   try {
     const catalog = await generateCatalogPdf(request);
     const caption = `Aquí tienes el PDF ${request.title.toLowerCase()} (${catalog.productCount} productos).`;
-    await rockyOutbox.enqueue({ conversationId, recipient, content: caption, mediaUrl: catalog.absoluteUrl, type: "document", source: "requested_catalog" });
+    await rockyOutbox.enqueue({ conversationId, recipient, content: prefix + caption, mediaUrl: catalog.absoluteUrl, type: "document", source: "requested_catalog" });
 
   } catch (error) {
 
@@ -141,9 +140,10 @@ export async function planRockyResponse(conversationId: string, triggerMessageId
   const content = (requests.length ? requests : fragments).join("\n") || latest.content;
   const result = { ok: true, duplicate: false, conversation: { botEnabled: true }, conversationId, messageId: triggerMessageId };
 
-  // The inbox already waits for ten seconds of silence. For a new automated
-  // conversation, send only the welcome regardless of the first message's intent.
-  if (await sendWelcomeIfNeeded(conversationId, from)) return result;
+  // Include the rule in the first welcome without sending a second message.
+  const wholesale = wholesaleInquiry(content);
+  const prefix = wholesale ? wholesaleRule + "\n" : "";
+  if (await sendWelcomeIfNeeded(conversationId, from, prefix)) return result;
   if (isGreeting(content)) {
     await sendBotText(conversationId, from, PRODUCT_PROMPT_MESSAGE, "greeting_product_prompt");
     return result;
@@ -152,20 +152,25 @@ export async function planRockyResponse(conversationId: string, triggerMessageId
     await handOffToAdvisor(conversationId, from, "advisor_handoff");
     return result;
   }
-  if (hasIntent(content, ["link", "enlace", "tienda virtual", "pagina web"])) {
-    await sendBotText(conversationId, from, GENERAL_CATALOG_MESSAGE, "store_links");
+  if (wholesale === "minimum" || wholesale === "general") {
+    await sendBotText(conversationId, from, wholesaleRule, "wholesale_policy");
     return result;
   }
-  if (await sendCatalog(conversationId, from, content)) return result;
+  if (hasIntent(content, ["link", "enlace", "tienda virtual", "pagina web"])) {
+    await sendBotText(conversationId, from, prefix + GENERAL_CATALOG_MESSAGE, "store_links");
+    return result;
+  }
+  if (await sendCatalog(conversationId, from, content, prefix)) return result;
 
   // Explicit service questions outrank any previously pending sales question.
-  if (isLocationRequest(content)) { await sendBotText(conversationId, from, LOCATION_MESSAGE, "store_location"); return result; }
-  if (isHoursRequest(content)) { await sendBotText(conversationId, from, HOURS_MESSAGE, "store_hours"); return result; }
+  if (isLocationRequest(content)) { await sendBotText(conversationId, from, prefix + LOCATION_MESSAGE, "store_location"); return result; }
+  const hours = hoursReply(content);
+  if (hours) { await sendBotText(conversationId, from, prefix + hours, "store_hours"); return result; }
   if (isPaymentRequest(content)) { await sendPaymentNotice(conversationId, from); return result; }
 
   const salesState = await prisma.conversationSalesState.findUnique({ where: { conversationId } });
   if (isShippingRequest(content)) {
-    await sendBotText(conversationId, from, isLimaDeliveryRequest(content) ? LIMA_DELIVERY_MESSAGE : SHIPPING_MESSAGE, "store_shipping");
+    await sendBotText(conversationId, from, prefix + (isLimaDeliveryRequest(content) ? LIMA_DELIVERY_MESSAGE : SHIPPING_MESSAGE), "store_shipping");
     return result;
   }
 
@@ -181,18 +186,22 @@ export async function planRockyResponse(conversationId: string, triggerMessageId
     await sendBotText(conversationId, from, "¡Con gusto! Puedo ayudarte con catálogos e información general de la tienda.", "courtesy_acknowledgement");
     return result;
   }
-  await handOffToAdvisor(conversationId, from, "product_information_advisor_handoff");
+  await handOffToAdvisor(conversationId, from, "product_information_advisor_handoff", prefix + ADVISOR_MESSAGE);
   return result;
 }
 
 /** The website chat is informational too; never call the product advisor here. */
 export function rockyInformationReply(content: string, firstTurn = false) {
-  if (firstTurn) return WELCOME_MESSAGE;
+  const wholesale = wholesaleInquiry(content);
+  if (wholesale === "minimum" || wholesale === "general") return wholesaleRule;
+  if (firstTurn && !wholesale) return WELCOME_MESSAGE;
   if (isGreeting(content)) return PRODUCT_PROMPT_MESSAGE;
-  if (isGeneralCatalogRequest(content) || parseCatalogRequest(content) || hasIntent(content, ["link", "enlace", "tienda virtual", "pagina web"])) return GENERAL_CATALOG_MESSAGE;
-  if (isLocationRequest(content)) return LOCATION_MESSAGE;
-  if (isHoursRequest(content)) return HOURS_MESSAGE;
-  if (isShippingRequest(content)) return SHIPPING_MESSAGE;
+  const prefix = wholesale ? wholesaleRule + "\n" : "";
+  if (isGeneralCatalogRequest(content) || parseCatalogRequest(content) || hasIntent(content, ["link", "enlace", "tienda virtual", "pagina web"])) return prefix + GENERAL_CATALOG_MESSAGE;
+  if (isLocationRequest(content)) return prefix + LOCATION_MESSAGE;
+  const hours = hoursReply(content);
+  if (hours) return prefix + hours;
+  if (isShippingRequest(content)) return prefix + SHIPPING_MESSAGE;
   if (isPaymentRequest(content)) return `${PAYMENT_NOTICE_MESSAGE}\n${PAYMENT_NOTICE_URL}`;
-  return "Un asesor te ayudará con precios, disponibilidad y detalles de productos. Escríbenos por WhatsApp para continuar.";
+  return prefix + "Un asesor te ayudará con precios, disponibilidad y detalles de productos. Escríbenos por WhatsApp para continuar.";
 }

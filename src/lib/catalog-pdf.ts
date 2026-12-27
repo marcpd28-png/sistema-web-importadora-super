@@ -1,4 +1,5 @@
 import { findCatalogProductIds, productQueryTerms } from "./rocky-product-query";
+import { cachedCatalogPhoto, currentCatalogSelection } from "./catalog-pdf-cache";
 import { createHash } from "node:crypto";
 import { access, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -119,7 +120,7 @@ async function findProjectorImages(): Promise<CatalogProductImage[]> {
 }
 
 async function findCatalogImages(terms: string[]): Promise<CatalogProductImage[]> {
-  const ids = await findCatalogProductIds(terms.join(" "), MAX_CATALOG_PRODUCTS);
+  const ids = await currentCatalogSelection(terms.join(" "), query => findCatalogProductIds(query, MAX_CATALOG_PRODUCTS));
   if (!ids.length) return [];
   const products = await prisma.product.findMany({
     where: { id: { in: ids }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
@@ -142,7 +143,7 @@ async function findCatalogImages(terms: string[]): Promise<CatalogProductImage[]
 
 function getCatalogFingerprint(products: CatalogProductImage[]) {
   return createHash("sha256")
-    .update("large-product-page-v4-current-prices")
+    .update("large-product-page-v4-fast-jpeg-current-prices")
     .update(
       JSON.stringify(
         products.map((product) => [
@@ -200,29 +201,22 @@ export async function loadCatalogImage(imageUrl: string) {
     }
   }
 
-  return prepareCatalogImage(source);
+  return cachedCatalogPhoto(source, prepareCatalogImage);
 }
 
 export async function prepareCatalogImage(source: Buffer) {
-  // Flatten transparency and remove only near-white padding, preserving artwork.
-  const flattened = await sharp(source).rotate().flatten({ background: "#FFFFFF" }).png().toBuffer();
-  let cropped = flattened;
-  try {
-    cropped = await sharp(flattened).trim({ background: "#FFFFFF", threshold: 8 }).toBuffer();
-  } catch {
-    // Uniform images cannot always be trimmed.
-  }
-  return sharp(cropped)
-    .resize({
-      width: 1800,
-      height: 2200,
-      fit: "inside",
-      withoutEnlargement: true,
-    })
-    .flatten({ background: "#FFFFFF" })
-    .withIccProfile("srgb")
-    .jpeg({ quality: 90, mozjpeg: true })
-    .toBuffer();
+  // Orient and composite before detecting margins. Pass pixels directly to
+  // the encoder so we decode the source once and never encode intermediate PNGs.
+  const { data, info } = await sharp(source).rotate().flatten({ background: "#FFFFFF" })
+    .removeAlpha().toColourspace("srgb").raw().toBuffer({ resolveWithObject: true });
+  const encode = (trim: boolean) => {
+    const image = sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
+    if (trim) image.trim({ background: "#FFFFFF", threshold: 8, lineArt: true });
+    return image.resize({ width: 1800, height: 2200, fit: "inside", withoutEnlargement: true })
+      .withIccProfile("srgb").jpeg({ quality: 90 }).toBuffer();
+  };
+  if (info.width < 3 || info.height < 3) return encode(false);
+  return encode(true).catch(() => encode(false));
 }
 
 async function loadFirstAvailableImage(product: CatalogProductImage) {

@@ -16,6 +16,8 @@ import {
   Trash2,
   X,
   CreditCard,
+  MapPin,
+  Store,
 } from "lucide-react";
 import { CulqiCheckout } from "@/components/catalog/culqi-checkout";
 import { STORE_CART_OPEN_EVENT } from "@/components/catalog/cart-events";
@@ -27,6 +29,11 @@ import { getLinePricing } from "@/lib/pricing";
 import type { StoreSettingsView } from "@/lib/store";
 import { formatCurrency } from "@/lib/utils";
 import { useCartStore } from "@/components/catalog/cart-store";
+import {
+  readStoreVisitorProfile,
+  STORE_VISITOR_PROFILE_EVENT,
+  type StoreVisitorProfile,
+} from "@/lib/store-visitor-profile";
 
 type CartDrawerProps = {
   settings: StoreSettingsView;
@@ -40,6 +47,17 @@ type QuoteDraftDefaults = {
 };
 
 type DeliveryType = "DELIVERY" | "PICKUP" | "PROVINCE";
+
+const SHALOM_DISTRICTS = [
+  "Ate", "Breña", "Carabayllo", "Comas", "El Agustino", "Independencia",
+  "La Molina", "La Victoria", "Los Olivos", "Lurigancho", "Miraflores",
+  "Puente Piedra", "San Juan de Lurigancho", "San Juan de Miraflores",
+  "San Martín de Porres", "Santa Anita", "Villa El Salvador", "Villa María del Triunfo",
+];
+
+function normalizeSearch(value: string) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
 
 type QuoteDraft = {
   name: string;
@@ -534,9 +552,9 @@ function QuoteForm({
           <div className="checkout-delivery-options">
             {(["DELIVERY", "PICKUP", "PROVINCE"] as DeliveryType[]).map((type) => {
               const labels: Record<DeliveryType, { icon: string; title: string; subtitle: string }> = {
-                DELIVERY: { icon: "🛵", title: "Delivery Lima", subtitle: "Envío a domicilio en Lima" },
-                PICKUP:   { icon: "🏪", title: "Recojo en Tienda", subtitle: "Retira en nuestro local" },
-                PROVINCE: { icon: "📦", title: "Envío Provincia", subtitle: "Via courier a tu ciudad" },
+                DELIVERY: { icon: "🛵", title: "Lima y Callao", subtitle: "Motorizado" },
+                PICKUP:   { icon: "🛵", title: "Enviar mi propio motorizado", subtitle: "Coordina el recojo" },
+                PROVINCE: { icon: "📦", title: "Shalom (Lima y provincias)", subtitle: "Envío al recoger" },
               };
               const l = labels[type];
               const selected = draft.deliveryType === type;
@@ -563,17 +581,35 @@ function QuoteForm({
             <div className="checkout-delivery-fields">
               <label className="checkout-field">
                 <span style={{ fontSize: "13px", fontWeight: 600, color: "#374151", display: "block", marginBottom: "4px" }}>
-                  {draft.deliveryType === "PROVINCE" ? "Ciudad / Provincia de destino" : "Dirección de entrega"}
+                  {draft.deliveryType === "PROVINCE" ? "¿Dónde recogerás tu pedido?" : "Dirección de entrega"}
                 </span>
                 <input
                   autoComplete="street-address"
                   disabled={quoteState === "loading" || quoteState === "success"}
                   onChange={(e) => onChange({ address: e.target.value })}
-                  placeholder={draft.deliveryType === "PROVINCE" ? "Ej: Arequipa, Trujillo, Cusco..." : "Ej: Av. Los Álamos 123, San Borja"}
+                  placeholder={draft.deliveryType === "PROVINCE" ? "Escribe distrito, provincia o ciudad" : "Ej: Av. Los Álamos 123, San Borja"}
                   type="text"
                   value={draft.address}
                 />
               </label>
+              {draft.deliveryType === "PROVINCE" && draft.address.trim().length >= 2 && (
+                <div className="checkout-pickup-note" role="status" aria-live="polite">
+                  <Store size={16} aria-hidden="true" />
+                  <span>
+                    {SHALOM_DISTRICTS.filter((district) => normalizeSearch(district).includes(normalizeSearch(draft.address))).slice(0, 5).length > 0
+                      ? "Selecciona el distrito de tu agencia Shalom: "
+                      : "No encontramos una agencia en esta lista. Consulta el buscador oficial de Shalom: "}
+                    <a href="https://shalom.com.pe/agencias" target="_blank" rel="noreferrer">ver agencias</a>
+                  </span>
+                  <div style={{ display: "grid", gap: "6px", width: "100%" }}>
+                    {SHALOM_DISTRICTS.filter((district) => normalizeSearch(district).includes(normalizeSearch(draft.address))).slice(0, 5).map((district) => (
+                      <button key={district} type="button" className="button button-secondary" onClick={() => onChange({ address: district })}>
+                        <MapPin size={14} aria-hidden="true" /> {district}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {draft.deliveryType === "DELIVERY" && (
                 <label className="checkout-field">
                   <span style={{ fontSize: "13px", fontWeight: 600, color: "#374151", display: "block", marginBottom: "4px" }}>Distrito</span>
@@ -706,6 +742,25 @@ export function CartDrawer({
 
   useEffect(() => {
     rehydrateCartStore();
+  }, []);
+
+  useEffect(() => {
+    const applyVisitorProfile = (profile: StoreVisitorProfile | null) => {
+      if (!profile) return;
+      setQuoteDraft((current) => ({
+        ...current,
+        name: current.name.trim() || profile.name,
+        phone: current.phone.trim() || profile.phone,
+        district: current.district.trim() || profile.location,
+      }));
+    };
+
+    applyVisitorProfile(readStoreVisitorProfile());
+    const handleProfileChange = (event: Event) => {
+      applyVisitorProfile((event as CustomEvent<StoreVisitorProfile>).detail ?? null);
+    };
+    window.addEventListener(STORE_VISITOR_PROFILE_EVENT, handleProfileChange);
+    return () => window.removeEventListener(STORE_VISITOR_PROFILE_EVENT, handleProfileChange);
   }, []);
 
   useEffect(() => {

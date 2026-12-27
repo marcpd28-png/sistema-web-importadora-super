@@ -1,0 +1,60 @@
+{
+  "build": "t_2S9H-jwnRutuWFkxlOt",
+  "mode": "public",
+  "results": [
+    {
+      "test": "anonymous-denied",
+      "status": 403
+    },
+    {
+      "test": "advisor-admin-denied",
+      "status": 403
+    },
+    {
+      "test": "other-origin-denied",
+      "status": 403
+    },
+    {
+      "test": "admin-inbox",
+      "status": 200
+    },
+    {
+      "test": "admin-messenger",
+      "status": 200
+    },
+    {
+      "test": "chat-code",
+      "status": 200
+    },
+    {
+      "test": "admin-ready",
+      "status": 200,
+      "ms": 165
+    },
+    {
+      "test": "admin-empty-event",
+      "status": 200,
+      "ms": 248
+    },
+    {
+      "test": "advisor-1-ready",
+      "status": 200,
+      "ms": 121
+    },
+    {
+      "test": "advisor-2-ready",
+      "status": 200,
+      "ms": 121
+    },
+    {
+      "test": "advisor-3-ready",
+      "status": 200,
+      "ms": 120
+    },
+    {
+      "test": "filtered-queue",
+      "status": 200
+    }
+  ],
+  "completedAt": "2026-12-16T19:44:04.413Z"
+}

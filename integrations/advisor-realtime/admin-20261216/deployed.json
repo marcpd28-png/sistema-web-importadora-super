@@ -1,0 +1,15 @@
+{
+  "build": "t_2S9H-jwnRutuWFkxlOt",
+  "previous": "6TRhsEGW2YL6rL4HUV1z8",
+  "activated": "2026-12-16T19:44:04.921767+00:00",
+  "backup": "/home/IMPORTADORA-backups/inbox-admin-20261216-01a2804a-20261216-194354",
+  "status": "online",
+  "verifiedSources": 597,
+  "updatedSources": 4,
+  "canaryStopped": true,
+  "validation": {
+    "private": 12,
+    "local": 12,
+    "public": 12
+  }
+}

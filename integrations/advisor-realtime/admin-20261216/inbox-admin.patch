@@ -1,0 +1,132 @@
+--- a/src/components/admin/messages/MessagesWorkspace.tsx
++++ b/src/components/admin/messages/MessagesWorkspace.tsx
+@@ -477,7 +477,7 @@
+       }
+     }, MESSAGE_POLL_MS);
+ 
+-    return () => { pollingCancelled = true; window.clearInterval(interval); };
++    return () => { controller.abort(); window.clearInterval(interval); };
+   }, [activeId, confirmRead, conversationApiBase, messageFilters, scrollToBottom]);
+ 
+   const handleFiltersChange = useCallback((nextFilters: Partial<ConversationFilters>) => {
+--- a/src/lib/social-inbox-realtime.ts
++++ b/src/lib/social-inbox-realtime.ts
+@@ -12,13 +12,30 @@
+ const shared = globalThis as typeof globalThis & { superInboxRealtime?: State };
+ const state = shared.superInboxRealtime ??= { hubs: new Map(), reads: createInboxSingleFlight() };
+ 
+-export async function resolveRealtimeMember(email: string): Promise<Member> {
++type RealtimeIdentity = string | { messengerAdminId: string };
++type RealtimeLink = { memberId: string; userId: string };
++
++function realtimeLink(identity: RealtimeIdentity): RealtimeLink | undefined {
++  if (typeof identity !== "string") {
++    // The web admin and the workspace owner have separate logins. Use the
++    // server's chat subscription only for the explicitly configured web ID.
++    const link = JSON.parse(process.env.SOCIAL_INBOX_MESSENGER_ADMIN || "null") as (RealtimeLink & { webUserId: string }) | null;
++    return link && identity.messengerAdminId && link.webUserId === identity.messengerAdminId ? link : undefined;
++  }
++  const email = identity.toLowerCase();
+   const mapping = JSON.parse(process.env.SOCIAL_INBOX_REALTIME_MEMBERS || "{}") as Record<string, { memberId: string; userId: string }>;
+-  const mapped = Object.hasOwn(mapping, email.toLowerCase()) ? mapping[email.toLowerCase()] : undefined;
++  return Object.hasOwn(mapping, email) ? mapping[email] : undefined;
++}
++
++export async function resolveRealtimeMember(identity: RealtimeIdentity): Promise<Member> {
++  const mapped = realtimeLink(identity);
+   if (!mapped || !/^\d+$/.test(mapped.memberId) || !/^\d+$/.test(mapped.userId) || !process.env.SOCIAL_INBOX_REALTIME_SECRET || !process.env.SOCIAL_INBOX_WORKSPACE_ID || typeof WebSocket === "undefined") throw new Error("Realtime unavailable");
+   // Check live membership on every new stream and upstream reconnect.
+   const member = await socialRequest<Member>(`/members/${mapped.memberId}`);
+-  if (member.userId !== mapped.userId || member.workspaceId !== process.env.SOCIAL_INBOX_WORKSPACE_ID || !["owner", "agent"].includes(member.role)) throw new Error("Realtime unavailable");
++  const allowed = typeof identity === "string" ? ["owner", "agent"].includes(member.role) : member.role === "owner";
++  if (!allowed || member.id !== mapped.memberId || member.userId !== mapped.userId || member.workspaceId !== process.env.SOCIAL_INBOX_WORKSPACE_ID) {
++    throw new Error("Realtime unavailable");
++  }
+   return member;
+ }
+ 
+@@ -37,7 +54,7 @@
+ }
+ 
+ /** One upstream connection per actual connected member, shared between their tabs. */
+-export function subscribeInboxRealtime(email: string, member: Member, listener: Listener) {
++export function subscribeInboxRealtime(identity: RealtimeIdentity, member: Member, listener: Listener) {
+   const key = member.workspaceId + ":" + member.userId;
+   let hub = state.hubs.get(key);
+   if (!hub) {
+@@ -49,7 +66,7 @@
+     const connect = async () => {
+       if (stopped) return;
+       try {
+-        const current = await resolveRealtimeMember(email);
++        const current = await resolveRealtimeMember(identity);
+         if (stopped || current.userId !== member.userId || current.workspaceId !== member.workspaceId) return;
+         const token = await new SignJWT({ purpose: "member-connect", userId: member.userId }).setProtectedHeader({ alg: "HS256" }).setAudience("workspace:" + member.workspaceId).setIssuedAt().setExpirationTime("60s").sign(new TextEncoder().encode(process.env.SOCIAL_INBOX_REALTIME_SECRET!));
+         if (stopped) return;
+--- a/src/lib/social-inbox-event-stream.ts
++++ b/src/lib/social-inbox-event-stream.ts
+@@ -14,8 +14,11 @@
+   try {
+     if ((origin && new URL(origin).host !== request.headers.get("host")) || request.headers.get("sec-fetch-site") === "cross-site") return new Response(null, { status: 403 });
+   } catch { return new Response(null, { status: 403 }); }
++  const identity = adminOnly && session.role === "ADMIN" && rawChannel === "messenger" && process.env.SOCIAL_INBOX_MESSENGER_ADMIN
++    ? { messengerAdminId: session.userId }
++    : session.email;
+   let channel: ReturnType<typeof parseSocialChannel>, member: Awaited<ReturnType<typeof resolveRealtimeMember>>;
+-  try { channel = parseSocialChannel(rawChannel); member = await resolveRealtimeMember(session.email); }
++  try { channel = parseSocialChannel(rawChannel); member = await resolveRealtimeMember(identity); }
+   catch { return Response.json({ error: "Actualización automática temporalmente no disponible." }, { status: 503 }); }
+   const expiresAt = (decodeJwt(request.cookies.get("importadora_session")!.value).exp || 0) * 1000;
+   const encoder = new TextEncoder();
+@@ -61,7 +64,7 @@
+       };
+       request.signal.addEventListener("abort", cleanup, { once: true });
+       if (request.signal.aborted) { cleanup(); return; }
+-      try { unsubscribe = subscribeInboxRealtime(session.email, member, { event: event => pump.push(event), status: ready => emit({ type: "status", ready }) }); }
++      try { unsubscribe = subscribeInboxRealtime(identity, member, { event: event => pump.push(event), status: ready => emit({ type: "status", ready }) }); }
+       catch { cleanup(); return; }
+       heartbeat = setInterval(() => {
+         if (heartbeatBusy) return;
+--- a/src/lib/social-inbox-realtime.test.ts
++++ b/src/lib/social-inbox-realtime.test.ts
+@@ -51,3 +51,40 @@
+     for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key]; Object.assign(process.env, previous);
+   }
+ });
++
++test("Messenger administrativo exige el usuario web configurado y el titular vigente del mismo espacio", async () => {
++  const previous = { ...process.env };
++  const owner = { id: "9", userId: "8", workspaceId: "7", role: "owner" };
++  const server = createServer((_request, response) => {
++    response.writeHead(200, { "Content-Type": "application/json" });
++    response.end(JSON.stringify(owner));
++  });
++  server.listen(0, "127.0.0.1");
++  await once(server, "listening");
++  try {
++    const port = (server.address() as { port: number }).port;
++    Object.assign(process.env, {
++      SOCIAL_INBOX_API_TOKEN: "test", SOCIAL_INBOX_REALTIME_SECRET: "test",
++      SOCIAL_INBOX_INTERNAL_API_URL: `http://127.0.0.1:${port}`,
++      SOCIAL_INBOX_WORKSPACE_ID: "7", SOCIAL_INBOX_REALTIME_MEMBERS: "{}",
++      SOCIAL_INBOX_MESSENGER_ADMIN: JSON.stringify({ webUserId: "admin-id", memberId: "9", userId: "8" }),
++    });
++    const admin = { messengerAdminId: "admin-id" };
++    assert.deepEqual(await resolveRealtimeMember(admin), owner);
++    await assert.rejects(resolveRealtimeMember({ messengerAdminId: "other" }));
++    await assert.rejects(resolveRealtimeMember("admin@example.test"));
++    for (const key of ["id", "userId", "workspaceId", "role"] as const) {
++      const original = owner[key];
++      owner[key] = key === "role" ? "agent" : "10";
++      await assert.rejects(resolveRealtimeMember(admin));
++      owner[key] = original;
++    }
++    delete process.env.SOCIAL_INBOX_MESSENGER_ADMIN;
++    await assert.rejects(resolveRealtimeMember(admin));
++  } finally {
++    server.closeAllConnections();
++    await new Promise<void>(resolve => server.close(() => resolve()));
++    for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key];
++    Object.assign(process.env, previous);
++  }
++});

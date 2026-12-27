@@ -6,7 +6,7 @@ import { BrandLogo } from "@/components/brand/brand-logo";
 
 const WHATSAPP_URL = "https://wa.me/51955252609?text=Hola%20quiero%20hacer%20una%20consulta";
 
-export function StoreFooter() {
+export function StoreFooter({ supportHours }: { supportHours: string }) {
   const currentYear = new Date().getFullYear();
 
   return (
@@ -204,7 +204,7 @@ export function StoreFooter() {
           </div>
           <div className="store-footer-info-item" title="Horario de Atención">
             <Clock3 size={14} className="store-footer-icon" />
-            <span>Lun-Sáb: 8am - 8pm | Dom: 9am - 8pm</span>
+            <span>{supportHours}</span>
           </div>
           <div className="store-footer-info-item" title="Correo de Soporte">
             <Mail size={14} className="store-footer-icon" />

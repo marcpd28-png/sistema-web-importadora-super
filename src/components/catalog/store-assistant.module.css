@@ -20,6 +20,8 @@
 .userMessage { margin-left: 44px; padding: 13px 16px; background: #f3f4f7; border-radius: 14px 14px 4px 14px; }
 .userMessage .speaker { margin-bottom: 4px; }
 .assistantMessage { padding-right: 10px; }
+.gallery { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: #f1f5f9; }
 .assistantMessage a { color: #433cc4; text-underline-offset: 3px; }
 .productActions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; margin-top: 12px; font-size: 12px; }
 .productActions a { text-decoration: underline; }

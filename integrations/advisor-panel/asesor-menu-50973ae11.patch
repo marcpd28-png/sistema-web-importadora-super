@@ -1,0 +1,772 @@
+diff --git a/src/app/asesor/advisor-mobile.css b/src/app/asesor/advisor-mobile.css
+index acd078859..328e9bda1 100644
+--- a/src/app/asesor/advisor-mobile.css
++++ b/src/app/asesor/advisor-mobile.css
+@@ -6,6 +6,27 @@
+ .advisor-shell .chat-input-wrapper:focus-within { outline: 2px solid var(--brand-primary); outline-offset: 1px; }
+ .advisor-shell .chat-input-textarea:focus-visible { outline: none; box-shadow: none; }
+ 
++.advisor-profile { width: 100%; min-width: 0; }
++.advisor-profile summary {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++  min-height: 44px;
++  cursor: pointer;
++  list-style: none;
++  border-radius: 12px;
++}
++.advisor-profile summary::-webkit-details-marker { display: none; }
++.advisor-profile summary:focus-visible { outline: 3px solid var(--brand-primary); outline-offset: 2px; }
++.advisor-profile[open] summary > svg { transform: rotate(180deg); }
++.advisor-profile-name { flex: 1; min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
++.advisor-profile-name .eyebrow { font-size: 10px; }
++.advisor-profile .admin-profile-badge { flex-shrink: 0; }
++@media (min-width: 921px) {
++  body.admin-sidebar-collapsed .advisor-profile summary { justify-content: center; }
++  body.admin-sidebar-collapsed .advisor-profile :is(.advisor-profile-name, summary > svg) { display: none; }
++}
++
+ @media (max-width: 920px) {
+   .advisor-shell > .admin-sidebar { padding-top: calc(8px + env(safe-area-inset-top)) !important; }
+   .advisor-shell .admin-mobile-dock { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
+diff --git a/src/app/asesor/layout.tsx b/src/app/asesor/layout.tsx
+index 7428ceb8c..41e07d5e7 100644
+--- a/src/app/asesor/layout.tsx
++++ b/src/app/asesor/layout.tsx
+@@ -1,6 +1,6 @@
+ import { UnreadCountsProvider } from "@/components/admin/messages/use-unread-counts";
+ import type { Metadata, Viewport } from "next";
+-import { BadgeCheck } from "lucide-react";
++import { BadgeCheck, ChevronDown } from "lucide-react";
+ import { requireAdvisor } from "@/lib/auth";
+ import { BrandLogo } from "@/components/brand/brand-logo";
+ import { ForcePasswordChange } from "@/components/admin/force-password-change";
+@@ -9,6 +9,7 @@ import { SidebarToggle } from "@/components/admin/sidebar-toggle";
+ import { DarkModeToggle } from "@/components/admin/dark-mode-toggle";
+ import { LogoutButton } from "@/components/admin/logout-button";
+ import { AdvisorNav } from "@/components/advisor/advisor-nav";
++import { SalesReport } from "@/components/admin/messages/SalesReport";
+ 
+ import { AdvisorViewport } from "@/components/advisor/advisor-viewport";
+ import "./advisor-mobile.css";
+@@ -44,10 +45,17 @@ export default async function AdvisorLayout({ children }: Readonly<{ children: R
+               <div className="admin-sidebar-utilities"><DarkModeToggle /><LogoutButton /></div>
+             </div>
+           </div>
+-          <div className="admin-profile-card">
+-            <span className="admin-profile-badge"><BadgeCheck size={18} /></span>
+-            <div className="admin-profile-body"><div className="stack-xs"><p className="eyebrow">Atención comercial</p><h2>{session.name}</h2></div></div>
+-          </div>
++          <details className="advisor-profile">
++            <summary aria-label={`Perfil de ${session.name}`} title="Mi perfil">
++              <span className="admin-profile-badge"><BadgeCheck size={18} aria-hidden="true" /></span>
++              <span className="advisor-profile-name">
++                <span className="eyebrow">Atención comercial</span>
++                <strong>{session.name}</strong>
++              </span>
++              <ChevronDown size={16} aria-hidden="true" />
++            </summary>
++            <SalesReport />
++          </details>
+           <AdvisorNav />
+         </AdminSidebar>
+         <section className="admin-content" id="advisor-main-content" tabIndex={-1}>{children}</section>
+diff --git a/src/components/admin/messages/AdvisorFilters.module.css b/src/components/admin/messages/AdvisorFilters.module.css
+new file mode 100644
+index 000000000..351be6364
+--- /dev/null
++++ b/src/components/admin/messages/AdvisorFilters.module.css
+@@ -0,0 +1,26 @@
++.dialog {
++  margin: auto;
++  width: min(384px, calc(100vw - 28px));
++  max-height: 90dvh;
++  padding: 18px;
++  background: var(--surface-bg);
++  color: var(--foreground);
++  border: 1px solid var(--border-color);
++  border-radius: 16px;
++}
++.dialog::backdrop { background: #10194d70; }
++.dialog form { display: grid; gap: 14px; }
++.dialog :is(header, footer) { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
++.dialog label { display: grid; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; }
++.dialog input {
++  min-width: 0;
++  width: 100%;
++  min-height: 44px;
++  padding: 8px 12px;
++  background: var(--bg-alt);
++  border: 1px solid var(--border-color);
++  border-radius: 9px;
++  color: inherit;
++  font-size: 16px;
++}
++.dialog footer button { min-height: 44px; }
+diff --git a/src/components/admin/messages/AdvisorFilters.tsx b/src/components/admin/messages/AdvisorFilters.tsx
+new file mode 100644
+index 000000000..938620e1b
+--- /dev/null
++++ b/src/components/admin/messages/AdvisorFilters.tsx
+@@ -0,0 +1,57 @@
++import { useRef } from "react";
++import { SlidersHorizontal, X } from "lucide-react";
++import type { ConversationFilters } from "./ConversationList";
++import styles from "./AdvisorFilters.module.css";
++
++type Advanced = Pick<ConversationFilters, "phone" | "q" | "dateFrom" | "dateTo">;
++
++export function AdvisorFilters({ filters, count, onChange }: {
++  filters: Advanced;
++  count: number;
++  onChange: (filters: Advanced) => void;
++}) {
++  const dialog = useRef<HTMLDialogElement>(null);
++  const form = useRef<HTMLFormElement>(null);
++
++  function apply(next: Advanced) {
++    onChange(next);
++    dialog.current?.close();
++  }
++
++  return (
++    <>
++      <button type="button" aria-haspopup="dialog"
++        className={`messages-filter-btn messages-extra-filters ${count ? "active" : ""}`}
++        onClick={() => {
++          form.current?.reset();
++          dialog.current?.showModal();
++        }}>
++        <SlidersHorizontal aria-hidden="true" size={14} />
++        Filtros{count ? ` (${count})` : ""}
++      </button>
++      <dialog className={styles.dialog} ref={dialog} aria-label="Filtros avanzados">
++        <form ref={form} onSubmit={(event) => {
++          event.preventDefault();
++          const values = new FormData(event.currentTarget);
++          const read = (name: keyof Advanced) => String(values.get(name) ?? "").trim();
++          apply({ phone: read("phone"), q: read("q"), dateFrom: read("dateFrom"), dateTo: read("dateTo") });
++        }}>
++          <header>
++            <strong>Filtros avanzados</strong>
++            <button type="button" className="icon-btn" aria-label="Cerrar filtros" onClick={() => dialog.current?.close()}>
++              <X size={18} aria-hidden="true" />
++            </button>
++          </header>
++          <label>Número de teléfono<input name="phone" type="tel" defaultValue={filters.phone} /></label>
++          <label>Palabra clave<input name="q" type="search" defaultValue={filters.q} /></label>
++          <label>Fecha desde<input name="dateFrom" type="date" defaultValue={filters.dateFrom} /></label>
++          <label>Fecha hasta<input name="dateTo" type="date" defaultValue={filters.dateTo} /></label>
++          <footer>
++            <button type="button" className="btn btn-outline" onClick={() => apply({ phone: "", q: "", dateFrom: "", dateTo: "" })}>Limpiar</button>
++            <button type="submit" className="btn btn-primary">Aplicar filtros</button>
++          </footer>
++        </form>
++      </dialog>
++    </>
++  );
++}
+diff --git a/src/components/admin/messages/AdvisorTools.tsx b/src/components/admin/messages/AdvisorTools.tsx
+index 366a83acc..90e2661e3 100644
+--- a/src/components/admin/messages/AdvisorTools.tsx
++++ b/src/components/admin/messages/AdvisorTools.tsx
+@@ -1,7 +1,8 @@
+ "use client";
+ import { useEffect, useRef, useState } from "react";
+-import { Bell, ChartColumn, MessagesSquare, QrCode, X } from "lucide-react";
+-import { buyingIntent, soles } from "@/lib/advisor-quote";
++import { Bell, MessagesSquare, QrCode, X } from "lucide-react";
++import { SalesReport } from "./SalesReport";
++import { buyingIntent } from "@/lib/advisor-quote";
+ import s from "./advisor-tools.module.css";
+ 
+ const url = "/api/admin/conversations/tools";
+@@ -13,13 +14,6 @@ type Entry = {
+   channel: string;
+   conversationId: string;
+ };
+-type Stats = {
+-  name: string;
+-  paid: number;
+-  total: number;
+-  review: number;
+-  pending: number;
+-};
+ type Chat = {
+   channel: "WHATSAPP" | "MESSENGER" | "WEB";
+   conversationId: string;
+@@ -30,12 +24,11 @@ type Chat = {
+   uploadEndpoint?: string;
+   send: (text: string, media?: string, type?: string) => Promise<void>;
+ };
+-type Mode = "template" | "payment" | "reminder" | "sales";
++type Mode = "template" | "payment" | "reminder";
+ const titles = {
+   template: "Respuestas rápidas",
+   payment: "QR y cuentas",
+   reminder: "Seguimientos",
+-  sales: "Ventas por asesora",
+ };
+ async function api(body: object) {
+   const result = await fetch(url, {
+@@ -75,7 +68,6 @@ export function AdvisorTools({
+   const dialog = useRef<HTMLDialogElement>(null);
+   const [mode, setMode] = useState<Mode>("template");
+   const [items, setItems] = useState<Entry[]>([]);
+-  const [stats, setStats] = useState<Stats[]>([]);
+   const [due, setDue] = useState(0);
+   const [busy, setBusy] = useState(false);
+   const [msg, setMsg] = useState("");
+@@ -132,13 +124,11 @@ export function AdvisorTools({
+   async function load(next: Mode) {
+     const res = await fetch(url + "?mode=" + next, { cache: "no-store" });
+     if (!res.ok) throw Error("No se pudieron cargar los datos.");
+-    if (next === "sales") setStats(await res.json());
+-    else setItems(await res.json());
++    setItems(await res.json());
+   }
+   function open(next: Mode) {
+     setMode(next);
+     setItems([]);
+-    setStats([]);
+     setConfirmed(false);
+     setBody("");
+     setId("");
+@@ -223,10 +213,7 @@ export function AdvisorTools({
+             <Bell size={15} /> Seguimientos{" "}
+             {due > 0 && <b aria-live="polite">{due} vencidos</b>}
+           </button>
+-          <button type="button" onClick={() => open("sales")}>
+-            <ChartColumn size={15} />{" "}
+-            {admin ? "Ventas por asesora" : "Mis ventas"}
+-          </button>
++          {admin && <SalesReport admin />}
+         </>
+       )}
+       <dialog
+@@ -252,47 +239,6 @@ export function AdvisorTools({
+             Chat de <strong>{chat.customer}</strong>
+           </p>
+         )}
+-        {mode === "sales" && (
+-          <>
+-            <p>
+-              Últimos 30 días · Pedidos de chat asignados al registrarse desde
+-              la activación. Las ventas incluyen únicamente abonos verificados
+-              con atención del equipo.
+-            </p>
+-            <div className={s.scroll}>
+-              <table>
+-                <thead>
+-                  <tr>
+-                    {[
+-                      "Asesora",
+-                      "Pendientes",
+-                      "Por verificar",
+-                      "Ventas",
+-                      "Importe",
+-                    ].map((t) => (
+-                      <th key={t}>{t}</th>
+-                    ))}
+-                  </tr>
+-                </thead>
+-                <tbody>
+-                  {stats.map((r, i) => (
+-                    <tr key={i}>
+-                      <td>{r.name}</td>
+-                      <td>{r.pending}</td>
+-                      <td>{r.review}</td>
+-                      <td>{r.paid}</td>
+-                      <td>{soles(r.total)}</td>
+-                    </tr>
+-                  ))}
+-                </tbody>
+-              </table>
+-            </div>
+-            <p>
+-              Los pendientes se agrupan por fecha de pedido y las ventas por
+-              fecha de verificación.
+-            </p>
+-          </>
+-        )}
+         {mode === "payment" && chat && (
+           <>
+             <p>
+diff --git a/src/components/admin/messages/AstraDraft.tsx b/src/components/admin/messages/AstraDraft.tsx
+index 84dde8673..3df39cca8 100644
+--- a/src/components/admin/messages/AstraDraft.tsx
++++ b/src/components/admin/messages/AstraDraft.tsx
+@@ -12,7 +12,8 @@ type Result = { text?: string; revision?: number; evidence?: Evidence; pending?:
+ 
+ type DraftRequest = { action: "read" | "retry" | "regenerate"; previous?: string };
+ 
+-export function AstraDraft({ channel, conversationId, messageId, composing = false, onUse, onReview, onSend }: DraftTarget & {
++export function AstraDraft({ channel, conversationId, messageId, advisor = false, composing = false, onUse, onReview, onSend }: DraftTarget & {
++  advisor?: boolean;
+   composing?: boolean;
+   onUse?: (text: string, photo?: File | string) => void;
+   onReview?: (list: ModelList) => void;
+@@ -195,8 +196,8 @@ export function AstraDraft({ channel, conversationId, messageId, composing = fal
+         value.evidence.products[0]?.stock !== 0 && !showPhoto && <small>Sin foto disponible o desactivada en las reglas.</small>}
+       {(checking || warning) && <div role="status">{checking ? "Verificando precio y stock…" : warning}</div>}
+       {value.text && value.evidence && <details className={styles.why}>
+-        <summary>Por qué se sugiere · {value.evidence.reason}
+-          {!match && !models && value.evidence.products.some(p => p.photo) ? " · Ver fotos" : ""}
++        <summary>Por qué se sugiere{!advisor && <> · {value.evidence.reason}
++          {!match && !models && value.evidence.products.some(p => p.photo) ? " · Ver fotos" : ""}</>}
+         </summary>
+         <AstraEvidence evidence={value.evidence} revision={value.revision} />
+       </details>}
+diff --git a/src/components/admin/messages/ConversationList.tsx b/src/components/admin/messages/ConversationList.tsx
+index d8e374d67..57cd8f018 100644
+--- a/src/components/admin/messages/ConversationList.tsx
++++ b/src/components/admin/messages/ConversationList.tsx
+@@ -1,6 +1,8 @@
+ import { useId, useState, type UIEvent } from "react";
+ import type { Conversation, ConversationState, Channel } from "@/types/messages";
+ import { ConversationItem } from "./ConversationItem";
++import { TransferMenu } from "./TransferMenu";
++import { AdvisorFilters } from "./AdvisorFilters";
+ import { ReplyAdvisorFilters, ReplyFilter, replyCount } from "./ReplyWait";
+ import type { ReplyCounts } from "@/lib/inbox-wait";
+ import wait from "./ReplyWait.module.css";
+@@ -93,6 +95,7 @@ export function ConversationList({
+   total,
+ }: Props) {
+   const activeFilter = getActiveFilter(filters);
++  const advisor = !canViewAdvisorInbox;
+   const [filtersOpen, setFiltersOpen] = useState(false);
+   const [selectionMode, setSelectionMode] = useState(false);
+   const [bulkAdvisorId, setBulkAdvisorId] = useState("");
+@@ -142,6 +145,7 @@ export function ConversationList({
+           <button className="icon-btn" disabled={loading} onClick={onRefresh} title="Actualizar" type="button">
+             <RotateCw className={loading ? "spin" : undefined} size={18} />
+           </button>
++          {advisor && canBulkTransfer && !selectionMode && <TransferMenu onSelect={() => setSelectionMode(true)} />}
+         </div>
+ 
+         <section className="messages-filter-dock" aria-label="Vistas de conversaciones">
+@@ -153,7 +157,9 @@ export function ConversationList({
+                 Chat Web {filters.channel === "WEB" && <X size={13} aria-hidden="true" />}
+               </button>
+             ) : <span className="messages-filter-dock-title">{filters.channel === "WEB" ? "Chat Web" : filters.channel === "WHATSAPP" ? "WhatsApp oficial" : "Vistas"}</span>}
+-            <button
++            {advisor ? (
++              <AdvisorFilters filters={filters} count={extraFilterCount} onChange={onFiltersChange} />
++            ) : <button
+               aria-controls={filtersId}
+               aria-expanded={filtersOpen}
+               className={`messages-filter-btn messages-extra-filters ${extraFilterCount ? "active" : ""}`}
+@@ -162,7 +168,7 @@ export function ConversationList({
+             >
+               <SlidersHorizontal aria-hidden="true" size={14} />
+               Filtros{extraFilterCount ? ` (${extraFilterCount})` : ""}
+-            </button>
++            </button>}
+           </div>
+           <div className="messages-filters messages-view-tabs" role="group" aria-label="Vista de conversaciones">
+             {FILTERS.map((filter) => (
+@@ -206,7 +212,7 @@ export function ConversationList({
+           </label>
+         ) : null}
+ 
+-        {canBulkTransfer ? (
++        {canBulkTransfer && (!advisor || selectionMode) ? (
+           <div className="messages-bulk-transfer">
+             {!selectionMode ? (
+               <button className="messages-filter-btn messages-selection-toggle" onClick={() => setSelectionMode(true)} type="button">
+@@ -231,7 +237,7 @@ export function ConversationList({
+         ) : null}
+ 
+         {filters.unanswered && <span className={wait.orderNote} role="status">Mayor tiempo de espera primero</span>}
+-        <div className="messages-advanced-filters" id={filtersId} hidden={!filtersOpen}>
++        {!advisor && <div className="messages-advanced-filters" id={filtersId} hidden={!filtersOpen}>
+           <div className="messages-filter-grid">
+             <div className="messages-field">
+               <Phone size={15} />
+@@ -276,7 +282,7 @@ export function ConversationList({
+               />
+             </label>
+           </div>
+-        </div>
++        </div>}
+       </div>
+ 
+       <div className="messages-list" onScroll={handleScroll}>
+diff --git a/src/components/admin/messages/MessageInput.tsx b/src/components/admin/messages/MessageInput.tsx
+index 0757c9c6f..1329077e6 100644
+--- a/src/components/admin/messages/MessageInput.tsx
++++ b/src/components/admin/messages/MessageInput.tsx
+@@ -9,7 +9,7 @@ import { deliverSuggestion, type ModelList, type SendPart } from "@/lib/astra-su
+ import type { DraftTarget } from "@/lib/astra-review";
+ 
+ interface Props {
+-  astraDraft?: DraftTarget;
++  astraDraft?: DraftTarget & { advisor?: boolean };
+   initialDraft?: string;
+   onDraftChange?: (text: string) => void;
+   initialAttachment?: File | null;
+diff --git a/src/components/admin/messages/MessagesWorkspace.tsx b/src/components/admin/messages/MessagesWorkspace.tsx
+index 5d08b0fb2..fd75f8af0 100644
+--- a/src/components/admin/messages/MessagesWorkspace.tsx
++++ b/src/components/admin/messages/MessagesWorkspace.tsx
+@@ -960,7 +960,7 @@ export function MessagesWorkspace({
+                   && lastTurn.direction === "INBOUND" && lastTurn.senderType === "CUSTOMER"
+                   && lastTurn.status !== "deleted"
+                   && (viewer.isMessagingOwner || activeConversation.assignedUserId === viewer.id)
+-                  ? { channel: whatsapp ? "WHATSAPP" : "WEB", conversationId: activeConversation.id, messageId: lastTurn.id } : undefined}
++                  ? { channel: whatsapp ? "WHATSAPP" : "WEB", conversationId: activeConversation.id, messageId: lastTurn.id, advisor: !viewer.isMessagingOwner } : undefined}
+                 attachmentsEnabled={!webChat}
+                 maxLength={whatsapp || webChat ? 4096 : undefined}
+                 disabled={assignmentBusy || whatsappExpired}
+diff --git a/src/components/admin/messages/SalesReport.tsx b/src/components/admin/messages/SalesReport.tsx
+new file mode 100644
+index 000000000..8eefe667a
+--- /dev/null
++++ b/src/components/admin/messages/SalesReport.tsx
+@@ -0,0 +1,116 @@
++"use client";
++
++import { useEffect, useRef, useState } from "react";
++import { createPortal } from "react-dom";
++import { ChartColumn, X } from "lucide-react";
++import { soles } from "@/lib/advisor-quote";
++import s from "./advisor-tools.module.css";
++
++type Stats = {
++  name: string;
++  paid: number;
++  total: number;
++  review: number;
++  pending: number;
++};
++
++export function SalesReport({ admin = false }: { admin?: boolean }) {
++  const [open, setOpen] = useState(false);
++  const title = admin ? "Ventas por asesora" : "Mis ventas";
++
++  return (
++    <>
++      <button type="button" className={admin ? undefined : s.profileSales} aria-haspopup="dialog"
++        aria-label={title} title={title} onClick={() => setOpen(true)}>
++        <ChartColumn size={15} aria-hidden="true" /> <span>{title}</span>
++      </button>
++      {/* The mobile sidebar closes when focus moves into the dialog. */}
++      {open && createPortal(<SalesDialog title={title} admin={admin} onClose={() => setOpen(false)} />, document.body)}
++    </>
++  );
++}
++
++function SalesDialog({ title, admin, onClose }: { title: string; admin: boolean; onClose: () => void }) {
++  const dialog = useRef<HTMLDialogElement>(null);
++  const [stats, setStats] = useState<Stats[]>();
++  const [error, setError] = useState("");
++
++  useEffect(() => {
++    dialog.current?.showModal();
++    const controller = new AbortController();
++    async function load() {
++      try {
++        const res = await fetch("/api/admin/conversations/tools?mode=sales", {
++          cache: "no-store",
++          signal: controller.signal,
++        });
++        if (!res.ok) throw Error();
++        setStats(await res.json());
++      } catch {
++        if (!controller.signal.aborted) setError("No se pudieron cargar los datos.");
++      }
++    }
++    void load();
++    return () => controller.abort();
++  }, []);
++
++  return (
++    <dialog ref={dialog} className={s.dialog} aria-label={title} onClose={onClose}>
++      <div className={s.row}>
++        <strong>{title}</strong>
++        <button type="button" className={s.salesClose} aria-label="Cerrar" onClick={() => dialog.current?.close()}>
++          <X size={18} aria-hidden="true" />
++        </button>
++      </div>
++      {stats ? (
++        <>
++          <p>
++            Últimos 30 días · Pedidos de chat asignados al registrarse desde
++            la activación. Las ventas incluyen únicamente abonos verificados
++            con atención del equipo.
++          </p>
++          {!admin && stats.length === 1 ? (
++            <dl className={s.personalSales}>
++              <dt>Asesora</dt><dd>{stats[0].name}</dd>
++              <dt>Pendientes</dt><dd>{stats[0].pending}</dd>
++              <dt>Por verificar</dt><dd>{stats[0].review}</dd>
++              <dt>Ventas</dt><dd>{stats[0].paid}</dd>
++              <dt>Importe</dt><dd>{soles(stats[0].total)}</dd>
++            </dl>
++          ) : <div className={s.scroll}>
++            <table>
++              <thead>
++                <tr>
++                  {[
++                    "Asesora",
++                    "Pendientes",
++                    "Por verificar",
++                    "Ventas",
++                    "Importe",
++                  ].map((t) => (
++                    <th key={t}>{t}</th>
++                  ))}
++                </tr>
++              </thead>
++              <tbody>
++                {stats.map((r, i) => (
++                  <tr key={i}>
++                    <td>{r.name}</td>
++                    <td>{r.pending}</td>
++                    <td>{r.review}</td>
++                    <td>{r.paid}</td>
++                    <td>{soles(r.total)}</td>
++                  </tr>
++                ))}
++              </tbody>
++            </table>
++          </div>}
++          <p>
++            Los pendientes se agrupan por fecha de pedido y las ventas por
++            fecha de verificación.
++          </p>
++        </>
++      ) : <p role="status">{error || "Cargando ventas…"}</p>}
++    </dialog>
++  );
++}
+diff --git a/src/components/admin/messages/SocialInbox.module.css b/src/components/admin/messages/SocialInbox.module.css
+index 27c32aab1..072ce539e 100644
+--- a/src/components/admin/messages/SocialInbox.module.css
++++ b/src/components/admin/messages/SocialInbox.module.css
+@@ -108,3 +108,4 @@
+   padding:4px !important;
+  }
+ }
++.queueActions { display: flex; align-items: center; gap: 4px; }
+diff --git a/src/components/admin/messages/SocialInbox.tsx b/src/components/admin/messages/SocialInbox.tsx
+index b7deef323..f6704b041 100644
+--- a/src/components/admin/messages/SocialInbox.tsx
++++ b/src/components/admin/messages/SocialInbox.tsx
+@@ -13,6 +13,7 @@ import { ChatTimeline } from "./ChatTimeline";
+ import { HISTORY_WINDOW_SIZE } from "@/lib/history-window";
+ import {QuoteTask} from "./QuoteTask";
+ import { MessageInput } from "./MessageInput";
++import { TransferMenu } from "./TransferMenu";
+ import {AdvisorCatalog} from "./AdvisorCatalog";
+ import {MessengerCustomerPanel} from "./MessengerCustomerPanel";
+ import {AdvisorTools} from "./AdvisorTools";
+@@ -590,6 +591,15 @@ export function SocialInbox({
+     return result.mediaFileId as string;
+     } finally { setUploading(false); }
+   }
++  function toggleSelection() {
++    setSelecting(!selecting);
++    setChecked([]);
++    setNotice("");
++    setTargetId("");
++    selectedId.current = null;
++    setSelected(null);
++    setMessages([]);
++  }
+   const customerPanel=channel==="messenger"&&selected&&activeRow&&(
+     <MessengerCustomerPanel key={selected.id} chat={activeRow}>
+       <AdvisorCatalog customer={selected.name}
+@@ -611,7 +621,12 @@ export function SocialInbox({
+         <div className="messages-sidebar-header">
+           <div className={styles.toolbar}>
+             <strong>{canManageBot ? "Conversaciones" : "Mi cola"}</strong>
+-            <button className="icon-btn" aria-label="Actualizar conversaciones" onClick={() => void refresh()}><RefreshCw size={17} /></button>
++            <div className={styles.queueActions}>
++              <button className="icon-btn" aria-label="Actualizar conversaciones" onClick={() => void refresh()}><RefreshCw size={17} /></button>
++              {channel === "messenger" && !canManageBot && !selecting && (
++                <TransferMenu disabled={transferring || sending || uploading} onSelect={toggleSelection} />
++              )}
++            </div>
+           </div>
+           <div className="messages-filters messages-view-tabs" role="group" aria-label="Vista de conversaciones">
+             <button aria-pressed={view === "inbox"} className={`messages-filter-btn messages-view-tab ${view === "inbox" ? "active" : ""}`} onClick={() => selectView("inbox")} type="button">Todos</button>
+@@ -621,7 +636,7 @@ export function SocialInbox({
+           </div>
+           <input className="messages-search" aria-label="Buscar conversaciones" placeholder="Buscar cliente…" value={search} onChange={e => { setChecked([]); setSearch(e.target.value); }} />
+         </div>
+-        {channel === "messenger" && <div className="messages-bulk-transfer">
++        {channel === "messenger" && (canManageBot || selecting || notice || view === "unanswered") && <div className="messages-bulk-transfer">
+           {canManageBot && view === "unanswered" && <ReplyAdvisorFilters
+             advisors={[{ id: "", name: "Todas" }, ...advisors]} counts={replyCounts}
+             disabled={transferring} selected={sourceId} onSelect={id => selectView(view, id)} />}
+@@ -630,9 +645,9 @@ export function SocialInbox({
+             <option value="">Todas las bandejas</option>
+             {advisors.map(a => <option key={a.id} value={a.id}>{a.name} · {replyCount(replyCounts, a.id)} por responder</option>)}
+           </select>}
+-          {(!canManageBot || sourceId) && <button className="messages-filter-btn" type="button" disabled={transferring || sending || uploading} onClick={() => {
+-            setSelecting(!selecting); setChecked([]); setNotice(""); selectedId.current = null; setSelected(null); setMessages([]);
+-          }}>{selecting ? "Cancelar selección" : "Seleccionar y transferir"}</button>}
++          {(selecting || (canManageBot && sourceId)) && <button className="messages-filter-btn" type="button" disabled={transferring || sending || uploading} onClick={toggleSelection}>
++            {selecting ? "Cancelar selección" : "Seleccionar y transferir"}
++          </button>}
+           {selecting && <div className="messages-bulk-transfer-actions">
+             <select aria-label="Asesor destinatario" value={targetId} disabled={transferring} onChange={e => setTargetId(e.target.value)}>
+               <option value="">Transferir a…</option>
+@@ -741,7 +756,7 @@ export function SocialInbox({
+           <MessageInput key={`composer:${selected.id}`}
+             astraDraft={channel === "messenger" && !messageLoading && lastTurn?.messageType === "incoming"
+               && !lastTurn.deletedAt
+-              ? { channel: "MESSENGER", conversationId: selected.id, messageId: lastTurn.id } : undefined}
++              ? { channel: "MESSENGER", conversationId: selected.id, messageId: lastTurn.id, advisor: !canManageBot } : undefined}
+             initialDraft={drafts.get(`${channel}:${selected.id}`).text} initialAttachment={drafts.get(`${channel}:${selected.id}`).attachment} onDraftChange={text => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), text })} onAttachmentChange={attachment => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), attachment })} disabled={sending || uploading || uncertain || reactivatingBot} onSendMessage={send} onUploadFile={upload} onDraftActivity={canManageBot ? handleDraftActivity : undefined} releaseDraftOnSend={channel !== "tiktok"} maxFileSizeMB={5} maxLength={1000} attachmentsEnabled={channel === "messenger"} accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" />
+           <div className={styles.help}>{channel === "messenger" ? "Adjunta imágenes, PDF, documentos, videos o audio (hasta 5 MB). Tú revisas y envías cada respuesta." : "Mientras un asesor escribe, el bot espera unos segundos antes de responder."}</div>
+         </>}
+diff --git a/src/components/admin/messages/TransferMenu.module.css b/src/components/admin/messages/TransferMenu.module.css
+new file mode 100644
+index 000000000..5938bc863
+--- /dev/null
++++ b/src/components/admin/messages/TransferMenu.module.css
+@@ -0,0 +1,38 @@
++.root {
++  position: relative;
++  display: flex;
++  flex-shrink: 0;
++}
++
++.panel {
++  position: absolute;
++  top: calc(100% + 4px);
++  right: 0;
++  z-index: 5;
++  width: min(216px, calc(100vw - 48px));
++  padding: 4px;
++  border: 1px solid var(--border-color);
++  border-radius: 12px;
++  background: var(--surface-bg);
++  box-shadow: 0 6px 18px #10225124;
++}
++
++.panel button {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  width: 100%;
++  min-height: 44px;
++  padding: 8px 10px;
++  background: transparent;
++  color: var(--foreground);
++  font-size: 13px;
++  font-weight: 600;
++  border: 0;
++  border-radius: 8px;
++  cursor: pointer;
++}
++
++.panel button:is(:hover, :focus-visible) {
++  background: var(--bg-alt);
++}
+diff --git a/src/components/admin/messages/TransferMenu.tsx b/src/components/admin/messages/TransferMenu.tsx
+new file mode 100644
+index 000000000..048dfe8ed
+--- /dev/null
++++ b/src/components/admin/messages/TransferMenu.tsx
+@@ -0,0 +1,45 @@
++"use client";
++
++import { CheckSquare, EllipsisVertical } from "lucide-react";
++import { useEffect, useId, useRef, useState } from "react";
++import styles from "./TransferMenu.module.css";
++
++export function TransferMenu({ disabled, onSelect }: { disabled?: boolean; onSelect: () => void }) {
++  const [open, setOpen] = useState(false);
++  const id = useId();
++  const root = useRef<HTMLDivElement>(null);
++  const trigger = useRef<HTMLButtonElement>(null);
++
++  useEffect(() => {
++    if (!open) return;
++    const dismiss = (event: Event) => {
++      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
++    };
++    document.addEventListener("pointerdown", dismiss);
++    document.addEventListener("focusin", dismiss);
++    return () => {
++      document.removeEventListener("pointerdown", dismiss);
++      document.removeEventListener("focusin", dismiss);
++    };
++  }, [open]);
++
++  return (
++    <div ref={root} className={styles.root} onKeyDown={(event) => {
++      if (open && event.key === "Escape") {
++        setOpen(false);
++        trigger.current?.focus();
++      }
++    }}>
++      <button ref={trigger} type="button" className="icon-btn" aria-label="Más opciones de conversaciones"
++        title="Más opciones" aria-expanded={open} aria-controls={id} disabled={disabled}
++        onClick={() => setOpen(!open)}>
++        <EllipsisVertical size={19} aria-hidden="true" />
++      </button>
++      <div id={id} className={styles.panel} hidden={!open}>
++        <button type="button" disabled={disabled} onClick={() => { setOpen(false); onSelect(); }}>
++          <CheckSquare size={16} aria-hidden="true" /> Seleccionar y transferir
++        </button>
++      </div>
++    </div>
++  );
++}
+diff --git a/src/components/admin/messages/advisor-tools.module.css b/src/components/admin/messages/advisor-tools.module.css
+index 3fcd9b883..97dfe4307 100644
+--- a/src/components/admin/messages/advisor-tools.module.css
++++ b/src/components/admin/messages/advisor-tools.module.css
+@@ -16,8 +16,29 @@
+   justify-content: flex-end;
+   border-bottom: 1px solid #dce3fa;
+ }
++.profileSales {
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  gap: 8px;
++  min-height: 44px;
++  width: 100%;
++  margin-top: 8px;
++  border-radius: 10px;
++  background: var(--brand-tint);
++  border: 1px solid var(--line);
++  color: var(--foreground);
++  font-size: 14px;
++  font-weight: 650;
++  cursor: pointer;
++}
++.profileSales:hover { border-color: var(--brand-primary); }
++@media (min-width: 921px) {
++  :global(body.admin-sidebar-collapsed) .profileSales span { display: none; }
++}
+ .bar button,
+ .board button,
++.salesClose,
+ .dialog a {
+   display: inline-flex;
+   align-items: center;
+@@ -64,6 +85,16 @@
+ .dialog::backdrop {
+   background: #10194d70;
+ }
++.personalSales {
++  display: grid;
++  grid-template-columns: auto 1fr;
++  gap: 10px 16px;
++  background: #f5f7ff;
++  border-radius: 12px;
++  padding: 14px;
++  margin: 14px 0;
++}
++.personalSales dd { margin: 0; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+ .dialog input:not([type="checkbox"]),
+ .dialog textarea {
+   display: block;

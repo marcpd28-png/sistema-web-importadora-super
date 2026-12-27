@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { chatAuthor } from "@/lib/message-author";
+import { MessageAuthor } from "./MessageAuthor";
 import { Expand, X, ChevronDown, Reply } from "lucide-react";
 import { readMessageReply } from "@/lib/message-reply";
 import type { ChatMessage } from "@/types/messages";
@@ -9,7 +11,7 @@ interface Props { message: ChatMessage; onRetry?: (message: ChatMessage) => void
 
 function getMediaSource(message: ChatMessage) {
   return message.mediaUrl && (() => {
-    try { return ycloudMediaKind(message.mediaUrl) ? `/api/admin/messages/${encodeURIComponent(message.id)}/media` : message.mediaUrl; }
+    try { return message.mediaUrl.startsWith('telegram-file:') || ycloudMediaKind(message.mediaUrl) ? `/api/admin/messages/${encodeURIComponent(message.id)}/media` : message.mediaUrl; }
     catch { return message.mediaUrl; }
   })();
 }
@@ -26,7 +28,7 @@ function MediaAttachment({ message, onOpen }: { message: ChatMessage; onOpen: ()
 export function MessageBubble({ message, onRetry, onReply }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const reply = readMessageReply(message.metadata);
-  const canReply = Boolean(onReply && message.senderType === "CUSTOMER" && message.externalMessageId?.startsWith("wamid."));
+  const canReply = Boolean(onReply && message.status !== "deleted" && message.senderType === "CUSTOMER" && (message.externalMessageId?.startsWith("wamid.") || message.externalMessageId?.startsWith("tg:")));
   const [isMediaOpen, setIsMediaOpen] = useState(false);
   const isCustomer = message.senderType === "CUSTOMER";
   const isBot = message.senderType === "BOT";
@@ -36,7 +38,7 @@ export function MessageBubble({ message, onRetry, onReply }: Props) {
   const failureReason = isFailed && message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata) ? String((message.metadata as Record<string, unknown>).error || "No se pudo enviar el mensaje.") : null;
   const mediaSource = getMediaSource(message);
   const bubbleClass = isAgent ? "message-agent" : isBot ? "message-bot" : "message-customer";
-  const senderName = isCustomer ? "Cliente" : isBot ? "Bot" : "Asesor";
+  const author = chatAuthor(message.senderType, message.metadata);
   const dateObj = new Date(message.createdAt);
   const timeStr = dateObj.toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit", hour12: true });
   const isTextLike = message.messageType === "TEXT" || message.messageType === "UNKNOWN";
@@ -48,7 +50,9 @@ export function MessageBubble({ message, onRetry, onReply }: Props) {
       <button type="button" className="message-options-toggle" aria-label="Opciones del mensaje" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><ChevronDown size={16} /></button>
       {menuOpen ? <button className="message-reply-option" type="button" onClick={() => { onReply?.(message); setMenuOpen(false); }}><Reply size={16} /> Responder</button> : null}
     </div> : null}
-    <div className="message-sender">{senderName} {isBot ? <span className="message-bot-badge">🤖 Rocky</span> : null}</div>
+    {isCustomer ? <div className="message-sender">Cliente</div> : (
+      <MessageAuthor name={author} pending={isSending || isFailed || ["queued", "cancelled", "uncertain"].includes(message.status || "")} />
+    )}
     {reply ? <div className="message-quoted-reply"><strong>{reply.senderType === "CUSTOMER" ? "Cliente" : "Asesor"}</strong><span>{reply.content}</span></div> : null}
     <div className="message-content">
       {isTextLike ? <span>{message.content}</span> : null}
@@ -60,7 +64,8 @@ export function MessageBubble({ message, onRetry, onReply }: Props) {
     {(isAgent || isBot) && message.status === "accepted" ? <span className="message-delivery-status">Aceptado; entrega no confirmada.</span> : null}
     {message.status === "queued" ? <span className="message-sending-status">En cola; todavía no enviado.</span> : null}
     {message.status === "cancelled" ? <span className="message-delivery-status">Cancelado; no se envió.</span> : null}
-    {message.status === "uncertain" ? <span className="message-failure-status">Entrega sin confirmar. Revisa WhatsApp antes de volver a enviar.</span> : null}
+    {message.status === "uncertain" ? <span className="message-failure-status">Entrega sin confirmar. Revisa la conversación antes de volver a enviar.</span> : null}
+    {message.status === "deleted" ? <span className="message-delivery-status">Eliminado en Telegram · copia conservada en la tienda.</span> : null}
     {isSending ? <span className="message-sending-status">Enviando...</span> : null}
     {isFailed ? <span className="message-failure-status">{failureReason}</span> : null}
     {isFailed && onRetry ? <button className="message-retry" onClick={() => onRetry(message)} type="button">Reintentar</button> : null}
