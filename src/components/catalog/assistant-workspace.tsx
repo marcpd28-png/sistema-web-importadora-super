@@ -52,7 +52,7 @@ type ChatMessage = ShopAssistantReply & {
 };
 type AssistantWorkspaceProps = { businessName: string; currencySymbol: string; initialCatalog: boolean };
 type CheckoutMode = "pickup" | "lima" | "shalom";
-type Overlay = "customerTools" | "shippingInfo" | "catalog" | "order" | CheckoutMode | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
+type Overlay = "linkPhone" | "recoverPhone" | "customerTools" | "shippingInfo" | "catalog" | "order" | CheckoutMode | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
 const customerBotName = "Super Bot 🦁";
 const publicPrompts = [
@@ -1136,6 +1136,85 @@ function CustomerTools({session,initial,close,ask,basket,photos}:{
   </Modal>;
 }
 
+function PhoneHistory({ sessionId, linking, existing, close }: {
+  sessionId: string; linking: boolean; existing: boolean; close: () => void;
+}) {
+  const [number, setNumber] = useState(() => readStoreVisitorProfile()?.phone ?? "");
+  const [request, setRequest] = useState<{browser: string; url: string}>();
+  const [waiting, setWaiting] = useState(false);
+  const [linked, setLinked] = useState(false);
+  const [notice, setNotice] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function submit() {
+    if (pending.current || !sessionId) return;
+    if (!request && !linking && existing &&
+      !window.confirm("Al recuperar tu chat, este navegador dejará de abrir la conversación actual. ¿Continuar?")) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setWaiting(true);
+    setNotice("");
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch("/api/shop-assistant/history", {
+        method: "POST", cache: "no-store", signal: controller.signal,
+        headers: { "Content-Type": "application/json", "x-web-session": sessionId },
+        body: JSON.stringify(request ? { action: "check", browser: request.browser } :
+          { action: linking ? "link" : "recover", phone: number }),
+      });
+      const data = await response.json();
+      if (controller.signal.aborted) return;
+      if (!response.ok) {
+        if ([404, 409, 410].includes(response.status)) setRequest(undefined);
+        setNotice(data.error || "No se pudo verificar tu número.");
+      } else if (data.pending) {
+        setNotice("Aún no recibimos la confirmación. Envía el mensaje sin editar desde el número indicado y vuelve a comprobar.");
+      } else if (data.linked && linking) {
+        setLinked(true);
+      } else if (request && !linking && typeof data.sessionId === "string") {
+        webSession(() => data.sessionId, null, true);
+        if (webSession(newId, null) !== data.sessionId) {
+          setRequest(undefined);
+          setNotice("Activa el almacenamiento del navegador para recuperar tu chat.");
+          return;
+        }
+        window.location.replace("/asistente");
+      } else if (!request && data.browser && data.url?.startsWith("https://wa.me/")) {
+        setRequest({ browser: data.browser, url: data.url });
+      } else throw new Error("recovery");
+    } catch {
+      setNotice("No se pudo conectar. Revisa tu conexión y vuelve a intentarlo.");
+    } finally {
+      window.clearTimeout(timeout);
+      pending.current = null;
+      setWaiting(false);
+    }
+  }
+
+  return <form className={styles.contactForm} onSubmit={event => { event.preventDefault(); void submit(); }}>
+    <h2><MessageCircleMore size={21}/>{linking ? "Vincular mi WhatsApp" : "Recuperar mi chat"}</h2>
+    {linked ? <p role="status">Listo. En otro navegador elige «Recuperar mi chat» y confirma con este WhatsApp. La vinculación dura 90 días y se renueva al verificar.</p> : <>
+      {request ? <>
+        <p>Envía el mensaje desde tu WhatsApp sin cambiarlo. Regresa a esta pestaña y pulsa «Ya lo envié» antes de 5 minutos.</p>
+        <p>Hazlo solo si tú iniciaste esta solicitud. No compartas el enlace.</p>
+        <a style={{...visualButton, textDecoration:"none"}} href={request.url} target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>
+      </> : <>
+        <p>{linking ? "Usa el número guardado en tus datos para recuperar este chat en otro navegador durante 90 días." :
+          "Usa el WhatsApp que vinculaste a tu chat. Si aún no lo vinculaste, abre el chat original y elige «Vincular mi WhatsApp» en Más opciones."}</p>
+        <label>Número de WhatsApp
+          <input type="tel" autoComplete="tel" required maxLength={30} placeholder="Ej. 987 654 321"
+            value={number} onChange={event => setNumber(event.target.value)} />
+        </label>
+      </>}
+      {notice && <p role="alert">{notice}</p>}
+      <button type="submit" disabled={waiting}>{waiting ? "Verificando…" : request ? "Ya lo envié" : "Verificar por WhatsApp"}</button>
+      {request && <button type="button" disabled={waiting} onClick={() => {setRequest(undefined);setNotice("");}}>Volver a empezar</button>}
+    </>}
+    <button type="button" disabled={waiting} onClick={close}>{linked ? "Volver al chat" : "Cancelar"}</button>
+  </form>;
+}
+
 async function readHistory(id: string, signal: AbortSignal, before?: string) {
   const response = await fetch("/api/shop-assistant/history", {
     headers: { "x-web-session": id, ...(before ? { "x-history-before": before } : {}) },
@@ -1191,7 +1270,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [requestedOverlay, setOverlay] = useState<Overlay | null>(initialCatalog ? "catalog" : null);
   const hasContact = messages.some(item => item.meta?.intent === "web-contact");
   const showWelcome = Boolean(sessionId && !hasContact && !messages.length);
-  const overlay = restoreError ? null : showWelcome ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
+  const phoneDialog = requestedOverlay === "linkPhone" || requestedOverlay === "recoverPhone";
+  const overlay = restoreError ? null : phoneDialog ? requestedOverlay : showWelcome ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
   const profile = overlay === "contact" ? readStoreVisitorProfile() : null;
   const [brandPosterOpen, setBrandPosterOpen] = useState(false);
   // Opening a shared catalog can precede history loading. Only reset the selection on a new chat.
@@ -1582,6 +1662,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       phone: String(values.get("phone") ?? ""),
       location: String(values.get("location") ?? ""),
     };
+    if (values.has("linkPhone") && !contact.phone.trim()) {
+      setContactError("Para vincular el chat, ingresa tu número de WhatsApp.");
+      return;
+    }
     const controller = new AbortController();
     active.current = controller;
     setContactError("");
@@ -1603,7 +1687,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         { id: newId(), role: "user", createdAt, text: result.userMessage, meta: { intent: "web-contact" } },
         ...(result.text ? [{ id: newId(), role: "assistant" as const, createdAt, text: result.text, meta: { intent: "web-contact" } }] : []),
       ]);
-      if (!showWelcome) setOverlay(null);
+      if (contact.phone.trim() && values.has("linkPhone")) setOverlay("linkPhone");
+      else if (!showWelcome) setOverlay(null);
     } catch {
       if (!controller.signal.aborted) setContactError("No pudimos guardar los datos. Revisa tu conexión.");
     } finally {
@@ -1893,6 +1978,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         {!label&&<button type="button" disabled={busy} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={19}/> Hablar con un asesor</button>}
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
+        <button type="button" onClick={() => setOverlay("linkPhone")} disabled={busy}><MessageCircleMore size={19}/> Vincular mi WhatsApp</button>
+        <button type="button" onClick={() => setOverlay("recoverPhone")} disabled={busy}><RotateCcw size={19}/> Recuperar mi chat</button>
         <a href="https://www.tiktok.com/@super_importaciones" target="_blank" rel="noreferrer"><Music2 size={19} /> TikTok</a>
         <a href="https://www.facebook.com/importacionessuperoficial/?locale=es_LA" target="_blank" rel="noreferrer"><Globe2 size={19} /> Facebook</a>
         <a href="https://chat.whatsapp.com/DzC3uepgwGE5vrdMtDpPpF" target="_blank" rel="noreferrer"><MessageCircleMore size={19} /> WhatsApp</a>
@@ -1907,9 +1994,16 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       {overlay === "alerts" && <Modal title="Notificaciones" variant="sheet" close={closeOverlay}>
         <ChatAlertSettings alerts={alerts} close={closeOverlay} />
       </Modal>}
+      {(overlay === "linkPhone" || overlay === "recoverPhone") && sessionId && <Modal
+        title={overlay === "linkPhone" ? "Vincular mi WhatsApp" : "Recuperar mi chat"}
+        variant="sheet" close={() => setOverlay(null)}>
+        <PhoneHistory sessionId={sessionId} existing={messages.length > 0} linking={overlay === "linkPhone"} close={() => setOverlay(null)} />
+      </Modal>}
       {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay} dismissible={!showWelcome}>
         <h2><UserRound size={22} /> {showWelcome ? "¿Cómo te llamamos?" : "Mis datos de contacto"}</h2>
         <form className={styles.contactForm} onSubmit={event => { event.preventDefault(); void saveContact(event.currentTarget); }}>
+          {showWelcome && <button type="button" disabled={busy} style={{background:"#e7f7f0", borderRadius:12, minHeight:44}}
+            onClick={() => setOverlay("recoverPhone")}><RotateCcw size={17}/> Recuperar mi chat con WhatsApp</button>}
           <p>El equipo de la tienda usará estos datos para identificar tu conversación y atender tu consulta.</p>
           <p>Al volver a este navegador podrás retomar el chat. Si compartes el dispositivo, elige «Nueva consulta» al terminar.</p>
           <label>Nombre o apodo
@@ -1917,6 +2011,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           </label>
           <label>Celular o WhatsApp (opcional)
             <input name="phone" type="tel" autoComplete="tel" maxLength={30} placeholder="Ej. 987 654 321" defaultValue={profile?.phone} />
+          </label>
+          <label style={{display:"flex",alignItems:"center",gap:10,fontWeight:500}}>
+            <input type="checkbox" name="linkPhone" style={{width:19,height:19,flexShrink:0}}/>
+            Vincular mi WhatsApp para recuperar el chat en otro dispositivo
           </label>
           <label>Distrito o provincia (opcional)
             <input name="location" autoComplete="address-level2" maxLength={100} placeholder="Ej. Los Olivos o Arequipa" defaultValue={profile?.location} />

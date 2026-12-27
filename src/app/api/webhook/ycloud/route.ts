@@ -1,3 +1,4 @@
+import { verifyHistoryMessage } from "@/lib/web-history-recovery";
 import { decodeYCloudEvent, record, saveYCloudEvent, verifyYCloudSignature } from "@/lib/ycloud-events";
 
 import { saveServiceReceipt } from "@/lib/ycloud-usage";
@@ -43,6 +44,10 @@ export async function POST(request: Request) {
     // YCloud may send a price-only receipt without a contact or a message body.
     const counted = await saveServiceReceipt(payload, from);
     if (!event) return Response.json({ received: true, processed: counted });
+    // Verification commands must not be copied into sales chat, AI prompts or inbox notifications.
+    if (record(payload.whatsappInboundMessage).type === "text" && await verifyHistoryMessage(event)) {
+      return Response.json({ received: true, processed: true });
+    }
     const result = await saveYCloudEvent(event);
     return Response.json({ received: true, processed: true, ...result });
   } catch (error) {

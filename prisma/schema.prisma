@@ -546,6 +546,25 @@ model ServiceFeedbackInternalNote {
 }
 
 /// A browser opts into alerts for one web chat. Never expose this table in the inbox.
+// Recovery is opt-in. A typed phone on ChatContact is never an authorization.
+model WebHistoryBinding {
+  phoneHash      String   @id @db.VarChar(64)
+  conversationId String   @unique @db.VarChar(68)
+  logId          String
+  verifiedAt     DateTime
+}
+
+model WebHistoryCheck {
+  challengeHash String   @id @db.VarChar(64)
+  browserHash   String   @unique @db.VarChar(64)
+  phoneHash     String   @db.VarChar(64)
+  logId         String?
+  confirmed     Boolean  @default(false)
+  expiresAt     DateTime
+
+  @@index([expiresAt])
+}
+
 model WebCallSubscription {
   endpointHash   String   @id @db.VarChar(64)
   conversationId String   @db.VarChar(68)

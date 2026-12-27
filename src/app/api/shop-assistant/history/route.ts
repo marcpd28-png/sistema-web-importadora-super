@@ -1,3 +1,4 @@
+import { historyRecovery } from "@/lib/web-history-recovery";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { webChatState, webMode, readWebAgents, olderThan } from "@/lib/web-chat";
@@ -6,6 +7,7 @@ import { storedWebOrder } from "@/lib/web-order";
 import { customerInvite } from "@/lib/web-calls";
 
 export const dynamic = "force-dynamic";
+export const POST = historyRecovery;
 
 const querySchema = z.object({
   sessionId: z.string().uuid(),
