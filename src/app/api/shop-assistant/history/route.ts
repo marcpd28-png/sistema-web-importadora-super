@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { webChatState, webMode, readWebAgents } from "@/lib/web-chat";
+import { webChatState, webMode, readWebAgents, olderThan } from "@/lib/web-chat";
 import { webIdentity } from "@/lib/web-inbox";
 import { storedWebOrder } from "@/lib/web-order";
 import { customerInvite } from "@/lib/web-calls";
@@ -10,6 +10,10 @@ export const dynamic = "force-dynamic";
 const querySchema = z.object({
   sessionId: z.string().uuid(),
 });
+
+const pageSize = 80;
+const boundary = z.object({ createdAt: z.iso.datetime().pipe(z.coerce.date()), id: z.string().min(1).max(256) });
+const historyCursor = z.object({ turns: boundary.nullable(), agents: boundary.nullable() }).strict();
 
 /**
  * Restores a browser assistant after a customer returns through the same
@@ -21,19 +25,42 @@ export async function GET(request: Request) {
   if (!parsed.success) return Response.json({ messages: [] }, { status: 400 });
 
   const headers = { "Cache-Control": "private, no-store" };
-  const [state, agents] = await Promise.all([webChatState(parsed.data.sessionId), readWebAgents(parsed.data.sessionId)]);
+  const live = new URL(request.url).searchParams.has("live");
+  // Both streams have independent page boundaries. Never accept a session from a cursor.
+  let cursor: z.infer<typeof historyCursor> | undefined;
+  const raw = request.headers.get("x-history-before");
+  if (raw !== null) {
+    try { cursor = historyCursor.parse(JSON.parse(decodeURIComponent(raw))); }
+    catch { return new Response(null, { status: 400, headers }); }
+  }
+  const [state, agents] = await Promise.all([
+    webChatState(parsed.data.sessionId),
+    !live && cursor?.agents === null ? [] :
+      readWebAgents(parsed.data.sessionId, live ? undefined : cursor?.agents ?? undefined, live ? pageSize : pageSize + 1),
+  ]);
   const mode = webMode(state);
-  if (new URL(request.url).searchParams.has("live")) {
+  if (live) {
     const incoming = state && !state.botEnabled ? customerInvite(parsed.data.sessionId, state.assignedUserId) : undefined;
     return Response.json({ mode, messages: agents, incoming }, { headers });
   }
 
-  const rows = await prisma.shopAssistantLog.findMany({
-    where: { sessionId: parsed.data.sessionId },
+  const rows = cursor?.turns === null ? [] : await prisma.shopAssistantLog.findMany({
+    where: { sessionId: parsed.data.sessionId, ...olderThan(cursor?.turns) },
     select: { id: true, intent: true, userMessage: true, finalReply: true, replyPayload: true, createdAt: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: 80,
+    take: pageSize + 1,
   });
+
+  // Agent messages are already chronological, the turn query is newest first.
+  const moreAgents = agents.length > pageSize;
+  const moreTurns = rows.length > pageSize;
+  if (moreAgents) agents.shift();
+  if (moreTurns) rows.pop();
+  const edge = ({ id, createdAt }: { id: string; createdAt: Date }) => ({ id, createdAt });
+  const older = moreAgents || moreTurns ? encodeURIComponent(JSON.stringify({
+    agents: moreAgents ? edge(agents[0]) : null,
+    turns: moreTurns ? edge(rows[rows.length - 1]) : null,
+  })) : null;
 
   const turns = rows.reverse().flatMap((row) => [
       { id: `${row.id}:user`, role: "user", text: row.userMessage, createdAt: row.createdAt,
@@ -48,7 +75,7 @@ export async function GET(request: Request) {
         : null,
     ].filter(item => item !== null));
   const messages = [...turns, ...agents].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-  return Response.json({ chatCode: webIdentity(parsed.data.sessionId, "").code, mode, messages }, { headers });
+  return Response.json({ chatCode: webIdentity(parsed.data.sessionId, "").code, mode, messages, older }, { headers });
 }
 
 const readSchema = z.object({ ids: z.array(z.string().min(1).max(180)).min(1).max(20) }).strict();
