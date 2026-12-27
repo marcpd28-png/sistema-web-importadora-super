@@ -316,6 +316,7 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
       let discounted = false;
       const scripted=diagnostic && pilot ? toolProbe(index,pilot[1]) : undefined;
       const budget=pilot && !scripted ? pilotGuard(index,retry) : undefined;
+      let providerIssue="";
       const result=await runPrivateAgent(message, previous, history, {
         authorized:async()=>(!!scripted || ready()) && canTestAstra(await getMessageCenterSession()),
         select: codes=>load(codes.flatMap(c=>byCode(c) ?? [])),
@@ -351,11 +352,17 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
           if(budget)return budget.respond(body,signal);
           const response=await fetch("https://api.openai.com/v1/responses",{ method:"POST",redirect:"error",cache:"no-store",signal,
             headers:{Authorization:"Bearer "+process.env.OPENAI_API_KEY!.trim(),"Content-Type":"application/json"},body });
-          if (!response.ok) throw Error("provider");
+          if (!response.ok){
+            const reason=(await response.json().catch(()=>null))?.error?.code;
+            const labels:Record<string,string>={credit_balance_exhausted:"saldo agotado",insufficient_quota:"cuota insuficiente",rate_limit_exceeded:"límite de frecuencia",model_not_found:"modelo no disponible",invalid_api_key:"credencial rechazada",unsupported_parameter:"parámetro incompatible",invalid_function_parameters:"definición de herramienta inválida"};
+            providerIssue="OpenAI HTTP "+response.status+(typeof reason==="string"&&Object.hasOwn(labels,reason)?" · "+labels[reason]:"");
+            throw Error("provider");
+          }
           return response.json();
         },
       });
       await check();
+      if(providerIssue&&!pilot&&!result.ai)return {...result,text:providerIssue+". Puedes seguir con el catálogo sin IA."};
       if(scripted && pilot){
         return done(["Prueba de herramientas sin IA · "+index,result.trace.tools.join(", ") || "Sin herramientas",
           result.text.slice(0,750) || result.photo?.title || "Sin resultados"].join("\n"));

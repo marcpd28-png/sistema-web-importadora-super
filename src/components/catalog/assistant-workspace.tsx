@@ -32,6 +32,7 @@ import { readStoreVisitorProfile, saveStoreVisitorProfile } from "@/lib/store-vi
 import { catalogPhotoCode } from "@/lib/telegram-product-image";
 import { catalogDraft, webPrompts } from "@/lib/web-assistant-shortcuts";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
+import { trackStoreEvent } from "@/lib/store-analytics-client";
 import { MessageText, ProductActions } from "./store-assistant";
 import styles from "./assistant-workspace.module.css";
 
@@ -208,7 +209,7 @@ function ProductCarousel({ products, currencySymbol, onPreview, latest }: {
           return (
             <article key={product.id} className={styles.card}>
               <ProductPhoto variant="card" src={product.imageUrl} title={name} code={product.code} onPreview={onPreview} />
-              <ProductActions product={product} carousel>
+              {product.imageUrl ? <AddPhotoToCart code={product.code}/> : <ProductActions product={product} carousel>
                 {quantity => {
                   const wholesale = product.wholesalePriceValue !== null && product.wholesalePriceValue > 0
                     && quantity >= product.wholesaleMinQty;
@@ -227,7 +228,7 @@ function ProductCarousel({ products, currencySymbol, onPreview, latest }: {
                     </div>
                   );
                 }}
-              </ProductActions>
+              </ProductActions>}
             </article>
           );
         })}
@@ -302,11 +303,46 @@ async function snapshots(file:File,body:FormData){
   }catch{/* Algunos códecs móviles no permiten extraer cuadros. */}finally{video.removeAttribute("src");video.load();URL.revokeObjectURL(url);}
 }
 
+function AddPhotoToCart({code, busy}: {code:string; busy?:boolean}) {
+  const pending=useRef(false);
+  const live=useRef(true);
+  const [status,setStatus]=useState("");
+  useEffect(()=>{live.current=true;return ()=>{live.current=false;};},[]);
+  useEffect(()=>{if(!status || status==="Consultando…")return;
+    const timer=window.setTimeout(()=>setStatus(""),2300);return ()=>window.clearTimeout(timer);
+  },[status]);
+  async function add(){
+    if(busy||pending.current)return;
+    pending.current=true;setStatus("Consultando…");
+    try{
+      if(!isCartStoreHydrated())await rehydrateCartStore();
+      const {products}=await currentCartProducts([code]);
+      if(!live.current)return;
+      const product=products.find(p=>p.code===code);
+      if(!product?.isVisible||!product.hasPhoto||!Number.isSafeInteger(product.stockUnits)||product.stockUnits<1){setStatus("Sin disponibilidad");return;}
+      if(!Number.isFinite(product.unitPrice)||product.unitPrice<=1){setStatus("Consulta el precio en el chat");return;}
+      const cart=useCartStore.getState();
+      const related=cart.items.filter(i=>i.code===code||i.id===product.id);
+      if(related.some(i=>i.id!==product.id||i.code!==code)){setStatus("Revisa tu carrito");return;}
+      const units=related.reduce((sum,i)=>sum+i.quantity*(i.mode==="box"?(product.unitsPerBox||product.stockUnits):1),0);
+      if(units>=product.stockUnits){setStatus("Máximo disponible en tu carrito");return;}
+      const before=related.find(i=>i.mode==="unit")?.quantity??0;
+      cart.addItem(product,"unit",1);
+      if(useCartStore.getState().items.find(i=>i.id===product.id&&i.mode==="unit")?.quantity!==before+1){setStatus("Revisa tu carrito");return;}
+      setStatus("✓ Agregado");
+      try{trackStoreEvent("add_to_cart",{productCode:code});}catch{/* La medición es opcional. */}
+    }catch{setStatus("Reintentar");}finally{pending.current=false;}
+  }
+  return <button type="button" style={{...visualButton,marginTop:4,background:"#007660"}} disabled={busy||status==="Consultando…"} aria-live="polite" onClick={()=>void add()}>{status||"Agregar"}</button>;
+}
+
 function Bubble({ message, sessionId, onPreview, latest, busy }: {
   busy?: boolean;
   message: ChatMessage; sessionId?: string | null; onPreview?: (photo: PhotoDetails) => void; latest?: boolean;
 }) {
   const outgoing = message.role === "user";
+  const productCode=!outgoing && message.agent && !message.webOrder && !message.paymentSheet && !message.proofFor && !message.erpDocument && !message.webFile && !message.webQuote && message.catalogPhoto ? catalogPhotoCode(message.catalogPhoto) : null;
+  const bare=productCode && (!message.text.trim() || message.text.trim().toUpperCase()===productCode.toUpperCase());
   const paymentNumber = message.proofFor ?? message.paymentSheet;
   const sender = message.id.startsWith("shop-status-") ? "Estado del pedido" :
     message.agent && !message.id.startsWith("astra-") ? "Asesor" : "ASTRA 2.0";
@@ -328,7 +364,10 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
       </div> : paymentNumber ? null : message.agent && message.erpDocument && sessionId ?
         <><QuoteFile session={sessionId} id={message.id} number={message.erpDocument}/>
           <time className={styles.stamp} dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time></>
-        : <MessageText text={message.agent?message.text.replace(requestLink,"").trim():message.text} photo={message.agent ? message.catalogPhoto : undefined} onPreview={onPreview}>
+        : bare && productCode && message.catalogPhoto ? <div style={{width:"min(76vw,320px,42dvh)",maxWidth:"100%"}}>
+          <ProductPhoto variant="message" src={message.catalogPhoto} title={"Producto "+productCode} code={productCode} onPreview={onPreview}/>
+          <AddPhotoToCart code={productCode} busy={busy}/>
+        </div> : <MessageText text={message.agent?message.text.replace(requestLink,"").trim():message.text} photo={message.agent ? message.catalogPhoto : undefined} onPreview={onPreview}>
         <span className={styles.stamp}>
           <time dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time>
           {outgoing && (message.status === "pending" ? <Clock3 size={13} aria-label="Enviando" />
@@ -336,6 +375,7 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
             : <CheckCheck size={17} strokeWidth={2.2} color="#159bd7" aria-label="Recibido por la tienda" />)}
         </span>
       </MessageText>}
+      {productCode&&!bare&&<AddPhotoToCart code={productCode} busy={busy}/>}
     </article>
   );
 }
@@ -528,10 +568,8 @@ function VisualCatalog({first,readPage,choose,busy}:{first:VisualPage;readPage:R
   function confirm() {if (!picked.length || busy) return;choose(picked);setOpen(false);}
   if (!isCatalog) return <>{page.items.map(p=><article key={p.code} className={styles.incoming} aria-label={"Ficha "+p.code} style={{width:"min(80vw,340px,42dvh)",maxWidth:"95%",padding:4}}>
     {p.src ? <ProductPhoto variant="message" src={p.src} code={p.code} title={p.title}/> : <p>{p.title} · {p.price}</p>}
-    {page.items.length>1 && <label style={{display:"flex",alignItems:"center",justifyContent:"center",gap:8,minHeight:42,color:"var(--action)"}}>
-      <input type="checkbox" checked={selected.includes(p.code)} onChange={()=>toggle(p.code)} />Seleccionar {p.code}
-    </label>}
-  </article>)}{picked.length>0 && <button type="button" disabled={busy} style={{...visualButton,maxWidth:320,marginBottom:12}} onClick={confirm}>Usar selección ({picked.length})</button>}</>;
+    <button type="button" disabled={busy} style={visualButton} onClick={()=>choose([p])}>Agregar</button>
+  </article>)}</>;
   return <article className={styles.incoming} style={{maxWidth:"96%",width:338,padding:10}}>
     <button type="button" aria-label={"Ver catálogo de "+title} onClick={()=>{setOnlyPicked(false);setOpen(true);}} style={{display:"block",width:"100%",textAlign:"left"}}>
       <strong style={{display:"block",fontSize:17,margin:"2px 3px 10px",overflowWrap:"anywhere"}}>{title}</strong>
@@ -553,9 +591,8 @@ function VisualCatalog({first,readPage,choose,busy}:{first:VisualPage;readPage:R
           const chosen=selected.includes(p.code);
           return <div key={p.code} style={{display:"flex",flexDirection:"column",gap:4,border:"2px solid "+(chosen?"var(--action)":"#e4ebe9"),borderRadius:14,padding:5,overflow:"hidden"}}>
             <ProductPhoto variant="card" src={p.src || null} code={p.code} title={p.title}/>
-            <span style={{fontSize:12,overflowWrap:"anywhere",lineHeight:1.3,flexGrow:1}}>{p.title}</span>
-            <span style={{fontSize:13,fontWeight:600}}>{p.price}</span>
-            <button type="button" aria-label={"Seleccionar "+p.code} aria-pressed={chosen} onClick={()=>toggle(p.code)} style={{...visualButton,background:chosen?"var(--action)":"#e7f6f1",color:chosen?"white":"#006452",fontSize:13,padding:4}}>{chosen?"✓ Elegido":"Seleccionar"}</button>
+            {!p.src && <span>{p.title} · {p.price}</span>}
+            <button type="button" aria-label={"Seleccionar "+p.code} aria-pressed={chosen} onClick={()=>toggle(p.code)} style={{...visualButton,background:chosen?"var(--action)":"#e7f6f1",color:chosen?"white":"#006452",fontSize:13,padding:4}}>{chosen?"✓ Elegido":"Agregar"}</button>
           </div>;
         })}
       </div>
@@ -758,14 +795,17 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
           <strong>Mi selección ({message.chosen.length})</strong>
           <div style={{display:"flex",gap:6,maxWidth:"min(70vw,380px)",overflowX:"auto",paddingBlock:6}}>
             {message.chosen.map(p=><button key={p.code} type="button" disabled={busy} style={{flex:"0 0 90px",fontWeight:600,fontSize:13}} onClick={()=>choose([p])}>
-              {p.src && <Image src={p.src} alt={p.title} unoptimized width={90} height={135} style={{borderRadius:6,objectFit:"contain"}}/>}{p.code}
+              {p.src && <Image src={p.src} alt={p.title} unoptimized width={90} height={135} style={{borderRadius:6,objectFit:"contain"}}/>}
             </button>)}
           </div><small>{message.chosen.length===1?"Puedes consultar precio o stock.":"Toca una ficha para consultar ese producto."}</small>
         </article> : message.sheet ? (
           <article key={message.id} className={styles.incoming} aria-label={"Ficha " + message.sheet.code}
             style={{width:"min(80vw, 340px, 42dvh)",maxWidth:"95%",padding:4}}>
-            <ProductPhoto variant="message" {...message.sheet} />
-            <button type="button" disabled={busy} style={{color:"#007660",fontSize:13,minHeight:36,width:"100%"}} onClick={()=>void reuse(message.sheet!.src)}>Buscar por esta foto</button>
+            <div style={{position:"relative"}}>
+              <ProductPhoto variant="message" {...message.sheet} />
+              <button type="button" disabled={busy} aria-label="Buscar por esta foto" title="Buscar por esta foto" style={{position:"absolute",top:4,right:4,borderRadius:24,background:"white",color:"#007660",padding:9}} onClick={()=>void reuse(message.sheet!.src)}><ImagePlus size={18}/></button>
+            </div>
+            <button type="button" disabled={busy} style={visualButton} onClick={()=>choose([{...message.sheet!,price:""}])}>Agregar</button>
           </article>
         ) : <Bubble message={message} />}
           {(message.sheet||message.catalog) && message.text && !/^((Se nos acabó el stock)|(Por ahora no tengo stock))/.test(message.text) && <Bubble message={message} />}
@@ -1050,7 +1090,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const chatReceipt=lastText?.agent && (orderNumber || lastText.paymentSheet ||
     /^astra-(?:handoff|payment)-/.test(lastText.id) && /pedido /i.test(lastText.text) && chatOrderReferences(lastText.text).length>0)
     ? lastText.text : "";
-  const choices=(activeQuote.startsWith("¿Cuál prefieres?")||!!lastText&&captions.has(lastText.id)) ?
+  const choices=(activeQuote.startsWith("¿Cuál prefieres?")&&!!lastText&&!captions.has(lastText.id)&&!timeline.some(m=>m.catalogPhoto&&m.id.startsWith(lastText.id+"-photo-")&&catalogPhotoCode(m.catalogPhoto))) ?
     [...activeQuote.matchAll(/^([1-5])\. /gm)].map(m=>m[1]):[];
 
   async function send(text: string) {
