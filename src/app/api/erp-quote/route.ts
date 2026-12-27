@@ -11,7 +11,7 @@ import {
   QuoteLineValidationError,
 } from "@/lib/quote-pricing";
 import { getStoreSettings } from "@/lib/store";
-import { cleanWhatsappNumber, formatCurrency, PUBLIC_WHATSAPP_NUMBER } from "@/lib/utils";
+import { cleanWhatsappNumber, formatCurrency, PUBLIC_WHATSAPP_CLONE_URL, PUBLIC_WHATSAPP_NUMBER } from "@/lib/utils";
 
 type QuoteRequestItem = {
   code: string;
@@ -362,7 +362,7 @@ function buildAdvisorWhatsappHref(input: {
     `Total referencial: ${formatCurrency(input.total, input.currencySymbol)}`,
   ].join("\n");
 
-  return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+  return `${PUBLIC_WHATSAPP_CLONE_URL}?text=${encodeURIComponent(text)}`;
 }
 
 type PreparedCustomerWhatsappItem = QuoteRequestItem & {

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { PUBLIC_WHATSAPP_CLONE_URL } from "@/lib/utils";
 
 const CULQI_SECRET_KEY = process.env.CULQI_SECRET_KEY || "";
-const WHATSAPP_BUSINESS_NUMBER = process.env.WHATSAPP_ALERT_NUMBER || "51999999999";
 const DELIVERY_TYPES = new Set(["DELIVERY", "PICKUP", "PROVINCE"]);
 
 // ─────────────────────────────────────────────
@@ -43,7 +43,7 @@ async function chargeCulqi(token: string, amountCentavos: number, email: string,
 function buildWhatsAppLink(orderNumber: string, customerName: string, total: number, promoCode?: string | null) {
   const discountLine = promoCode ? `%0A🎟️ Cupón aplicado: ${promoCode}` : "";
   const msg = `Hola! Acabo de realizar un pedido 🛒%0ANúmero de orden: *${orderNumber}*%0ACliente: ${customerName}%0ATotal pagado: *S/ ${total.toFixed(2)}*${discountLine}%0A%0A¿Pueden confirmar mi pedido?`;
-  return `https://wa.me/${WHATSAPP_BUSINESS_NUMBER}?text=${msg}`;
+  return `${PUBLIC_WHATSAPP_CLONE_URL}?text=${msg}`;
 }
 
 // ─────────────────────────────────────────────

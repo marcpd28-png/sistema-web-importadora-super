@@ -39,6 +39,8 @@ export function cleanWhatsappNumber(value: string) {
 }
 
 export const PUBLIC_WHATSAPP_NUMBER = "51955252609";
+export const PUBLIC_WHATSAPP_CLONE_URL =
+  process.env.NEXT_PUBLIC_WHATSAPP_CLONE_URL || "https://chatbot.tiendavirtualsuper.com";
 
 export function normalizeWhatsappPhone(phone: string | null | undefined) {
   const digits = phone ? cleanWhatsappNumber(phone) : "";
@@ -75,7 +77,7 @@ export function buildWhatsappHrefFromPhone(phone: string | null | undefined, tex
 }
 
 export function buildPublicWhatsappHref(text?: string) {
-  const base = `https://wa.me/${PUBLIC_WHATSAPP_NUMBER}`;
+  const base = PUBLIC_WHATSAPP_CLONE_URL;
 
   if (!text) {
     return base;
