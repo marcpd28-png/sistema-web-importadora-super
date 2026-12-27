@@ -10,7 +10,17 @@ export const dynamic = "force-dynamic";
 
 // One compact index for category navigation and local search. Full records
 // and current availability are requested only for the final selection.
-export async function GET() {
+import { catalogFilter } from "@/lib/astra-catalog-search";
+
+export async function GET(request: Request) {
+  const preview = new URL(request.url).searchParams.get("preview");
+  if (preview !== null) {
+    if (!preview || preview.length > 60 || catalogFilter(preview) !== preview)
+      return Response.json({ photos: [] }, { status: 400 });
+    const { webCategoryPhotos } = await import("@/lib/astra-sales-photos");
+    return Response.json({ photos: await webCategoryPhotos(preview) },
+      { headers: { "Cache-Control": "public, max-age=30, s-maxage=60" } });
+  }
   const rows = await prisma.product.findMany({
     where: buildSellableProductWhere(),
     select: {
