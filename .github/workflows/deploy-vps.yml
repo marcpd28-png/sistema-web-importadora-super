@@ -97,40 +97,58 @@ jobs:
           # upload directory. A failed build never reaches post-deploy cleanup.
           ssh "$VPS_USER@$VPS_HOST" "bash -s -- '${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}' '${VPS_RELEASES_TO_KEEP:-3}'" <<'PREFLIGHT'
           set -euo pipefail
+          step="check release directory"
+          trap 'echo "Preflight stopped at: $step (line $LINENO)" >&2' ERR
           root=$(realpath -e "$1")
           keep=$2
-          [[ "$root" =~ ^/[a-zA-Z0-9_./-]+$ && "$root" != / && "$keep" =~ ^[1-9][0-9]*$ ]]
-          live_dir() {
-            [[ "$1" =~ ^[1-9][0-9]*$ ]] || return 1
-            readlink -e "/proc/$1/cwd"
-          }
-          web=$(live_dir "$(pm2 pid importadora)")
-          erp=$(live_dir "$(systemctl show importadora-erp.service -p MainPID --value)")
-          target=$(realpath -e "$root/.erp/current")
-          test -f "$web/package.json"
-          test -f "$erp/prisma/erp-sync-scheduler.ts"
-          test -f "$target/prisma/erp-sync-scheduler.ts"
-          echo "Free space before build cleanup (MiB): $(df -Pm "$root" | awk 'END {print $4}')"
+          [[ "$root" =~ ^/[a-zA-Z0-9_./-]+$ && "$root" != / ]]
+          [[ "$keep" =~ ^[1-9][0-9]*$ ]] || { echo "Using default retention for build artifacts"; keep=3; }
+          free_mb() { df -Pm "$root" | awk 'END {print $4}'; }
+          echo "Free space before build cleanup (MiB): $(free_mb)"
+          step="identify active builds"
+          # Only consider a completed build if BOTH services can be located.
+          # Incomplete builds never reached the process switch or ERP activation.
+          web_dir() { readlink -e "/proc/$(pm2 pid importadora </dev/null)/cwd"; }
+          erp_dir() { readlink -e "/proc/$(systemctl show importadora-erp.service -p MainPID --value)/cwd"; }
+          erp_target() { realpath -e "$root/.erp/current"; }
+          web=$(web_dir || true)
+          erp=$(erp_dir || true)
+          target=$(erp_target || true)
+          verified=false
+          if [[ -f "$web/package.json" && -f "$erp/prisma/erp-sync-scheduler.ts" && -f "$target/prisma/erp-sync-scheduler.ts" ]]; then
+            verified=true
+          else
+            echo "Service check incomplete. Preserving every completed build."
+            [[ -f "$web/package.json" ]] || echo "Web directory not confirmed"
+            [[ -f "$erp/prisma/erp-sync-scheduler.ts" ]] || echo "ERP process directory not confirmed"
+            [[ -f "$target/prisma/erp-sync-scheduler.ts" ]] || echo "ERP link not confirmed"
+          fi
           # Reserve one slot for the incoming build. Exclude unfinished builds
           # when counting rollback candidates. Never remove a release itself.
           retained=0
           reclaimed=0
+          step="check inactive builds"
           mapfile -t candidates < <(find "$root" -mindepth 1 -maxdepth 1 -type d -name 'github-*' -printf '%T@ %f\n' | sort -nr | cut -d' ' -f2-)
           for name in "${candidates[@]}"; do
             [[ "$name" =~ ^github-[0-9a-f]{40}-[0-9]+-[0-9]+$ ]] || continue
             dir="$root/$name"
             [[ ! -L "$dir" && -f "$dir/package-lock.json" && -f "$dir/package.json" ]] || continue
-            if [[ -s "$dir/.next/BUILD_ID" ]]; then
+            if [[ -e "$dir/.next/BUILD_ID" || -e "$dir/.next/standalone/server.js" ]]; then
               retained=$((retained+1))
-              (( retained >= keep )) || continue
+              [[ "$verified" == true ]] && (( retained >= keep )) || continue
             fi
             [[ "$dir" != "$web" && "$dir" != "$erp" && "$dir" != "$target" ]] || continue
             [[ -d "$dir/node_modules" || -d "$dir/.next" ]] || continue
             [[ ! -L "$dir/node_modules" && ! -L "$dir/.next" ]] || continue
-            # Fail closed if either service moved during this check.
-            test "$(live_dir "$(pm2 pid importadora)")" = "$web"
-            test "$(live_dir "$(systemctl show importadora-erp.service -p MainPID --value)")" = "$erp"
-            test "$(realpath -e "$root/.erp/current")" = "$target"
+            # Skip any build still used by a process, including a long-running sync.
+            if { readlink /proc/[0-9]*/cwd 2>/dev/null || true; } | awk -v p="$dir" '$0==p || index($0,p"/")==1 {busy=1} END{exit !busy}'; then
+              continue
+            fi
+            if [[ "$verified" == true ]]; then
+              test "$(web_dir)" = "$web"
+              test "$(erp_dir)" = "$erp"
+              test "$(erp_target)" = "$target"
+            fi
             stamp=$(stat -c %y "$dir")
             rm -rf --one-file-system -- "$dir/.next" "$dir/node_modules"
             # The normal retention pass orders releases by directory mtime.
@@ -138,7 +156,7 @@ jobs:
             reclaimed=$((reclaimed+1))
           done
           echo "Removed generated artifacts from $reclaimed inactive builds."
-          echo "Free space before upload (MiB): $(df -Pm "$root" | awk 'END {print $4}')"
+          echo "Free space before upload (MiB): $(free_mb)"
           PREFLIGHT
           release="${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}/github-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           ssh "$VPS_USER@$VPS_HOST" "test ! -e '$release' && mkdir -p '$release'"
@@ -175,10 +193,14 @@ jobs:
 
           cd "$release"
           # Give live chat workers priority while compiling the next release.
+          # A failed build is never activated. Reclaim its own generated
+          # files immediately, before a full disk can affect the running app.
+          trap 'rm -rf --one-file-system -- "$release/.next" "$release/node_modules"' ERR
           nice -n 10 ionice -c 2 -n 7 npm ci
           # The VPS has less RAM than the GitHub builder. Capping Node's heap
           # prevents the kernel OOM killer from taking down the release build.
           NEXT_SKIP_TYPECHECK=1 NODE_OPTIONS="--max-old-space-size=1024" nice -n 10 ionice -c 2 -n 7 npm run build
+          trap - ERR
 
           # Webpack can regenerate this build cache. The server uses .next/standalone.
           rm -rf -- "$release/.next/cache/webpack"
