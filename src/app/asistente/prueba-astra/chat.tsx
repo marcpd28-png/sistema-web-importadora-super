@@ -20,6 +20,7 @@ import { isBlockedPublicProductCode } from "@/lib/public-product-blocklist";
 import { shoppingSearch } from "@/lib/astra-shopping";
 import { correctedWebMessage } from "@/lib/web-assistant-intent";
 import { liveSuperBotModel } from "@/lib/super-bot-model";
+import { catalogKey, photoCategoryKeys } from "@/lib/web-catalog";
 import { AssistantWorkspace } from "@/components/catalog/assistant-workspace";
 
 export function canTestAstra(user: Awaited<ReturnType<typeof getMessageCenterSession>>) {
@@ -165,13 +166,17 @@ function pilotGuard(index:number,retry:boolean){
 let nextCall = 0;
 let inFlight = false;
 // Never send the whole inventory to the browser or to the model.
-async function catalogPage(raw: string, offset: number) {
+async function catalogPage(raw: string, offset: number, related?: string[]) {
   "use server";
   await check();
   if ((await headers()).get("origin") !== "https://tiendavirtualsuper.com") notFound();
   const valid = z.tuple([z.string().trim().min(1).max(160),z.number().int().min(0).max(100000)]);
   if (!valid.safeParse([raw,offset]).success || (raw!=="Catálogo" && !productQueryTerms(raw).length) || confidential(raw)) return;
-  const rows = (await identities()).filter(p=>p.isVisible && p.stockUnits>0 && Number(p.unitPrice)>1 && sku.test(p.code) &&
+  if (related !== undefined && (raw!=="Catálogo" || !z.array(z.string().regex(sku)).min(1).max(5).safeParse(related).success)) return;
+  const inventory = await identities();
+  const categories = related ? photoCategoryKeys(inventory, related) : [];
+  const rows = inventory.filter(p=>(!categories.length || categories.includes(catalogKey(p.category?.trim()||"Otros productos"))) &&
+    p.isVisible && p.stockUnits>0 && Number(p.unitPrice)>1 && sku.test(p.code) &&
     !inactiveCodes.includes(p.code.toUpperCase()) && !isBlockedPublicProductCode(p.code) && !isAdultAssistantProduct(p) && (raw==="Catálogo" || matchesProductQuery(p,raw)));
   const items: {src:string; title:string; code:string; price:string}[]=[];
   let index=offset;
