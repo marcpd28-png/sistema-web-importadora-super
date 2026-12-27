@@ -239,6 +239,16 @@ const water="el jbl clip 5 es resistente al agua ?";
 test("Chat Web · una consulta por marca y modelo activa la verificación sin historial",async()=>{
   assert.ok(useWebTools(water,water,[]));
   const rows=[otherSpeaker,...clipRows];
+  const hidden={...clipRows[0],code:"O278-AZUL",id:"gone",stockUnits:0};
+  const unpublished={...clipRows[0],code:"X880",id:"archive",isVisible:false};
+  const nextModel={...clipRows[0],code:"X881",id:"pro",name:"JBL PARLANTE CLIP 5 PRO"};
+  const full=[hidden,unpublished,...rows];
+  for(const list of [full,[...full,nextModel],[...full,{...hidden,code:"X882",stockUnits:2,name:"PARLANTE CLIP5",brand:"JBL"}]]){
+    assert.deepEqual(resolveTechnical(water,[],list).map(p=>p.code),["O278-NEGRO","O278-PINK"]);
+    assert.match((await productFact(water,[],list,false))!.text,/IP67/);
+    assert.deepEqual(resolveTechnical("¿El X880 es impermeable?",[],list),[]);
+  }
+  assert.deepEqual(resolveTechnical("¿El JBL Clip 5 Pro es resistente al agua?",[],[...full,nextModel]).map(p=>p.code),["X881"]);
   const spec=await productFact(water,[],rows,false);
   assert.deepEqual(spec?.products.map(p=>p.code),["O278-NEGRO","O278-PINK"]);
   assert.match(spec!.text,/^Sí.*IP67.*\nFuente: https:\/\/www.jbl.com\/CLIP-5.html/);

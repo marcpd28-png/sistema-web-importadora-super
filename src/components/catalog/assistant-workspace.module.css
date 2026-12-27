@@ -91,6 +91,10 @@
   .identity strong { white-space: normal; line-height: 1.24; font-size: .94rem; }
   .identity > span { font-size: .74rem; margin-top: 2px; }
 }
+@media (max-width: 420px) {
+  .identity > span > svg { display: none; }
+  .identity > span { white-space: normal; line-height: 1.1; }
+}
 @media (max-width: 360px) {
   .topbar > button:not(.brand) { min-width: 36px; }
   .topbar .avatar { width: 34px; height: 34px; min-width: 34px; min-height: 34px; }
