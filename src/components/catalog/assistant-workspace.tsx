@@ -34,6 +34,7 @@ import { catalogPhotoCode } from "@/lib/telegram-product-image";
 import { galleryGroups, galleryIntro } from "@/lib/web-catalog";
 import { webGalleryTopic, webPreviewSize, webBrowseFilter } from "@/lib/astra-catalog-search";
 import { catalogDraft, webPrompts, webBotName as customerBotName, webFirstName, webWelcome, visibleWebMessages } from "@/lib/web-assistant-shortcuts";
+import { STORE_ORDER_HASH } from "./cart-events";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import { trackStoreEvent } from "@/lib/store-analytics-client";
 import { MessageText, ProductActions } from "./store-assistant";
@@ -1232,7 +1233,8 @@ function PhoneHistory({ sessionId, linking, existing, close, numberFromContact }
           setNotice("Activa el almacenamiento del navegador para recuperar tu chat.");
           return;
         }
-        window.location.replace("/asistente");
+        if (window.location.hash === STORE_ORDER_HASH) window.location.reload();
+        else window.location.replace("/asistente");
       } else if (!request && data.browser && data.url?.startsWith("https://wa.me/")) {
         setRequest({ browser: data.browser, url: data.url });
       } else throw new Error("recovery");
@@ -1311,7 +1313,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const scrollAnchor = useRef<{ node: Element; top: number } | null>(null);
   const [firstName, setFirstName] = useState("");
   // Keep contact events for inbox and polling, never for the conversation bubbles.
-  const { timeline: events, label, incoming } = useWebChat(sessionId, messages);
+  const { timeline: events, label, incoming, refresh } = useWebChat(sessionId, messages);
   const timeline = useMemo(() => visibleWebMessages(events), [events]);
   const {labels:captions,endings,hidden}=photoPresentation(timeline);
   const webPick=useRef<HTMLInputElement>(null);
@@ -1430,6 +1432,11 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       } finally {
         window.clearTimeout(timeout);
       }
+      // A store link opens the existing checkout. Only its confirmation can place an order.
+      if (!initialCatalog && !fromUrl && window.location.hash === STORE_ORDER_HASH) {
+        if (useCartStore.getState().items.length) setOverlay("order");
+        else window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      }
       const inquiry = !initialCatalog && !fromUrl && catalogDraft(window.location.hash);
       if (inquiry) {
         setInitialDraft(inquiry);
@@ -1447,6 +1454,17 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       active.current?.abort();
     };
   }, [initialCatalog, attempt]);
+
+  // Keep the destination through the contact and optional phone recovery dialogs.
+  useEffect(() => {
+    if (sessionId && overlay === "order" && window.location.hash === STORE_ORDER_HASH) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+  }, [sessionId, overlay]);
+
+  function closePhoneDialog() {
+    setOverlay(window.location.hash === STORE_ORDER_HASH && useCartStore.getState().items.length ? "order" : null);
+  }
 
   async function loadEarlier() {
     if (!sessionId || !older || pageRequest.current) return;
@@ -1726,6 +1744,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       if (!saved?.webOrder || !saved.id) throw new Error("order_response");
       setMessages(history => history.some(m => m.id === saved.id) ? history : [...history, saved]);
       pendingOrder.current = null;
+      refresh(); // Fetch the private payment sheet even if the live event was missed.
       if (!direct) {
         referral.current = undefined;
         // Do not remove other products added while the request was in flight.
@@ -2088,8 +2107,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       </Modal>}
       {(overlay === "linkPhone" || overlay === "recoverPhone") && sessionId && <Modal
         title={overlay === "linkPhone" ? "Vincular mi WhatsApp" : "Recuperar mi chat"}
-        variant="sheet" close={() => setOverlay(null)}>
-        <PhoneHistory key={overlay} numberFromContact={overlay==="linkPhone"?linkNumber:undefined} sessionId={sessionId} existing={messages.length > 0} linking={overlay === "linkPhone"} close={() => setOverlay(null)} />
+        variant="sheet" close={closePhoneDialog}>
+        <PhoneHistory key={overlay} numberFromContact={overlay==="linkPhone"?linkNumber:undefined} sessionId={sessionId} existing={messages.length > 0} linking={overlay === "linkPhone"} close={closePhoneDialog} />
       </Modal>}
       {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay} dismissible={!showWelcome}>
         <h2><UserRound size={22} /> {showWelcome ? "¿Cómo te llamamos?" : "Mis datos de contacto"}</h2>

@@ -17,7 +17,9 @@ import {
   MessageCircle,
 } from "lucide-react";
 import { CulqiCheckout } from "@/components/catalog/culqi-checkout";
-import { STORE_CART_OPEN_EVENT } from "@/components/catalog/cart-events";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { STORE_CART_OPEN_EVENT, storeChatHref } from "@/components/catalog/cart-events";
 import { rehydrateCartStore } from "@/components/catalog/cart-store";
 import { trackStoreEvent } from "@/lib/store-analytics-client";
 import { trackBeginCheckout } from "@/lib/analytics";
@@ -188,12 +190,14 @@ function CartList({
 }
 
 function CartFooter({
+  onCheckout,
   onOpenQuoteForm,
   quoteFormOpen,
   totalAmount,
   totalSavings,
 }: {
-  onOpenQuoteForm: () => void;
+  onCheckout: () => void;
+  onOpenQuoteForm?: () => void;
   quoteFormOpen: boolean;
   totalAmount: number;
   totalSavings: number;
@@ -213,14 +217,16 @@ function CartFooter({
 
       {!quoteFormOpen ? (
         <div className="cart-footer-actions" style={{ display: "flex", gap: "8px", flexDirection: "column", marginTop: "12px" }}>
-          <button
-            className="button button-primary cart-quote-open"
-            onClick={onOpenQuoteForm}
-            type="button"
-          >
-            <ReceiptText size={18} />
-            Completar pedido
-          </button>
+          <Link className="button button-primary cart-quote-open"
+            href={storeChatHref(true)} prefetch={false} onNavigate={onCheckout}>
+            <MessageCircle size={18} />
+            Completar pedido en el chat
+          </Link>
+          {onOpenQuoteForm && (
+            <button className="button" onClick={onOpenQuoteForm} type="button">
+              <ReceiptText size={18} /> Solicitar cotización con documento
+            </button>
+          )}
         </div>
       ) : null}
     </div>
@@ -596,6 +602,7 @@ export function CartDrawer({
   initialOpen = false,
   quoteDefaults = null,
 }: CartDrawerProps) {
+  const pathname = usePathname();
   const { items, hydrated, setQuantity, removeItem, clear } = useCartStore();
   const [open, setOpen] = useState(initialOpen);
   const [quoteFormOpen, setQuoteFormOpen] = useState(false);
@@ -702,7 +709,7 @@ export function CartDrawer({
     }));
   };
 
-  const openQuoteForm = () => {
+  const beginCheckout = () => {
     trackBeginCheckout(
       orderLines.map(({ item }) => ({
         item_id: item.code,
@@ -712,7 +719,6 @@ export function CartDrawer({
       })),
       totalAmount,
     );
-    setQuoteFormOpen(true);
   };
 
   const submitQuoteToErp = async () => {
@@ -930,7 +936,9 @@ export function CartDrawer({
             />
 
             <CartFooter
-              onOpenQuoteForm={openQuoteForm}
+              onCheckout={() => { beginCheckout(); setOpen(false); }}
+              onOpenQuoteForm={pathname === "/cuenta" || pathname.startsWith("/cuenta/")
+                ? () => { beginCheckout(); setQuoteFormOpen(true); } : undefined}
               quoteFormOpen={quoteFormOpen}
               totalAmount={totalAmount}
               totalSavings={totalSavings}

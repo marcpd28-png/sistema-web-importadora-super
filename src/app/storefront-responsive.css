@@ -81,22 +81,24 @@
   line-height: 1.2;
 }
 
-.store-side-actions .store-side-action-messenger {
+.store-side-actions .store-side-action-assistant {
   display: grid;
   place-items: center;
+  justify-self: center;
+  width: var(--store-messenger-float-size);
+  min-width: var(--store-messenger-float-size);
+  height: var(--store-messenger-float-size);
   padding: 0;
   border-radius: 50%;
   color: #fff;
-  background: linear-gradient(180deg, #29b6ff 0%, #0084ff 48%, #0069d9 100%);
-  border: 1px solid rgba(0, 105, 217, 0.28);
+  background: linear-gradient(#20cd69, #099c55);
+  border: 1px solid #0ea758;
   box-shadow: 0 3px 12px rgba(0, 0, 0, 0.18);
 }
 
-.store-side-actions .store-side-action-messenger-icon {
-  display: block;
-  border-radius: 0;
-  flex: none;
-  overflow: visible;
+.store-side-actions .store-side-action-assistant > svg {
+  width: var(--store-messenger-float-icon-size);
+  height: var(--store-messenger-float-icon-size);
 }
 
 .store-side-actions .store-side-action-badge {
@@ -113,7 +115,7 @@
     gap: 10px;
   }
 
-  .store-side-actions .store-side-action:not(.store-side-action-messenger) {
+  .store-side-actions .store-side-action:not(.store-side-action-assistant) {
     width: 64px;
     min-width: 64px;
     height: 56px;
@@ -121,7 +123,7 @@
     gap: 4px;
   }
 
-  .store-side-actions .store-side-action:not(.store-side-action-messenger) > svg {
+  .store-side-actions .store-side-action:not(.store-side-action-assistant) > svg {
     width: 22px;
     height: 22px;
     flex-shrink: 0;
@@ -449,7 +451,7 @@ body:has(.cart-drawer.is-open, .cart-quote-overlay, .public-store-shortcut-menu[
     --store-messenger-float-icon-size: 28px;
   }
 
-  .store-side-actions .store-side-action:not(.store-side-action-messenger) {
+  .store-side-actions .store-side-action:not(.store-side-action-assistant) {
     min-width: 64px;
     min-height: 44px;
     padding: 6px;

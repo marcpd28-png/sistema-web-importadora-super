@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { ShopAssistantReply } from "@/lib/shop-assistant-types";
 
@@ -14,6 +14,7 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
   sessionId: string | null, messages: T[], open = true,
 ) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
+  const syncNow = useRef<(() => Promise<void>) | null>(null);
   const enabled = open && messages.length > 0;
   useEffect(() => {
     if (!sessionId || !enabled) return;
@@ -93,8 +94,11 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
     const fallback = window.setInterval(() => {
       if (Date.now() - lastSync > (connected ? (human ? 4500 : 22000) : 1500)) void sync();
     }, 2000);
+    syncNow.current = sync;
+    void sync();
     void connect();
     return () => {
+      syncNow.current = null;
       controller.abort();
       syncRequest?.abort();
       stream?.abort();
@@ -118,5 +122,5 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
   }, [messages, current]);
   const label = current?.mode === "advisor" ? "Te atiende un asesor" :
     current?.mode === "waiting" ? "Esperando asesor" : "";
-  return { timeline, label, incoming: current?.incoming };
+  return { timeline, label, incoming: current?.incoming, refresh: () => { void syncNow.current?.(); } };
 }

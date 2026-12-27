@@ -1,3 +1,4 @@
+import { STORE_ORDER_HASH, storeChatHref } from "./cart-events";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -6,6 +7,16 @@ import {
   type CartItem,
 } from "@/components/catalog/cart-store";
 import type { CatalogProduct } from "@/lib/store";
+
+test("la tienda abre el chat normal vacío o la revisión de un carrito sin enviar datos en el enlace", () => {
+  assert.equal(storeChatHref(false), "/asistente");
+  const url = new URL(storeChatHref(true), "https://tienda.test");
+  assert.equal(url.origin, "https://tienda.test");
+  assert.equal(url.pathname, "/asistente");
+  assert.equal(url.search, "");
+  assert.equal(url.hash, STORE_ORDER_HASH);
+  assert.equal(url.hash, "#pedido-tienda");
+});
 
 test("agregar varias veces suma unidades sin superar el stock", () => {
   const previous = useCartStore.getState().items;

@@ -1,5 +1,6 @@
 "use client";
 
+import { StoreAssistantLauncher } from "./store-assistant-launcher";
 import { StoreHomeLink } from "@/components/catalog/store-home-link";
 import {
   House,
@@ -53,24 +54,7 @@ export function StoreSideActions({
         </StoreHomeLink>
       ) : null}
 
-      <a
-        className="store-side-action store-side-action-messenger"
-        href={settings.messengerUrl}
-        rel="noreferrer"
-        target="_blank"
-        aria-label="Abrir Messenger de Importaciones Super"
-        title="Escríbenos por Messenger"
-      >
-        <svg
-          aria-hidden="true"
-          className="store-side-action-messenger-icon"
-          fill="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path clipRule="evenodd" d="M12 0C5.282 0 0 4.922 0 11.566c0 3.78 1.72 7.05 4.52 9.246V24l3.096-1.698c1.356.374 2.8.564 4.384.564 6.718 0 12-4.922 12-11.566S18.718 0 12 0Zm1.192 15.57-3.058-3.262-5.966 3.262 6.564-6.966 3.134 3.262 5.89-3.262-6.564 6.966Z" fillRule="evenodd" />
-        </svg>
-        <span>Messenger</span>
-      </a>
+      <StoreAssistantLauncher businessName={settings.businessName} />
     </div>
   );
 }
