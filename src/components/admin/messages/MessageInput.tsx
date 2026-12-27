@@ -5,35 +5,41 @@ import type { MessageReply } from "@/lib/message-reply";
 import { AudioRecorder } from "./AudioRecorder";
 
 interface Props {
+  disabled?: boolean;
+  maxFileSizeMB?: number;
+  maxLength?: number;
+  attachmentsEnabled?: boolean;
+  accept?: string;
+  onUploadFile?: (file: File) => Promise<string>;
   replyTo?: MessageReply | null;
   onCancelReply?: () => void;
   onSendMessage: (content: string, mediaUrl?: string, type?: string) => Promise<void> | void;
 }
 
-export function MessageInput({ onSendMessage, replyTo, onCancelReply }: Props) {
+export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", onUploadFile }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (replyTo) textareaRef.current?.focus(); }, [replyTo]);
   const [message, setMessage] = useState("");
   const [isUploading, setIsUploading] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [attachment, setAttachment] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<Array<{ file: File; previewUrl: string | null; selected: boolean }>>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sendingRef = useRef(false);
 
   useEffect(() => {
-    return () => { if (previewUrl) URL.revokeObjectURL(previewUrl); };
-  }, [previewUrl]);
+    return () => { attachments.forEach((item) => { if (item.previewUrl) URL.revokeObjectURL(item.previewUrl); }); };
+  }, [attachments]);
 
   const selectAttachment = (file: File) => {
-    if (!file.size || file.size > 25 * 1024 * 1024) {
-      setUploadError(file.size ? "El archivo supera el tamaño permitido de 25 MB." : "El archivo está vacío.");
+    if (disabled || !attachmentsEnabled) return;
+    if (!file.size || file.size > maxFileSizeMB * 1024 * 1024) {
+      setUploadError(file.size ? `El archivo supera el tamaño permitido de ${maxFileSizeMB} MB.` : "El archivo está vacío.");
       return;
     }
     setUploadError(null);
-    setAttachment(file);
-    setPreviewUrl(file.type.startsWith("image/") || file.type.startsWith("audio/") ? URL.createObjectURL(file) : null);
+    const previewUrl = file.type.startsWith("image/") || file.type.startsWith("audio/") ? URL.createObjectURL(file) : null;
+    setAttachments((current) => [...current, { file, previewUrl, selected: true }]);
   };
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -49,79 +55,76 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply }: Props) {
     if (!files.length) return; // Preserve the browser's normal text paste.
     event.preventDefault();
     if (sendingRef.current || isRecording) return;
-    if (files.length > 1) {
-      setUploadError("Pega una sola imagen o archivo a la vez.");
-      return;
-    }
-    selectAttachment(files[0]);
+    files.forEach(selectAttachment);
   };
 
-  const handleSend = () => {
-    if (sendingRef.current || isRecording) return;
-    if (attachment) {
-      void uploadAndSend(attachment);
+  const handleSend = async () => {
+    if (disabled || sendingRef.current || isRecording) return;
+    const selected = attachments.filter((item) => item.selected);
+    if (selected.length) {
+      void uploadAndSend(selected.map((item) => item.file));
       return;
     }
     if (message.trim()) {
-      onSendMessage(message.trim());
-      setMessage("");
+      sendingRef.current = true;
+      setIsUploading(true);
+      setUploadError(null);
+      try { await onSendMessage(message.trim()); setMessage(""); }
+      catch (error) { setUploadError(error instanceof Error ? error.message : "No se pudo enviar el mensaje."); }
+      finally { sendingRef.current = false; setIsUploading(false); }
     }
   };
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      handleSend();
+      void handleSend();
     }
   };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (!files.length) return;
 
     // Reset input
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
-    selectAttachment(file);
+    files.forEach(selectAttachment);
   };
 
-  const uploadAndSend = async (file: File) => {
+  const uploadAndSend = async (files: File[]) => {
     if (sendingRef.current) return;
     sendingRef.current = true;
     setIsUploading(true);
     setUploadError(null);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("folder", "documents");
+      for (const file of files) {
+        if (onUploadFile) {
+          const mediaId = await onUploadFile(file);
+          await onSendMessage(message.trim(), mediaId);
+          continue;
+        }
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("folder", "documents");
 
-      const res = await fetch("/api/admin/uploads", {
-        method: "POST",
-        body: formData,
-      });
+        const res = await fetch("/api/admin/uploads", { method: "POST", body: formData });
 
-      if (!res.ok) {
-        const error = (await res.json().catch(() => ({}))) as { error?: string };
-        setUploadError(error.error || "No se pudo subir el archivo. Intenta nuevamente.");
-        return;
+        if (!res.ok) {
+          const error = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(error.error || "No se pudo subir el archivo. Intenta nuevamente.");
+        }
+
+        const data = await res.json();
+        const type = file.type.startsWith("image/") ? "IMAGE" : file.type.startsWith("video/") ? "VIDEO" : file.type.startsWith("audio/") ? "AUDIO" : "DOCUMENT";
+        await onSendMessage(message.trim() || `Archivo adjunto: ${file.name}`, data.url, type);
       }
-
-      const data = await res.json();
-      
-      let type = "DOCUMENT";
-      if (file.type.startsWith("image/")) type = "IMAGE";
-      else if (file.type.startsWith("video/")) type = "VIDEO";
-      else if (file.type.startsWith("audio/")) type = "AUDIO";
-      
-      const textContent = message.trim() || `Archivo adjunto: ${file.name}`;
-      await onSendMessage(textContent, data.url, type);
       setMessage("");
-      setAttachment(null);
-      setPreviewUrl(null);
+      setAttachments([]);
     } catch (err) {
       console.error(err);
-      setUploadError("No se pudo enviar el archivo. Revisa tu conexión e intenta nuevamente.");
+      setUploadError(err instanceof Error ? err.message : "No se pudo enviar el archivo. Revisa tu conexión e intenta nuevamente.");
     } finally {
       sendingRef.current = false;
       setIsUploading(false);
@@ -135,15 +138,18 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply }: Props) {
   return (
     <div className="chat-input-container">
       {replyTo ? <div className="chat-reply-preview" role="status"><div className="message-quoted-reply"><strong>Respondiendo al cliente</strong><span>{replyTo.content}</span></div><button type="button" className="icon-btn" aria-label="Cancelar respuesta" onClick={onCancelReply}><X size={18} /></button></div> : null}
-      {attachment ? (
-        <div className="chat-input-attachment" role="group" aria-label="Archivo listo para enviar">
-          {previewUrl && attachment.type.startsWith("audio/") ? <audio className="chat-audio-preview" controls src={previewUrl} aria-label="Escuchar audio antes de enviar" /> : previewUrl ? (
+      {attachments.length ? (
+        <div className="chat-input-attachment" role="group" aria-label="Archivos listos para enviar">
+          {attachments.map((item, index) => <div key={`${item.file.name}-${index}`} className={`chat-input-attachment-item${item.selected ? " is-selected" : ""}`}>
+          {item.previewUrl && item.file.type.startsWith("audio/") ? <audio className="chat-audio-preview" controls src={item.previewUrl} aria-label="Escuchar audio antes de enviar" /> : item.previewUrl ? (
             // Clipboard previews use a local blob URL, not a server image.
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={previewUrl} alt="Vista previa de la imagen adjunta" />
+            <img src={item.previewUrl} alt={`Vista previa de ${item.file.name}`} />
           ) : <Paperclip size={24} aria-hidden="true" />}
-          <span>{attachment.name || "Imagen pegada"}<small>Listo para enviar</small></span>
-          <button type="button" className="icon-btn" aria-label="Quitar archivo adjunto" disabled={isUploading} onClick={() => { setAttachment(null); setPreviewUrl(null); setUploadError(null); }}><X size={18} /></button>
+          <button type="button" className="attachment-select" aria-label={`${item.selected ? "No enviar" : "Seleccionar"} ${item.file.name}`} onClick={() => setAttachments((current) => current.map((entry, i) => i === index ? { ...entry, selected: !entry.selected } : entry))}>{item.selected ? "Seleccionada" : "No enviar"}</button>
+          <span>{item.file.name || "Imagen pegada"}</span>
+          <button type="button" className="icon-btn" aria-label={`Quitar ${item.file.name}`} disabled={isUploading} onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}><X size={18} /></button>
+          </div>)}
         </div>
       ) : null}
       <div className={`chat-input-wrapper${isRecording ? " is-recording" : ""}`}>
@@ -152,18 +158,19 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply }: Props) {
           ref={fileInputRef} 
           style={{ display: "none" }} 
           onChange={handleFileChange}
-          accept="image/*,video/*,audio/*,application/pdf"
+          accept={accept}
+          multiple
         />
-        <button 
+        {attachmentsEnabled && <button 
           aria-label="Adjuntar archivo"
           className="icon-btn" 
           title="Adjuntar" 
           type="button" 
           onClick={triggerFileInput}
-          disabled={isUploading || isRecording}
+          disabled={disabled || isUploading || isRecording}
         >
           {isUploading ? <Loader2 size={18} className="animate-spin" /> : <Paperclip size={18} />}
-        </button>
+        </button>}
         
         <textarea 
           ref={textareaRef}
@@ -172,20 +179,21 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply }: Props) {
           className="chat-input-textarea" 
           placeholder={isUploading ? "Subiendo archivo..." : "Escribe un mensaje..."}
           value={message}
+          maxLength={maxLength}
           onChange={(e) => setMessage(e.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
-          disabled={isUploading || isRecording}
+          disabled={disabled || isUploading || isRecording}
           rows={1}
         />
         
         <div className="chat-input-actions">
-          <AudioRecorder disabled={isUploading || Boolean(attachment) || Boolean(message.trim())} onRecorded={selectAttachment} onBusyChange={setIsRecording} onError={setUploadError} />
+          {attachmentsEnabled && <AudioRecorder disabled={disabled || isUploading || Boolean(attachments.length) || Boolean(message.trim())} onRecorded={selectAttachment} onBusyChange={setIsRecording} onError={setUploadError} />}
           {!isRecording ? <button 
             aria-label="Enviar mensaje"
             className="icon-btn" 
             onClick={handleSend}
-            disabled={(!message.trim() && !attachment) || isUploading || isRecording}
+            disabled={disabled || (!message.trim() && !attachments.some((item) => item.selected)) || isUploading || isRecording}
             title="Enviar"
             type="button"
           >
