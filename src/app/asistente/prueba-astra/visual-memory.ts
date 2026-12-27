@@ -20,7 +20,7 @@ import { createVisualImageHash, visualImageHashDistance } from "@/lib/product-vi
 import { matchesProductQuery } from "@/lib/catalog-query";
 import { orderUnitPrice, webMoney } from "@/lib/web-order";
 import { shippingTerms } from "@/lib/astra-commerce";
-import { descriptionFacts } from "./catalog-reader";
+
 
 type Row=Awaited<ReturnType<typeof identities>>[number];
 type Card=Awaited<ReturnType<typeof currentOptions>>[number];
@@ -70,11 +70,11 @@ function similar(source:Row,rows:Row[],max=Infinity,cheap=false,color?:string){
 }
 async function alternatives(source:Row,rows:Row[],m:Memo,cheap:boolean,sold=false){
   if(sold&&!await stillUnavailable([{...source,soldOut:true}]))return say("La disponibilidad cambió. Vuelve a consultar el código.");
-  const options=(await fresh(similar(source,rows,m.budget,cheap,m.color))).filter(c=>(!m.budget||c.unitPriceValue<=m.budget)&&(!cheap||c.unitPriceValue<Number(source.unitPrice))).slice(0,4);
-  const intro=sold?source.code+" se agotó. ":"";
-  if(!options.length)return say(intro+"No encontré alternativas cercanas con ese precio. ¿Quieres cambiar el presupuesto?",sold?[]:[source.code]);
-  const features=options.map(c=>c.code+" · "+c.unitPrice+" · "+(descriptionFacts(c)[0]||c.name).slice(0,78));
-  return display(options,intro+"Son opciones parecidas. Pueden variar las funciones y los accesorios.\n"+features.join("\n"),"Alternativas");
+  const options=(await fresh(similar(source,rows,m.budget,cheap,m.color))).filter(c=>c.catalogPhotos?.[0]&&(!m.budget||c.unitPriceValue<=m.budget)&&(!cheap||c.unitPriceValue<Number(source.unitPrice)));
+  const name=source.name.replace(/^\([^)]+\)\s*/,"").trim();
+  const intro=sold?"Se nos acabó el stock de "+(/\bemo\b/i.test(name)?"EMO":name.length<=48?name:source.code)+" 😔":"";
+  if(!options.length)return say(intro||"No encontré opciones similares con ese presupuesto.",sold?[]:[source.code]);
+  return display(options,intro,"Alternativas");
 }
 
 // Pixels, OCR text and frame data are transient. A similarity score alone never confirms a SKU.
@@ -263,6 +263,15 @@ export async function privateContext(owner:string,raw:string,previous:string[],s
   if(budget&&Number(budget[1])>0)m.budget=Number(budget[1]);
   if(/sin (?:tope|limite|presupuesto)/.test(q))delete m.budget;
   const color=q.match(colorPattern)?.[1];if(color)m.color=color;
+  const companion=/\bemo\b/.test(q)&&!/\b(?:emo1|accesorio|cargador|repuesto|base)\b/.test(q)&&!values.length;
+  if(companion){
+    const exact=rows.filter(r=>/\bemo\b/.test(fold(r.name))&&!/\b(?:repuesto|cargador|base|accesorio)\b/.test(fold(r.name)));
+    const available=await fresh(exact);
+    if(available.length)return end(display(available,""));
+    const confirmed=exact.length>0&&exact.every(r=>r.stockUnits<=0)&&await stillUnavailable(exact.map(r=>({...r,soldOut:true})));
+    const companions=await fresh(rows.filter(r=>/\brobot\b/.test(fold(r.name))&&/\b(?:ebo se|looi|emo1)\b/.test(fold(r.name))));
+    return end(display(companions.filter(c=>c.catalogPhotos?.[0]),confirmed?"Se nos acabó el stock de EMO 😔":"Por ahora no tengo stock confirmado de EMO.","Alternativas"));
+  }
   const sold=explicit?.stockUnits!==undefined&&explicit.stockUnits<=0?explicit:unavailableByName(q,rows);
   if(sold)return end(await alternatives(sold,rows,m,false,true));
   const change=q.replace(/\b(uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\b/g,k=>String(k==="una"?1:["","uno","dos","tres","cuatro","cinco","seis","siete","ocho","nueve","diez"].indexOf(k))).match(/^(?:mejor |ahora )?(quitame|quita|resta|agrega|agregame|suma|anade)\s+(\d{1,2})(?:\s+(?:unidades?|mas))?(?:\s+(?:de |del )?([a-z]{1,8}\d[\w-]*|primer[oa]?|segund[oa]|tercer[oa]?|cuart[oa]|quint[oa]))?$/);
@@ -306,6 +315,10 @@ export async function privateContext(owner:string,raw:string,previous:string[],s
     return end(cards.length?display(cards,"Opciones hasta S/ "+max+" por unidad."):say("Anoté el tope de S/ "+max+". ¿Qué producto quieres buscar?",last));
   }
   const result=await normal(raw,last);
+  if(!result.payment&&!result.quote&&/sin stock|se agot[oó]|no (?:tengo|tenemos|hay) stock|agotad[oa]/i.test(result.text)){
+    const cards=(await get(result.codes)).filter(c=>c.catalogPhotos?.[0]);
+    if(cards.length)return end({...display(cards,"Por ahora no tengo stock confirmado del modelo solicitado.","Alternativas"),trace:result.trace});
+  }
   if(result.codes.length===1&&!result.payment&&!result.quote&&!result.trace&&!result.catalog){
     const ref=by(result.codes[0]);
     if(ref&&variantColor(ref)&&result.photo){
