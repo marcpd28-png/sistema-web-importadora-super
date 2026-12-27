@@ -12,6 +12,7 @@ interface Props {
   accept?: string;
   onUploadFile?: (file: File) => Promise<string>;
   uploadEndpoint?: string;
+  releaseDraftOnSend?: boolean;
   replyTo?: MessageReply | null;
   onCancelReply?: () => void;
   onDraftActivity?: (typing: boolean) => void;
