@@ -59,13 +59,23 @@ export async function webChatState(sessionId: string) {
   });
 }
 
-export async function readWebAgents(sessionId: string) {
+export type HistoryBoundary = { createdAt: Date; id: string };
+
+export function olderThan(before?: HistoryBoundary) {
+  if (!before) return {};
+  return { AND: [{ OR: [
+    { createdAt: { lt: before.createdAt } },
+    { createdAt: before.createdAt, id: { lt: before.id } },
+  ] }] };
+}
+
+export async function readWebAgents(sessionId: string, before?: HistoryBoundary, take = 80) {
   const conversationId = webIdentity(sessionId, "").conversationId;
   const rows = await prisma.chatMessage.findMany({
-    where: { conversationId, OR: [{senderType:"AGENT"},{senderType:"BOT",id:{startsWith:"astra-"}},
+    where: { conversationId, ...olderThan(before), OR: [{senderType:"AGENT"},{senderType:"BOT",id:{startsWith:"astra-"}},
       { senderType: "BOT", id: { startsWith: "shop-status-" } }], direction: "OUTBOUND", status: { in: ["sent", "read"] } },
     select: { id: true, content: true, createdAt: true, messageType: true, mediaUrl: true, metadata: true },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 80,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }], take,
   });
   const sheetIds = rows.filter(m => m.id.startsWith(sheetPrefix)).map(m => m.id.slice(sheetPrefix.length));
   const sheets = sheetIds.length ? await prisma.astraSale.findMany({ where: { conversationId, orderId: { in: sheetIds } },
