@@ -209,6 +209,18 @@
   ],
   [
     "Productos y catálogo",
+    "Chat Web · catálogo visual también con saludo y respuesta antigua de dos fichas"
+  ],
+  [
+    "Productos y catálogo",
+    "Chat Web · misma regla por categoría y exclusión de preguntas y pedidos"
+  ],
+  [
+    "Productos y catálogo",
+    "Chat Web · hasta cinco códigos distintos con foto vigente, sin mezclar categorías"
+  ],
+  [
+    "Productos y catálogo",
     "a use case can recover products across unrelated families, including a missing ERP category"
   ],
   [
@@ -394,6 +406,10 @@
   [
     "Decisiones y revisión · integración",
     "Adjunta la foto al precio mayorista, vuelve a verificar el chat y evita duplicados"
+  ],
+  [
+    "Decisiones y revisión · integración",
+    "WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o un cambio"
   ],
   [
     "Precios y negociación",
@@ -826,6 +842,26 @@
   [
     "Decisiones y revisión",
     "Waits for assistance, excludes orders, opt-outs and explicit next steps"
+  ],
+  [
+    "Decisiones y revisión",
+    "Chat web identifica consultas de dispensadores sin suponer que son fabricadores de hielo"
+  ],
+  [
+    "Decisiones y revisión",
+    "La aclaración por fotos respeta el historial, la vigencia y la revisión manual"
+  ],
+  [
+    "Decisiones y revisión",
+    "Chat Web · una consulta por marca y modelo activa la verificación sin historial"
+  ],
+  [
+    "Decisiones y revisión",
+    "Chat Web · especificaciones por código o nombre y exclusión de operaciones comerciales"
+  ],
+  [
+    "Decisiones y revisión",
+    "Chat Web · exige búsqueda completada y fuente oficial citada, rechaza enlaces inventados"
   ],
   [
     "Pedidos y seguimiento",
