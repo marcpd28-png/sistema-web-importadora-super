@@ -1,3 +1,4 @@
+import { productFact, technicalTopic } from "./astra-product-facts";
 import type { Prisma } from "@prisma/client";
 import {prisma} from "./prisma";
 import {salesGuard} from "./astra-eligibility";
@@ -20,6 +21,7 @@ let until=0,running=0;
 const cooldown=new Map<string,number>();
 export type Inquiry={conversation:string;id:string;message:string;previous:string[];revision:string};
 export function useWebTools(raw:string,q:string,previous:string[]){
+  if(technicalTopic(raw) && process.env.ASTRA_WEB_TOOLS!=="0")return true;
   if(/\b(precios?|cuesta|cuanto sale|stock|disponibilidad)\b/.test(q)||!ready()||Date.now()<until||raw.length>160||!raw.trim()||confidential(raw)||/[<>]|\p{Cc}/u.test(raw)||
     /\b(personal|correo|cliente|nombre|llamo|envia|ruc|whatsapp|documento|factura|boleta|cuenta|numero|telefono|celular|pedido|orden|pagar|pago|asesor|asesora|cancelar|comprar|agrega|quita|llevo|reservar|delivery|recojo|enviar|despacho|encomienda|banco|reclamo|confirmo|descuento|cajones|unidades?|direccion|provincia|distrito|calle|avenida|ubicacion|mapa|password|email|ignora|instrucciones|sistema|prompt)\b/.test(q))return false;
   // Leave simple requests with the local catalog and preserve every checkout turn.
@@ -28,6 +30,30 @@ export function useWebTools(raw:string,q:string,previous:string[]){
 }
 export async function webToolPlan(input:Inquiry){
   const {conversation,message,previous}=input;
+  if(technicalTopic(message)&&process.env.ASTRA_WEB_TOOLS!=="0"){
+    const online=ready()&&Date.now()>=until&&Date.now()>=(cooldown.get(conversation)??0)&&cooldown.size<1024;
+    if(online){
+      if(cooldown.size>512)for(const [id,end] of cooldown)if(end<=Date.now())cooldown.delete(id);
+      cooldown.set(conversation,Date.now()+3000);
+    }
+    const spec=await productFact(message,previous,await identities(),online);
+    if(!spec)return;
+    if(online && spec.products.length===1 && spec.text.startsWith("No pude verificar")){
+      const p=spec.products[0];
+      const {technicalAnswer,fieldFor}=await import("../app/asistente/prueba-astra/catalog-reader");
+      const q=message.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+      if(fieldFor(q) && !/agua|impermeable|sumerg|lluvia|mojar|resist|compatible|voltaje|voltios/.test(q)){
+        const [card]=await currentOptions([p]);
+        if(card && !card.artwork?.conflict){
+          const details=await technicalAnswer(card,q,[]);
+          if(details.startsWith("Según la ficha de ") && details.length<450 && !/https?:|@|[<>]|pago|yape|descuento|asesor|pedido|compra|stock|S\//i.test(details))
+            spec.text=details.replace(/^Según la ficha de [^\n]+\n/,"Según la ficha de la tienda, ");
+        }
+      }
+    }
+    const items=spec.products.map(p=>({id:p.id,code:p.code,stock:p.stockUnits,price:Number(p.unitPrice),name:p.name,brand:p.brand}));
+    return {input,text:spec.text,items,codes:items.map(p=>p.code),spec:true as const};
+  }
   if(!ready()||running>=2||Date.now()<until||Date.now()<(cooldown.get(conversation)??0))return;
   if(cooldown.size>512)for(const [id,end] of cooldown)if(end<=Date.now())cooldown.delete(id);
   if(cooldown.size>1024)return;
@@ -130,7 +156,7 @@ export async function webToolPlan(input:Inquiry){
   }finally{running--;}
 }
 export async function verifyWebPlan(tx:Prisma.TransactionClient,plan:NonNullable<Awaited<ReturnType<typeof webToolPlan>>>,input:Inquiry){
-  if(!ready()||JSON.stringify(plan.input)!==JSON.stringify(input))return false;
-  const now=await tx.product.findMany({where:{...salesGuard,id:{in:plan.items.map(p=>p.id)},isVisible:true,stockUnits:{gt:0}},select:{id:true,code:true,unitPrice:true,stockUnits:true}});
-  return plan.items.every(p=>now.some(c=>p.id===c.id&&p.code===c.code&&p.stock===c.stockUnits&&p.price===Number(c.unitPrice)));
+  if(("spec" in plan?process.env.ASTRA_WEB_TOOLS==="0":!ready())||JSON.stringify(plan.input)!==JSON.stringify(input))return false;
+  const now=await tx.product.findMany({where:{...salesGuard,id:{in:plan.items.map(p=>p.id)},isVisible:true,stockUnits:{gt:0}},select:{id:true,code:true,unitPrice:true,stockUnits:true,name:true,brand:true}});
+  return plan.items.every(p=>now.some(c=>p.id===c.id&&p.code===c.code&&p.stock===c.stockUnits&&p.price===Number(c.unitPrice)&&(!("name" in p)||(p.name===c.name&&"brand" in p&&p.brand===c.brand))));
 }
