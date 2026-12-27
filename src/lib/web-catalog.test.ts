@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { catalogKey, catalogLine, catalogScope, groupWebProducts, type WebProduct } from "./web-catalog";
+import { catalogKey, catalogLine, catalogScope, groupWebProducts, galleryGroups, photoCategoryKeys, type WebProduct } from "./web-catalog";
 
 const item: WebProduct = {
   id: "1", name: "Audífonos", code: "BT-405", category: "Audio", image: null,
@@ -40,4 +40,31 @@ test("la selección usa el mínimo mayorista, respeta el stock y considera unida
   assert.equal(catalogLine(item, cart, 5).quantity, 2);
   assert.equal(catalogLine({ ...item, stock: 0 }, [], 1).quantity, 0);
   assert.equal(catalogLine({ ...item, wholesale: null }, [], 3).subtotal, 135);
+});
+
+
+test("ASTRA pone un único cierre después de la última ficha, incluso sin una frase reconocida", () => {
+  const parent="astra-web-"+"a".repeat(64);
+  const photo=(index:number,code="N"+index)=>({id:parent+"-photo-"+index,agent:true,text:code,
+    catalogPhoto:"/api/telegram/product-image/"+code});
+  for(const n of [1,2,3,4,5,7]){
+    const rows=Array.from({length:n},(_,i)=>photo(i));
+    const {groups,hidden}=galleryGroups(rows);
+    assert.equal(groups.size,1);
+    assert.equal([...groups.get(parent)!.values()].at(-1),rows[Math.min(n,5)-1].id);
+    assert.equal(hidden.size,Math.max(0,n-5));
+  }
+  const {groups,hidden}=galleryGroups([photo(0),photo(1,"N0"),photo(2),
+    {...photo(3),agent:false},{...photo(4),id:"humano"},{...photo(5),text:"N99"}]);
+  assert.deepEqual([...groups.get(parent)!.keys()],["N0","N2"]);
+  assert.deepEqual([...hidden],[photo(1).id]);
+});
+
+test("tres fichas abren la categoría completa vigente sin mezclar productos de otras categorías",()=>{
+  const rows=Array.from({length:9},(_,i)=>({...item,code:"P"+i,category:i<8?"Cocina":"Audio"}));
+  const keys=photoCategoryKeys(rows,["P1","P2","P3"]);
+  assert.deepEqual(keys,["cocina"]);
+  assert.equal(catalogScope(rows,keys).products.length,8);
+  assert.deepEqual(photoCategoryKeys(rows,["P3","P8"]),["cocina","audio"]);
+  assert.deepEqual(photoCategoryKeys(rows,["retirado"]),[]);
 });
