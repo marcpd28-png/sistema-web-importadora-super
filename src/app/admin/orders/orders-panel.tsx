@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, BadgeCheck, ChevronRight, Clock3, FileText, Inbo
 import type { getAdminOrders } from "@/lib/orders-service";
 import { proofLink, salesChat } from "@/lib/astra-sales-links";
 import { formatCurrency } from "@/lib/utils";
-import { ReviewRefresh } from "./review-refresh";
+import { OlderReviews, ReviewRefresh } from "./review-refresh";
 import {paymentEvidence,methodLabels,type MethodKey} from "@/lib/payment-evidence";
 import { ordersHref, statusLabels, type OrdersFilter } from "./filters";
 import s from "./orders.module.css";
@@ -34,7 +34,7 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
     { label: "Enviados", count: stats.SHIPPED, target: { status: "SHIPPED" }, icon: Package },
   ];
   const label = proof === "with" ? "Con adjunto" : proof === "without" ? "Solo aviso" : reviewing ? "Todos los avisos" : statusLabels[status];
-  const start = (page - 1) * pageSize + 1;
+  const start = reviewing ? 1 : (page - 1) * pageSize + 1;
   return (
     <section className={s.panel}>
       {reviewing && <ReviewRefresh count={stats.REVIEW} />}
@@ -81,7 +81,8 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
       </div>}
       <div id="pedidos" className={s.bar} aria-live="polite">
         <h2>{label}</h2>
-        <span>{totalResults ? `${start}–${Math.min(page * pageSize, totalResults)} de ${totalResults}` : "0 pedidos"}</span>
+        <span>{reviewing && totalResults > 1 && "Más recientes primero · "}
+          {totalResults ? `${start}–${start + orders.length - 1} de ${totalResults}` : "0 pedidos"}</span>
       </div>
       {orders.length ? (
         <table className={s.orders}>
@@ -137,7 +138,10 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
           {reviewing && proof ? "Ver todos los avisos" : "Ver todos los pedidos"}
         </Link>
       </div>}
-      {totalPages > 1 && <nav className={s.pagination} aria-label="Páginas de pedidos">
+      {reviewing && page < totalPages && <div className={s.pagination}>
+        <OlderReviews href={ordersHref({ ...filter, page: page + 1 })} className={s.secondary} />
+      </div>}
+      {!reviewing && totalPages > 1 && <nav className={s.pagination} aria-label="Páginas de pedidos">
         {page > 1 && <Link className={s.secondary} href={ordersHref({ ...filter, page: page - 1 }) + "#pedidos"}>
           <ArrowLeft size={16} />Anterior</Link>}
         <span>{page} de {totalPages}</span>
