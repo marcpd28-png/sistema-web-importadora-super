@@ -1,3 +1,4 @@
+import { ceiling } from "./store-consultation";
 import {useWebTools, webToolPlan, verifyWebPlan, type Inquiry} from "./astra-web-tools";
 import { technicalTopic } from "./astra-product-facts";
 import { turnTrace } from "./astra-turn-trace";
@@ -130,7 +131,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       +last.createdAt- +before.createdAt<hour?before:undefined;
     if(bot && isAlbumPrompt(bot.content))return false;
     const prior=bot && await tx.astraCheckout.findFirst({where:{...chat,outgoingId:bot.id,status:"accepted"}});
-    const cart:Cart=prior && ["ask","select","summary","notice","reminder"].includes(prior.kind)?prior.payload as Cart:{};
+    const cart:Cart & {storeMemory?:{before?:string[];budget?:number;color?:string}}=prior && ["ask","select","summary","notice","reminder"].includes(prior.kind)?prior.payload as Cart:{};
     if(cart.webOrder || cart.box || cart.technicalChoice || cart.detailChoice || cart.cameraChoice ||
        behavior(policy).clarification==="review" || before?.senderType==="AGENT"){
       if(burst)return false;
@@ -168,12 +169,13 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     let specReply=false;
     if(!recommendation&&(!burst||technical)&&!request&&!confirming&&!cart.webOrder&&!cart.box&&!cart.technicalChoice&&!cart.detailChoice&&!cart.cameraChoice&&
       !cart.pendingUnits&&!cart.quantity&&!cart.asking&&before?.senderType!=="AGENT"&&behavior(policy).clarification!=="review"&&
-      (!prior||["ask","select"].includes(prior.kind))&&useWebTools(technical??raw,q,previous)){
-      const input={conversation:conversationId,id:messageId,message:technical??raw,previous,revision:String(revision?.revision??0)};
+      policy.catalog!=="advisor"&&(!prior||["ask","select"].includes(prior.kind))&&useWebTools(technical??raw,q,previous)){
+      const input={conversation:conversationId,id:messageId,message:technical??raw,previous,shipping:policy.shipping,
+        before:cart.storeMemory?.before,preferences:{budget:cart.storeMemory?.budget,color:cart.storeMemory?.color},revision:String(revision?.revision??0)};
       if(!planned){inquiry=input;return false;}
       if(plan&&await verifyWebPlan(tx,plan,input)){
-        specReply="spec" in plan;
-        recommendation={kind:plan.codes.length>1?"select":"ask",text:plan.text,cart:{...cart,choices:plan.codes,compare:false}};
+        specReply="spec" in plan || !plan.codes.length;
+        recommendation={kind:plan.codes.length>1?"select":"ask",text:plan.text,cart:{...cart,choices:plan.codes.length?plan.codes:previous,compare:false}};
       }
     }
     const openingCategory = !prior && !offered.length && cartCategory(subject || q);
@@ -227,6 +229,13 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     if(!specReply && !clarification && !prior && !answer.cart.choices?.length && !answer.cart.webOrder && !answer.cart.technicalChoice &&
         !["technical","carton"].includes(answer.kind))return false;
     if(answer.kind==="summary" && cart.technicalChoice && !cart.webOrder)return false;
+    if(["ask","select"].includes(answer.kind)&&!answer.cart.webOrder&&answer.cart.choices?.length){
+      const before=previous.length && previous.join()!==answer.cart.choices.join()?previous.slice(0,5):cart.storeMemory?.before;
+      const color=q.match(/\b(amarill[oa]|azul|verde|roj[oa]|negr[oa]|blanc[oa]|rosa|rosado|gris|naranja|morado|dorado|plateado|celeste)\b/)?.[1];
+      const budget=/sin (?:tope|limite|presupuesto)/.test(q)?undefined:ceiling(raw)??cart.storeMemory?.budget;
+      const memory={before,budget,color:color??cart.storeMemory?.color};
+      if(before||budget||memory.color)Object.assign(answer.cart,{storeMemory:memory});
+    }
     await numberChatSummary(tx,answer,"web-summary:"+id,cart.webOrder?.number);
     const createdAt=new Date(Math.max(Date.now(),+last.createdAt+1));
     const outgoingId="astra-web-"+id;

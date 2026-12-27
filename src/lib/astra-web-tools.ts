@@ -1,3 +1,6 @@
+import { consultIntent, consultStore, consultSnapshot, safeConsultation } from "./store-consultation";
+import { buildSellableProductWhere } from "./store-shared";
+import { catalogTitle } from "./astra-catalog-retrieval";
 import { productFact, technicalTopic } from "./astra-product-facts";
 import type { Prisma } from "@prisma/client";
 import {prisma} from "./prisma";
@@ -19,8 +22,10 @@ const ready=()=>process.env.ASTRA_WEB_TOOLS!=="0"&&process.env.SUPER_BOT_LIVE_AI
   !!process.env.OPENAI_API_KEY?.trim()&&liveSuperBotModel()==="gpt-6.3-astra";
 let until=0,running=0;
 const cooldown=new Map<string,number>();
-export type Inquiry={conversation:string;id:string;message:string;previous:string[];revision:string};
+export type Inquiry={conversation:string;id:string;message:string;previous:string[];revision:string;before?:string[];preferences?:{budget?:number;color?:string};shipping?:string};
 export function useWebTools(raw:string,q:string,previous:string[]){
+  if(process.env.ASTRA_WEB_TOOLS==="0"||!safeConsultation(raw))return false;
+  if(consultIntent(raw,previous))return true;
   if(technicalTopic(raw) && process.env.ASTRA_WEB_TOOLS!=="0")return true;
   if(/\b(precios?|cuesta|cuanto sale|stock|disponibilidad)\b/.test(q)||!ready()||Date.now()<until||raw.length>160||!raw.trim()||confidential(raw)||/[<>]|\p{Cc}/u.test(raw)||
     /\b(personal|correo|cliente|nombre|llamo|envia|ruc|whatsapp|documento|factura|boleta|cuenta|numero|telefono|celular|pedido|orden|pagar|pago|asesor|asesora|cancelar|comprar|agrega|quita|llevo|reservar|delivery|recojo|enviar|despacho|encomienda|banco|reclamo|confirmo|descuento|cajones|unidades?|direccion|provincia|distrito|calle|avenida|ubicacion|mapa|password|email|ignora|instrucciones|sistema|prompt)\b/.test(q))return false;
@@ -30,6 +35,13 @@ export function useWebTools(raw:string,q:string,previous:string[]){
 }
 export async function webToolPlan(input:Inquiry){
   const {conversation,message,previous}=input;
+  if(process.env.ASTRA_WEB_TOOLS==="0" || !safeConsultation(message))return;
+  // Resolve catalog-only requests without an external round trip, including
+  // when the model is cooling down. Keep specific technical topics grounded.
+  if(!technicalTopic(message)||/compar|diferenc|alternativ/i.test(message)){
+    const answer=await consultStore(input);
+    if(answer)return answer;
+  }
   if(technicalTopic(message)&&process.env.ASTRA_WEB_TOOLS!=="0"){
     const online=ready()&&Date.now()>=until&&Date.now()>=(cooldown.get(conversation)??0)&&cooldown.size<1024;
     if(online){
@@ -40,7 +52,7 @@ export async function webToolPlan(input:Inquiry){
     if(!spec)return;
     if(online && spec.products.length===1 && spec.text.startsWith("No pude verificar")){
       const p=spec.products[0];
-      const {technicalAnswer,fieldFor}=await import("../app/asistente/prueba-astra/catalog-reader");
+      const {technicalAnswer,fieldFor}=await import("../app/asistente/prueba-astra/catalog-reader-node");
       const q=message.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
       if(fieldFor(q) && !/agua|impermeable|sumerg|lluvia|mojar|resist|compatible|voltaje|voltios/.test(q)){
         const [card]=await currentOptions([p]);
@@ -54,13 +66,17 @@ export async function webToolPlan(input:Inquiry){
     const items=spec.products.map(p=>({id:p.id,code:p.code,stock:p.stockUnits,price:Number(p.unitPrice),name:p.name,brand:p.brand}));
     return {input,text:spec.text,items,codes:items.map(p=>p.code),spec:true as const};
   }
+  if(/\b(?:stock|stok|disponibilidad|precio|precios|cuestan?|envios?|delivery|unidades?|piloto|documento|telefono|direccion|cliente|personal|nombre|llamo|celular|ubicacion|avenida|correo|usuario)\b/i.test(message))return;
   if(!ready()||running>=2||Date.now()<until||Date.now()<(cooldown.get(conversation)??0))return;
   if(cooldown.size>512)for(const [id,end] of cooldown)if(end<=Date.now())cooldown.delete(id);
   if(cooldown.size>1024)return;
   cooldown.set(conversation,Date.now()+8000);running++;
   try{
-    const {descriptionFacts,technicalAnswer,fieldFor,genericSpec}=await import("../app/asistente/prueba-astra/catalog-reader");
+    const {descriptionFacts,technicalAnswer,fieldFor,genericSpec}=await import("../app/asistente/prueba-astra/catalog-reader-node");
+    // Only structured preferences from previously accepted turns leave the store.
     const history:string[]=[];
+    if(input.preferences?.budget)history.push("Presupuesto hasta "+input.preferences.budget+" soles");
+    if(input.preferences?.color)history.push("Color "+input.preferences.color);
     const authorized=async()=>{
       if(!ready()||Date.now()<until)return false;
       const current=await prisma.conversation.findFirst({where:{id:conversation,channel:"WEB",botEnabled:true,assignedUserId:null,status:"REQUIERE_ASESOR"},select:{id:true}});
@@ -152,11 +168,16 @@ export async function webToolPlan(input:Inquiry){
       text=items.length===1?format(items[0]):"¿Cuál prefieres?\n"+items.map((p,i)=>(i+1)+". "+format(p)).join("\n")+"\nResponde con el número de opción.";
     }
     if(!text||text.length>1400||/https?:|@|[<>]|\b(?:yape|plin|deposito|abono|transferencia|tarjeta|pagar|clave|pedido confirmado)\b/i.test(text))return;
-    return {text,codes:result.codes,items:items.map(p=>({id:p.id,code:p.code,stock:p.stockUnits,price:p.unitPriceValue})),input};
+    return {text,codes:result.codes,items:items.map(consultSnapshot),input};
   }finally{running--;}
 }
 export async function verifyWebPlan(tx:Prisma.TransactionClient,plan:NonNullable<Awaited<ReturnType<typeof webToolPlan>>>,input:Inquiry){
-  if(("spec" in plan?process.env.ASTRA_WEB_TOOLS==="0":!ready())||JSON.stringify(plan.input)!==JSON.stringify(input))return false;
-  const now=await tx.product.findMany({where:{...salesGuard,id:{in:plan.items.map(p=>p.id)},isVisible:true,stockUnits:{gt:0}},select:{id:true,code:true,unitPrice:true,stockUnits:true,name:true,brand:true}});
-  return plan.items.every(p=>now.some(c=>p.id===c.id&&p.code===c.code&&p.stock===c.stockUnits&&p.price===Number(c.unitPrice)&&(!("name" in p)||(p.name===c.name&&"brand" in p&&p.brand===c.brand))));
+  if((("spec" in plan||"local" in plan)?process.env.ASTRA_WEB_TOOLS==="0":!ready())||JSON.stringify(plan.input)!==JSON.stringify(input))return false;
+  if(!plan.items.length)return !plan.codes.length && ("spec" in plan||"local" in plan);
+  const now=await tx.product.findMany({where:{AND:[salesGuard,buildSellableProductWhere()],id:{in:plan.items.map(p=>p.id)},stockUnits:{gt:0}},
+    select:{id:true,code:true,unitPrice:true,stockUnits:true,name:true,brand:true,wholesalePrice:true,wholesaleMinQty:true}});
+  return plan.items.every(p=>now.some(c=>p.id===c.id&&p.code===c.code&&p.stock===c.stockUnits&&p.price===Number(c.unitPrice)&&
+    p.name===catalogTitle(c).name&&("wholesale" in p?
+    (c.wholesalePrice===null?null:Number(c.wholesalePrice))===p.wholesale&&c.wholesaleMinQty===p.minimum:
+    p.brand===c.brand)));
 }
