@@ -35,6 +35,7 @@ import { MessageText, ProductActions } from "./store-assistant";
 import styles from "./assistant-workspace.module.css";
 
 type ChatMessage = ShopAssistantReply & {
+  webFile?:{url:string;type:string};webQuote?:string;
   id: string;
   role: "user" | "assistant";
   createdAt: string;
@@ -241,6 +242,65 @@ function ProductCarousel({ products, currencySymbol, onPreview, latest }: {
   );
 }
 
+function FilePreview({file}:{file:File}){
+  const [src,setSrc]=useState("");
+  useEffect(()=>{const url=URL.createObjectURL(file);setSrc(url);return()=>URL.revokeObjectURL(url);},[file]);
+  if(!src)return null;
+  const style={display:"block",width:"min(100%,310px)",maxHeight:"38dvh",borderRadius:10,objectFit:"contain"} as const;
+  if(file.type.startsWith("image/"))return <Image unoptimized width={320} height={320} src={src} alt={file.name} style={{...style,height:"auto"}}/>;
+  if(file.type.startsWith("audio/"))return <audio style={style} controls src={src}/>;
+  if(file.type.startsWith("video/"))return <video playsInline style={style} controls src={src}/>;
+  return <a style={{textDecoration:"underline",color:"#007660",overflowWrap:"anywhere"}} href={src} download={file.name}>📎 {file.name}</a>;
+}
+function SentWebFile({path,session}:{path:string;session:string}){
+  const [file,setFile]=useState<File>(),[error,setError]=useState(false),[loading,setLoading]=useState(false);
+  async function load(){
+    if(!/^\/asistente\/prueba-astra\/recursos\?file=[a-f0-9-]{36}$/.test(path))return;
+    setLoading(true);
+    try{const res=await fetch(path,{headers:{"x-web-session":session},redirect:"error",cache:"no-store"});
+      if(!res.ok)throw Error();const blob=await res.blob();setFile(new File([blob],res.headers.get("x-file-name")||"archivo",{type:blob.type}));
+    }catch{setError(true);}finally{setLoading(false);}
+  }
+  return file?<FilePreview file={file}/>:<button type="button" style={visualButton} disabled={loading} onClick={()=>void load()}>{loading?"Cargando…":error?"Reintentar descarga":"📎 Abrir archivo"}</button>;
+}
+const requestLink=/https:\/\/tiendavirtualsuper\.com\/asistente#cotizar-(envio|producto)/;
+function FreightRequest({send,busy,initial=false}:{send:(text:string)=>void;busy:boolean;initial?:boolean}){
+  const [open,setOpen]=useState(initial),[item,setItem]=useState(""),[qty,setQty]=useState("1"),[method,setMethod]=useState(""),[dest,setDest]=useState("");
+  const field={border:"1px solid #b8cfc8",borderRadius:10,background:"white",color:"#153933",padding:12,minHeight:44,width:"100%",fontSize:16} as const;
+  return <div style={{maxWidth:"94%",width:310,marginBottom:10}}><button type="button" style={visualButton} onClick={()=>setOpen(true)}><Truck size={18}/>Cotizar sin carrito</button>
+    {open&&<Modal title="Solicitar cotización" variant="sheet" close={()=>setOpen(false)}>
+      <form style={{display:"grid",gap:12}} onSubmit={e=>{e.preventDefault();if(busy||!item.trim()||!method||!qty||method!=="Recojo en tienda"&&!dest.trim())return;
+        send("Solicito cotización de "+qty+" × "+item.trim()+" · "+method+(method==="Recojo en tienda"?"":" · "+dest.trim()));setOpen(false);}}>
+        <h2>Solicitar cotización</h2><label>Producto o código<input style={field} required maxLength={100} value={item} onChange={e=>setItem(e.target.value)}/></label>
+        <label>Cantidad<input style={field} type="number" inputMode="numeric" required min={1} max={9999} value={qty} onChange={e=>setQty(e.target.value)}/></label>
+        <label>¿Cómo lo recibirás?<select style={field} value={method} required onChange={e=>{setMethod(e.target.value);setDest("");}}><option value="">Elige una opción</option><option>Recojo en tienda</option><option>Delivery en Lima</option><option>Agencia a provincia</option></select></label>
+        {method&&method!=="Recojo en tienda"&&<label>{method==="Delivery en Lima"?"Distrito de Lima":"Ciudad, distrito y agencia de preferencia"}<input style={field} maxLength={140} required value={dest} onChange={e=>setDest(e.target.value)}/></label>}
+        <small>Un asesor confirmará el costo antes del pago. Esta consulta no crea un pedido.</small>
+        <button type="submit" style={visualButton} disabled={busy}>Enviar consulta al chat</button><button type="button" onClick={()=>setOpen(false)}>Cancelar</button>
+      </form></Modal>}
+  </div>;
+}
+async function snapshots(file:File,body:FormData){
+  const video=document.createElement("video"),url=URL.createObjectURL(file);
+  video.muted=true;video.playsInline=true;video.preload="auto";
+  const wait=(name:string)=>new Promise<void>((resolve,reject)=>{
+    const finish=(ok:boolean)=>{clearTimeout(timer);video.removeEventListener(name,ready);video.removeEventListener("error",fail);if(ok)resolve();else reject();};
+    const ready=()=>finish(true),fail=()=>finish(false),timer=window.setTimeout(fail,3500);
+    video.addEventListener(name,ready);video.addEventListener("error",fail);
+  });
+  try{
+    const meta=wait("loadedmetadata");video.src=url;await meta;
+    if(!Number.isFinite(video.duration)||!video.duration)return;
+    const canvas=document.createElement("canvas"),scale=Math.min(1,1100/Math.max(video.videoWidth,video.videoHeight));
+    canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
+    for(const f of [0.15,0.5,0.85]){
+      const ready=wait("seeked");video.currentTime=f*video.duration;await ready;
+      canvas.getContext("2d")?.drawImage(video,0,0,canvas.width,canvas.height);
+      const jpg=await new Promise<Blob|null>(done=>canvas.toBlob(done,"image/jpeg",0.85));if(jpg)body.append("frame",jpg,"frame.jpg");
+    }
+  }catch{/* Algunos códecs móviles no permiten extraer cuadros. */}finally{video.removeAttribute("src");video.load();URL.revokeObjectURL(url);}
+}
+
 function Bubble({ message, sessionId, onPreview, latest, busy }: {
   busy?: boolean;
   message: ChatMessage; sessionId?: string | null; onPreview?: (photo: PhotoDetails) => void; latest?: boolean;
@@ -254,6 +314,8 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
       data-message-id={message.agent ? message.id : undefined}
       data-latest-photo={latest && message.agent && (message.catalogPhoto || message.paymentSheet) ? true : undefined}>
       {message.agent && <strong className={styles.agent}>{sender}</strong>}
+      {message.agent&&message.webQuote&&<blockquote style={{borderLeft:"4px solid #007660",background:"#eef5f2",padding:"8px 10px",margin:"4px 0 8px",borderRadius:7,fontSize:13,overflowWrap:"anywhere"}}><strong style={{display:"block",color:"#007660"}}>Tú</strong>{message.webQuote}</blockquote>}
+      {message.agent&&message.webFile&&sessionId&&<SentWebFile path={message.webFile.url} session={sessionId}/>
       {message.agent && paymentNumber && sessionId && <PaymentSheet session={sessionId}
         number={paymentNumber} caption={message.text} reported={message.paymentReported}
         requestErpQuote={message.requestErpQuote} busy={!!busy} />}
@@ -265,7 +327,7 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
       </div> : paymentNumber ? null : message.agent && message.erpDocument && sessionId ?
         <><QuoteFile session={sessionId} id={message.id} number={message.erpDocument}/>
           <time className={styles.stamp} dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time></>
-        : <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined} onPreview={onPreview}>
+        : <MessageText text={message.agent?message.text.replace(requestLink,"").trim():message.text} photo={message.agent ? message.catalogPhoto : undefined} onPreview={onPreview}>
         <span className={styles.stamp}>
           <time dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time>
           {outgoing && (message.status === "pending" ? <Clock3 size={13} aria-label="Enviando" />
@@ -296,8 +358,8 @@ function CustomerPhoto({ session, id }: { session: string; id: string }) {
   return src ? <Image unoptimized className={styles.sentPhoto} src={src} alt="Imagen adjunta enviada" width={400} height={400} /> : null;
 }
 
-function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, textOnly = false }: {
-  textOnly?: boolean;
+function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, privatePick, textOnly = false }: {
+  textOnly?: boolean; privatePick?:()=>void;
   initialDraft: string;
   sendVoice: SendVoice;
   covered: boolean;
@@ -389,6 +451,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, t
         <button type="button" disabled={busy} onClick={()=>{setFile(null);setUploadError("");}}>Cancelar</button>
       </section>}
       <div className={styles.inputBar}>
+        {privatePick&&<button type="button" disabled={busy} onClick={privatePick} aria-label="Adjuntar foto, video, audio o documento"><Plus size={23}/></button>}
         {!textOnly && <>
         <input type="file" ref={attachment} hidden accept="image/jpeg,image/webp,image/png" onChange={e=>{
           const selected=e.currentTarget.files?.[0];
@@ -412,7 +475,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, t
           rows={1} maxLength={textOnly ? 160 : 1200} placeholder="Mensaje" aria-label={textOnly || showPrompts ? "Mensaje para el asistente" : "Mensaje para el asesor"} enterKeyHint="send" onPaste={textOnly ? undefined : handlePaste} />
         {showPrompts && <button type="button" aria-label="Consultas rápidas" disabled={busy} onClick={() => { setEmojisOpen(false); showPrompts(); }}><Zap size={22} /></button>}
       </div>
-      {draft.trim() || textOnly ? (
+      {draft.trim() || (textOnly&&!privatePick) ? (
         <button className={styles.send} type="submit" disabled={busy || (textOnly && !draft.trim())} aria-label="Enviar mensaje">
           <SendHorizontal size={24} />
         </button>
@@ -531,8 +594,8 @@ function PreviewPayment() {
   </section>;
 }
 
-type PreviewTurn = ChatMessage & { quote?: PreviewQuote; payment?:boolean; sheet?: PreviewPhoto; trace?:PreviewTrace; catalog?:VisualPage; chosen?:VisualItem[] };
-type PreviewAction = (text: string, codes: string[], consent: boolean, history:string[], pending?:PreviewQuote) => Promise<{ quote?:PreviewQuote; payment?:boolean; text: string; codes: string[]; ai: boolean; photo?: PreviewPhoto; trace?:PreviewTrace; catalog?:VisualPage }>;
+type PreviewTurn = ChatMessage & { file?:File; quote?: PreviewQuote; payment?:boolean; sheet?: PreviewPhoto; trace?:PreviewTrace; catalog?:VisualPage; chosen?:VisualItem[] };
+type PreviewAction = (text: string, codes: string[], consent: boolean, history:string[], pending?:PreviewQuote,state?:unknown) => Promise<{memo?:unknown; quote?:PreviewQuote; payment?:boolean; text: string; codes: string[]; ai: boolean; photo?: PreviewPhoto; trace?:PreviewTrace; catalog?:VisualPage }>;
 
 // Mount only one conversation. A private test must never acquire a visitor
 // session, subscribe to customer events or initialize the checkout flow.
@@ -544,6 +607,48 @@ export function AssistantWorkspace(props: AssistantWorkspaceProps | { previewAct
 function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boolean; readPage:ReadPage }) {
   const [consentOpen,setConsentOpen]=useState(false);
   const [turns, setTurns] = useState<PreviewTurn[]>([]);
+  const memo=useRef<unknown>(undefined),picker=useRef<HTMLInputElement>(null);
+  const [menu,setMenu]=useState(false),[attachment,setAttachment]=useState<File>(),[notice,setNotice]=useState("");
+  const [dragging,setDragging]=useState(false);
+  function pickFile(file?:File){
+    if(!file||lock.current)return;setMenu(false);setNotice("");
+    if(!file.size||file.size>12*1024*1024){setNotice("Selecciona un archivo de hasta 12 MB.");return;}
+    setAttachment(file);
+  }
+  async function upload(file:File){
+    if(lock.current)throw Error("Consulta en curso.");
+    lock.current=true;setBusy(true);setNotice("");setMenu(false);
+    try{
+      const body=new FormData();body.set("file",file);body.set("memo",JSON.stringify(memo.current||{}));
+      if(file.type.startsWith("video/"))await snapshots(file,body);
+      const res=await fetch("/asistente/prueba-astra/adjunto",{method:"POST",body});
+      const data=await res.json() as Awaited<ReturnType<PreviewAction>>&{error?:string};
+      if(!res.ok)throw Error(data.error||"Error de carga.");
+      if(data.memo)memo.current=data.memo;if(data.codes)codes.current=data.codes;
+      const createdAt=new Date().toISOString();
+      setTurns(old=>[...old.slice(-78).map((turn,i,all)=>turn.file&&i<all.length-10?{...turn,file:undefined}:turn),
+        {id:newId(),createdAt,role:"user",file,text:file.name},
+        {id:newId(),createdAt,role:"assistant",text:data.text,sheet:data.photo,catalog:data.catalog}]);
+      setAttachment(undefined);
+    }catch(e){const error=e instanceof Error&&e.message.length<110?e.message:"No pude procesar el archivo.";setNotice(error);throw Error(error);}
+    finally{lock.current=false;setBusy(false);}
+  }
+  async function reuse(src:string){
+    try{const local=new URL(src,location.origin);if(local.origin!==location.origin)throw Error();
+      const res=await fetch(local,{redirect:"error"});if(!res.ok)throw Error();
+      const blob=await res.blob();if(!blob.type.startsWith("image/"))throw Error();
+      pickFile(new File([blob],"ficha.jpg",{type:blob.type}));
+    }catch{setNotice("Adjunta la foto desde tu galería.");}
+  }
+  const options=<section aria-label="Menú principal de ASTRA" style={{width:390,maxWidth:"100%",padding:10,borderRadius:16,background:"white",color:"#153933",margin:"0 auto 10px"}}>
+    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:7}}>
+      {([ ["Ver catálogo",BookOpen],["Buscar por foto",ImagePlus],["Mi selección",ShoppingCart],["Envíos y pagos",Truck] ] as const).map(([name,Icon])=><button style={{...visualButton,background:"#e8f6f2",color:"#006953",flexWrap:"wrap"}} disabled={busy} type="button" key={name} onClick={()=>{setMenu(false);if(name==="Buscar por foto"){if(picker.current){picker.current.accept="image/jpeg,image/webp,image/png,video/mp4,video/quicktime,video/webm";picker.current.click();}}else void send(name);}}><Icon size={17}/>{name}</button>)}
+    </div>
+    <details style={{fontSize:13,padding:8}}><summary>Memoria y estado visual</summary><p>Si la guardas, podrás recuperar tu selección y preferencias durante 7 días.</p>
+      {["Guardar memoria","Recuperar memoria","Olvidar memoria","Estado visual"].map(q=><button type="button" disabled={busy} style={{color:"#007660",minHeight:42,paddingInline:8,fontWeight:600}} key={q} onClick={()=>{setMenu(false);void send(q);}}>{q}</button>)}
+    </details>
+  </section>;
+
   const greeted = useRef(false);
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -593,7 +698,8 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
     let trace: PreviewTrace | undefined;
     let failed = false;
     try {
-      const result = await ask(text, codes.current, consent, consent ? recent.current : [], turns.at(-1)?.quote);
+      const result = await ask(text, codes.current, consent, consent ? recent.current : [], turns.at(-1)?.quote,memo.current);
+      memo.current=result.memo;
       if (hello) greeted.current = true;
       quote=result.quote;
       payment=!!result.payment;
@@ -615,10 +721,13 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
   function choose(items:VisualItem[]) {
     if (!items.length || lock.current) return;
     codes.current=items.length<=5 ? items.map(p=>p.code) : [];
+    if(codes.current.length){const state=memo.current as {bag?:{code:string;qty:number}[]} | undefined;
+      memo.current={...state,bag:codes.current.map(code=>state?.bag?.find(b=>b.code===code)||{code,qty:1}).concat(state?.bag?.filter(b=>!codes.current.includes(b.code))||[]).slice(0,5)};}
     const item:PreviewTurn={id:newId(),role:"user",text:"Mi selección",createdAt:new Date().toISOString(),chosen:items};
     setTurns(old=>[...old.slice(-78),item]);
   }
-  return <main className={styles.page} ref={shell} style={{ gridTemplateColumns: "minmax(0,1fr)", maxWidth: 840, zIndex: 1000 }}>
+  return <main className={styles.page} ref={shell} onPasteCapture={e=>{const files=e.clipboardData.files;if(files.length){e.preventDefault();if(files.length===1)pickFile(files[0]);else setNotice("Adjunta un archivo a la vez.");}}}
+    onDragOver={e=>{if(e.dataTransfer.types.includes("Files")){e.preventDefault();setDragging(true);}}} onDragLeave={()=>setDragging(false)} onDrop={e=>{e.preventDefault();setDragging(false);if(e.dataTransfer.files.length===1)pickFile(e.dataTransfer.files[0]);else setNotice("Suelta un archivo a la vez.");}} style={{ gridTemplateColumns: "minmax(0,1fr)", maxWidth: 840, zIndex: 1000 }}>
     <section className={styles.chat} aria-label="Chat Web · ASTRA 2.0">
       <header className={styles.topbar}>
         <Link href="/admin/mensajes/web" className={styles.back} aria-label="Volver a Chat Web"><ArrowLeft size={24}/></Link>
@@ -627,15 +736,19 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
           <OfficialStoreName name="ASTRA 2.0" />
           <span role="status">{busy ? "Consultando…" : "Chat Web · Prueba privada"}</span>
         </span></div>
+        <input type="file" ref={picker} hidden onChange={e=>{pickFile(e.currentTarget.files?.[0]);e.currentTarget.value="";}}/>
+        <button type="button" disabled={busy} aria-label="Menú principal" onClick={()=>setMenu(true)}><EllipsisVertical size={23}/></button>
         <button type="button" disabled={busy} aria-label="Reiniciar chat" onClick={()=>{
-          setTurns([]); greeted.current = false; codes.current = []; recent.current = []; setConsent(false); setRevision(n=>n+1);
+          setTurns([]);setAttachment(undefined);memo.current=undefined;setNotice(""); greeted.current = false; codes.current = []; recent.current = []; setConsent(false); setRevision(n=>n+1);
         }}><RotateCcw size={21}/></button>
       </header>
       <div className={styles.chatBody} ref={list} role="log" aria-label="Mensajes">
         <div className={styles.day}>Solo tú · Sin pedidos ni envíos a clientes</div>
-        <article className={styles.incoming}><p>Escribe un nombre o código, o usa el dictado del teclado. El chat se borra al salir.</p></article>
-        {!turns.length && <div className={styles.prompts}>{["Ventiladores", "Parlantes", "Audífonos"].map(q => <button type="button" key={q} onClick={()=>void send(q)}>{q}</button>)}</div>}
-        {turns.map(message => <Fragment key={message.id}>{message.catalog ? (
+        <article className={styles.incoming}><p>¡Hola! 😊 ¿Qué buscas? Escribe un nombre, pega una foto o graba una nota de voz.</p></article>
+        {!turns.length&&options}
+        {turns.map(message => <Fragment key={message.id}>
+          {message.text&&/^((Se nos acabó el stock)|(Por ahora no tengo stock))/.test(message.text)&&(message.catalog||message.sheet)&&<Bubble message={message}/>}
+          {message.file?<article className={styles.outgoing}><FilePreview file={message.file}/></article>:message.catalog ? (
           <VisualCatalog first={message.catalog} readPage={readPage} choose={choose} busy={busy}/>
         ) : message.chosen ? <article className={styles.outgoing} style={{maxWidth:"94%"}}>
           <strong>Mi selección ({message.chosen.length})</strong>
@@ -648,9 +761,11 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
           <article key={message.id} className={styles.incoming} aria-label={"Ficha " + message.sheet.code}
             style={{width:"min(80vw, 340px, 42dvh)",maxWidth:"95%",padding:4}}>
             <ProductPhoto variant="message" {...message.sheet} />
+            <button type="button" disabled={busy} style={{color:"#007660",fontSize:13,minHeight:36,width:"100%"}} onClick={()=>void reuse(message.sheet!.src)}>Buscar por esta foto</button>
           </article>
         ) : <Bubble message={message} />}
-          {message.sheet && message.text && <Bubble message={message} />}
+          {(message.sheet||message.catalog) && message.text && !/^((Se nos acabó el stock)|(Por ahora no tengo stock))/.test(message.text) && <Bubble message={message} />}
+          {message.text&&!message.file&&!message.chosen&&<button type="button" style={{fontSize:12,color:"#075b4b",padding:5,alignSelf:message.role==="user"?"flex-end":"flex-start"}} onClick={()=>void navigator.clipboard.writeText(message.text).then(()=>setNotice("Texto copiado.")).catch(()=>setNotice("Selecciona el texto y usa Copiar."))}>Copiar</button>}
           {!busy && message.role === "user" && !message.chosen && turns.at(-1)?.id===message.id && <div className={styles.prompts}>{["Ventiladores", "Parlantes", "Audífonos"].map(q=><button type="button" key={q} onClick={()=>void send(q)}>{q}</button>)}</div>}
           {message.quote && turns.at(-1)?.id===message.id && <div style={{width:310,maxWidth:"94%",paddingBottom:8}}>
             <button type="button" style={visualButton} disabled={busy} onClick={()=>void send("Confirmar y ver pago")}>Confirmar y ver pago de prueba</button>
@@ -676,13 +791,21 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
         <button type="button" style={visualButton} onClick={()=>{setConsentOpen(false); setConsent(true);}}>Activar IA con costo</button>
         <button type="button" style={{...visualButton,color:"var(--action)",background:"transparent"}} onClick={()=>setConsentOpen(false)}>Seguir sin IA</button>
       </Modal>}
-      <Composer key={revision} initialDraft="" busy={busy} send={send} covered={false} textOnly sendVoice={async()=>{throw new Error("Solo texto");}} />
+      {menu&&<Modal title="Menú principal" variant="sheet" close={()=>setMenu(false)}>{options}</Modal>}
+      {(notice||dragging)&&!attachment&&<button type="button" style={{padding:7,background:"#ddf6e9",color:"#075b4b"}} onClick={()=>setNotice("")}>{dragging?"Suelta tu archivo aquí":notice+" ×"}</button>}
+      {attachment&&<Modal title="Vista previa" variant="sheet" close={()=>{if(!busy){setAttachment(undefined);setNotice("");}}}>
+        <FilePreview file={attachment}/><p style={{overflowWrap:"anywhere"}}>{attachment.name} · {Math.ceil(attachment.size/1024)} KB</p>
+        {notice&&<p role="alert">{notice}</p>}<button type="button" style={visualButton} disabled={busy} onClick={()=>void upload(attachment).catch(()=>{})}>{busy?"Analizando…":"Enviar archivo"}</button>
+        <button type="button" style={{minHeight:44,width:"100%"}} disabled={busy} onClick={()=>{setAttachment(undefined);setNotice("");}}>Cancelar</button></Modal>}
+      <Composer key={revision} initialDraft="" busy={busy} send={send} covered={!!attachment||menu||consentOpen} textOnly sendVoice={upload} privatePick={()=>{if(picker.current){picker.current.accept="image/jpeg,image/webp,image/png,video/mp4,video/quicktime,video/webm,audio/*,.pdf,.txt";picker.current.click();}}} />
     </section>
   </main>;
 }
 
 function StoreThread({ businessName, currencySymbol, initialCatalog }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [linkedQuote,setLinkedQuote]=useState(false);
+  useEffect(()=>{const check=()=>setLinkedQuote(/^#cotizar-(envio|producto)$/.test(window.location.hash));check();window.addEventListener("hashchange",check);return()=>window.removeEventListener("hashchange",check);},[]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [initialDraft, setInitialDraft] = useState("");
   const referral = useRef<string | undefined>(undefined);
@@ -1251,11 +1374,13 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
               text: "¡Hola! Soy Superbot de Importaciones Super. ¿Qué producto buscas?" }} />
             {!messages.length && <>{promptButtons}{contactButton}</>}
           </>}
+          {linkedQuote&&sessionId&&<FreightRequest initial send={send} busy={busy}/>}
           {timeline.map((message, i) => message.replacedSheet ? null : (
             <Fragment key={message.id}>
               {new Date(message.createdAt).toDateString() !== new Date(timeline[i - 1]?.createdAt || startedAt).toDateString()
                 && <div className={styles.day}>{dayLabel(new Date(message.createdAt))}</div>}
               <Bubble message={message} sessionId={sessionId} busy={busy} onPreview={setOverlay} latest={i === timeline.length - 1} />
+              {message.agent&&requestLink.test(message.text)&&<FreightRequest send={send} busy={busy}/>} 
               {message.meta?.intent === "web-contact" && i === timeline.length - 1 && !label && promptButtons}
               {message.role === "assistant" && message.quickActions?.some(action => action.href.startsWith("https://")) && (
                 <div className={styles.prompts}>
