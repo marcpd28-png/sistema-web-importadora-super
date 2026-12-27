@@ -30,6 +30,7 @@ import { ChatAlertSettings, notificationSession, useChatAlerts } from "./call-al
 import { webSession } from "@/lib/web-assistant-session";
 import { readStoreVisitorProfile, saveStoreVisitorProfile } from "@/lib/store-visitor-profile";
 import { catalogPhotoCode } from "@/lib/telegram-product-image";
+import { galleryGroups } from "@/lib/web-catalog";
 import { webGalleryTopic, webPreviewSize, webBrowseFilter } from "@/lib/astra-catalog-search";
 import { catalogDraft, webPrompts } from "@/lib/web-assistant-shortcuts";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
@@ -540,40 +541,43 @@ function latestPosition(body: HTMLElement) {
 type PreviewPhoto = Pick<PhotoDetails, "src" | "title" | "code">;
 type VisualItem = PreviewPhoto & {price:string};
 type VisualPage = {query:string;items:VisualItem[];next:number|null};
-type ReadPage = (query:string,offset:number)=>Promise<VisualPage|undefined>;
+type ReadPage = (query:string,offset:number,related?:string[])=>Promise<VisualPage|undefined>;
 const visualButton={display:"flex",alignItems:"center",justifyContent:"center",gap:6,width:"100%",minHeight:44,borderRadius:12,padding:"8px 10px",fontWeight:600,fontSize:14,background:"var(--action)",color:"white"} as const;
 
-function VisualCatalog({first,readPage,choose,busy}:{first:VisualPage;readPage:ReadPage;choose:(items:VisualItem[])=>void;busy:boolean}) {
+function VisualCatalog({first,readPage,choose,busy,buttonOnly}:{buttonOnly?:boolean;first:VisualPage;readPage:ReadPage;choose:(items:VisualItem[])=>void;busy:boolean}) {
   const [page,setPage]=useState(first);
   const [open,setOpen]=useState(false);
   const [selected,setSelected]=useState<string[]>([]);
   const [pending,setPending]=useState(false);
   const [error,setError]=useState(false);
   const [onlyPicked,setOnlyPicked]=useState(false);
-  const isCatalog=first.items.length>=5 || first.next!==null;
-  const title=first.query.charAt(0).toUpperCase()+first.query.slice(1);
+  const related=first.items.length && first.next===null && first.query!=="Catálogo" && !webBrowseFilter(first.query)
+    ? first.items.slice(0,webPreviewSize).map(p=>p.code) : undefined;
+  const expand=!!related && page.query!=="Catálogo";
+  const title=related?"Productos de la categoría":first.query.charAt(0).toUpperCase()+first.query.slice(1);
   const picked=page.items.filter(p=>selected.includes(p.code));
   function toggle(code:string) {
     setSelected(old=>old.includes(code)?old.filter(x=>x!==code):[...old,code]);
     if (selected.length===1 && selected.includes(code)) setOnlyPicked(false);
   }
   async function more() {
-    if (pending || page.next===null) return;
+    const offset=expand ? 0 : page.next;
+    if (pending || offset===null) return;
     setPending(true);setError(false);
     try {
-      const part=await readPage(page.query,page.next);
+      const part=await readPage(related?"Catálogo":page.query,offset,related);
       if (!part) throw Error();
       setPage(old=>({...part,items:[...old.items,...part.items.filter(p=>!old.items.some(a=>a.code===p.code))]}));
     } catch {setError(true);} finally {setPending(false);}
   }
   function confirm() {if (!picked.length || busy) return;choose(picked);setOpen(false);}
-  const cards = page.items.filter(p=>p.src).slice(0,webPreviewSize);
+  const cards = buttonOnly ? [] : first.items.filter(p=>p.src).slice(0,webPreviewSize);
   return <>{cards.map(p=><article key={p.code} className={styles.incoming} aria-label={"Ficha "+p.code} style={{width:"min(80vw,340px,42dvh)",maxWidth:"95%",padding:4}}>
     <ProductPhoto variant="message" src={p.src} code={p.code} title={p.title}/>
     <button type="button" disabled={busy} style={visualButton} onClick={()=>choose([p])}>Agregar</button>
   </article>)}
-    {(isCatalog||!cards.length||webBrowseFilter(first.query))&&<button type="button" style={{...visualButton,width:"min(80vw,340px)",marginBottom:10}}
-      onClick={()=>{setOnlyPicked(false);setOpen(true);}}><BookOpen size={18}/>Ver categoría completa<ChevronRight size={17}/></button>}
+    <button type="button" style={{...visualButton,width:"min(80vw,340px)",marginBottom:10}}
+      onClick={()=>{setOnlyPicked(false);setOpen(true);if(expand)void more();}}><BookOpen size={18}/>Ver categoría completa<ChevronRight size={17}/></button>
     {open && <Modal title="Catálogo de productos" variant="sheet" close={()=>setOpen(false)}>
       <h2 style={{paddingRight:36,overflowWrap:"anywhere"}}>{title}</h2>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",fontSize:14,marginBottom:12,gap:8}}>
@@ -590,7 +594,7 @@ function VisualCatalog({first,readPage,choose,busy}:{first:VisualPage;readPage:R
           </div>;
         })}
       </div>
-      {!onlyPicked && page.next!==null && <button type="button" style={{...visualButton,marginTop:12,color:"var(--action)",background:"#e7f6f1"}} onClick={()=>void more()} disabled={pending}>{pending?"Cargando…":error?"Reintentar":"Ver más productos"}</button>}
+      {!onlyPicked && (page.next!==null || expand) && <button type="button" style={{...visualButton,marginTop:12,color:"var(--action)",background:"#e7f6f1"}} onClick={()=>void more()} disabled={pending}>{pending?"Cargando…":error?"Reintentar":"Ver más productos"}</button>}
       <div style={{position:"sticky",bottom:0,paddingBlock:10,background:"white"}}>
         <button type="button" disabled={!picked.length || busy} style={{...visualButton,opacity:picked.length?1:0.58}} onClick={confirm}>Usar selección ({picked.length})</button>
         <small style={{display:"block",textAlign:"center",marginTop:5}}>Solo consulta · No se genera ningún pedido</small>
@@ -793,7 +797,7 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
             </button>)}
           </div><small>{message.chosen.length===1?"Puedes consultar precio o stock.":"Toca una ficha para consultar ese producto."}</small>
         </article> : message.sheet ? (
-          <article key={message.id} className={styles.incoming} aria-label={"Ficha " + message.sheet.code}
+          <><article key={message.id} className={styles.incoming} aria-label={"Ficha " + message.sheet.code}
             style={{width:"min(80vw, 340px, 42dvh)",maxWidth:"95%",padding:4}}>
             <div style={{position:"relative"}}>
               <ProductPhoto variant="message" {...message.sheet} />
@@ -801,6 +805,7 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
             </div>
             <button type="button" disabled={busy} style={visualButton} onClick={()=>choose([{...message.sheet!,price:""}])}>Agregar</button>
           </article>
+          {!message.payment&&!message.quote&&<VisualCatalog buttonOnly first={{query:"Categoría",items:[{...message.sheet,price:""}],next:null}} readPage={readPage} choose={choose} busy={busy}/>}</>
         ) : <Bubble message={message} />}
           {(message.sheet||message.catalog) && message.text && !/^((Se nos acabó el stock)|(Por ahora no tengo stock))/.test(message.text) && <Bubble message={message} />}
           {message.text&&!message.file&&!message.chosen&&<button type="button" style={{fontSize:12,color:"#075b4b",padding:5,alignSelf:message.role==="user"?"flex-end":"flex-start"}} onClick={()=>void navigator.clipboard.writeText(message.text).then(()=>setNotice("Texto copiado.")).catch(()=>setNotice("Selecciona el texto y usa Copiar."))}>Copiar</button>}
@@ -849,14 +854,14 @@ function specificQuestion(raw:string){
   if(/^(?:y |que |cuales )?(?:(?:tiene|tienes|tienen|hay|vende|venden|manejan|manejas|ofrecen|ofreces) )?(?:mas|otras?|otros?|algun otro|alguna otra)(?: (?:opcion(?:es)?|modelos?|productos?|alternativas?|fotos?|variedades?|disponibles?|marcas?|tipos?))?(?: disponibles?)?(?: tiene| tienes| tienen| hay)?$/.test(browse)||/^(?:que mas|cuales mas) (?:tiene|tienes|tienen|hay|ofrecen)$/.test(browse))return false;
   return /\b(?:cuant\w*|precio\w*|cuesta\w*|costo\w*|vale\w*|que incluye|que tiene|como|cual\w*|que trae|sirve|viene|tiene|trae|incluye|dura\w*|potencia|volt\w*|watt\w*|bateria\w*|stock|stok|compara\w*|diferencia\w*|detalle\w*|especific\w*|caracteristica\w*|medidas?|garantia|mayor\w*|unidad\w*|cotiza\w*|total|envio\w*|pago\w*|pedido\w*|comprar|quiero pagar|confirm\w*|agrega\w*|quita\w*|dame \d+)\b/.test(q);
 }
-type CategoryEnd = { filter:string; codes:string[]; complete:boolean };
-function CategoryEndButton({group, open, busy, preview}: {group:CategoryEnd; open:(filter:string)=>void; busy:boolean; preview:(photo:PhotoDetails)=>void}) {
+type CategoryEnd = { filter?:string; codes:string[]; complete:boolean };
+function CategoryEndButton({group, open, busy, preview}: {group:CategoryEnd; open:(group:CategoryEnd)=>void; busy:boolean; preview:(photo:PhotoDetails)=>void}) {
   const [more,setMore]=useState<{code:string;url:string}[]>([]);
   const {filter,complete,codes}=group;
   // Older replies and fallback routes may carry only two or three photos.
   // Fill the remaining slots with fresh certified photos from this category.
   useEffect(()=>{
-    if(complete || codes.length>=webPreviewSize)return;
+    if(!filter || complete || codes.length>=webPreviewSize)return;
     const controller=new AbortController();
     void fetch("/api/shop-assistant/catalog?preview="+encodeURIComponent(filter),{signal:controller.signal})
       .then(async response=>{
@@ -877,32 +882,38 @@ function CategoryEndButton({group, open, busy, preview}: {group:CategoryEnd; ope
       </div>
     </article>)}
     <button type="button" style={{...visualButton,width:"min(80vw,340px)",maxWidth:"94%",marginBottom:12,background:"#006453"}}
-      onClick={()=>open(filter)}><BookOpen size={18}/>Ver categoría completa<ChevronRight size={17}/></button>
+      onClick={()=>open(group)}><BookOpen size={18}/>Ver categoría completa<ChevronRight size={17}/></button>
   </>;
 }
 
 function photoPresentation(messages:readonly ChatMessage[]){
   const endings=new Map<string,CategoryEnd>();
   const labels=new Map<string,string>();
-  const groups=new Map<string,Map<string,string>>();
-  for(const m of messages){
-    if(!m.agent||!m.catalogPhoto)continue;
-    const parent=/^(astra-(?:web-)?[a-f0-9]{64})-photo-\d+$/.exec(m.id)?.[1];
-    const code=catalogPhotoCode(m.catalogPhoto);
-    if(!parent||!code||code!==m.text.trim())continue;
-    const group=groups.get(parent)??new Map<string,string>();group.set(code,m.id);groups.set(parent,group);
+  const {groups,hidden}=galleryGroups(messages);
+  // The button belongs to the last photo, regardless of the phrasing of
+  // the question. Only a verified category response can add extra photos.
+  for (const photos of groups.values()) {
+    endings.set([...photos.values()].at(-1)!,{codes:[...photos.keys()],complete:true});
   }
   let raw="";
   for(const m of messages){
     if(m.role==="user"){raw=m.text;continue;}
-    if(!raw||m.webOrder||m.proposal||m.paymentSheet||m.proofFor||m.erpDocument||m.webQuote||m.webFile||m.catalogPhoto)continue;
+    if(m.webOrder||m.proposal||m.paymentSheet||m.proofFor||m.erpDocument||m.webQuote||m.webFile||m.catalogPhoto)continue;
+    if(!groups.has(m.id) && m.products?.slice(0,webPreviewSize).some(p=>p.imageUrl)){
+      const codes=m.products.slice(0,webPreviewSize).filter(p=>p.imageUrl).map(p=>p.code);
+      endings.set(m.id,{codes,complete:true,filter:webBrowseFilter(raw)});
+    }
+    if(!raw)continue;
     const photos=groups.get(m.id);
     const cards=m.products?.length&&m.products.every(p=>p.imageUrl)?m.products:undefined;
     if(!photos&&!cards)continue;
     const text=m.text.replace(/\r/g,"").trim();
     if(photos?.size) {
       const codes=[...photos.keys()];
-      const topic=webGalleryTopic(raw,text,codes);
+      const subject=raw.replace(/^(?:hola[,! ]+)?(?:(?:quiero|deseo|necesito|quisiera|dame|me das) )?info(?:rmaci[oó]n)? (?:de|sobre|del) /i,"");
+      const filter=webBrowseFilter(subject);
+      if(filter)endings.set([...photos.values()].at(-1)!,{filter,codes,complete:true});
+      const topic=webGalleryTopic(subject,text,codes);
       if(topic){
         labels.set(m.id,"");
         photos.forEach(id=>labels.set(id,""));
@@ -935,7 +946,7 @@ function photoPresentation(messages:readonly ChatMessage[]){
     labels.set(m.id,sold?"Se nos acabó el stock de "+sold+" 😔":unavailable||"");
     photos?.forEach(id=>labels.set(id,""));
   }
-  return {labels,endings};
+  return {labels,endings,hidden};
 }
 
 function StoreThread({ businessName, currencySymbol, initialCatalog }: AssistantWorkspaceProps) {
@@ -947,7 +958,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const referral = useRef<string | undefined>(undefined);
   const alerts = useChatAlerts(sessionId);
   const { timeline, label, incoming } = useWebChat(sessionId, messages);
-  const {labels:captions,endings}=photoPresentation(timeline);
+  const {labels:captions,endings,hidden}=photoPresentation(timeline);
   const webPick=useRef<HTMLInputElement>(null);
   const [chatCode, setChatCode] = useState("");
   const [calling, setCalling] = useState(false);
@@ -978,8 +989,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [catalogKey, setCatalogKey] = useState(0);
   const [lastReadAgent, setLastReadAgent] = useState<string>();
   const lastAgent = timeline.findLast(item => item.agent)?.id;
-  const [categoryFilter,setCategoryFilter]=useState<string>();
-  function showCategory(filter?:string) { setCategoryFilter(filter); setLastReadAgent(lastAgent); setOverlay("catalog"); }
+  const [gallery,setGallery]=useState<CategoryEnd>();
+  function showCategory(group?:CategoryEnd) { setGallery(group); setLastReadAgent(lastAgent); setOverlay("catalog"); }
   function openCatalog() { showCategory(); }
   const active = useRef<AbortController | null>(null);
   const read = useRef(new Set<string>());
@@ -1522,13 +1533,12 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
             {!messages.length && <>{promptButtons}{contactButton}</>}
           </>}
           {linkedQuote&&sessionId&&<FreightRequest initial send={send} busy={busy}/>}
-          {timeline.map((message, i) => message.replacedSheet ? null : (
+          {timeline.map((message, i) => message.replacedSheet || hidden.has(message.id) ? null : (
             <Fragment key={message.id}>
               {new Date(message.createdAt).toDateString() !== new Date(timeline[i - 1]?.createdAt || startedAt).toDateString()
                 && <div className={styles.day}>{dayLabel(new Date(message.createdAt))}</div>}
               {captions.get(message.id)===""&&!message.catalogPhoto?<span data-message-id={message.id} aria-hidden="true" style={{height:1,width:1}}/>:
                 <Bubble message={captions.has(message.id)?{...message,text:captions.get(message.id)!}:message} sessionId={sessionId} busy={busy} onPreview={setOverlay} latest={i===timeline.length-1}/>} 
-              {endings.has(message.id)&&<CategoryEndButton group={endings.get(message.id)!} open={showCategory} busy={busy} preview={setOverlay}/>}
               {message.agent&&requestLink.test(message.text)&&<FreightRequest send={send} busy={busy}/>} 
               {message.meta?.intent === "web-contact" && i === timeline.length - 1 && !label && promptButtons}
               {message.role === "assistant" && message.quickActions?.some(action => action.href.startsWith("https://")) && (
@@ -1544,9 +1554,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
                 </div>
               )}
               {message.role === "assistant" && message.products?.length ? (
-                <ProductCarousel products={message.products} currencySymbol={currencySymbol} onPreview={setOverlay}
+                <ProductCarousel products={endings.has(message.id)?message.products.slice(0,webPreviewSize):message.products} currencySymbol={currencySymbol} onPreview={setOverlay}
                   latest={i === timeline.length - 1} />
               ) : null}
+              {endings.has(message.id)&&<CategoryEndButton group={endings.get(message.id)!} open={showCategory} busy={busy} preview={setOverlay}/>}
               {"webOrder" in message && message.webOrder && !hasContact && i === timeline.length - 1 && contactButton}
               {(message.meta?.intent === "web-advisor" || message.meta?.intent === "human-assistance") && !hasContact && contactButton}
             </Fragment>
@@ -1588,7 +1599,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
 
       <aside className={styles.sidebar}>{overlay !== "order" && !directMode && order}</aside>
 
-      <AssistantCatalog key={catalogKey} initialFilter={categoryFilter} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
+      <AssistantCatalog key={catalogKey} initialFilter={gallery?.filter} initialCodes={gallery?.filter ? undefined : gallery?.codes} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
         newReply={lastAgent !== lastReadAgent}
         finish={() => { setOrderError(""); setOverlay("order"); }} />
 
