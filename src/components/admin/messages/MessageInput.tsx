@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import type { KeyboardEvent, ChangeEvent, ClipboardEvent } from "react";
-import { Paperclip, Send, Loader2, X, MessageSquareText } from "lucide-react";
+import { QuickBook, webAccept } from "@/app/asistente/prueba-astra/quick-book";
+import { Zap, Paperclip, Send, Loader2, X, MessageSquareText } from "lucide-react";
 import type { MessageReply } from "@/lib/message-reply";
 import { AudioRecorder } from "./AudioRecorder";
 import { AstraDraft } from "./AstraDraft";
@@ -9,6 +10,7 @@ import { deliverSuggestion, type ModelList, type SendPart } from "@/lib/astra-su
 import type { DraftTarget } from "@/lib/astra-review";
 
 interface Props {
+  webTools?: {incoming:string;conversation:string};
   astraDraft?: DraftTarget & { advisor?: boolean };
   initialDraft?: string;
   onDraftChange?: (text: string) => void;
@@ -32,7 +34,7 @@ interface Props {
   releaseDraftOnSend?: boolean;
 }
 
-export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, initialAttachment = null, onAttachmentChange, onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
+export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftChange, initialAttachment = null, onAttachmentChange, onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const draftActivityRef = useRef(onDraftActivity);
   useEffect(() => { if (replyTo) textareaRef.current?.focus(); }, [replyTo]);
@@ -127,6 +129,7 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
 
   const handleSend = async () => {
     if (disabled || sendingRef.current || isRecording || outdated) return;
+    if(webTools&&quickReplySearch!==undefined){if(!quickRepliesOpen)void toggleQuickReplies();return;}
     // A real send (text or attachment) takes over durably in the message
     // transport. Release the short typing lease before beginning either path.
     if (releaseDraftOnSend) onDraftActivity?.(false);
@@ -296,7 +299,8 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
 
   const composing = Boolean(message || attachment || webPhoto) && !outdated;
   return (
-    <div className="chat-input-container">
+    <div className="chat-input-container" onDragOver={webTools?e=>{if(e.dataTransfer.types.includes("Files"))e.preventDefault();}:undefined}
+      onDrop={webTools?e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();e.stopPropagation();if(!disabled&&!isUploading&&!isRecording&&!webPhoto&&!attachment){if(e.dataTransfer.files.length===1)selectAttachment(e.dataTransfer.files[0]);else setUploadError("Adjunta un archivo a la vez.");}}:undefined}>
       {progress && <div className="chat-reply-preview" role="status"><Loader2 className="animate-spin" size={15} /> {progress}
         <button type="button" className="icon-btn" aria-label="Detener envío de Astra"
           onClick={() => direct.current?.controller.abort()}><X size={18} /></button></div>}
@@ -324,6 +328,12 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
             textareaRef.current?.focus();
           }} />
       )}
+      {webTools&&<QuickBook open={quickRepliesOpen} incoming={replyTo?.content||webTools.incoming} query={quickReplySearch} legacy={quickReplies}
+        close={()=>setQuickRepliesOpen(false)} disabled={disabled||isUploading||isRecording||!!attachment||!!webPhoto||outdated}
+        useEntry={(content,file)=>{if(sendingRef.current||attachment||webPhoto)return;
+          if(maxLength&&content.length+(quickReplySearch===undefined?message.length+1:0)>maxLength){setUploadError("Mensaje demasiado largo.");return;}
+          setProposal(undefined);applyQuickReply(content);if(file)selectAttachment(file);
+        }}/>}
       {replyTo ? <div className="chat-reply-preview" role="status"><div className="message-quoted-reply"><strong>Respondiendo al cliente</strong><span>{replyTo.content}</span></div><button type="button" className="icon-btn" aria-label="Cancelar respuesta" onClick={onCancelReply}><X size={18} /></button></div> : null}
       {attachment || webPhoto ? (
         <div className="chat-input-attachment" role="group" aria-label="Archivo listo para enviar">
@@ -341,7 +351,7 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
           ref={fileInputRef} 
           style={{ display: "none" }} 
           onChange={handleFileChange}
-          accept={accept}
+          accept={webTools?webAccept:accept}
         />
         {attachmentsEnabled && <button
           aria-label="Adjuntar archivo"
@@ -366,7 +376,7 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
           onChange={(e) => {
             const nextMessage = e.target.value;
             setMessage(nextMessage);
-            if (nextMessage === "/" && !quickRepliesOpen) void toggleQuickReplies();
+            if ((nextMessage === "/" || (webTools && /^\/[\w-]+$/.test(nextMessage))) && !quickRepliesOpen) void toggleQuickReplies();
             onDraftChange?.(nextMessage);
             onDraftActivity?.(Boolean(nextMessage.trim()));
           }}
@@ -380,7 +390,7 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
         
         <div className="chat-input-actions">
           <button type="button" className="icon-btn quick-replies-trigger" aria-label="Respuestas rápidas" title="Respuestas rápidas" onClick={() => void toggleQuickReplies()} disabled={disabled || isUploading || isRecording}>
-            <MessageSquareText size={18} />
+            {webTools?<Zap size={20} color="#007660"/>:<MessageSquareText size={18} />}
           </button>
           {attachmentsEnabled && !message.trim() && !attachment && <AudioRecorder disabled={disabled || isUploading || Boolean(attachment) || Boolean(message.trim())} onRecorded={selectAttachment} onBusyChange={setIsRecording} onError={setUploadError} />}
           {!isRecording ? <button 
@@ -396,7 +406,7 @@ export function MessageInput({ astraDraft, initialDraft = "", onDraftChange, ini
           </button> : null}
         </div>
       </div>
-      {quickRepliesOpen ? <div className="quick-replies-menu" role="dialog" aria-label="Respuestas rápidas">
+      {quickRepliesOpen && !webTools ? <div className="quick-replies-menu" role="dialog" aria-label="Respuestas rápidas">
         <div className="quick-replies-menu-head"><strong>Respuestas rápidas</strong><button type="button" className="icon-btn" aria-label="Cerrar respuestas rápidas" onClick={() => setQuickRepliesOpen(false)}><X size={16} /></button></div>
         {quickRepliesLoading ? <p className="quick-replies-empty">Cargando…</p> : quickReplies.length ? quickReplies
           .filter(reply => quickReplySearch === undefined || reply.name.toLowerCase().startsWith(quickReplySearch))
