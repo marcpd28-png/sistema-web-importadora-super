@@ -1,3 +1,37 @@
+import { webPreviewSize } from "./astra-catalog-search";
+import { catalogPhotoCode } from "./telegram-product-image";
+
+// Only ASTRA catalog attachments belong to a preview. Keep separate answers
+// independent, even when they contain the same products or the prompt expired.
+export function galleryGroups(messages: readonly {
+  id:string; agent?:boolean; catalogPhoto?:string; text:string;
+}[]) {
+  const groups=new Map<string,Map<string,string>>();
+  const hidden=new Set<string>();
+  for(const m of messages){
+    if(!m.agent || !m.catalogPhoto)continue;
+    const parent=/^(astra-(?:web-)?[a-f0-9]{64})-photo-\d+$/.exec(m.id)?.[1];
+    const code=catalogPhotoCode(m.catalogPhoto);
+    if(!parent || !code || (m.text.trim() && code!==m.text.trim()))continue;
+    const group=groups.get(parent)??new Map<string,string>();
+    if(group.has(code) || group.size>=webPreviewSize){
+      hidden.add(m.id);
+      continue;
+    }
+    group.set(code,m.id);
+    groups.set(parent,group);
+  }
+  return {groups,hidden};
+}
+
+// Resolve the department only from current public inventory, never from a
+// customer's free-form message or from a model-generated URL.
+export function photoCategoryKeys(products:readonly {code:string;category?:string|null}[],codes:readonly string[]) {
+  const selected=new Set(codes);
+  return [...new Set(products.filter(p=>selected.has(p.code))
+    .map(p=>catalogKey(p.category?.trim()||"Otros productos")).filter(Boolean))];
+}
+
 export type WebProduct = {
   fanTypes?: string[];
   id: string; code: string; name: string; category: string; image: string | null;
