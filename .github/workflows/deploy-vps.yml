@@ -91,7 +91,55 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_RELEASES_PATH: ${{ vars.VPS_RELEASES_PATH }}
+          VPS_RELEASES_TO_KEEP: ${{ vars.VPS_RELEASES_TO_KEEP }}
         run: |
+          # Reclaim only reproducible build output before even allocating the
+          # upload directory. A failed build never reaches post-deploy cleanup.
+          ssh "$VPS_USER@$VPS_HOST" "bash -s -- '${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}' '${VPS_RELEASES_TO_KEEP:-3}'" <<'PREFLIGHT'
+          set -euo pipefail
+          root=$(realpath -e "$1")
+          keep=$2
+          [[ "$root" =~ ^/[a-zA-Z0-9_./-]+$ && "$root" != / && "$keep" =~ ^[1-9][0-9]*$ ]]
+          live_dir() {
+            [[ "$1" =~ ^[1-9][0-9]*$ ]] || return 1
+            readlink -e "/proc/$1/cwd"
+          }
+          web=$(live_dir "$(pm2 pid importadora)")
+          erp=$(live_dir "$(systemctl show importadora-erp.service -p MainPID --value)")
+          target=$(realpath -e "$root/.erp/current")
+          test -f "$web/package.json"
+          test -f "$erp/prisma/erp-sync-scheduler.ts"
+          test -f "$target/prisma/erp-sync-scheduler.ts"
+          echo "Free space before build cleanup (MiB): $(df -Pm "$root" | awk 'END {print $4}')"
+          # Reserve one slot for the incoming build. Exclude unfinished builds
+          # when counting rollback candidates. Never remove a release itself.
+          retained=0
+          reclaimed=0
+          mapfile -t candidates < <(find "$root" -mindepth 1 -maxdepth 1 -type d -name 'github-*' -printf '%T@ %f\n' | sort -nr | cut -d' ' -f2-)
+          for name in "${candidates[@]}"; do
+            [[ "$name" =~ ^github-[0-9a-f]{40}-[0-9]+-[0-9]+$ ]] || continue
+            dir="$root/$name"
+            [[ ! -L "$dir" && -f "$dir/package-lock.json" && -f "$dir/package.json" ]] || continue
+            if [[ -s "$dir/.next/BUILD_ID" ]]; then
+              retained=$((retained+1))
+              (( retained >= keep )) || continue
+            fi
+            [[ "$dir" != "$web" && "$dir" != "$erp" && "$dir" != "$target" ]] || continue
+            [[ -d "$dir/node_modules" || -d "$dir/.next" ]] || continue
+            [[ ! -L "$dir/node_modules" && ! -L "$dir/.next" ]] || continue
+            # Fail closed if either service moved during this check.
+            test "$(live_dir "$(pm2 pid importadora)")" = "$web"
+            test "$(live_dir "$(systemctl show importadora-erp.service -p MainPID --value)")" = "$erp"
+            test "$(realpath -e "$root/.erp/current")" = "$target"
+            stamp=$(stat -c %y "$dir")
+            rm -rf --one-file-system -- "$dir/.next" "$dir/node_modules"
+            # The normal retention pass orders releases by directory mtime.
+            touch -d "$stamp" "$dir"
+            reclaimed=$((reclaimed+1))
+          done
+          echo "Removed generated artifacts from $reclaimed inactive builds."
+          echo "Free space before upload (MiB): $(df -Pm "$root" | awk 'END {print $4}')"
+          PREFLIGHT
           release="${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}/github-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           ssh "$VPS_USER@$VPS_HOST" "test ! -e '$release' && mkdir -p '$release'"
           rsync -az --delete \
