@@ -4,7 +4,7 @@ import { customerLookup } from "./customer-lookup";
 import Link from "next/link";
 import Image from "next/image";
 import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
+import { Fragment, createContext, useContext, useImperativeHandle, useEffectEvent, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
   EllipsisVertical, Globe2, Headset, ImagePlus, MapPin, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal,
@@ -31,7 +31,7 @@ import { ChatAlertSettings, notificationSession, useChatAlerts } from "./call-al
 import { webSession } from "@/lib/web-assistant-session";
 import { readStoreVisitorProfile, saveStoreVisitorProfile } from "@/lib/store-visitor-profile";
 import { catalogPhotoCode } from "@/lib/telegram-product-image";
-import { galleryGroups } from "@/lib/web-catalog";
+import { galleryGroups, galleryIntro } from "@/lib/web-catalog";
 import { webGalleryTopic, webPreviewSize, webBrowseFilter } from "@/lib/astra-catalog-search";
 import { catalogDraft, webPrompts } from "@/lib/web-assistant-shortcuts";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
@@ -56,7 +56,7 @@ type Overlay = "linkPhone" | "recoverPhone" | "customerTools" | "shippingInfo" |
 
 const customerBotName = "Super Bot 🦁";
 const publicPrompts = [
-  ["Ver catálogo", BookOpen], ["Mi selección", ShoppingCart], ["Envíos y pagos", Truck],
+  ["Ver catálogo", BookOpen], ["Envíos y pagos", Truck],
   ["Ubicación", MapPin], ["Horarios", Clock3],
 ] as const;
 
@@ -327,6 +327,9 @@ async function snapshots(file:File,body:FormData){
   }catch{/* Algunos códecs móviles no permiten extraer cuadros. */}finally{video.removeAttribute("src");video.load();URL.revokeObjectURL(url);}
 }
 
+type QuestionInput = { current: ((code: string) => void) | null };
+const QuestionContext = createContext<QuestionInput | null>(null);
+
 function AddPhotoToCart({code, busy}: {code:string; busy?:boolean}) {
   const pending=useRef(false);
   const live=useRef(true);
@@ -335,6 +338,7 @@ function AddPhotoToCart({code, busy}: {code:string; busy?:boolean}) {
   useEffect(()=>{if(!status || status==="Consultando…")return;
     const timer=window.setTimeout(()=>setStatus(""),2300);return ()=>window.clearTimeout(timer);
   },[status]);
+  const input = useContext(QuestionContext);
   async function add(){
     if(busy||pending.current)return;
     pending.current=true;setStatus("Consultando…");
@@ -357,7 +361,12 @@ function AddPhotoToCart({code, busy}: {code:string; busy?:boolean}) {
       try{trackStoreEvent("add_to_cart",{productCode:code});}catch{/* La medición es opcional. */}
     }catch{setStatus("Reintentar");}finally{pending.current=false;}
   }
-  return <button type="button" style={{...visualButton,marginTop:4,background:"#007660"}} disabled={busy||status==="Consultando…"} aria-live="polite" onClick={()=>void add()}>{status||"Agregar"}</button>;
+  return <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:5}}>
+    {input && <button type="button" disabled={busy} style={{...visualButton,flex:"1 1 92px",background:"#e0f4ed",color:"#005846"}}
+      aria-label={"Preguntar por "+code} onClick={()=>input.current?.(code)}>Preguntar</button>}
+    <button type="button" style={{...visualButton,flex:"1 1 92px",background:"#007660"}}
+      disabled={busy||status==="Consultando…"} aria-live="polite" onClick={()=>void add()}>{status||"Agregar"}</button>
+  </div>;
 }
 
 function Bubble({ message, sessionId, onPreview, latest, busy }: {
@@ -447,6 +456,16 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
   const [draft, setDraft] = useState(initialDraft);
   const [emojisOpen, setEmojisOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const question = useContext(QuestionContext);
+  useImperativeHandle(question, () => (code: string) => {
+    const field = input.current;
+    if (!field || covered) return;
+    const prefix = code + " ";
+    const next = draft.startsWith(prefix) ? draft : prefix + draft;
+    if (next.length <= field.maxLength) setDraft(next);
+    field.focus({preventScroll:true});
+    requestAnimationFrame(() => field.setSelectionRange(field.value.length, field.value.length));
+  }, [draft,covered]);
 
   function setImage(file: File | null) {
     if (textOnly) return;
@@ -589,7 +608,7 @@ function VisualCatalog({first,readPage,choose,busy,buttonOnly}:{buttonOnly?:bool
     <button type="button" disabled={busy} style={visualButton} onClick={()=>choose([p])}>Agregar</button>
   </article>)}
     <button type="button" style={{...visualButton,width:"min(80vw,340px)",marginBottom:10}}
-      onClick={()=>{setOnlyPicked(false);setOpen(true);if(expand)void more();}}><BookOpen size={18}/>Ver categoría completa<ChevronRight size={17}/></button>
+      onClick={()=>{setOnlyPicked(false);setOpen(true);if(expand)void more();}}><BookOpen size={18}/>Ver catálogo completo<ChevronRight size={17}/></button>
     {open && <Modal title="Catálogo de productos" variant="sheet" close={()=>setOpen(false)}>
       <h2 style={{paddingRight:36,overflowWrap:"anywhere"}}>{title}</h2>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",fontSize:14,marginBottom:12,gap:8}}>
@@ -894,7 +913,7 @@ function CategoryEndButton({group, open, busy, preview}: {group:CategoryEnd; ope
       </div>
     </article>)}
     <button type="button" style={{...visualButton,width:"min(80vw,340px)",maxWidth:"94%",marginBottom:12,background:"#006453"}}
-      onClick={()=>open(group)}><BookOpen size={18}/>Ver categoría completa<ChevronRight size={17}/></button>
+      onClick={()=>open(group)}><BookOpen size={18}/>Ver catálogo completo<ChevronRight size={17}/></button>
   </>;
 }
 
@@ -934,6 +953,12 @@ function photoPresentation(messages:readonly ChatMessage[]){
       }
     }
     if(specificQuestion(raw)&&!webBrowseFilter(raw))continue;
+    const previewCodes = photos ? [...photos.keys()] : cards?.map(card => card.code) ?? [];
+    if ((!m.agent || m.id.startsWith("astra-")) && galleryIntro(raw, text, previewCodes)) {
+      labels.set(m.id, "");
+      photos?.forEach(id=>labels.set(id, ""));
+      continue;
+    }
     if(/\b(?:confirmas?|pedido|pago|abono|total|subtotal|dep[oó]sito|reserva|reclamo|direcci[oó]n|asesor|comprobante|transfiere|monto|transferencia|env[ií]o)\b|https?:|×/i.test(text))continue;
     const listed=text.split("\n").filter(line=>/^\s*\d+\.\s/.test(line));
     const codes=[...(photos?.keys()??cards?.map(p=>p.code)??[])];
@@ -1136,25 +1161,50 @@ function CustomerTools({session,initial,close,ask,basket,photos}:{
   </Modal>;
 }
 
-function PhoneHistory({ sessionId, linking, existing, close }: {
+function PhoneHistory({ sessionId, linking, existing, close, numberFromContact }: {
+  numberFromContact?: string;
   sessionId: string; linking: boolean; existing: boolean; close: () => void;
 }) {
-  const [number, setNumber] = useState(() => readStoreVisitorProfile()?.phone ?? "");
+  const [number, setNumber] = useState(() => numberFromContact || readStoreVisitorProfile()?.phone || "");
   const [request, setRequest] = useState<{browser: string; url: string}>();
   const [waiting, setWaiting] = useState(false);
   const [linked, setLinked] = useState(false);
   const [notice, setNotice] = useState("");
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
+  const autoCheck = useEffectEvent(() => { if (!linked) void submit(true); });
+  useEffect(() => {
+    if (!linking || !numberFromContact) return;
+    const timer = window.setTimeout(() => autoCheck(), 0);
+    return () => window.clearTimeout(timer);
+  }, [linking, numberFromContact]);
+  useEffect(() => {
+    if (!request || linked) return;
+    const check = () => { if (!document.hidden) autoCheck(); };
+    const timer = window.setInterval(check, 7500);
+    const expiry = window.setTimeout(() => {
+      window.clearInterval(timer);
+      setRequest(undefined);
+      setNotice("La verificación venció. Puedes volver a solicitarla.");
+    }, 300000);
+    window.addEventListener("focus",check);
+    document.addEventListener("visibilitychange",check);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(expiry);
+      window.removeEventListener("focus",check);
+      document.removeEventListener("visibilitychange",check);
+    };
+  }, [request, linked]);
 
-  async function submit() {
+  async function submit(automatic = false) {
     if (pending.current || !sessionId) return;
     if (!request && !linking && existing &&
       !window.confirm("Al recuperar tu chat, este navegador dejará de abrir la conversación actual. ¿Continuar?")) return;
     const controller = new AbortController();
     pending.current = controller;
-    setWaiting(true);
-    setNotice("");
+    if (!automatic || !request) setWaiting(true);
+    if (!automatic) setNotice("");
     const timeout = window.setTimeout(() => controller.abort(), 15000);
     try {
       const response = await fetch("/api/shop-assistant/history", {
@@ -1169,8 +1219,9 @@ function PhoneHistory({ sessionId, linking, existing, close }: {
         if ([404, 409, 410].includes(response.status)) setRequest(undefined);
         setNotice(data.error || "No se pudo verificar tu número.");
       } else if (data.pending) {
-        setNotice("Aún no recibimos la confirmación. Envía el mensaje sin editar desde el número indicado y vuelve a comprobar.");
+        if (!automatic) setNotice("Aún no recibimos la confirmación. Envía el mensaje sin editar desde el número indicado y vuelve a comprobar.");
       } else if (data.linked && linking) {
+        if (!request && numberFromContact) { close(); return; }
         setLinked(true);
       } else if (request && !linking && typeof data.sessionId === "string") {
         webSession(() => data.sessionId, null, true);
@@ -1184,7 +1235,7 @@ function PhoneHistory({ sessionId, linking, existing, close }: {
         setRequest({ browser: data.browser, url: data.url });
       } else throw new Error("recovery");
     } catch {
-      setNotice("No se pudo conectar. Revisa tu conexión y vuelve a intentarlo.");
+      if (!automatic || !request) setNotice("No se pudo conectar. Revisa tu conexión y vuelve a intentarlo.");
     } finally {
       window.clearTimeout(timeout);
       pending.current = null;
@@ -1196,7 +1247,7 @@ function PhoneHistory({ sessionId, linking, existing, close }: {
     <h2><MessageCircleMore size={21}/>{linking ? "Vincular mi WhatsApp" : "Recuperar mi chat"}</h2>
     {linked ? <p role="status">Listo. En otro navegador elige «Recuperar mi chat» y confirma con este WhatsApp. La vinculación dura 90 días y se renueva al verificar.</p> : <>
       {request ? <>
-        <p>Envía el mensaje desde tu WhatsApp sin cambiarlo. Regresa a esta pestaña y pulsa «Ya lo envié» antes de 5 minutos.</p>
+        <p>Envía el mensaje sin editar desde tu WhatsApp antes de 5 minutos. {linking ? "Tu número se vinculará automáticamente al confirmarlo." : "Regresa a esta pestaña para abrir tu historial."}</p>
         <p>Hazlo solo si tú iniciaste esta solicitud. No compartas el enlace.</p>
         <a style={{...visualButton, textDecoration:"none"}} href={request.url} target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>
       </> : <>
@@ -1208,10 +1259,10 @@ function PhoneHistory({ sessionId, linking, existing, close }: {
         </label>
       </>}
       {notice && <p role="alert">{notice}</p>}
-      <button type="submit" disabled={waiting}>{waiting ? "Verificando…" : request ? "Ya lo envié" : "Verificar por WhatsApp"}</button>
+      <button type="submit" disabled={waiting}>{waiting ? "Verificando…" : request ? "Comprobar ahora" : "Verificar por WhatsApp"}</button>
       {request && <button type="button" disabled={waiting} onClick={() => {setRequest(undefined);setNotice("");}}>Volver a empezar</button>}
     </>}
-    <button type="button" disabled={waiting} onClick={close}>{linked ? "Volver al chat" : "Cancelar"}</button>
+    <button type="button" disabled={waiting} onClick={close}>{linked ? "Volver al chat" : linking && numberFromContact ? "Continuar al chat" : "Cancelar"}</button>
   </form>;
 }
 
@@ -1249,6 +1300,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const { timeline, label, incoming } = useWebChat(sessionId, messages);
   const {labels:captions,endings,hidden}=photoPresentation(timeline);
   const webPick=useRef<HTMLInputElement>(null);
+  const question = useRef<((code: string) => void) | null>(null);
+  const [linkNumber,setLinkNumber]=useState("");
   const [calling, setCalling] = useState(false);
   const [contactError, setContactError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -1662,10 +1715,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       phone: String(values.get("phone") ?? ""),
       location: String(values.get("location") ?? ""),
     };
-    if (values.has("linkPhone") && !contact.phone.trim()) {
-      setContactError("Para vincular el chat, ingresa tu número de WhatsApp.");
-      return;
-    }
     const controller = new AbortController();
     active.current = controller;
     setContactError("");
@@ -1687,7 +1736,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         { id: newId(), role: "user", createdAt, text: result.userMessage, meta: { intent: "web-contact" } },
         ...(result.text ? [{ id: newId(), role: "assistant" as const, createdAt, text: result.text, meta: { intent: "web-contact" } }] : []),
       ]);
-      if (contact.phone.trim() && values.has("linkPhone")) setOverlay("linkPhone");
+      if (contact.phone.trim()) {
+        setLinkNumber(contact.phone.trim());
+        setOverlay("linkPhone");
+      }
       else if (!showWelcome) setOverlay(null);
     } catch {
       if (!controller.signal.aborted) setContactError("No pudimos guardar los datos. Revisa tu conexión.");
@@ -1712,6 +1764,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     window.history.replaceState(null, "", "/asistente");
     setStartedAt(new Date().toISOString());
     setOverlay(null);
+    setGallery(undefined);
+    setLinkNumber("");
     setCatalogKey(key => key + 1);
     setSessionId(next);
     setLocalDistrict(undefined);
@@ -1735,7 +1789,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       {publicPrompts.map(([prompt,Icon]) => (
         <button key={prompt} type="button" disabled={busy} onClick={() => {
           if (prompt === "Ver catálogo") return openCatalog();
-          if (prompt === "Mi selección") {setOrderError("");setOverlay("order");return;}
           if (prompt === "Envíos y pagos") return setOverlay("shippingInfo");
           setOverlay(null);
           void send(prompt === "Horarios" ? "Horario de atención" : "Ubicación");
@@ -1843,6 +1896,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       if(e.dataTransfer.files.length!==1||!e.dataTransfer.files[0].type.startsWith("image/")){window.alert("Suelta una foto del producto a la vez.");return;}
       input.files=e.dataTransfer.files;input.dispatchEvent(new Event("change",{bubbles:true}));
     }}>
+      <QuestionContext.Provider value={question}>
       <section className={styles.chat} aria-label="Conversación con el asistente">
         <header className={styles.topbar}>
           <Link href="/" className={styles.back} aria-label="Volver a la tienda"><ArrowLeft size={24} /></Link>
@@ -1861,9 +1915,11 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
             onOpen={setCalling} onRequest={(message) => {
               setMessages(current => [...current, message]);
             }} />
-          <button type="button" className={styles.cart} onClick={() => setOverlay("order")} aria-label={!count && chatReceipt?"Ver pedido en el chat":`Mi pedido, ${count} ${count === 1 ? "unidad" : "unidades"}`}>
+          <button type="button" className={styles.cart} onClick={() => setOverlay("order")}
+            aria-haspopup="dialog" title="Ver carrito"
+            aria-label={!count && chatReceipt ? "Ver pedido en el chat" : `Ver carrito, ${count} ${count === 1 ? "unidad" : "unidades"}`}>
             <ShoppingCart size={23} />
-            {count > 0 && <b>{count}</b>}
+            {count > 0 && <b aria-hidden="true">{count > 99 ? "99+" : count}</b>}
           </button>
           <button type="button" onClick={() => setOverlay("menu")} aria-label="Más opciones"><EllipsisVertical size={24} /></button>
         </header>
@@ -1955,11 +2011,19 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         </button>}
         <Composer key={sessionId} webPick={webPick} initialDraft={initialDraft} send={send} sendVoice={sendVoice} covered={!!overlay || calling || !!incoming} busy={busy} showPrompts={label ? undefined : () => setOverlay("prompts")} />
       </section>
+      </QuestionContext.Provider>
       {sessionId && <CustomerIncomingCall key={"incoming-" + sessionId} session={sessionId} incoming={incoming} />}
 
       <aside className={styles.sidebar}>{overlay !== "order" && !directMode && order}</aside>
 
       <AssistantCatalog key={catalogKey} initialFilter={gallery?.filter} initialCodes={gallery?.filter ? undefined : gallery?.codes} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
+        resumeChat={initialCatalog && !gallery && messages.length > 0}
+        chatBusy={busy || !!incoming || calling}
+        consult={gallery ? message => {
+          if (busy || active.current || incoming || calling) return;
+          setOverlay(null);
+          void send(message, true);
+        } : undefined}
         newReply={lastAgent !== lastReadAgent}
         finish={() => { setOrderError(""); setOverlay("order"); }} />
 
@@ -1978,7 +2042,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         {!label&&<button type="button" disabled={busy} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={19}/> Hablar con un asesor</button>}
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
-        <button type="button" onClick={() => setOverlay("linkPhone")} disabled={busy}><MessageCircleMore size={19}/> Vincular mi WhatsApp</button>
+        <button type="button" onClick={() => {setLinkNumber("");setOverlay("linkPhone");}} disabled={busy}><MessageCircleMore size={19}/> Vincular mi WhatsApp</button>
         <button type="button" onClick={() => setOverlay("recoverPhone")} disabled={busy}><RotateCcw size={19}/> Recuperar mi chat</button>
         <a href="https://www.tiktok.com/@super_importaciones" target="_blank" rel="noreferrer"><Music2 size={19} /> TikTok</a>
         <a href="https://www.facebook.com/importacionessuperoficial/?locale=es_LA" target="_blank" rel="noreferrer"><Globe2 size={19} /> Facebook</a>
@@ -1997,7 +2061,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       {(overlay === "linkPhone" || overlay === "recoverPhone") && sessionId && <Modal
         title={overlay === "linkPhone" ? "Vincular mi WhatsApp" : "Recuperar mi chat"}
         variant="sheet" close={() => setOverlay(null)}>
-        <PhoneHistory sessionId={sessionId} existing={messages.length > 0} linking={overlay === "linkPhone"} close={() => setOverlay(null)} />
+        <PhoneHistory key={overlay} numberFromContact={overlay==="linkPhone"?linkNumber:undefined} sessionId={sessionId} existing={messages.length > 0} linking={overlay === "linkPhone"} close={() => setOverlay(null)} />
       </Modal>}
       {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay} dismissible={!showWelcome}>
         <h2><UserRound size={22} /> {showWelcome ? "¿Cómo te llamamos?" : "Mis datos de contacto"}</h2>
@@ -2012,10 +2076,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           <label>Celular o WhatsApp (opcional)
             <input name="phone" type="tel" autoComplete="tel" maxLength={30} placeholder="Ej. 987 654 321" defaultValue={profile?.phone} />
           </label>
-          <label style={{display:"flex",alignItems:"center",gap:10,fontWeight:500}}>
-            <input type="checkbox" name="linkPhone" style={{width:19,height:19,flexShrink:0}}/>
-            Vincular mi WhatsApp para recuperar el chat en otro dispositivo
-          </label>
+          <p>Si ingresas tu número, te pediremos confirmarlo por WhatsApp para recuperar tu chat en otro dispositivo.</p>
           <label>Distrito o provincia (opcional)
             <input name="location" autoComplete="address-level2" maxLength={100} placeholder="Ej. Los Olivos o Arequipa" defaultValue={profile?.location} />
           </label>

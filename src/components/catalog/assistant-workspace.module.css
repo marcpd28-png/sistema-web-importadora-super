@@ -483,7 +483,7 @@
   .page { grid-template-columns: minmax(0, 1fr) clamp(320px, 29vw, 380px); box-shadow: 0 0 28px #111b211a; }
   .topbar { padding-inline: 16px; }
   .sidebar { display: block; overflow: auto; border-left: 1px solid var(--divider); padding: 20px; }
-  .chat .cart, .page .orderBar { display: none; }
+  .page .orderBar { display: none; }
   .composer { padding: 10px 20px 14px; }
   .menu { margin-right: calc(max(0px, (100vw - 1320px) / 2) + clamp(320px, 29vw, 380px) + 10px); }
 }
