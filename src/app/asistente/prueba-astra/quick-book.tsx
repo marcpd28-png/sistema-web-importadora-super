@@ -9,8 +9,8 @@ const initial:Entry[]=[
   {...empty,name:"catalogo",keywords:"catálogo,productos",content:"🛍️ Elige tus productos aquí https://tiendavirtualsuper.com/catalogo"},
   {...empty,name:"envio",keywords:"envío,envíos,delivery,flete,provincia",content:"🚚 Indica tu producto, cantidad y destino para cotizar el envío.\nhttps://tiendavirtualsuper.com/asistente#cotizar-envio"},
   {...empty,name:"cotizar",keywords:"cotizar,cotización,presupuesto",content:"😊 Puedes pedir tu cotización sin usar el carrito.\nhttps://tiendavirtualsuper.com/asistente#cotizar-producto"},
-  {...empty,name:"direccion",keywords:"dirección,dónde están,local"},
-  {...empty,name:"ubimaps",keywords:"maps,ubicación,mapa"},
+  {...empty,name:"direccion",content:"📍 Estamos en Av. Abancay 752, Cercado de Lima.",keywords:"dirección,dónde están,local"},
+  {...empty,name:"ubimaps",content:"📍 Cómo llegar a Importaciones Super\nhttps://www.google.com/maps/search/?api=1&query=Avenida+Abancay+752%2C+Centro+de+Lima",keywords:"maps,ubicación,mapa"},
 ];
 const clean=(s:string)=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g," ").trim();
 function similar(a:string,b:string){
@@ -73,7 +73,7 @@ export function QuickBook({incoming="",query,disabled,useEntry,legacy=[],open,cl
   }
   async function insert(item:Entry){
     if(!useEntry||!item.content&&!item.file)return edit(item);
-    if(pending||disabled)return;
+    if(pending||disabled){setError("Revisa el adjunto o borrador actual antes de insertar otra respuesta.");return;}
     setPending(true);
     try{
       let file:File|undefined;
