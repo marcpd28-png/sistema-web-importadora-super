@@ -7,7 +7,7 @@ import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
-  Clipboard, EllipsisVertical, Globe2, Headset, ImagePlus, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal, Share2,
+  EllipsisVertical, Globe2, Headset, ImagePlus, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal, Share2,
   ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
@@ -438,24 +438,6 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
     setImage(file);
   }
 
-  async function pasteFromClipboard() {
-    try {
-      if (!navigator.clipboard?.read) throw new Error("Tu navegador no permite pegar imágenes con el botón. Usa Ctrl+V o mantén pulsado para pegar.");
-      const items = await navigator.clipboard.read();
-      for (const item of items) {
-        const type = item.types.find(value => value.startsWith("image/"));
-        if (type) {
-          const blob = await item.getType(type);
-          setImage(new File([blob], "imagen-pegada.png", { type: blob.type || type }));
-          return;
-        }
-      }
-      setUploadError("No hay una imagen en el portapapeles.");
-    } catch (error) {
-      setUploadError(error instanceof Error ? error.message : "No se pudo leer el portapapeles.");
-    }
-  }
-
   useEffect(() => {
     const field = input.current!;
     field.style.height = "auto";
@@ -504,7 +486,6 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
           setImage(selected);
         }}/>
         {!draft.trim() && <button type="button" disabled={busy} aria-label="Adjuntar foto de producto o comprobante" onClick={()=>{setEmojisOpen(false);attachment.current?.click();}}><ImagePlus size={21}/></button>}
-        {!draft.trim() && <button type="button" disabled={busy} aria-label="Pegar imagen" title="Pegar imagen" onClick={() => void pasteFromClipboard()}><Clipboard size={20}/></button>}
         </>}
         <button type="button" aria-label="Emojis" aria-expanded={emojisOpen}
           onPointerDown={event => { if (input.current === document.activeElement) event.preventDefault(); }}
@@ -1158,7 +1139,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [requestedOverlay, setOverlay] = useState<Overlay | null>(initialCatalog ? "catalog" : null);
   const hasContact = messages.some(item => item.meta?.intent === "web-contact");
   const showWelcome = Boolean(sessionId && !hasContact && !messages.length);
-  const overlay = showWelcome ? "contact" : requestedOverlay;
+  const overlay = showWelcome ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
   const profile = overlay === "contact" ? readStoreVisitorProfile() : null;
   const [brandPosterOpen, setBrandPosterOpen] = useState(false);
   // Opening a shared catalog can precede history loading. Only reset the selection on a new chat.
