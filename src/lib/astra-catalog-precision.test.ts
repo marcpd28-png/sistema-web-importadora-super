@@ -592,3 +592,44 @@ for (const channel of channels) {
     assert.deepEqual(speaker?.evidence.products.map(p => p.code), ["P21"]);
   });
 }
+
+import { webBrowseFilter, webGalleryTopic } from "./astra-catalog-search";
+import { selectWebCategoryPhotos } from "./astra-sales-photos";
+import { catalogPhotoCode } from "./telegram-product-image";
+
+test("Chat Web · catálogo visual también con saludo y respuesta antigua de dos fichas", () => {
+  const request = "HOLA CATALOGO DE DRONES";
+  const link = "https://tiendavirtualsuper.com/catalogo?buscar=drone";
+  const legacy = ["Catálogo digital con precios",link,"Drone E88 E88 PRO (N157) a S/ 45.00.",
+    "Drone E99 PRO (N907) a S/ 45.00.","¿Cuál te interesa para tu pedido?"].join("\n");
+  const codes = ["N157","N907"];
+  assert.deepEqual(webGalleryTopic(request,legacy,codes),{filter:"drone",complete:false});
+  assert.deepEqual(webGalleryTopic(request,link,codes),{filter:"drone",complete:true});
+  assert.equal(webGalleryTopic(request,legacy.replace("drone","tablet"),codes), undefined);
+  assert.equal(webGalleryTopic(request,legacy,[]), undefined);
+  assert.equal(webGalleryTopic("precio de drones",legacy,codes),undefined);
+  assert.equal(webGalleryTopic(request,legacy+"\nConfirma tu pago",codes),undefined);
+});
+
+test("Chat Web · misma regla por categoría y exclusión de preguntas y pedidos", () => {
+  for (const [q,filter] of [
+    ["Hola, catálogo de drones","drone"],["deseo ver drones disponibles","drone"],
+    ["muéstrame ventiladores","ventilador"],["Catálogo de parlantes","parlante"],
+    ["tienes audífonos?","audifono"],["fotos de proyectores","proyector"],
+    ["ver tablets","tablet"],["robots","robot"]]) assert.equal(webBrowseFilter(q),filter,q);
+  for (const q of ["quiero 3 drones","¿cuánto cuesta?","¿tiene stock de drones?","¿cuántos watts tiene el N1009?",
+    "catalogo de drones hasta 60","pago","catalogo en PDF","N1009","drones sin fotos","quiero hablar con un asesor"])
+    assert.equal(webBrowseFilter(q),undefined,q);
+});
+
+test("Chat Web · hasta cinco códigos distintos con foto vigente, sin mezclar categorías", async () => {
+  const valid=Array.from({length:7},(_,i)=>({...row("D"+(20+i),"Drone PRO "+i),
+    localImageUrl:"/uploads/products/erp-d"+(20+i)+"-abcd1234.webp",media:[]}));
+  const items = [row("A10","Drone sin foto"),row("A11","Drone agotado",0),row("A12","Parlante"),
+    valid[0],...valid];
+  const db={product:{findMany:async({where}:{where:{code:{in:string[]}}})=>
+    items.filter(p=>where.code.in.includes(p.code)&&p.stockUnits>0)}} as unknown as Parameters<typeof selectWebCategoryPhotos>[2];
+  const photos=await selectWebCategoryPhotos("drone",items,db);
+  assert.deepEqual(photos.map(p=>catalogPhotoCode(p.url)),["D20","D21","D22","D23","D24"]);
+  assert.equal((await selectWebCategoryPhotos("drone",valid.slice(0,2),db)).length,2);
+});
