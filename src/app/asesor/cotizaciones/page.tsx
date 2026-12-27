@@ -1,5 +1,5 @@
 import { requireQuoteManager } from "@/lib/auth";
-import { QuotesListPage } from "@/app/admin/quotes/page";
+import { QuotesListPage } from "@/app/admin/quotes/quote-list-view";
 
 type AdvisorQuotesPageProps = {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
