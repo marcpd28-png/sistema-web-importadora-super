@@ -1,3 +1,19 @@
+import {readMessageReply} from "./message-reply";
+import {createHash} from "node:crypto";
+import {readFile} from "node:fs/promises";
+import {homedir} from "node:os";
+import {join} from "node:path";
+export const webAssetDir=join(/* turbopackIgnore: true */ homedir(),".local","state","importadora-astra","owner-attachments");
+export const webAssetPrefix="/asistente/prueba-astra/recursos?file=";
+export async function getWebAsset(url:string){
+  if(!url.startsWith(webAssetPrefix))return;
+  const key=url.slice(webAssetPrefix.length);
+  if(!/^[a-f0-9-]{36}$/.test(key))return;
+  try{
+    const meta=JSON.parse(await readFile(join(webAssetDir,key+".json"),"utf8"));
+    return {...z.object({name:z.string(),mime:z.string(),chat:z.string(),type:z.enum(["IMAGE","VIDEO","AUDIO","DOCUMENT"])}).parse(meta),key};
+  }catch{return;}
+}
 import type { Conversation, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "./prisma";
@@ -60,6 +76,7 @@ export async function readWebAgents(sessionId: string) {
   const attached = new Set(rows.filter(m => m.messageType === "DOCUMENT" && m.id.startsWith("astra-quote-"))
     .map(m => m.id.slice("astra-quote-".length)));
   return rows.reverse().map(({ id, content, createdAt, messageType, mediaUrl, metadata }) => {
+    const reply=readMessageReply(metadata);
     const quoteNumber = (metadata as { quoteNumber?: string } | null)?.quoteNumber;
     const sheet = id.startsWith(sheetPrefix);
     const proposal = id.startsWith("astra-web-") &&
@@ -76,6 +93,8 @@ export async function readWebAgents(sessionId: string) {
           " No vuelvas a pagar."
         : "Ficha de pago cerrada para este pedido.") : content,
       createdAt, role: "assistant" as const, agent: true,
+      ...(reply?{webQuote:reply.content}:{}),
+      ...(mediaUrl?.startsWith(webAssetPrefix)?{webFile:{url:mediaUrl,type:messageType}}:{}),
       ...(proposal ? {proposal} : {}),
       ...(sale && !number && rows.some(row => row.id === "shop-status-paid-" + sale.orderId ||
         row.id === "shop-status-cancel-" + sale.orderId ||
@@ -121,9 +140,12 @@ export async function requireWebSession(id: string, db: Prisma.TransactionClient
 export async function sendWebMessage(id: string, input: {
   requestId: string; content: string; type: string; mediaUrl?: string; replyToMessageId?: string;
 }, agentId: string, onSent?: (messageId: string) => void, authorName?: string) {
+  const owner=process.env.ASTRA_PREVIEW_ENABLED!=="0"&&createHash("sha256").update(agentId).digest("hex")==="6b8d1c68b22a632a72cd7b343d37465eebf67b55f1b6410078862850d77d1f4a";
+  const asset=owner&&input.mediaUrl?await getWebAsset(input.mediaUrl):undefined;
+  if(asset&&(asset.chat!==id||asset.type!==input.type))throw new MessageTransportError("Archivo ajeno a este chat.",403);
   const code = input.type === "IMAGE" ? catalogPhotoCode(input.mediaUrl) : null;
   const quoteId = input.type === "DOCUMENT" ? quoteDocumentId(input.mediaUrl) : null;
-  if ((!code && !quoteId && (input.type !== "TEXT" || input.mediaUrl)) || input.replyToMessageId || input.content.length > 4096) {
+  if ((!asset && !code && !quoteId && (input.type !== "TEXT" || input.mediaUrl)) || (input.replyToMessageId && (!owner||input.replyToMessageId.length>200)) || input.content.length > 4096) {
     throw new MessageTransportError("El chat web admite texto, fotos del catálogo y cotizaciones PDF del ERP.", 400);
   }
   const { message, created } = await prisma.$transaction(async tx => {
@@ -132,6 +154,14 @@ export async function sendWebMessage(id: string, input: {
       throw new ConversationAssignmentError("Toma el chat web antes de responder.", 409);
     }
     await requireWebSession(id, tx);
+    let replyTo;
+    if(input.replyToMessageId){
+      const target=await tx.chatMessage.findFirst({where:{id:input.replyToMessageId,conversationId:id,senderType:"CUSTOMER",direction:"INBOUND"},select:{content:true,messageType:true,status:true,id:true}});
+      if(!target||target.status==="deleted"||target.status==="failed")throw new MessageTransportError("El mensaje no está disponible en este chat.",409);
+      const labels:Record<string,string>={IMAGE:"Imagen",VIDEO:"Video",DOCUMENT:"Documento",AUDIO:"Audio"};
+      const short=target.content.replace(/\s+/g," ").trim().slice(0,160);
+      replyTo={id:target.id,content:labels[target.messageType]||(/(?:\d[ -]?){7}|@|comprobante|contrase[ñn]a/i.test(short)?"Mensaje del cliente":short||"Mensaje"),senderType:"CUSTOMER"};
+    }
     const quote = quoteId && await quoteForChat(tx, { channel: "WEB", conversationId: id }, quoteId);
     const doc = quote ? documentFields(quote) : null;
     if (quoteId && (!doc || input.content !== doc.content))
@@ -140,7 +170,7 @@ export async function sendWebMessage(id: string, input: {
     const previous = await tx.chatMessage.findUnique({ where: { externalMessageId } });
     if (previous) {
       const meta = previous.metadata as { agentId?: string } | null;
-      if (previous.conversationId !== id || meta?.agentId !== agentId || previous.content !== input.content ||
+      if (previous.conversationId !== id || meta?.agentId !== agentId || readMessageReply(previous.metadata)?.id!==input.replyToMessageId || previous.content !== input.content ||
           previous.messageType !== input.type || previous.mediaUrl !== (input.mediaUrl ?? null)) {
         throw new MessageTransportError("Ese envío ya se procesó.");
       }
@@ -159,10 +189,11 @@ export async function sendWebMessage(id: string, input: {
     }
     const saved = await tx.chatMessage.create({ data: {
       conversationId: id, externalMessageId, direction: "OUTBOUND", senderType: "AGENT",
+      ...(asset?{messageType:asset.type,mediaUrl:input.mediaUrl}:{}),
       ...(code ? { messageType: "IMAGE" as const, mediaUrl: input.mediaUrl } : {}),
       ...(doc ? { messageType: "DOCUMENT" as const, mediaUrl: doc.mediaUrl } : {}),
       content: input.content, status: "sent", createdAt: new Date(),
-      metadata: { agentId, requestId: input.requestId, ...(authorName ? { authorName } : {}), ...doc?.metadata },
+      metadata: { agentId, ...(replyTo?{replyTo}:{}), requestId: input.requestId, ...(authorName ? { authorName } : {}), ...doc?.metadata },
     } });
     await tx.conversation.update({
       where: { id }, data: { lastMessageAt: saved.createdAt, status: "ATENDIENDO" },
