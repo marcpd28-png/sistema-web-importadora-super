@@ -20,7 +20,8 @@ function Photo({ product, eager }: { product: WebProduct; eager: boolean }) {
     : <Package size={32} aria-hidden="true" />;
 }
 
-export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
+export function AssistantCatalog({ open, close, finish, symbol, newReply, initialFilter }: {
+  initialFilter?: string;
   open: boolean; close: () => void; finish: () => void; symbol: string; newReply: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -63,6 +64,15 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply }: {
   const lines = selected.map(p => catalogLine(p, cart, amounts[p.id]));
   const count = lines.reduce((sum, l) => sum + l.quantity, 0);
   const total = lines.reduce((sum, l) => sum + l.subtotal, 0);
+
+  useLayoutEffect(() => {
+    if (!open || !initialFilter) return;
+    const scope = catalogQuery(initialFilter);
+    if (scope?.filter) {
+      initialized.current = true;
+      setCategory(""); setShared([]); setReview(false); setQuery(scope.label); setLimit(pageSize);
+    }
+  }, [open, initialFilter]);
 
   useLayoutEffect(() => {
     const el = dialog.current!;

@@ -30,6 +30,7 @@ import { ChatAlertSettings, notificationSession, useChatAlerts } from "./call-al
 import { webSession } from "@/lib/web-assistant-session";
 import { readStoreVisitorProfile, saveStoreVisitorProfile } from "@/lib/store-visitor-profile";
 import { catalogPhotoCode } from "@/lib/telegram-product-image";
+import { webGalleryTopic, webPreviewSize, webBrowseFilter } from "@/lib/astra-catalog-search";
 import { catalogDraft, webPrompts } from "@/lib/web-assistant-shortcuts";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import { trackStoreEvent } from "@/lib/store-analytics-client";
@@ -350,7 +351,7 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
     <article className={outgoing ? styles.outgoing : styles.incoming} aria-label={outgoing ? "Tú" : sender}
       data-message-id={message.agent ? message.id : undefined}
       data-latest-photo={latest && message.agent && (message.catalogPhoto || message.paymentSheet) ? true : undefined}>
-      {message.agent && <strong className={styles.agent}>{sender}</strong>}
+      {message.agent && !(bare && message.id.startsWith("astra-")) && <strong className={styles.agent}>{sender}</strong>}
       {message.agent&&message.webQuote&&<blockquote style={{borderLeft:"4px solid #007660",background:"#eef5f2",padding:"8px 10px",margin:"4px 0 8px",borderRadius:7,fontSize:13,overflowWrap:"anywhere"}}><strong style={{display:"block",color:"#007660"}}>Tú</strong>{message.webQuote}</blockquote>}
       {message.agent&&message.webFile&&sessionId&&<SentWebFile path={message.webFile.url} session={sessionId}/>}
       {message.agent && paymentNumber && sessionId && <PaymentSheet session={sessionId}
@@ -566,20 +567,13 @@ function VisualCatalog({first,readPage,choose,busy}:{first:VisualPage;readPage:R
     } catch {setError(true);} finally {setPending(false);}
   }
   function confirm() {if (!picked.length || busy) return;choose(picked);setOpen(false);}
-  if (!isCatalog) return <>{page.items.map(p=><article key={p.code} className={styles.incoming} aria-label={"Ficha "+p.code} style={{width:"min(80vw,340px,42dvh)",maxWidth:"95%",padding:4}}>
-    {p.src ? <ProductPhoto variant="message" src={p.src} code={p.code} title={p.title}/> : <p>{p.title} · {p.price}</p>}
+  const cards = page.items.filter(p=>p.src).slice(0,webPreviewSize);
+  return <>{cards.map(p=><article key={p.code} className={styles.incoming} aria-label={"Ficha "+p.code} style={{width:"min(80vw,340px,42dvh)",maxWidth:"95%",padding:4}}>
+    <ProductPhoto variant="message" src={p.src} code={p.code} title={p.title}/>
     <button type="button" disabled={busy} style={visualButton} onClick={()=>choose([p])}>Agregar</button>
-  </article>)}</>;
-  return <article className={styles.incoming} style={{maxWidth:"96%",width:338,padding:10}}>
-    <button type="button" aria-label={"Ver catálogo de "+title} onClick={()=>{setOnlyPicked(false);setOpen(true);}} style={{display:"block",width:"100%",textAlign:"left"}}>
-      <strong style={{display:"block",fontSize:17,margin:"2px 3px 10px",overflowWrap:"anywhere"}}>{title}</strong>
-      <span style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:4,marginBottom:10}}>
-        {page.items.slice(0,3).map(p=><span key={p.code} style={{aspectRatio:"2/3",display:"grid",placeItems:"center",background:"#eef3f1",borderRadius:8,overflow:"hidden"}}>
-          {p.src?<Image unoptimized src={p.src} alt={p.title} width={150} height={225} style={{width:"100%",height:"100%",objectFit:"contain"}}/>:<Package/>}
-        </span>)}
-      </span>
-      <span style={visualButton}><BookOpen size={18}/>Ver catálogo<ChevronRight size={17}/></span>
-    </button>
+  </article>)}
+    {(isCatalog||!cards.length||webBrowseFilter(first.query))&&<button type="button" style={{...visualButton,width:"min(80vw,340px)",marginBottom:10}}
+      onClick={()=>{setOnlyPicked(false);setOpen(true);}}><BookOpen size={18}/>Ver categoría completa<ChevronRight size={17}/></button>}
     {open && <Modal title="Catálogo de productos" variant="sheet" close={()=>setOpen(false)}>
       <h2 style={{paddingRight:36,overflowWrap:"anywhere"}}>{title}</h2>
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",fontSize:14,marginBottom:12,gap:8}}>
@@ -602,7 +596,7 @@ function VisualCatalog({first,readPage,choose,busy}:{first:VisualPage;readPage:R
         <small style={{display:"block",textAlign:"center",marginTop:5}}>Solo consulta · No se genera ningún pedido</small>
       </div>
     </Modal>}
-  </article>;
+  </>;
 }
 
 type PreviewTrace = { tools:string[]; requests:number; inputTokens:number; outputTokens:number };
@@ -855,7 +849,40 @@ function specificQuestion(raw:string){
   if(/^(?:y |que |cuales )?(?:(?:tiene|tienes|tienen|hay|vende|venden|manejan|manejas|ofrecen|ofreces) )?(?:mas|otras?|otros?|algun otro|alguna otra)(?: (?:opcion(?:es)?|modelos?|productos?|alternativas?|fotos?|variedades?|disponibles?|marcas?|tipos?))?(?: disponibles?)?(?: tiene| tienes| tienen| hay)?$/.test(browse)||/^(?:que mas|cuales mas) (?:tiene|tienes|tienen|hay|ofrecen)$/.test(browse))return false;
   return /\b(?:cuant\w*|precio\w*|cuesta\w*|costo\w*|vale\w*|que incluye|que tiene|como|cual\w*|que trae|sirve|viene|tiene|trae|incluye|dura\w*|potencia|volt\w*|watt\w*|bateria\w*|stock|stok|compara\w*|diferencia\w*|detalle\w*|especific\w*|caracteristica\w*|medidas?|garantia|mayor\w*|unidad\w*|cotiza\w*|total|envio\w*|pago\w*|pedido\w*|comprar|quiero pagar|confirm\w*|agrega\w*|quita\w*|dame \d+)\b/.test(q);
 }
+type CategoryEnd = { filter:string; codes:string[]; complete:boolean };
+function CategoryEndButton({group, open, busy, preview}: {group:CategoryEnd; open:(filter:string)=>void; busy:boolean; preview:(photo:PhotoDetails)=>void}) {
+  const [more,setMore]=useState<{code:string;url:string}[]>([]);
+  const {filter,complete,codes}=group;
+  // Older replies and fallback routes may carry only two or three photos.
+  // Fill the remaining slots with fresh certified photos from this category.
+  useEffect(()=>{
+    if(complete || codes.length>=webPreviewSize)return;
+    const controller=new AbortController();
+    void fetch("/api/shop-assistant/catalog?preview="+encodeURIComponent(filter),{signal:controller.signal})
+      .then(async response=>{
+        if(!response.ok)return;
+        const {photos}=await response.json();
+        if(Array.isArray(photos)&&!controller.signal.aborted)
+          setMore(photos.filter(p=>typeof p?.url==="string" && p.code && catalogPhotoCode(p.url)===p.code));
+      }).catch(()=>{/* The original photos and the catalog button remain available. */});
+    return ()=>controller.abort();
+  },[filter,complete,codes.length]);
+  const seen=new Set(codes);
+  const extras=complete?[]:more.filter(p=>{if(seen.has(p.code))return false;seen.add(p.code);return true;}).slice(0,Math.max(0,webPreviewSize-codes.length));
+  return <>
+    {extras.map(p=><article key={p.code} className={styles.incoming} aria-label="ASTRA 2.0">
+      <div style={{width:"min(76vw,320px,42dvh)",maxWidth:"100%"}}>
+        <ProductPhoto variant="message" src={p.url} code={p.code} title={"Producto "+p.code} onPreview={preview}/>
+        <AddPhotoToCart code={p.code} busy={busy}/>
+      </div>
+    </article>)}
+    <button type="button" style={{...visualButton,width:"min(80vw,340px)",maxWidth:"94%",marginBottom:12,background:"#006453"}}
+      onClick={()=>open(filter)}><BookOpen size={18}/>Ver categoría completa<ChevronRight size={17}/></button>
+  </>;
+}
+
 function photoPresentation(messages:readonly ChatMessage[]){
+  const endings=new Map<string,CategoryEnd>();
   const labels=new Map<string,string>();
   const groups=new Map<string,Map<string,string>>();
   for(const m of messages){
@@ -868,15 +895,31 @@ function photoPresentation(messages:readonly ChatMessage[]){
   let raw="";
   for(const m of messages){
     if(m.role==="user"){raw=m.text;continue;}
-    if(!raw||m.webOrder||m.proposal||m.paymentSheet||m.proofFor||m.erpDocument||m.webQuote||m.webFile||m.catalogPhoto||specificQuestion(raw))continue;
+    if(!raw||m.webOrder||m.proposal||m.paymentSheet||m.proofFor||m.erpDocument||m.webQuote||m.webFile||m.catalogPhoto)continue;
     const photos=groups.get(m.id);
     const cards=m.products?.length&&m.products.every(p=>p.imageUrl)?m.products:undefined;
     if(!photos&&!cards)continue;
     const text=m.text.replace(/\r/g,"").trim();
+    if(photos?.size) {
+      const codes=[...photos.keys()];
+      const topic=webGalleryTopic(raw,text,codes);
+      if(topic){
+        labels.set(m.id,"");
+        photos.forEach(id=>labels.set(id,""));
+        endings.set([...photos.values()].at(-1)!,{...topic,codes});
+        continue;
+      }
+    }
+    if(specificQuestion(raw)&&!webBrowseFilter(raw))continue;
     if(/\b(?:confirmas?|pedido|pago|abono|total|subtotal|dep[oó]sito|reserva|reclamo|direcci[oó]n|asesor|comprobante|transfiere|monto|transferencia|env[ií]o)\b|https?:|×/i.test(text))continue;
     const listed=text.split("\n").filter(line=>/^\s*\d+\.\s/.test(line));
     const codes=[...(photos?.keys()??cards?.map(p=>p.code)??[])];
     if(!codes.length||codes.some(code=>!text.includes("("+code+")")&&!text.includes(code+" ·")))continue;
+    if(!/agotad|no tengo|no hay|sin stock|confirmad|no disponible|no queda|devoluci[oó]n|no encontr/i.test(text) &&
+       /S\/|por unidad|¿Cuál te interesa|¿Cuál prefieres|¿Cuántas unidades/i.test(text)){
+      labels.set(m.id,"");
+      continue;
+    }
     if(listed.length){
       if(listed.length!==codes.length||listed.some((line,i)=>!line.includes("("+codes[i]+")")&&!line.includes(codes[i]+" ·")))continue;
       if(!/¿Cuál prefieres\?|Responde con el número de opción|¿Cuál te interesa\?/i.test(text))continue;
@@ -892,7 +935,7 @@ function photoPresentation(messages:readonly ChatMessage[]){
     labels.set(m.id,sold?"Se nos acabó el stock de "+sold+" 😔":unavailable||"");
     photos?.forEach(id=>labels.set(id,""));
   }
-  return labels;
+  return {labels,endings};
 }
 
 function StoreThread({ businessName, currencySymbol, initialCatalog }: AssistantWorkspaceProps) {
@@ -904,7 +947,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const referral = useRef<string | undefined>(undefined);
   const alerts = useChatAlerts(sessionId);
   const { timeline, label, incoming } = useWebChat(sessionId, messages);
-  const captions=photoPresentation(timeline);
+  const {labels:captions,endings}=photoPresentation(timeline);
   const webPick=useRef<HTMLInputElement>(null);
   const [chatCode, setChatCode] = useState("");
   const [calling, setCalling] = useState(false);
@@ -935,7 +978,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [catalogKey, setCatalogKey] = useState(0);
   const [lastReadAgent, setLastReadAgent] = useState<string>();
   const lastAgent = timeline.findLast(item => item.agent)?.id;
-  function openCatalog() { setLastReadAgent(lastAgent); setOverlay("catalog"); }
+  const [categoryFilter,setCategoryFilter]=useState<string>();
+  function showCategory(filter?:string) { setCategoryFilter(filter); setLastReadAgent(lastAgent); setOverlay("catalog"); }
+  function openCatalog() { showCategory(); }
   const active = useRef<AbortController | null>(null);
   const read = useRef(new Set<string>());
   const chatBody = useRef<HTMLDivElement>(null);
@@ -1483,6 +1528,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
                 && <div className={styles.day}>{dayLabel(new Date(message.createdAt))}</div>}
               {captions.get(message.id)===""&&!message.catalogPhoto?<span data-message-id={message.id} aria-hidden="true" style={{height:1,width:1}}/>:
                 <Bubble message={captions.has(message.id)?{...message,text:captions.get(message.id)!}:message} sessionId={sessionId} busy={busy} onPreview={setOverlay} latest={i===timeline.length-1}/>} 
+              {endings.has(message.id)&&<CategoryEndButton group={endings.get(message.id)!} open={showCategory} busy={busy} preview={setOverlay}/>}
               {message.agent&&requestLink.test(message.text)&&<FreightRequest send={send} busy={busy}/>} 
               {message.meta?.intent === "web-contact" && i === timeline.length - 1 && !label && promptButtons}
               {message.role === "assistant" && message.quickActions?.some(action => action.href.startsWith("https://")) && (
@@ -1542,7 +1588,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
 
       <aside className={styles.sidebar}>{overlay !== "order" && !directMode && order}</aside>
 
-      <AssistantCatalog key={catalogKey} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
+      <AssistantCatalog key={catalogKey} initialFilter={categoryFilter} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
         newReply={lastAgent !== lastReadAgent}
         finish={() => { setOrderError(""); setOverlay("order"); }} />
 

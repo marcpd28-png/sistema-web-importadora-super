@@ -38,6 +38,10 @@ export function cleanWhatsappNumber(value: string) {
   return value.replace(/[^\d]/g, "");
 }
 
+// Preserve consumers of the established phone and Messenger helpers.
+export const PUBLIC_MESSENGER_URL = "https://m.me/importacionessuperoficial";
+export { cleanWhatsappNumber as cleanPhoneNumber, normalizeWhatsappPhone as normalizePhoneNumber };
+
 export const PUBLIC_WHATSAPP_NUMBER = "51955252609";
 export const PUBLIC_WHATSAPP_CLONE_URL =
   process.env.NEXT_PUBLIC_WHATSAPP_CLONE_URL || "https://chatbot.tiendavirtualsuper.com";
