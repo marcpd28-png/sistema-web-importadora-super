@@ -1,6 +1,17 @@
 import { NextResponse } from "next/server";
+import { buildMessengerReferralUrl, getConfiguredMessengerUrl } from "@/lib/messenger-url";
+import { buildPublicWhatsappHref } from "@/lib/utils";
 import { prisma } from "@/lib/prisma";
-import { PUBLIC_WHATSAPP_CLONE_URL } from "@/lib/utils";
+import type { PromoCode } from "@prisma/client";
+
+type CheckoutItem = {
+  code?: string;
+  name?: string;
+  quantity: number | string;
+  unitPrice: number | string;
+  tierLabel?: string;
+  productId?: string;
+};
 
 const CULQI_SECRET_KEY = process.env.CULQI_SECRET_KEY || "";
 const DELIVERY_TYPES = new Set(["DELIVERY", "PICKUP", "PROVINCE"]);
@@ -9,9 +20,12 @@ const DELIVERY_TYPES = new Set(["DELIVERY", "PICKUP", "PROVINCE"]);
 // Helper: call Culqi Charges API
 // ─────────────────────────────────────────────
 async function chargeCulqi(token: string, amountCentavos: number, email: string, description: string) {
-  if (!CULQI_SECRET_KEY) {
-    // Dev mode: simulate successful payment
-    return { id: `sim_${Date.now()}`, outcome: { type: "venta_exitosa" } };
+  if (!CULQI_SECRET_KEY.trim()) {
+    // Payment simulation requires explicit local opt-in and is never allowed in production.
+    if (process.env.NODE_ENV !== "production" && process.env.ENABLE_PAYMENT_MOCK === "true") {
+      return { id: `sim_${Date.now()}`, outcome: { type: "venta_exitosa" } };
+    }
+    throw new Error("El pago con tarjeta no está disponible temporalmente. Inténtalo más tarde o elige otro medio de pago.");
   }
 
   const res = await fetch("https://api.culqi.com/v2/charges", {
@@ -35,15 +49,6 @@ async function chargeCulqi(token: string, amountCentavos: number, email: string,
     throw new Error(data.user_message || data.merchant_message || "Error al procesar el cobro con Culqi.");
   }
   return data;
-}
-
-// ─────────────────────────────────────────────
-// Helper: build WhatsApp confirmation link
-// ─────────────────────────────────────────────
-function buildWhatsAppLink(orderNumber: string, customerName: string, total: number, promoCode?: string | null) {
-  const discountLine = promoCode ? `%0A🎟️ Cupón aplicado: ${promoCode}` : "";
-  const msg = `Hola! Acabo de realizar un pedido 🛒%0ANúmero de orden: *${orderNumber}*%0ACliente: ${customerName}%0ATotal pagado: *S/ ${total.toFixed(2)}*${discountLine}%0A%0A¿Pueden confirmar mi pedido?`;
-  return `${PUBLIC_WHATSAPP_CLONE_URL}?text=${msg}`;
 }
 
 // ─────────────────────────────────────────────
@@ -82,7 +87,7 @@ export async function POST(request: Request) {
     }
 
     // ── 2. Validate promo code (server-side) ─────────────────────────
-    let promoRecord: any = null;
+    let promoRecord: PromoCode | null = null;
     let discountAmount = 0;
     let commissionAmount = 0;
 
@@ -102,7 +107,7 @@ export async function POST(request: Request) {
     // ── 3. Re-calculate total server-side ────────────────────────────
     // We price from what the client sends but validate item totals are correct
     let subtotal = 0;
-    const validatedItems = items.map((item: any) => {
+    const validatedItems = (items as CheckoutItem[]).map(item => {
       const lineTotal = Number(item.unitPrice) * Number(item.quantity);
       subtotal += lineTotal;
       return {
@@ -186,12 +191,10 @@ export async function POST(request: Request) {
       },
     });
 
-    // ── 7. Build WhatsApp confirmation link ───────────────────────────
-    const whatsappLink = buildWhatsAppLink(
-      orderNumber,
-      customer.name,
-      finalTotal,
-      promoCode
+    // ── 7. Build the confirmation response ────────────────────────────
+    const messengerHref = buildMessengerReferralUrl(
+      await getConfiguredMessengerUrl(),
+      `pedido-${orderNumber}`,
     );
 
     // ── 8. Return success response ────────────────────────────────────
@@ -202,10 +205,11 @@ export async function POST(request: Request) {
       status: orderStatus,
       total: finalTotal,
       discountAmount,
-      whatsappLink,
+      messengerHref,
+      whatsappLink: buildPublicWhatsappHref("Quiero consultar mi pedido " + orderNumber),
       message: orderStatus === "PAID"
         ? `¡Pago aprobado! Tu pedido ${orderNumber} ha sido registrado.`
-        : `¡Pedido ${orderNumber} recibido! Envíanos tu voucher de pago por WhatsApp para confirmar.`,
+        : `¡Pedido ${orderNumber} recibido! Envíanos tu voucher por Messenger para confirmarlo.`,
       // Receipt data for frontend display
       receipt: {
         orderNumber,
@@ -217,7 +221,7 @@ export async function POST(request: Request) {
         promoCode: promoCode || null,
         total: finalTotal,
         createdAt: new Date().toISOString(),
-        items: validatedItems.map((item: any) => ({
+        items: validatedItems.map(item => ({
           name: item.name,
           code: item.code,
           quantity: item.quantity,
@@ -227,10 +231,10 @@ export async function POST(request: Request) {
       },
     });
 
-  } catch (error: any) {
+  } catch (error) {
     console.error("Error en checkout:", error);
     return NextResponse.json(
-      { message: error?.message || "Error interno procesando el pedido." },
+      { message: error instanceof Error && error.message || "Error interno procesando el pedido." },
       { status: 500 }
     );
   }
