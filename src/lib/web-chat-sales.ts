@@ -1,3 +1,4 @@
+import {useWebTools, webToolPlan, verifyWebPlan, type Inquiry} from "./astra-web-tools";
 import { turnTrace } from "./astra-turn-trace";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
@@ -37,7 +38,11 @@ export async function webChatSale(conversationId:string,messageId:string,receive
   const id=receiptKey(channel,conversationId,messageId);
   if(!/^web_[a-f0-9]{64}$/.test(conversationId) || !/^shop:[a-z0-9_-]+:0$/i.test(messageId)
     || Date.now()- +receivedAt>=120000)return false;
-  const handled=await prisma.$transaction(async tx=>{
+  // External planning must never hold the conversation lock. Re-enter the same
+  // checks afterwards so a newer message or a human takeover always wins.
+  let inquiry:Inquiry|undefined;
+  let plan:Awaited<ReturnType<typeof webToolPlan>>;
+  const perform=async(planned:boolean)=>prisma.$transaction(async tx=>{
     const state=await lockWebChat(tx,conversationId);
     if(await tx.astraCheckout.findUnique({where:{id}}))return true;
     if(!state?.botEnabled || state.assignedUserId || state.status!=="REQUIERE_ASESOR")return false;
@@ -137,14 +142,25 @@ export async function webChatSale(conversationId:string,messageId:string,receive
             : m.senderType==="BOT" && m.messageType==="TEXT" && ["sent","read"].includes(m.status??"") ? "assistant" : "stop",
           text:m.content,
         })));
+    let recommendation:Answer|undefined;
+    const previous=cart.choices?.length?cart.choices:offered;
+    if(!burst&&!request&&!confirming&&!cart.webOrder&&!cart.box&&!cart.technicalChoice&&!cart.detailChoice&&!cart.cameraChoice&&
+      !cart.pendingUnits&&!cart.quantity&&!cart.asking&&before?.senderType!=="AGENT"&&behavior(policy).clarification!=="review"&&
+      (!prior||["ask","select"].includes(prior.kind))&&useWebTools(raw,q,previous)){
+      const input={conversation:conversationId,id:messageId,message:raw,previous,revision:String(revision?.revision??0)};
+      if(!planned){inquiry=input;return false;}
+      if(plan&&await verifyWebPlan(tx,plan,input)){
+        recommendation={kind:plan.codes.length>1?"select":"ask",text:plan.text,cart:{...cart,choices:plan.codes,compare:false}};
+      }
+    }
     const openingCategory = !prior && !offered.length && cartCategory(subject || q);
     const destination=request?.place ?? provinceQuestion(q);
     const standaloneColor=!prior && !offered.length && colorReply(q) && !history.some(m=>m.messageType==="IMAGE" && +last.createdAt- +m.createdAt<windowMs);
     const tattoo=/^(?:(?:busco|necesito|tienen|quiero|precio de) )?(?:una |la )?maquina (?:de |para )?(?:tatuar|tatuajes?|tattoo)$/.test(q);
-    if(!request && !destination && !standaloneColor && !tattoo && !prior && !offered.length && !openingCategory && !/\b(?:quiero|deseo|llevo|comprar|necesito|cotizar|unidades|agrega|anade|precio|cuanto|tienen|busco|[a-z]{1,5}\d{2,6})\b/.test(q))return false;
+    if(!recommendation && !request && !destination && !standaloneColor && !tattoo && !prior && !offered.length && !openingCategory && !/\b(?:quiero|deseo|llevo|comprar|necesito|cotizar|unidades|agrega|anade|precio|cuanto|tienen|busco|[a-z]{1,5}\d{2,6})\b/.test(q))return false;
     if(!prior && /^(?:quiero|deseo|busco|necesito|cotizar)?\s*\d+ ventiladores? (?:de )?(techo|pared|mesa|torre|pedestal)$/.test(q))return false;
     const number=cart.webOrder?.number ?? "P-"+id.slice(0,10).toUpperCase();
-    let answer:Answer|undefined;
+    let answer:Answer|undefined=recommendation;
     if(repeatPrices && bot && prior && +last.createdAt- +bot.createdAt<windowMs && cart.choices?.length){
       const fresh=await planCart(tx,channel,"Precio",number,{choices:cart.choices,noPhotos:cart.noPhotos,
         unavailableRobot:cart.unavailableRobot},[],policy);
@@ -232,6 +248,11 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     saved=answer;
     return true;
   },{timeout:10000});
+  let handled=await perform(false);
+  if(!handled&&inquiry){
+    plan=await webToolPlan(inquiry).catch(()=>undefined);
+    handled=await perform(true);
+  }
   if (handled) turnTrace({channel:"WEB",conversationId,messageId,receivedAt},"sale",started,
     saved ? "checkout" : "duplicate", saved ? "stored" : "skipped",saved);
   if(handled)notifyWebChat(conversationId);
