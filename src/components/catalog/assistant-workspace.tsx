@@ -1,12 +1,13 @@
 "use client";
 
+import { customerLookup } from "./customer-lookup";
 import Link from "next/link";
 import Image from "next/image";
 import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
-  EllipsisVertical, Globe2, Headset, ImagePlus, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal, Share2,
+  Clipboard, EllipsisVertical, Globe2, Headset, ImagePlus, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal, Share2,
   ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
@@ -51,7 +52,7 @@ type ChatMessage = ShopAssistantReply & {
 };
 type AssistantWorkspaceProps = { businessName: string; currencySymbol: string; initialCatalog: boolean };
 type CheckoutMode = "pickup" | "lima" | "shalom";
-type Overlay = "shippingInfo" | "catalog" | "order" | CheckoutMode | "menu" | "social" | "prompts" | "contact" | "alerts" | PhotoDetails;
+type Overlay = "customerTools" | "shippingInfo" | "catalog" | "order" | CheckoutMode | "menu" | "social" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
 const promptIcons = [BookOpen, ImagePlus, ShoppingCart, Truck];
 const profilePhoto = "/brand/importaciones-super-dayana.png";
@@ -437,6 +438,24 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
     setImage(file);
   }
 
+  async function pasteFromClipboard() {
+    try {
+      if (!navigator.clipboard?.read) throw new Error("Tu navegador no permite pegar imágenes con el botón. Usa Ctrl+V o mantén pulsado para pegar.");
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const type = item.types.find(value => value.startsWith("image/"));
+        if (type) {
+          const blob = await item.getType(type);
+          setImage(new File([blob], "imagen-pegada.png", { type: blob.type || type }));
+          return;
+        }
+      }
+      setUploadError("No hay una imagen en el portapapeles.");
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : "No se pudo leer el portapapeles.");
+    }
+  }
+
   useEffect(() => {
     const field = input.current!;
     field.style.height = "auto";
@@ -485,6 +504,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
           setImage(selected);
         }}/>
         {!draft.trim() && <button type="button" disabled={busy} aria-label="Adjuntar foto de producto o comprobante" onClick={()=>{setEmojisOpen(false);attachment.current?.click();}}><ImagePlus size={21}/></button>}
+        {!draft.trim() && <button type="button" disabled={busy} aria-label="Pegar imagen" title="Pegar imagen" onClick={() => void pasteFromClipboard()}><Clipboard size={20}/></button>}
         </>}
         <button type="button" aria-label="Emojis" aria-expanded={emojisOpen}
           onPointerDown={event => { if (input.current === document.activeElement) event.preventDefault(); }}
@@ -930,8 +950,184 @@ function photoPresentation(messages:readonly ChatMessage[]){
   return {labels,endings,hidden};
 }
 
+type ToolTab="tools"|"save"|"load"|"forget"|"last"|"week"|"media"|"compare";
+type SavedLine={code:string;qty:number;mode:"unit"|"box"};
+type SavedChoice={at:number;lines:SavedLine[];budget:string;color:string};
+const selectionTTL=7*86400000;
+function memoryKey(session:string){return "super:selection:2:"+session;}
+function savedChoice(session:string):SavedChoice|undefined{
+  const key=memoryKey(session);
+  try{
+    const entry=JSON.parse(localStorage.getItem(key)||"null");
+    if(!entry)return;
+    if(!Number.isSafeInteger(entry.at)||entry.at>Date.now()||Date.now()-entry.at>=selectionTTL||
+      !Array.isArray(entry.lines)||entry.lines.length>100||
+      !entry.lines.every((v:SavedLine)=>v&&typeof v.code==="string"&&v.code.length<=64&&
+        Number.isSafeInteger(v.qty)&&v.qty>0&&["unit","box"].includes(v.mode))||
+      !/^\d{0,5}(?:\.\d{1,2})?$/.test(entry.budget)||!/^\p{L}{0,20}$/u.test(entry.color)){
+      localStorage.removeItem(key);return;
+    }
+    return entry;
+  }catch{return;}
+}
+
+async function frameData(file:File){
+  const data=new FormData(),result=new FormData();
+  if(file.type.startsWith("audio/")){
+    if(file.size>760000)throw Error("Usa el micrófono del chat para enviar una nota de voz más larga.");
+    result.set("sample",file);return result;
+  }
+  if(file.type.startsWith("video/"))await snapshots(file,data);
+  else data.set("frame",file);
+  const frames=data.getAll("frame").slice(0,3);
+  if(!frames.length)throw Error("No se pudo leer el video. Prueba con una captura.");
+  for(const part of frames){
+    if(!(part instanceof File))continue;
+    const image=await createImageBitmap(part);
+    try{
+      if(!image.width||!image.height||image.width*image.height>24000000)throw Error("Prueba con una imagen más pequeña.");
+      const limit=frames.length===1?1480:960;
+      const scale=Math.min(1,limit/Math.max(image.width,image.height));
+      const canvas=document.createElement("canvas");
+      canvas.width=Math.round(image.width*scale);canvas.height=Math.round(image.height*scale);
+      const ctx=canvas.getContext("2d");
+      if(!ctx)throw Error("No pude leer la imagen.");
+      ctx.drawImage(image,0,0,canvas.width,canvas.height);
+      const jpeg=async(q:number)=>new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/jpeg",q));
+      let blob=await jpeg(.84);
+      if(blob&&blob.size>750000/frames.length)blob=await jpeg(.58);
+      if(blob&&blob.size<=750000/frames.length)result.append("sample",blob,"producto.jpg");
+    }finally{image.close();}
+  }
+  if(!result.has("sample"))throw Error("Prueba con una imagen más pequeña.");
+  return result;
+}
+
+function CustomerTools({session,initial,close,ask,basket,photos}:{
+  session:string;initial:ToolTab;close:()=>void;ask:(text:string)=>void;basket:()=>void;photos:string[];
+}){
+  const items=useCartStore(state=>state.items);
+  const [saved,setSaved]=useState(()=>savedChoice(session));
+  const [budget,setBudget]=useState(saved?.budget??"");
+  const [color,setColor]=useState(saved?.color??"");
+  const [query,setQuery]=useState("");
+  const [tab,setTab]=useState(initial);
+  const [file,setFile]=useState<File>();
+  const [found,setFound]=useState<string[]>([]);
+  const [status,setStatus]=useState("");
+  const [working,setWorking]=useState(false);
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  function select(next:ToolTab){setStatus("");setFile(undefined);setFound([]);setTab(next);}
+  const lineCodes=[...new Set(items.map(i=>i.code))];
+  const refs=lineCodes.length>=2?lineCodes:photos;
+  const compact={...visualButton,background:"#e5f6f0",color:"#075c50"};
+  const field={padding:10,border:"1px solid #b5cfc9",borderRadius:10,width:"100%",minWidth:0,fontSize:16};
+  function save(){
+    if(!items.length&&!budget&&!color)return setStatus("Elige productos, un presupuesto o un color para guardar.");
+    if(items.length>100||!/^\d{0,5}(?:\.\d{1,2})?$/.test(budget)||!/^\p{L}{0,20}$/u.test(color))
+      return setStatus("Revisa el presupuesto y el color. Puedes guardar hasta 100 referencias.");
+    const value={at:Date.now(),lines:items.map(i=>({code:i.code,qty:i.quantity,mode:i.mode})),budget,color};
+    try{localStorage.setItem(memoryKey(session),JSON.stringify(value));setSaved(value);setStatus("Selección guardada durante 7 días en este navegador.");}
+    catch{setStatus("Tu navegador no permite guardar la selección.");}
+  }
+  async function recover(){
+    const current=savedChoice(session);
+    if(!current){setSaved(undefined);return setStatus("No hay una selección guardada vigente en esta consulta.");}
+    setBudget(current.budget);setColor(current.color);
+    if(!current.lines.length)return setStatus("Preferencias recuperadas. Puedes buscar un producto con esos filtros.");
+    setWorking(true);
+    try{
+      const {products}=await currentCartProducts(current.lines.map(l=>l.code));
+      if(!mounted.current||savedChoice(session)?.at!==current.at)return;
+      let added=0;
+      for(const line of current.lines){
+        const cart=useCartStore.getState();
+        const product=products.find(p=>p.code===line.code);
+        if(!product?.isVisible||!product.hasPhoto||product.unitPrice<=1||cart.items.some(i=>i.code===line.code||i.id===product.id))continue;
+        if(line.mode==="box"&&(!product.unitsPerBox||!product.boxPrice))continue;
+        if(line.qty*(line.mode==="box"?product.unitsPerBox!:1)>product.stockUnits)continue;
+        cart.addItem(product,line.mode,line.qty);added++;
+      }
+      setStatus("Productos recuperados con precio actual: "+added+". Los que ya tenías o no están disponibles se omitieron. Revisa tu selección antes de confirmar.");
+    }catch{setStatus("No pude comprobar el catálogo. Intenta de nuevo.");}finally{setWorking(false);}
+  }
+  async function lookup(kind:"photo"|"voice"|"last"|"week"){
+    setWorking(true);setStatus("");setFound([]);
+    try{
+      const samples=file?await frameData(file):new FormData();
+      const result=await customerLookup(session,kind,samples);
+      setFound(result.codes);setStatus(result.text||"Selecciona el modelo para consultar la ficha.");
+    }catch{setStatus("No pude completar la consulta. Prueba con una foto más pequeña o escribe el código.");}
+    finally{setWorking(false);}
+  }
+  const previous=tab==="last"||tab==="week";
+  const documentFile=file&&["application/pdf","text/plain"].includes(file.type);
+  return <Modal title="Herramientas de ASTRA 2.0" variant="sheet" close={close}>
+    <h2>ASTRA 2.0</h2>
+    <div style={{display:"grid",gap:10,color:"#173d36",lineHeight:1.4}}>
+      {tab==="tools"&&<>
+        <button type="button" style={compact} onClick={()=>select("media")}><ImagePlus size={19}/>Buscar por foto, video o audio</button>
+        <button type="button" style={compact} onClick={()=>select("compare")}>Comparar productos</button>
+        <button type="button" style={compact} onClick={()=>select("save")}>Guardar selección y preferencias</button>
+        <button type="button" style={compact} onClick={()=>select("load")}>Recuperar selección</button>
+        {saved&&<button type="button" style={compact} onClick={()=>select("forget")}>Olvidar memoria</button>}
+        <button type="button" style={compact} onClick={()=>select("last")}>Mis compras anteriores</button>
+      </>}
+      {tab==="compare"&&<>
+        <strong>Comparar productos</strong>
+        <p>Usa los modelos de tu selección o escribe de dos a cinco códigos separados por espacios.</p>
+        <input aria-label="Códigos para comparar" style={field} maxLength={135} value={query}
+          placeholder="N1153 N1331" onChange={e=>setQuery(e.target.value)}/>
+        {refs.length>=2&&<button type="button" style={compact} onClick={()=>setQuery(refs.slice(0,5).join(" "))}>Usar {refs.slice(0,5).join(", ")}</button>}
+        <button type="button" style={visualButton} onClick={()=>{
+          const ids=[...new Set(query.toUpperCase().split(/[,;\s]+/).filter(k=>k&&k!=="Y"))];
+          if(ids.length<2||ids.length>5||ids.some(id=>!(/^[A-Z]{1,8}-?\d{2,}[A-Z0-9-]*$/.test(id))))return setStatus("Escribe de dos a cinco códigos diferentes.");
+          ask("Compara "+ids.join(" y "));
+        }}>Comparar en el chat</button>
+      </>}
+      {(tab==="save"||tab==="load")&&<>
+        <strong>{tab==="save"?"Guardar memoria":"Recuperar memoria"}</strong>
+        <p>Solo en este navegador y esta consulta, durante 7 días. Se guardan códigos, cantidades, modalidad, color y presupuesto. Los precios se vuelven a consultar.</p>
+        {tab==="load"&&<><p>{saved?("Productos guardados: "+saved.lines.length):"No hay una selección guardada vigente."}</p>
+          <button type="button" disabled={working||!saved} style={visualButton} onClick={()=>void recover()}>Recuperar sin reemplazar mi carrito</button></>}
+        <label>Presupuesto por unidad (S/)<input style={field} inputMode="decimal" maxLength={8} value={budget} onChange={e=>setBudget(e.target.value.replace(",","."))}/></label>
+        <label>Color preferido<input style={field} maxLength={20} value={color} onChange={e=>setColor(e.target.value.trim())}/></label>
+        {tab==="save"&&<button type="button" style={visualButton} onClick={save}>Guardar memoria</button>}
+        <button type="button" disabled={working} style={compact} onClick={basket}>Ver mi selección</button>
+        <label>Producto para buscar<input style={field} placeholder="Ventiladores" maxLength={70} value={query} onChange={e=>setQuery(e.target.value)}/></label>
+        <button type="button" style={compact} disabled={working||!query.trim()} onClick={()=>{
+          if((budget&&(!/^\d{1,5}(?:\.\d{1,2})?$/.test(budget)||Number(budget)<=0))||!/^\p{L}{0,20}$/u.test(color))return setStatus("Revisa el presupuesto y el color.");
+          ask("Busco "+query.trim()+(color?" "+color:"")+(budget?" hasta S/ "+budget:""));
+        }}>Buscar con estas preferencias</button>
+      </>}
+      {tab==="forget"&&<><p>Se eliminará solo la copia guardada en este navegador. Tu carrito y tus pedidos se conservarán.</p>
+        <button type="button" style={visualButton} onClick={()=>{try{localStorage.removeItem(memoryKey(session));setSaved(undefined);setBudget("");setColor("");select("tools");setStatus("Memoria eliminada.");}catch{setStatus("No pude eliminar la copia.");}}}>Olvidar memoria</button></>}
+      {previous&&<>
+        <p>Consulta tus compras confirmadas con tu cuenta de cliente. Los precios y la disponibilidad se actualizan al consultar.</p>
+        <button type="button" style={compact} disabled={working} onClick={()=>void lookup("last")}>Mi última compra</button>
+        <button type="button" style={compact} disabled={working} onClick={()=>void lookup("week")}>Compra de la semana pasada</button>
+      </>}
+      {tab==="media"&&<>
+        <p>Busca un producto con una foto o hasta tres capturas de un video. También puedes transcribir un audio corto. Evita documentos personales y comprobantes.</p>
+        <input aria-label="Archivo de producto" style={{maxWidth:"100%"}} type="file" disabled={working}
+          accept="image/png,image/webp,image/jpeg,video/mp4,video/quicktime,video/webm,audio/*,application/pdf,text/plain" onChange={e=>{
+            const f=e.target.files?.[0];setFile(undefined);setFound([]);setStatus("");
+            if(f&&f.size>0&&f.size<=12*1024*1024)setFile(f);else if(f)setStatus("Elige un archivo de hasta 12 MB.");
+          }}/>
+        {file&&<><FilePreview file={file}/>{documentFile?<p>Documento seleccionado para vista local. Los PDF y TXT no se guardan ni se envían. Usa una captura de la ficha para buscar el producto.</p>:
+          <button type="button" style={visualButton} disabled={working} onClick={()=>void lookup(file.type.startsWith("audio/")?"voice":"photo")}>{file.type.startsWith("audio/")?"Transcribir audio":"Buscar coincidencias"}</button>}</>}
+      </>}
+      <div role="status" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{working?"Consultando…":status}</div>
+      {found.map(code=><button style={compact} type="button" key={code} onClick={()=>ask("Muéstrame "+code)}>Consultar {code} en el chat</button>)}
+      {tab!=="tools"&&<button type="button" style={{minHeight:44,color:"#006453"}} disabled={working} onClick={()=>select("tools")}>Volver a herramientas</button>}
+    </div>
+  </Modal>;
+}
+
 function StoreThread({ businessName, currencySymbol, initialCatalog }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [toolTab,setToolTab]=useState<ToolTab>("tools");
   const [linkedQuote,setLinkedQuote]=useState(false);
   useEffect(()=>{const check=()=>setLinkedQuote(/^#cotizar-(envio|producto)$/.test(window.location.hash));check();window.addEventListener("hashchange",check);return()=>window.removeEventListener("hashchange",check);},[]);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -1135,8 +1331,23 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const choices=(activeQuote.startsWith("¿Cuál prefieres?")&&!!lastText&&!captions.has(lastText.id)&&!timeline.some(m=>m.catalogPhoto&&m.id.startsWith(lastText.id+"-photo-")&&catalogPhotoCode(m.catalogPhoto))) ?
     [...activeQuote.matchAll(/^([1-5])\. /gm)].map(m=>m[1]):[];
 
-  async function send(text: string) {
+  function openTools(which:ToolTab){setToolTab(which);setOverlay("customerTools");}
+  async function send(text: string, fromTools=false) {
     const message = text.trim();
+    if(!fromTools && !label && !direct && !chatReceipt && !busy && !proposal){
+      const q=message.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[¿?¡!.]/g,"").trim();
+      const commands=new Map<string,ToolTab>([
+        ["guardar memoria","save"],["recuperar memoria","load"],["olvidar memoria","forget"],
+        ["mi ultima compra","last"],["mi ultimo pedido","last"],["compra de la semana pasada","week"],
+        ["buscar por foto","media"],["buscar por video","media"],["comparar productos","compare"],
+        ["herramientas de astra","tools"]
+      ]);
+      const command=commands.get(q);
+      if(command)return openTools(command);
+      if(["mi seleccion","mi carrito","ver carrito"].includes(q))return setOverlay("order");
+      if(q==="envios y pagos")return setOverlay("shippingInfo");
+      if(q==="ver catalogo")return openCatalog();
+    }
     if (!message || !sessionId || active.current) return;
     const controller = new AbortController();
     active.current = controller;
@@ -1516,7 +1727,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
               {captions.get(message.id)===""&&!message.catalogPhoto?<span data-message-id={message.id} aria-hidden="true" style={{height:1,width:1}}/>:
                 <Bubble message={captions.has(message.id)?{...message,text:captions.get(message.id)!}:message} sessionId={sessionId} busy={busy} onPreview={setOverlay} latest={i===timeline.length-1}/>} 
               {message.agent&&requestLink.test(message.text)&&<FreightRequest send={send} busy={busy}/>} 
-              {message.meta?.intent === "web-contact" && i === timeline.length - 1 && !label && promptButtons}
+              {message.meta?.intent === "web-contact" && i === timeline.length - 1 && !label && <>
+                {promptButtons}
+                <button type="button" style={{...visualButton,width:"min(100%,360px)",margin:"4px auto 10px",background:"#006453"}} disabled={busy} onClick={()=>openTools("tools")}><Zap size={18}/> Herramientas de ASTRA 2.0</button>
+              </>}
               {message.role === "assistant" && message.quickActions?.some(action => action.href.startsWith("https://")) && (
                 <div className={styles.prompts}>
                   {message.meta?.intent === "web-catalog" && <button type="button" onClick={openCatalog}>
@@ -1579,6 +1793,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         newReply={lastAgent !== lastReadAgent}
         finish={() => { setOrderError(""); setOverlay("order"); }} />
 
+      {overlay==="customerTools"&&sessionId&&!label&&<CustomerTools key={sessionId} session={sessionId} initial={toolTab}
+        close={closeOverlay} basket={()=>setOverlay("order")} ask={text=>{setOverlay(null);void send(text,true);}}
+        photos={[...new Set(timeline.slice(-10).flatMap(m=>m.catalogPhoto?[catalogPhotoCode(m.catalogPhoto)]:[]).filter((v):v is string=>!!v))].slice(-5)}/>}
       {overlay==="shippingInfo"&&<Modal title="Envíos y pagos" variant="sheet" close={closeOverlay}>
         <h2>Envíos y pagos</h2>
         <p>Elige recojo en tienda, Lima y Callao, Shalom u otro envío. Confirma el costo antes de pagar. Los datos de pago se muestran al confirmar tu pedido.</p>
@@ -1587,6 +1804,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <button type="button" style={{minHeight:44}} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={18}/> Hablar con un asesor</button>
       </Modal>}
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
+        {!label&&<button type="button" disabled={busy} onClick={()=>openTools("tools")}><Zap size={19}/> Herramientas de ASTRA 2.0</button>}
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         {!label&&<button type="button" disabled={busy} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={19}/> Hablar con un asesor</button>}
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
@@ -1639,6 +1857,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       {overlay === "prompts" && !label && <Modal title="Consultas rápidas" variant="sheet" close={closeOverlay}>
         <h2>Consultas rápidas</h2>
         {promptButtons}
+        <button type="button" style={{...visualButton,marginTop:10}} disabled={busy} onClick={()=>openTools("tools")}><Zap size={18}/> Herramientas de ASTRA 2.0</button>
       </Modal>}
       {overlay && typeof overlay === "object" && <PhotoViewer photo={overlay} close={closeOverlay} />}
       {brandPosterOpen && <StoreProfilePhoto close={() => setBrandPosterOpen(false)} />}
