@@ -104,3 +104,35 @@ export function matchesFilter(product: { name: string; category?: string | null;
   if (["linterna", "lampara", "foco", "smartwatch"].includes(filter)) return name.includes(filter);
   return !!catalogFamilyKey(filter);
 }
+
+// Only a whole shopping topic can open a filtered gallery. A SKU, attribute,
+// payment, price question or delivery instruction must keep its own flow.
+export function webBrowseFilter(message: string) {
+  if (message.length > 160 || /[<>@:/]/.test(message)) return;
+  const q = catalogSpelling(productSpelling(message.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()))
+    .replace(/^(?:(?:hola+|buen dia|buenos dias|buenas tardes|buenas noches|buenas|por favor) )+/, "")
+    .replace(/(?: (?:por favor|porfa|gracias))+$/, "");
+  if (/\b(?:pdf|precio\w*|stock|pago|pedido|cuesta\w*)\b/.test(q)) return;
+  const scope = catalogRequest(q);
+  if (scope?.filter && !scope.max) return scope.filter;
+  const subject = q.replace(/^(?:(?:quiero|quisiera|deseo|necesito|puedo|me gustaria) )?(?:(?:ver|comprar|busco|buscando|muestrame|ensen[aá]me|mandame|enviame|pasame|tienen?|tienes|hay) )?/, "")
+    .replace(/^(?:(?:el|tu|su|un) )?(?:catalogo|fotos?|imagenes|opciones|modelos|categoria)(?: de| del)? /,"")
+    .replace(/^(?:los|las|un|una|el|la) /,"").replace(/ (?:disponibles?|en venta)$/,"");
+  return catalogFilter(subject);
+}
+
+export const webPreviewSize = 5;
+
+// Interpret only our own category URL. Never open links from generated text.
+export function webGalleryTopic(raw: string, text: string, codes: string[]) {
+  const filter = webBrowseFilter(raw);
+  if (!filter || !codes.length || codes.length > webPreviewSize) return;
+  const url="https://tiendavirtualsuper.com/catalogo"+searchLink(filter);
+  if (text===url) return { filter, complete: true };
+  const body=text.replace(/^Catálogo digital con precios\n/, "").replace(url+"\n", "");
+  if (/https?:|(?:pago|abono|envío|asesor|comprobante|reserva|transferencia|subtotal|agotado|devolución|depósito|no tengo|no hay|por confirmar)\b|×/i.test(body)) return;
+  if (!codes.every(code => body.includes("("+code+")") || body.includes(code+" ·"))) return;
+  if (!/S\/|por unidad|¿Cuál (?:te interesa|prefieres)|Responde con el número/i.test(body)) return;
+  return { filter, complete: false };
+}
