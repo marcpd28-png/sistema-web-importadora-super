@@ -81,3 +81,37 @@ export function catalogScope(products: WebProduct[], shared: string[]) {
   const included = groups.filter(group => keys.has(catalogKey(group.name)));
   return { groups: included, products: included.flatMap(group => group.items) };
 }
+
+// A public gallery selection is a request for photos, never a quantity or an order.
+// Resolve the exact codes against the live sellable inventory on the server.
+const photoPrefix = "Muéstrame las fotos de ";
+export function galleryRequest(codes: readonly string[]) {
+  if (!codes.length || codes.length > webPreviewSize || new Set(codes).size !== codes.length ||
+    codes.some(code => !/^[A-Za-z0-9(][A-Za-z0-9()_. /}-]{0,63}$/.test(code) ||
+      !/[A-Za-z0-9]/.test(code) || code.trim() !== code || /\.\.|\/\/|[\n\r]/.test(code))) return;
+  const text = photoPrefix + codes.join(", ");
+  return text.length <= 160 ? text : undefined;
+}
+
+export function gallerySelection(text: string) {
+  if (!text.startsWith(photoPrefix) || text.length > 160) return;
+  const codes = text.slice(photoPrefix.length).split(", ");
+  return galleryRequest(codes) === text ? codes : undefined;
+}
+
+// Only suppress the introduction when the rendered reply contains actual product
+// images. The original message stays intact for the adviser and later questions.
+export function galleryIntro(raw: string, text: string, codes: string[]) {
+  if (!codes.length || !raw.trim()) return false;
+  if (text === "Fotos del catálogo" && galleryRequest(codes) === raw) return true;
+  const normalize = (s:string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  const request = normalize(raw);
+  if (/\b(?:precio\w*|cuant\w*|cuesta\w*|compar\w*|diferenc\w*|especific\w*|incluye|caracteristic\w*|stock|disponibilidad|garantia|cotiza\w*|pedido|pago|envio\w*|descuento|reserva|asesor\w*|sin fotos)\b/.test(request)) return false;
+  const body = normalize(text).replace(/https:\/\/tiendavirtualsuper\.com\/catalogo(?:\?buscar=[a-z0-9%+._-]+)?(?=\s|$)/g,"");
+  if (/https?:|×|\b(?:confirm\w*|pedido\w*|pago\w*|pagar|abono|total|subtotal|deposito|reserva|reclamo|direccion|asesor\w*|comprobante|transfiere|monto|transferencia|envio\w*|agotad\w*|sin stock|no hay|no tengo|no queda\w*|no disponible\w*|no encontr\w*|devolucion|garantia|advertencia)\b/.test(body)) return false;
+  const listed = codes.filter(code=>text.includes("("+code+")") || text.includes(code+" ·")).length;
+  return (listed > 0 && /s\/|por unidad|cual (?:prefieres|te interesa)|opcion|catalogo/.test(body)) ||
+    (codes.length >= 2 && /(?:^|\n)\s*(?:\d+[.)]|[-•])\s+[^\n]+s\//.test(body)) ||
+    (/^(?:aqui (?:tienes|te muestro)|te (?:envio|muestro)|estos son|estas son|encontre)\b/.test(body) &&
+     /\b(?:opciones|productos|modelos|fotos|imagenes|catalogo)\b/.test(body));
+}

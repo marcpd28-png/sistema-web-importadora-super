@@ -24,7 +24,8 @@ import { recentCompanion } from "./astra-catalog-context";
 import { provinceQuestion } from "./astra-brief-offer";
 import {colorReply} from "./astra-quote-context";
 import {fanPower,quoteOnly,shortPriceQuestion,webQuoteRequest} from "./web-quote-request";
-import { salesPhotos, webCategoryPhotos } from "./astra-sales-photos";
+import { gallerySelection } from "./web-catalog";
+import { salesPhotos, webCategoryPhotos, verifiedPhotos } from "./astra-sales-photos";
 import { webBrowseFilter, searchLink } from "./astra-catalog-search";
 import { catalogPortalUrl } from "./web-assistant-shortcuts";
 import { photoIntent } from "./astra-photo-request";
@@ -153,24 +154,43 @@ export async function webChatSale(conversationId:string,messageId:string,receive
           text:m.content,
         })));
     let recommendation:Answer|undefined;
-    const category = !burst && !request && !confirming && !cart.webOrder && !cart.box &&
+    let specReply=false;
+    const canBrowse = !burst && !request?.place && !request?.clarification && !request?.watts && !confirming && !cart.webOrder && !cart.box &&
       !cart.pendingUnits && !cart.quantity && !cart.technicalChoice && !cart.detailChoice && !cart.cameraChoice &&
       before?.senderType!=="AGENT" && behavior(policy).clarification!=="review" &&
       policy.catalog!=="advisor" && policy.images && policy.matchPhoto &&
-      (!cart.noPhotos || photoIntent(raw)==="request") && photoIntent(raw)!=="avoid" && webBrowseFilter(q);
-    const gallery = category ? await webCategoryPhotos(category,tx) : [];
-    if(category && gallery.length){
+      (!cart.noPhotos || photoIntent(raw)==="request") && photoIntent(raw)!=="avoid";
+    const picks = canBrowse ? gallerySelection(raw) : undefined;
+    const category = canBrowse && !picks && webBrowseFilter(q);
+    const gallery = picks ? await verifiedPhotos(picks,tx) : category ? await webCategoryPhotos(category,tx) : [];
+    if(picks){
+      // Keep the exact displayed order for “el primero”, “el segundo”, etc.
+      // Never remap an ordinal if some photos are no longer available.
+      if(gallery.length !== picks.length) {
+        gallery.length = 0;
+        specReply = true;
+        recommendation={kind:"notice",text:"Una de las fichas ya no está disponible. Vuelve al catálogo para elegir los productos.",cart};
+      } else {
+        recommendation={kind:picks.length===1?"ask":"select",text:"Fotos del catálogo",cart:{choices:picks,shown:cart.shown}};
+      }
+    } else if(category && gallery.length){
       // Keep real choices for follow-up questions. Only the validated category
       // link travels with the gallery, never a generated price list.
       recommendation={kind:"select", text:catalogPortalUrl+searchLink(category),
         cart:{choices:gallery.map(photo=>photo.code), shown:cart.shown}};
     }
     const previous=cart.choices?.length?cart.choices:offered;
-    let specReply=false;
+    const follow = !burst && (prior?.kind==="select" || prior?.kind==="ask") &&
+      /^(?:(?:que |cual es el )?precio(?: tiene)?|cuanto (?:cuesta|vale|sale)|(?:hay |tienes? )?stock|(?:que )?(?:caracteristicas|especificaciones|detalles)(?: tiene)?) (?:de |del |de la |el |la )?(primer[oa]?|segund[oa]|tercer[oa]?|cuart[oa]|quint[oa])(?: modelo| producto| opcion)?$/.exec(q);
+    const ref = follow && previous[["pri","seg","ter","cua","qui"].indexOf(follow[1].slice(0,3))];
+    const resolved = ref && /^[a-z]{1,8}-?\d{2,}[a-z0-9-]*$/i.test(ref)
+      ? (/stock/.test(q) ? "Stock de " : /caracteristicas|especificaciones|detalles/.test(q)
+          ? "Qué características tiene " : "Cuánto cuesta una unidad de ") + ref : undefined;
+    const inquiryText = resolved ?? technical ?? raw;
     if(!recommendation&&(!burst||technical)&&!request&&!confirming&&!cart.webOrder&&!cart.box&&!cart.technicalChoice&&!cart.detailChoice&&!cart.cameraChoice&&
       !cart.pendingUnits&&!cart.quantity&&!cart.asking&&before?.senderType!=="AGENT"&&behavior(policy).clarification!=="review"&&
-      policy.catalog!=="advisor"&&(!prior||["ask","select"].includes(prior.kind))&&useWebTools(technical??raw,q,previous)){
-      const input={conversation:conversationId,id:messageId,message:technical??raw,previous,shipping:policy.shipping,
+      policy.catalog!=="advisor"&&(!prior||["ask","select"].includes(prior.kind))&&useWebTools(inquiryText,normalizeRequest(inquiryText),previous)){
+      const input={conversation:conversationId,id:messageId,message:inquiryText,previous,shipping:policy.shipping,
         before:cart.storeMemory?.before,preferences:{budget:cart.storeMemory?.budget,color:cart.storeMemory?.color},revision:String(revision?.revision??0)};
       if(!planned){inquiry=input;return false;}
       if(plan&&await verifyWebPlan(tx,plan,input)){
@@ -192,7 +212,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       if(fresh && ["ask","select"].includes(fresh.kind) && !fresh.cart.webOrder && fresh.cart.choices?.length &&
           fresh.cart.choices.every(code=>cart.choices?.includes(code)))answer=fresh;
     }
-    if(request)answer=await quoteOnly(tx,request,number,cart,policy);
+    if(request && !recommendation)answer=await quoteOnly(tx,request,number,cart,policy);
     if(burst && !answer && !destination)return false;
     if(!answer && destination && !cart.webOrder && !cart.box) {
       const reply=policy.shipping || "Enviamos a provincia por Shalom. Pagas el producto por adelantado y el flete al recoger en la agencia.";

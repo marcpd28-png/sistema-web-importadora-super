@@ -68,3 +68,33 @@ test("tres fichas abren la categoría completa vigente sin mezclar productos de 
   assert.deepEqual(photoCategoryKeys(rows,["P3","P8"]),["cocina","audio"]);
   assert.deepEqual(photoCategoryKeys(rows,["retirado"]),[]);
 });
+
+import { galleryRequest, gallerySelection, galleryIntro } from "./web-catalog";
+import { matchesFilter, webBrowseFilter } from "./astra-catalog-search";
+
+test("Galería para consultas sin pedido, conserva el orden y admite cinco modelos",()=>{
+  const codes = ["N2450","N2447","N2449","N2452","N2451"];
+  const raw = galleryRequest(codes)!;
+  assert.deepEqual(gallerySelection(raw),codes);
+  assert.equal(galleryRequest([]),undefined);
+  assert.equal(galleryRequest([...codes,"N1000"]),undefined);
+  assert.equal(galleryRequest(["N2447","N2447"]),undefined);
+  assert.equal(gallerySelection("Comprar N2447"),undefined);
+  assert.equal(galleryIntro(raw,"Fotos del catálogo",codes),true);
+  assert.equal(galleryIntro(raw,"Fotos del catálogo",[]),false);
+});
+
+test("Robots inteligentes abre fichas sin el listado y conserva consultas explícitas",()=>{
+  for (const message of ["Robots inteligentes","Quiero ver la categoría robots inteligentes","Fotos de robots inteligentes"]) {
+    assert.equal(webBrowseFilter(message),"robot inteligente");
+  }
+  assert.equal(matchesFilter({name:"SQ Mini robot inteligente Looi"},"robot inteligente"),true);
+  assert.equal(matchesFilter({name:"Cargador para robot inteligente"},"robot inteligente"),false);
+  const list="1. Robot (N2447) · S/ 40.00\n2. Robot (N2452) · S/ 60.00";
+  assert.equal(galleryIntro("Robots inteligentes",list,["N2447","N2452"]),true);
+  assert.equal(galleryIntro("Robots inteligentes",list,[]),false);
+  for(const q of ["Precio de robots inteligentes","Compara N2447 y N2452","¿Tiene stock?", "Cómo pagar mi pedido"])
+    assert.equal(galleryIntro(q,list,["N2447","N2452"]),false);
+  for(const note of ["Confirma tu pedido","No hay stock","Envío a Lima","Pago por confirmar","Habla con un asesor"])
+    assert.equal(galleryIntro("Robots inteligentes",list+"\n"+note,["N2447","N2452"]),false);
+});

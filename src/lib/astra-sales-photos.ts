@@ -49,7 +49,7 @@ export async function salesPhotos(answer: Answer, raw: string, prior: Cart, db: 
 }
 
 type Reader = Pick<import("@prisma/client").Prisma.TransactionClient, "product">;
-async function verifiedPhotos(codes: string[], db: Reader, filter?: string) {
+export async function verifiedPhotos(codes: string[], db: Reader, filter?: string) {
   if (!codes.length) return [];
   const rows = await db.product.findMany({
     where: {

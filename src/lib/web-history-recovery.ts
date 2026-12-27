@@ -30,11 +30,19 @@ export async function verifyHistoryMessage(event: YCloudEvent) {
   const token = event.content.slice(prefix.length);
   if (!/^[0-9a-f]{48}$/.test(token)) return false;
   if (!process.env.AUTH_SECRET || event.timestamp.getTime() < Date.now() - 5 * minute) return true;
-  await prisma.webHistoryCheck.updateMany({
-    where: { challengeHash: digest(token), phoneHash: phoneKey(event.number),
-      logId: prefix === message(true) ? { not: null } : null,
-      confirmed: false, expiresAt: { gt: new Date() } },
-    data: { confirmed: true },
+  // A verified link can finish even when WhatsApp replaced or closed the tab.
+  // Recovery still requires redemption by the browser that initiated it.
+  await prisma.$transaction(async tx => {
+    const verified = await tx.webHistoryCheck.updateMany({
+      where: { challengeHash: digest(token), phoneHash: phoneKey(event.number),
+        logId: prefix === message(true) ? { not: null } : null,
+        confirmed: false, expiresAt: { gt: new Date() } },
+      data: { confirmed: true },
+    });
+    if (verified.count && prefix === message(true)) {
+      const check = await tx.webHistoryCheck.findUnique({ where: { challengeHash: digest(token) } });
+      if (check?.logId) await finishHistory(tx, check, new Date());
+    }
   });
   return true;
 }
@@ -54,39 +62,44 @@ async function redeem(browser: string) {
     if (!check.confirmed) return reply({ pending: true }, 202);
     const used = await tx.webHistoryCheck.deleteMany({ where: { browserHash, confirmed: true, expiresAt: { gt: now } } });
     if (!used.count) return fail("Esta solicitud ya no está disponible.", 410);
-    const { phoneHash } = check;
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"history:" + phoneHash}, 0))`;
-    const binding = await tx.webHistoryBinding.findUnique({ where: { phoneHash } });
-    if (!check.logId && (!binding || +binding.verifiedAt < +now - 90 * 86400000)) return missing();
-    const logId = check.logId ?? binding!.logId;
-    const log = await tx.shopAssistantLog.findUnique({ where: { id: logId }, select: { sessionId: true, intent: true } });
-    if (!log?.sessionId || log.intent !== "web-contact") return missing();
-    const { conversationId, externalId } = webIdentity(log.sessionId, "");
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${conversationId}, 0))`;
-    const contact = await tx.chatContact.findUnique({
-      where: { channel_externalId: { channel: "WEB", externalId } }, select: { phone: true },
-    });
-    if (!contact?.phone || phoneKey(contact.phone) !== phoneHash) return missing();
-    if (check.logId) {
-      if (binding && binding.conversationId !== conversationId && +binding.verifiedAt >= +now - 90 * 86400000) {
-        const previous = await tx.conversation.findUnique({
-          where: { id: binding.conversationId }, select: { contact: { select: { phone: true } } },
-        });
-        if (previous?.contact.phone === contact.phone) {
-          return fail("Ya tienes otro chat vinculado. Usa «Recuperar mi chat» para abrirlo.", 409);
-        }
-      }
-      await tx.webHistoryBinding.deleteMany({ where: { conversationId, phoneHash: { not: phoneHash } } });
-      await tx.webHistoryBinding.upsert({ where: { phoneHash }, create: { phoneHash, conversationId, logId, verifiedAt: now },
-        update: { conversationId, logId, verifiedAt: now } });
-      return reply({ linked: true });
-    }
-    if (binding?.conversationId !== conversationId) return missing();
-    const refreshed = await tx.webHistoryBinding.updateMany({
-      where: { phoneHash, conversationId, logId }, data: { verifiedAt: now },
-    });
-    return refreshed.count ? reply({ sessionId: log.sessionId }) : missing();
+    return finishHistory(tx, check, now);
   });
+}
+
+async function finishHistory(tx: import("@prisma/client").Prisma.TransactionClient,
+  check: { phoneHash: string; logId: string | null }, now: Date) {
+  const { phoneHash } = check;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"history:" + phoneHash}, 0))`;
+  const binding = await tx.webHistoryBinding.findUnique({ where: { phoneHash } });
+  if (!check.logId && (!binding || +binding.verifiedAt < +now - 90 * 86400000)) return missing();
+  const logId = check.logId ?? binding!.logId;
+  const log = await tx.shopAssistantLog.findUnique({ where: { id: logId }, select: { sessionId: true, intent: true } });
+  if (!log?.sessionId || log.intent !== "web-contact") return missing();
+  const { conversationId, externalId } = webIdentity(log.sessionId, "");
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${conversationId}, 0))`;
+  const contact = await tx.chatContact.findUnique({
+    where: { channel_externalId: { channel: "WEB", externalId } }, select: { phone: true },
+  });
+  if (!contact?.phone || phoneKey(contact.phone) !== phoneHash) return missing();
+  if (check.logId) {
+    if (binding && binding.conversationId !== conversationId && +binding.verifiedAt >= +now - 90 * 86400000) {
+      const previous = await tx.conversation.findUnique({
+        where: { id: binding.conversationId }, select: { contact: { select: { phone: true } } },
+      });
+      if (previous?.contact.phone === contact.phone) {
+        return fail("Ya tienes otro chat vinculado. Usa «Recuperar mi chat» para abrirlo.", 409);
+      }
+    }
+    await tx.webHistoryBinding.deleteMany({ where: { conversationId, phoneHash: { not: phoneHash } } });
+    await tx.webHistoryBinding.upsert({ where: { phoneHash }, create: { phoneHash, conversationId, logId, verifiedAt: now },
+      update: { conversationId, logId, verifiedAt: now } });
+    return reply({ linked: true });
+  }
+  if (binding?.conversationId !== conversationId) return missing();
+  const refreshed = await tx.webHistoryBinding.updateMany({
+    where: { phoneHash, conversationId, logId }, data: { verifiedAt: now },
+  });
+  return refreshed.count ? reply({ sessionId: log.sessionId }) : missing();
 }
 
 export async function historyRecovery(request: Request) {
@@ -117,6 +130,9 @@ export async function historyRecovery(request: Request) {
         where: { sessionId: session.data, intent: "web-contact" }, select: { id: true },
       });
       if (!log || contact?.phone !== input.phone) return fail("Primero guarda este número en «Mis datos de contacto».");
+      const linked = await prisma.webHistoryBinding.findUnique({ where: { phoneHash: phoneKey(input.phone) } });
+      if (linked?.conversationId === webIdentity(session.data, "").conversationId &&
+        +linked.verifiedAt >= Date.now() - 90 * 86400000) return reply({ linked: true });
       logId = log.id;
     }
     // The start response is identical for every valid number, linked or not.

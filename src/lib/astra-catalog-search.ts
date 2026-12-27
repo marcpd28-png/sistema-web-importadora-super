@@ -24,7 +24,7 @@ export function catalogSpelling(text: string) {
 }
 
 const filters = [
-  "ventilador", "parlante", "audifono", "televisor", "proyector", "robot", "tablet", "juguete",
+  "ventilador", "parlante", "audifono", "televisor", "proyector", "robot", "robot inteligente", "tablet", "juguete",
   "camara", "reloj", "smartwatch", "teclado", "mouse", "drone", "consola", "celular", "laptop",
   "microfono", "cargador", "licuadora", "impresora", "freidora", "aspiradora", "hervidor", "cafetera",
   "batidora", "masajeador", "taladro", "scooter", "monitor", "linterna", "lampara", "foco", "piscina",
@@ -39,6 +39,7 @@ for (const term of filters) {
 
 export function catalogFilter(input: string) {
   const clean = productSpelling(input.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim())
+    .replace(/^robots? inteligentes?$/, "robot inteligente")
     .replace(/^ventiladores? (?:de )?/, "ventilador de ").replace(/^ventilador (techo|pared|mesa|pedestal)$/, "ventilador de $1")
     .replace(/^focos? (?:con )?ventilador(?:es)?$/, "foco ventilador")
     .replace(/^sillas? gamers?$/, "silla gamer").replace(/^tablets? (?:para ninos?|kids)$/, "tablet para ninos")
@@ -88,6 +89,7 @@ export function catalogRequest(q: string): { general?: boolean; filter?: string;
 
 export function matchesFilter(product: { name: string; category?: string | null; fanTypes?: string[] }, filter: string) {
   const name = product.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (filter === "robot inteligente") return /^(?:sq )?(?:mini )?robot inteligente\b/.test(name.trim());
   if (filter === "ecoflow") return /\becoflow\b/.test(name);
   if (filter === "silla gamer") return /\bsilla[s]?\b.*\bgam(?:er|ing)\b/.test(name);
   if (filter === "piscina") return /\bpiscinas?\b/.test(name) && !/\b(?:para|filtro|bomba|funda|cobertor)\b.*\bpiscina/.test(name);
@@ -119,7 +121,7 @@ export function webBrowseFilter(message: string) {
   const subject = q.replace(/^(?:(?:quiero|quisiera|deseo|necesito|puedo|me gustaria) )?(?:(?:ver|comprar|busco|buscando|muestrame|ensen[aá]me|mandame|enviame|pasame|tienen?|tienes|hay) )?/, "")
     .replace(/^(?:(?:el|tu|su|un) )?(?:catalogo|fotos?|imagenes|opciones|modelos|categoria)(?: de| del)? /,"")
     .replace(/^(?:los|las|un|una|el|la) /,"").replace(/ (?:disponibles?|en venta)$/,"");
-  return catalogFilter(subject);
+  return catalogFilter(subject.replace(/^(?:catalogo|categoria|fotos?|imagenes|modelos|opciones)(?: de| del)? /,""));
 }
 
 export const webPreviewSize = 5;
