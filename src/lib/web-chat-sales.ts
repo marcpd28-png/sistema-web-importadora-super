@@ -1,4 +1,5 @@
 import {useWebTools, webToolPlan, verifyWebPlan, type Inquiry} from "./astra-web-tools";
+import { technicalTopic } from "./astra-product-facts";
 import { turnTrace } from "./astra-turn-trace";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
@@ -79,6 +80,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     // extends only the context window, never the deadline to send the reply.
     const contextMs=shortPriceQuestion(raw) ? windowMs : 120000;
     const burst=before?.direction==="INBOUND" && +last.createdAt- +before.createdAt<contextMs;
+    let technical=technicalTopic(raw)?raw:undefined;
     let request=webQuoteRequest([raw]);
     let repeatPrices=false;
     if(burst){
@@ -109,7 +111,11 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         before=undefined;
       }
       request=webQuoteRequest(inputs);
-      if(!request){
+      if(technical && !request && !pictures.length && inputs.length<=3 && inputs.every(m=>!protectedInquiry(m))){
+        const combined=inputs.join(" ");
+        if(!technicalTopic(combined))return false;
+        technical=combined;
+      }else if(!request){
         if(pictures.length || inputs.length>4 || !shortPriceQuestion(raw) ||
            !inputs.every(text=>shortPriceQuestion(text) || /^(?:quiero|deseo) comprar$/.test(normalizeRequest(text))))return false;
         repeatPrices=true;
@@ -159,12 +165,14 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         cart:{choices:gallery.map(photo=>photo.code), shown:cart.shown}};
     }
     const previous=cart.choices?.length?cart.choices:offered;
-    if(!recommendation&&!burst&&!request&&!confirming&&!cart.webOrder&&!cart.box&&!cart.technicalChoice&&!cart.detailChoice&&!cart.cameraChoice&&
+    let specReply=false;
+    if(!recommendation&&(!burst||technical)&&!request&&!confirming&&!cart.webOrder&&!cart.box&&!cart.technicalChoice&&!cart.detailChoice&&!cart.cameraChoice&&
       !cart.pendingUnits&&!cart.quantity&&!cart.asking&&before?.senderType!=="AGENT"&&behavior(policy).clarification!=="review"&&
-      (!prior||["ask","select"].includes(prior.kind))&&useWebTools(raw,q,previous)){
-      const input={conversation:conversationId,id:messageId,message:raw,previous,revision:String(revision?.revision??0)};
+      (!prior||["ask","select"].includes(prior.kind))&&useWebTools(technical??raw,q,previous)){
+      const input={conversation:conversationId,id:messageId,message:technical??raw,previous,revision:String(revision?.revision??0)};
       if(!planned){inquiry=input;return false;}
       if(plan&&await verifyWebPlan(tx,plan,input)){
+        specReply="spec" in plan;
         recommendation={kind:plan.codes.length>1?"select":"ask",text:plan.text,cart:{...cart,choices:plan.codes,compare:false}};
       }
     }
@@ -216,7 +224,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     // Naming a category alone is never an order or a checkout confirmation.
     if(openingCategory && (!["ask","select"].includes(answer.kind) || answer.cart.webOrder))return false;
     const clarification = (destination && answer.kind==="notice") || ((request?.clarification || request?.watts || tattoo || standaloneColor) && answer.kind==="ask");
-    if(!clarification && !prior && !answer.cart.choices?.length && !answer.cart.webOrder && !answer.cart.technicalChoice &&
+    if(!specReply && !clarification && !prior && !answer.cart.choices?.length && !answer.cart.webOrder && !answer.cart.technicalChoice &&
         !["technical","carton"].includes(answer.kind))return false;
     if(answer.kind==="summary" && cart.technicalChoice && !cart.webOrder)return false;
     await numberChatSummary(tx,answer,"web-summary:"+id,cart.webOrder?.number);
@@ -246,7 +254,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       sentId="astra-handoff-"+id;
     }else{
       if(!answer.text || answer.text.length>1800)return false;
-      const photos=gallery.length && answer===recommendation ? gallery : policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
+      const photos=specReply ? [] : gallery.length && answer===recommendation ? gallery : policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
       const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
       await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal);
       for(const [index,photo] of photos.entries()){

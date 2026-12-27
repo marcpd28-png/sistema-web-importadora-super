@@ -29,7 +29,7 @@ export function MessageText({ text, photo, children, onPreview }: {
 }) {
   if (photo) return <CatalogPhotoReply photo={photo} text={text} onPreview={onPreview}>{children}</CatalogPhotoReply>;
   return <p>{text.split(/(https?:\/\/[^\s<>]+)/g).map((part, i) => /^https?:\/\//.test(part)
-    ? <a key={i} href={part} target="_blank" rel="noreferrer">{part === storePickup.map ? "Abrir en Google Maps ↗" : part}</a> : part)}{children}</p>;
+    ? <a key={i} href={part} target="_blank" rel="noreferrer">{part === storePickup.map ? "Abrir en Google Maps ↗" : text.endsWith("\nFuente: "+part) && part.startsWith("https://") ? part.split("/")[2]+" ↗" : part}</a> : part)}{children}</p>;
 }
 
 export function ProductActions({ product, carousel = false, children }: {
