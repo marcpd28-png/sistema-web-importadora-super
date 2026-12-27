@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, MessageCircle, Minus, Package, Plus, Search, ShoppingBag, ShoppingCart, X } from "lucide-react";
 import { currentCartProducts } from "./current-cart-products";
 import { ProductPhoto } from "./product-photo";
-import { catalogKey, catalogLine, catalogScope, type WebProduct } from "@/lib/web-catalog";
+import { catalogKey, catalogLine, catalogScope, photoCategoryKeys, type WebProduct } from "@/lib/web-catalog";
 import { catalogQuery, matchesFilter } from "@/lib/astra-catalog-search";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import styles from "./assistant-catalog.module.css";
@@ -20,7 +20,8 @@ function Photo({ product, eager }: { product: WebProduct; eager: boolean }) {
     : <Package size={32} aria-hidden="true" />;
 }
 
-export function AssistantCatalog({ open, close, finish, symbol, newReply, initialFilter }: {
+export function AssistantCatalog({ open, close, finish, symbol, newReply, initialFilter, initialCodes }: {
+  initialCodes?: string[];
   initialFilter?: string;
   open: boolean; close: () => void; finish: () => void; symbol: string; newReply: boolean;
 }) {
@@ -88,7 +89,14 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
         if (!response.ok) throw new Error("catalog");
         const data: { products: WebProduct[] } = await response.json();
         if (controller.signal.aborted) return;
-        if (!initialized.current && window.location.pathname.replace(/\/$/, "") === "/catalogo") {
+        if (initialCodes?.length) {
+          initialized.current = true;
+          const keys = photoCategoryKeys(data.products, initialCodes);
+          const scope = catalogScope(data.products, keys);
+          setCategory(keys.length === 1 ? scope.groups[0]?.name ?? "" : "");
+          setShared(keys.length > 1 ? keys : []);
+          setQuery(""); setReview(false); setLimit(pageSize);
+        } else if (!initialized.current && window.location.pathname.replace(/\/$/, "") === "/catalogo") {
           initialized.current = true;
           const params = new URLSearchParams(window.location.search);
           setShared((params.get("categorias") ?? "").split(",").filter(key => /^[a-z0-9]{1,100}$/.test(key)));
@@ -106,7 +114,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
         setLoadError(!data.products.length);
       }).catch(() => { if (!controller.signal.aborted) setLoadError(true); });
     return () => controller.abort();
-  }, [open, request]);
+  }, [open, request, initialCodes]);
 
   useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0; }, [category, review, query, open]);
 
@@ -168,7 +176,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
     } finally { setSaving(false); }
   }
 
-  const title = review ? "Tu selección" : category || (isShared ? "Catálogo compartido" : "Catálogo");
+  const title = review ? "Tu selección" : category || (isShared ? (initialCodes?.length ? "Categorías de los productos" : "Catálogo compartido") : "Catálogo");
   const totalLabel = (n: number) => n === 1 ? "1 producto" : n + " productos";
   return (
     <dialog ref={dialog} className={styles.catalog} aria-label="Catálogo de la tienda"
