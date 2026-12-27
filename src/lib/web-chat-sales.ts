@@ -22,7 +22,10 @@ import { recentCompanion } from "./astra-catalog-context";
 import { provinceQuestion } from "./astra-brief-offer";
 import {colorReply} from "./astra-quote-context";
 import {fanPower,quoteOnly,shortPriceQuestion,webQuoteRequest} from "./web-quote-request";
-import { salesPhotos } from "./astra-sales-photos";
+import { salesPhotos, webCategoryPhotos } from "./astra-sales-photos";
+import { webBrowseFilter, searchLink } from "./astra-catalog-search";
+import { catalogPortalUrl } from "./web-assistant-shortcuts";
+import { photoIntent } from "./astra-photo-request";
 import { isAlbumPrompt } from "./astra-photo-sequence";
 import {behavior} from "./astra-training";
 
@@ -143,8 +146,20 @@ export async function webChatSale(conversationId:string,messageId:string,receive
           text:m.content,
         })));
     let recommendation:Answer|undefined;
+    const category = !burst && !request && !confirming && !cart.webOrder && !cart.box &&
+      !cart.pendingUnits && !cart.quantity && !cart.technicalChoice && !cart.detailChoice && !cart.cameraChoice &&
+      before?.senderType!=="AGENT" && behavior(policy).clarification!=="review" &&
+      policy.catalog!=="advisor" && policy.images && policy.matchPhoto &&
+      (!cart.noPhotos || photoIntent(raw)==="request") && photoIntent(raw)!=="avoid" && webBrowseFilter(q);
+    const gallery = category ? await webCategoryPhotos(category,tx) : [];
+    if(category && gallery.length){
+      // Keep real choices for follow-up questions. Only the validated category
+      // link travels with the gallery, never a generated price list.
+      recommendation={kind:"select", text:catalogPortalUrl+searchLink(category),
+        cart:{choices:gallery.map(photo=>photo.code), shown:cart.shown}};
+    }
     const previous=cart.choices?.length?cart.choices:offered;
-    if(!burst&&!request&&!confirming&&!cart.webOrder&&!cart.box&&!cart.technicalChoice&&!cart.detailChoice&&!cart.cameraChoice&&
+    if(!recommendation&&!burst&&!request&&!confirming&&!cart.webOrder&&!cart.box&&!cart.technicalChoice&&!cart.detailChoice&&!cart.cameraChoice&&
       !cart.pendingUnits&&!cart.quantity&&!cart.asking&&before?.senderType!=="AGENT"&&behavior(policy).clarification!=="review"&&
       (!prior||["ask","select"].includes(prior.kind))&&useWebTools(raw,q,previous)){
       const input={conversation:conversationId,id:messageId,message:raw,previous,revision:String(revision?.revision??0)};
@@ -231,7 +246,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       sentId="astra-handoff-"+id;
     }else{
       if(!answer.text || answer.text.length>1800)return false;
-      const photos=policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
+      const photos=gallery.length && answer===recommendation ? gallery : policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
       const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
       await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal);
       for(const [index,photo] of photos.entries()){
