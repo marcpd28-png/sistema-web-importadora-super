@@ -1,5 +1,6 @@
 import "server-only";
 import sharp from "sharp";
+import { companionShopping, companionModel } from "@/lib/astra-catalog-context";
 import { z } from "zod";
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -263,14 +264,16 @@ export async function privateContext(owner:string,raw:string,previous:string[],s
   if(budget&&Number(budget[1])>0)m.budget=Number(budget[1]);
   if(/sin (?:tope|limite|presupuesto)/.test(q))delete m.budget;
   const color=q.match(colorPattern)?.[1];if(color)m.color=color;
-  const companion=/\bemo\b/.test(q)&&!/\b(?:emo1|accesorio|cargador|repuesto|base)\b/.test(q)&&!values.length;
-  if(companion){
-    const exact=rows.filter(r=>/\bemo\b/.test(fold(r.name))&&!/\b(?:repuesto|cargador|base|accesorio)\b/.test(fold(r.name)));
+  const companion=companionShopping(q.replace(/^(?:hay stock de |tienen stock de |tienes |hay |stock de )/,"").replace(/ (?:disponible|en stock|tienen stock)$/,"").replace(/^emos$/,"emo"));
+  if(companion?.model){
+    const model=companion.model;
+    const family=rows.filter(r=>r.category==="Robots de compañía"&&!/\b(?:repuesto|cargador|base|accesorio)\b/.test(fold(r.name)));
+    const exact=family.filter(r=>companionModel(r.name,model));
     const available=await fresh(exact);
     if(available.length)return end(display(available,""));
     const confirmed=exact.length>0&&exact.every(r=>r.stockUnits<=0)&&await stillUnavailable(exact.map(r=>({...r,soldOut:true})));
-    const companions=await fresh(rows.filter(r=>/\brobot\b/.test(fold(r.name))&&/\b(?:ebo se|looi|emo1)\b/.test(fold(r.name))));
-    return end(display(companions.filter(c=>c.catalogPhotos?.[0]),confirmed?"Se nos acabó el stock de EMO 😔":"Por ahora no tengo stock confirmado de EMO.","Alternativas"));
+    const options=await fresh(family.filter(r=>!exact.includes(r)&&(!m.budget||Number(r.unitPrice)<=m.budget)).sort((a,b)=>Number(a.unitPrice)-Number(b.unitPrice)));
+    return end(display(options.filter(c=>c.catalogPhotos?.[0]&&(!m.budget||c.unitPriceValue<=m.budget)),confirmed?"Se nos acabó el stock de "+model+" 😔":"Por ahora no tengo stock confirmado de "+model+".","Alternativas"));
   }
   const sold=explicit?.stockUnits!==undefined&&explicit.stockUnits<=0?explicit:unavailableByName(q,rows);
   if(sold)return end(await alternatives(sold,rows,m,false,true));
