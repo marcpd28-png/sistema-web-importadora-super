@@ -7,13 +7,13 @@ import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
-  EllipsisVertical, Globe2, Headset, ImagePlus, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal,
+  EllipsisVertical, Globe2, Headset, ImagePlus, MapPin, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal,
   ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-assistant-types";
 import { orderUnitPrice as linePrice, limaDelivery, shalomDelivery, type WebOrder } from "@/lib/web-order";
-import type { Destination } from "@/lib/delivery-quote";
+import { storePickup, type Destination } from "@/lib/delivery-quote";
 import dynamic from "next/dynamic";
 const ShalomCheckout = dynamic(() => import("./entrega/ShalomCheckout"));
 const DistrictCheckout = dynamic(() => import("./entrega/LocalCheckout").then(m => m.DistrictCheckout));
@@ -54,7 +54,28 @@ type AssistantWorkspaceProps = { businessName: string; currencySymbol: string; i
 type CheckoutMode = "pickup" | "lima" | "shalom";
 type Overlay = "customerTools" | "shippingInfo" | "catalog" | "order" | CheckoutMode | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
-const promptIcons = [BookOpen, ImagePlus, ShoppingCart, Truck];
+const customerBotName = "Super Bot 🦁";
+const publicPrompts = [
+  ["Ver catálogo", BookOpen], ["Mi selección", ShoppingCart], ["Envíos y pagos", Truck],
+  ["Ubicación", MapPin], ["Horarios", Clock3],
+] as const;
+
+function StoreLocationLink() {
+  return <a href={storePickup.map} target="_blank" rel="noopener noreferrer"
+    aria-label={`Abrir ${storePickup.address} en Google Maps`}
+    style={{display:"flex",alignItems:"center",gap:12,width:"min(72vw,300px)",maxWidth:"100%",margin:"5px 0 16px",
+      padding:12,borderRadius:12,border:"1px solid #cde3dc",background:"#f1f9f6",color:"#163d36",textDecoration:"none"}}>
+    <span aria-hidden="true" style={{display:"grid",placeItems:"center",flexShrink:0,width:46,height:46,
+      borderRadius:14,background:"#d5ede5",color:"#006953"}}><MapPin size={26}/></span>
+    <span style={{display:"grid",gap:3}}>
+      <strong>Importaciones Super</strong>
+      <span style={{fontSize:14}}>{storePickup.address}</span>
+      <span style={{display:"flex",alignItems:"center",gap:4,color:"#006953",fontWeight:600,fontSize:14}}>
+        Abrir en Google Maps <ArrowUpRight size={16} aria-hidden="true"/>
+      </span>
+    </span>
+  </a>;
+}
 const profilePhoto = "/brand/importaciones-super-dayana.png";
 const messageTime = new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -348,7 +369,13 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
   const bare=productCode && (!message.text.trim() || message.text.trim().toUpperCase()===productCode.toUpperCase());
   const paymentNumber = message.proofFor ?? message.paymentSheet;
   const sender = message.id.startsWith("shop-status-") ? "Estado del pedido" :
-    message.agent && !message.id.startsWith("astra-") ? "Asesor" : "ASTRA 2.0";
+    message.agent && !message.id.startsWith("astra-") ? "Asesor" : customerBotName;
+  const text = message.agent ? message.text.replace(requestLink,"").trim() : message.text;
+  const botText = !outgoing && sender === customerBotName
+    ? text.replace(/^(¡?Hola!\s*Soy )(?:ASTRA 2\.0|Super\s?bot)(?: 🦁)?(?= de Importaciones Super)/i, "$1"+customerBotName) : text;
+  const location = !outgoing && sender === customerBotName &&
+    /^(?:📍\s*)?(?:Nuestra tienda está en |Estamos en |Ubicación[: ]+)?(?:Av\.?|Avenida) Abancay 752, Cercado de Lima\.?$/i.test(
+      botText.replace(storePickup.map,"").replace(/Ubicación:\s*$/i,"").trim());
   return (
     <article className={outgoing ? styles.outgoing : styles.incoming} aria-label={outgoing ? "Tú" : sender}
       data-message-id={message.agent ? message.id : undefined}
@@ -370,7 +397,10 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
         : bare && productCode && message.catalogPhoto ? <div style={{width:"min(76vw,320px,42dvh)",maxWidth:"100%"}}>
           <ProductPhoto variant="message" src={message.catalogPhoto} title={"Producto "+productCode} code={productCode} onPreview={onPreview}/>
           <AddPhotoToCart code={productCode} busy={busy}/>
-        </div> : <MessageText text={message.agent?message.text.replace(requestLink,"").trim():message.text} photo={message.agent ? message.catalogPhoto : undefined} onPreview={onPreview}>
+        </div> : location ? <>
+          <StoreLocationLink/>
+          <time className={styles.stamp} dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time>
+        </> : <MessageText text={botText} photo={message.agent ? message.catalogPhoto : undefined} onPreview={onPreview}>
         <span className={styles.stamp}>
           <time dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time>
           {outgoing && (message.status === "pending" ? <Clock3 size={13} aria-label="Enviando" />
@@ -857,7 +887,7 @@ function CategoryEndButton({group, open, busy, preview}: {group:CategoryEnd; ope
   const seen=new Set(codes);
   const extras=complete?[]:more.filter(p=>{if(seen.has(p.code))return false;seen.add(p.code);return true;}).slice(0,Math.max(0,webPreviewSize-codes.length));
   return <>
-    {extras.map(p=><article key={p.code} className={styles.incoming} aria-label="ASTRA 2.0">
+    {extras.map(p=><article key={p.code} className={styles.incoming} aria-label={customerBotName}>
       <div style={{width:"min(76vw,320px,42dvh)",maxWidth:"100%"}}>
         <ProductPhoto variant="message" src={p.url} code={p.code} title={"Producto "+p.code} onPreview={preview}/>
         <AddPhotoToCart code={p.code} busy={busy}/>
@@ -1044,8 +1074,8 @@ function CustomerTools({session,initial,close,ask,basket,photos}:{
   }
   const previous=tab==="last"||tab==="week";
   const documentFile=file&&["application/pdf","text/plain"].includes(file.type);
-  return <Modal title="Herramientas de ASTRA 2.0" variant="sheet" close={close}>
-    <h2>ASTRA 2.0</h2>
+  return <Modal title={"Herramientas de "+customerBotName} variant="sheet" close={close}>
+    <h2>{customerBotName}</h2>
     <div style={{display:"grid",gap:10,color:"#173d36",lineHeight:1.4}}>
       {tab==="tools"&&<>
         <button type="button" style={compact} onClick={()=>select("media")}><ImagePlus size={19}/>Buscar por foto, video o audio</button>
@@ -1321,7 +1351,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         ["guardar memoria","save"],["recuperar memoria","load"],["olvidar memoria","forget"],
         ["mi ultima compra","last"],["mi ultimo pedido","last"],["compra de la semana pasada","week"],
         ["buscar por foto","media"],["buscar por video","media"],["comparar productos","compare"],
-        ["herramientas de astra","tools"]
+        ["herramientas de astra","tools"],["herramientas de super bot","tools"]
       ]);
       const command=commands.get(q);
       if(command)return openTools(command);
@@ -1554,19 +1584,17 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
 
   const promptButtons = (
     <div className={styles.prompts}>
-      {(["Ver catálogo","Buscar por foto","Mi selección","Envíos y pagos"] as const).map((prompt, index) => {
-        const Icon = promptIcons[index];
-        return (
-          <button key={prompt} type="button" disabled={busy} onClick={() => {
-            if (index === 0) return openCatalog();
-            if (index === 1) {setOverlay(null);webPick.current?.click();return;}
-            if (index === 2) {setOrderError("");setOverlay("order");return;}
-            setOverlay("shippingInfo");
-          }}>
-            <Icon size={19} /> {prompt}
-          </button>
-        );
-      })}
+      {publicPrompts.map(([prompt,Icon]) => (
+        <button key={prompt} type="button" disabled={busy} onClick={() => {
+          if (prompt === "Ver catálogo") return openCatalog();
+          if (prompt === "Mi selección") {setOrderError("");setOverlay("order");return;}
+          if (prompt === "Envíos y pagos") return setOverlay("shippingInfo");
+          setOverlay(null);
+          void send(prompt === "Horarios" ? "Horario de atención" : "Ubicación");
+        }}>
+          <Icon size={19} /> {prompt}
+        </button>
+      ))}
     </div>
   );
 
@@ -1697,7 +1725,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           {startedAt && <>
             <div className={styles.day}>{dayLabel(new Date(startedAt))}</div>
             <Bubble message={{ id: "welcome", role: "assistant", createdAt: startedAt,
-              text: "¡Hola! Soy ASTRA 2.0 de Importaciones Super. ¿Qué producto buscas?" }} />
+              text: "¡Hola! Soy "+customerBotName+" de Importaciones Super. ¿Qué producto buscas?" }} />
             {!messages.length && <>{promptButtons}{contactButton}</>}
           </>}
           {linkedQuote&&sessionId&&<FreightRequest initial send={send} busy={busy}/>}
@@ -1710,7 +1738,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
               {message.agent&&requestLink.test(message.text)&&<FreightRequest send={send} busy={busy}/>} 
               {message.meta?.intent === "web-contact" && i === timeline.length - 1 && !label && <>
                 {promptButtons}
-                <button type="button" style={{...visualButton,width:"min(100%,360px)",margin:"4px auto 10px",background:"#006453"}} disabled={busy} onClick={()=>openTools("tools")}><Zap size={18}/> Herramientas de ASTRA 2.0</button>
+                <button type="button" style={{...visualButton,width:"min(100%,360px)",margin:"4px auto 10px",background:"#006453"}} disabled={busy} onClick={()=>openTools("tools")}><Zap size={18}/> Herramientas de {customerBotName}</button>
               </>}
               {message.role === "assistant" && message.quickActions?.some(action => action.href.startsWith("https://")) && (
                 <div className={styles.prompts}>
@@ -1785,7 +1813,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <button type="button" style={{minHeight:44}} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={18}/> Hablar con un asesor</button>
       </Modal>}
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
-        {!label&&<button type="button" disabled={busy} onClick={()=>openTools("tools")}><Zap size={19}/> Herramientas de ASTRA 2.0</button>}
+        {!label&&<button type="button" disabled={busy} onClick={()=>openTools("tools")}><Zap size={19}/> Herramientas de {customerBotName}</button>}
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         {!label&&<button type="button" disabled={busy} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={19}/> Hablar con un asesor</button>}
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
@@ -1834,7 +1862,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       {overlay === "prompts" && !label && <Modal title="Consultas rápidas" variant="sheet" close={closeOverlay}>
         <h2>Consultas rápidas</h2>
         {promptButtons}
-        <button type="button" style={{...visualButton,marginTop:10}} disabled={busy} onClick={()=>openTools("tools")}><Zap size={18}/> Herramientas de ASTRA 2.0</button>
+        <button type="button" style={{...visualButton,marginTop:10}} disabled={busy} onClick={()=>openTools("tools")}><Zap size={18}/> Herramientas de {customerBotName}</button>
       </Modal>}
       {overlay && typeof overlay === "object" && <PhotoViewer photo={overlay} close={closeOverlay} />}
       {brandPosterOpen && <StoreProfilePhoto close={() => setBrandPosterOpen(false)} />}
