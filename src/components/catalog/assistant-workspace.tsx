@@ -1136,6 +1136,21 @@ function CustomerTools({session,initial,close,ask,basket,photos}:{
   </Modal>;
 }
 
+async function readHistory(id: string, signal: AbortSignal, before?: string) {
+  const response = await fetch("/api/shop-assistant/history", {
+    headers: { "x-web-session": id, ...(before ? { "x-history-before": before } : {}) },
+    cache: "no-store", signal,
+  });
+  if (!response.ok) throw new Error("history");
+  const payload = await response.json() as { messages?: ChatMessage[]; older?: string };
+  if (!Array.isArray(payload.messages)) throw new Error("history");
+  return {
+    messages: payload.messages.filter(message => message && typeof message.text === "string")
+      .map(message => ({ ...message, createdAt: message.createdAt || new Date().toISOString() })),
+    older: payload.older || null,
+  };
+}
+
 function StoreThread({ businessName, currencySymbol, initialCatalog }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [toolTab,setToolTab]=useState<ToolTab>("tools");
@@ -1145,6 +1160,13 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [initialDraft, setInitialDraft] = useState("");
   const referral = useRef<string | undefined>(undefined);
   const alerts = useChatAlerts(sessionId);
+  const [attempt, setAttempt] = useState(0);
+  const [restoreError, setRestoreError] = useState(false);
+  const restoreId = useRef<string | null>(null);
+  const [older, setOlder] = useState<string | null>(null);
+  const [paging, setPaging] = useState<"idle" | "loading" | "failed">("idle");
+  const pageRequest = useRef<AbortController | null>(null);
+  const scrollAnchor = useRef<{ node: Element; top: number } | null>(null);
   const { timeline, label, incoming } = useWebChat(sessionId, messages);
   const {labels:captions,endings,hidden}=photoPresentation(timeline);
   const webPick=useRef<HTMLInputElement>(null);
@@ -1169,7 +1191,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [requestedOverlay, setOverlay] = useState<Overlay | null>(initialCatalog ? "catalog" : null);
   const hasContact = messages.some(item => item.meta?.intent === "web-contact");
   const showWelcome = Boolean(sessionId && !hasContact && !messages.length);
-  const overlay = showWelcome ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
+  const overlay = restoreError ? null : showWelcome ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
   const profile = overlay === "contact" ? readStoreVisitorProfile() : null;
   const [brandPosterOpen, setBrandPosterOpen] = useState(false);
   // Opening a shared catalog can precede history loading. Only reset the selection on a new chat.
@@ -1231,32 +1253,34 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   }, [calling, incoming, overlay, sessionId, timeline]);
 
   useEffect(() => {
+    let disposed = false;
     const history = new AbortController();
     void (async () => {
       if (!isCartStoreHydrated()) await rehydrateCartStore();
       if (history.signal.aborted) return;
       const fromUrl = new URLSearchParams(window.location.search).get("s");
-      const id = webSession(newId, fromUrl || notificationSession());
+      // Keep the same capability for retries, including single-use notification links.
+      const id = restoreId.current ?? webSession(newId, fromUrl || notificationSession());
+      restoreId.current = id;
       const source = /^#astra=([a-f0-9]{48})$/.exec(window.location.hash);
       if (initialCatalog && source && !fromUrl) {
         referral.current = source[1];
         window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
       }
 
-      let restored: ChatMessage[] = [];
+      let restored: ChatMessage[];
+      const timeout = window.setTimeout(() => history.abort(), 15000);
       try {
-        const response = await fetch("/api/shop-assistant/history", {
-          headers: { "x-web-session": id },
-          cache: "no-store", signal: history.signal,
-        });
-        const payload = await response.json() as { messages?: ChatMessage[]; chatCode?: string };
+        const result = await readHistory(id, history.signal);
         if (history.signal.aborted) return;
-        if (response.ok && Array.isArray(payload.messages)) {
-          restored = payload.messages.filter(message => message && typeof message.text === "string")
-            .map(message => ({ ...message, createdAt: message.createdAt || new Date().toISOString() }));
-        }
-      } catch { /* A failed history request should not prevent a new chat. */ }
-      if (history.signal.aborted) return;
+        restored = result.messages;
+        setOlder(result.older);
+      } catch {
+        if (!disposed) setRestoreError(true);
+        return;
+      } finally {
+        window.clearTimeout(timeout);
+      }
       const inquiry = !initialCatalog && !fromUrl && catalogDraft(window.location.hash);
       if (inquiry) {
         setInitialDraft(inquiry);
@@ -1267,12 +1291,46 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       if (initialCatalog) setLastReadAgent(restored.findLast(item => item.agent)?.id);
       setSessionId(id);
     })();
-    return () => { history.abort(); active.current?.abort(); };
-  }, [initialCatalog]);
+    return () => {
+      disposed = true;
+      history.abort();
+      pageRequest.current?.abort();
+      active.current?.abort();
+    };
+  }, [initialCatalog, attempt]);
 
-  useEffect(() => {
+  async function loadEarlier() {
+    if (!sessionId || !older || pageRequest.current) return;
+    const request = new AbortController();
+    pageRequest.current = request;
+    setPaging("loading");
+    const timeout = window.setTimeout(() => request.abort(), 15000);
+    try {
+      const result = await readHistory(sessionId, request.signal, older);
+      if (pageRequest.current !== request) return;
+      const node = chatBody.current?.querySelector("article");
+      if (node) scrollAnchor.current = { node, top: node.getBoundingClientRect().top };
+      setMessages(current => {
+        const known = new Set(current.map(message => message.id));
+        return [...result.messages.filter(message => !known.has(message.id)), ...current]
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      });
+      setOlder(result.older);
+      setPaging("idle");
+    } catch {
+      if (pageRequest.current === request) setPaging("failed");
+    } finally {
+      window.clearTimeout(timeout);
+      if (pageRequest.current === request) pageRequest.current = null;
+    }
+  }
+
+  useLayoutEffect(() => {
     const body = chatBody.current!;
-    body.scrollTop = latestPosition(body);
+    const anchor = scrollAnchor.current;
+    scrollAnchor.current = null;
+    if (anchor?.node.isConnected) body.scrollTop += anchor.node.getBoundingClientRect().top - anchor.top;
+    else body.scrollTop = latestPosition(body);
   }, [timeline, loading]);
 
   useEffect(() => {
@@ -1560,7 +1618,12 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     alerts.reset();
     active.current?.abort();
     active.current = null;
+    pageRequest.current?.abort();
+    pageRequest.current = null;
+    setPaging("idle");
+    setOlder(null);
     const next = webSession(newId, null, true);
+    restoreId.current = next;
     window.history.replaceState(null, "", "/asistente");
     setStartedAt(new Date().toISOString());
     setOverlay(null);
@@ -1722,8 +1785,21 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
 
         <div className={styles.chatBody} ref={chatBody} role="log" aria-label="Mensajes">
           {label && <div className={styles.day} role="status">{label}</div>}
-          {startedAt && <>
-            <div className={styles.day}>{dayLabel(new Date(startedAt))}</div>
+          {!sessionId && (restoreError ? <div className={styles.day} role="alert">
+            No pudimos cargar tu conversación. Revisa tu conexión.
+            <button type="button" style={{ ...visualButton, marginTop: 8 }} onClick={() => {
+              setRestoreError(false);
+              setAttempt(value => value + 1);
+            }}>Reintentar</button>
+          </div> : <div className={styles.day} role="status">Recuperando conversación…</div>)}
+          {older && <div className={styles.day}>
+            <button type="button" style={{ color: "#006453", padding: "8px 12px", fontWeight: 600 }}
+              disabled={paging === "loading"} onClick={() => void loadEarlier()}>
+              {paging === "loading" ? "Cargando…" : paging === "failed" ? "Reintentar carga de mensajes anteriores" : "Ver mensajes anteriores"}
+            </button>
+          </div>}
+          {startedAt && <div className={styles.day}>{dayLabel(new Date(timeline[0]?.createdAt || startedAt))}</div>}
+          {startedAt && !older && <>
             <Bubble message={{ id: "welcome", role: "assistant", createdAt: startedAt,
               text: "¡Hola! Soy "+customerBotName+" de Importaciones Super. ¿Qué producto buscas?" }} />
             {!messages.length && <>{promptButtons}{contactButton}</>}
@@ -1731,7 +1807,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           {linkedQuote&&sessionId&&<FreightRequest initial send={send} busy={busy}/>}
           {timeline.map((message, i) => message.replacedSheet || hidden.has(message.id) ? null : (
             <Fragment key={message.id}>
-              {new Date(message.createdAt).toDateString() !== new Date(timeline[i - 1]?.createdAt || startedAt).toDateString()
+              {i > 0 && new Date(message.createdAt).toDateString() !== new Date(timeline[i - 1].createdAt).toDateString()
                 && <div className={styles.day}>{dayLabel(new Date(message.createdAt))}</div>}
               {captions.get(message.id)===""&&!message.catalogPhoto?<span data-message-id={message.id} aria-hidden="true" style={{height:1,width:1}}/>:
                 <Bubble message={captions.has(message.id)?{...message,text:captions.get(message.id)!}:message} sessionId={sessionId} busy={busy} onPreview={setOverlay} latest={i===timeline.length-1}/>} 
@@ -1823,7 +1899,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <button type="button" onClick={() => showAlerts()} disabled={!sessionId}>
           {alerts.enabled ? <BellRing size={19} /> : <Bell size={19} />} Notificaciones
         </button>
-        <button type="button" onClick={reset} disabled={busy}><RotateCcw size={19} /> Nueva consulta</button>
+        <button type="button" onClick={() => {
+          if (window.confirm("¿Empezar una nueva consulta? Este navegador dejará de abrir el chat actual.")) reset();
+        }} disabled={busy}><RotateCcw size={19} /> Nueva consulta</button>
         <Link href="/"><Store size={19} /> Ir a la tienda</Link>
       </Modal>}
       {overlay === "alerts" && <Modal title="Notificaciones" variant="sheet" close={closeOverlay}>
@@ -1833,6 +1911,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <h2><UserRound size={22} /> {showWelcome ? "¿Cómo te llamamos?" : "Mis datos de contacto"}</h2>
         <form className={styles.contactForm} onSubmit={event => { event.preventDefault(); void saveContact(event.currentTarget); }}>
           <p>El equipo de la tienda usará estos datos para identificar tu conversación y atender tu consulta.</p>
+          <p>Al volver a este navegador podrás retomar el chat. Si compartes el dispositivo, elige «Nueva consulta» al terminar.</p>
           <label>Nombre o apodo
             <input name="name" autoComplete="given-name" required minLength={2} maxLength={100} placeholder="Tu nombre" defaultValue={profile?.name} />
           </label>
