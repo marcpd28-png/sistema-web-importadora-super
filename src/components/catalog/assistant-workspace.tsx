@@ -315,7 +315,7 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
       data-latest-photo={latest && message.agent && (message.catalogPhoto || message.paymentSheet) ? true : undefined}>
       {message.agent && <strong className={styles.agent}>{sender}</strong>}
       {message.agent&&message.webQuote&&<blockquote style={{borderLeft:"4px solid #007660",background:"#eef5f2",padding:"8px 10px",margin:"4px 0 8px",borderRadius:7,fontSize:13,overflowWrap:"anywhere"}}><strong style={{display:"block",color:"#007660"}}>Tú</strong>{message.webQuote}</blockquote>}
-      {message.agent&&message.webFile&&sessionId&&<SentWebFile path={message.webFile.url} session={sessionId}/>
+      {message.agent&&message.webFile&&sessionId&&<SentWebFile path={message.webFile.url} session={sessionId}/>}
       {message.agent && paymentNumber && sessionId && <PaymentSheet session={sessionId}
         number={paymentNumber} caption={message.text} reported={message.paymentReported}
         requestErpQuote={message.requestErpQuote} busy={!!busy} />}
