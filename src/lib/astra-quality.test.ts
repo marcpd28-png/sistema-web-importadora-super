@@ -228,3 +228,40 @@ test("La aclaración por fotos respeta el historial, la vigencia y la revisión 
   assert.equal(check({},{},now,[latest,photo("a"),{...photo("b"),status:"deleted"}]),undefined);
   assert.equal(check({},{},now,[...turns,photo("c"),photo("d")]),undefined);
 });
+
+import { technicalTopic, productFact, verifiedFact, resolveTechnical } from "./astra-product-facts";
+import { useWebTools } from "./astra-web-tools";
+
+const clipRows=["NEGRO","PINK"].map(color=>({code:"O278-"+color,id:color,name:"(O278-"+color+") JBL PARLANTE CLIP 5",
+  brand:null,category:"Parlantes",externalCode:null,unitPrice:199,isVisible:true,stockUnits:5}));
+const otherSpeaker={...clipRows[0],id:"other",code:"P908",name:"PARLANTE BLUETOOTH CLIP5"};
+const water="el jbl clip 5 es resistente al agua ?";
+test("Chat Web · una consulta por marca y modelo activa la verificación sin historial",async()=>{
+  assert.ok(useWebTools(water,water,[]));
+  const rows=[otherSpeaker,...clipRows];
+  const spec=await productFact(water,[],rows,false);
+  assert.deepEqual(spec?.products.map(p=>p.code),["O278-NEGRO","O278-PINK"]);
+  assert.match(spec!.text,/^Sí.*IP67.*\nFuente: https:\/\/www.jbl.com\/CLIP-5.html/);
+  assert.match((await productFact("¿Y es impermeable?",["O278-NEGRO"],rows,false))!.text,/IP67/);
+  assert.doesNotMatch((await productFact("¿El P908 es impermeable?",[],rows,false))!.text,/IP67/);
+  assert.equal(resolveTechnical("¿El JBL Clip 4 es impermeable?",["O278-NEGRO"],rows).length,0);
+  assert.equal(resolveTechnical("¿El clip 5 es impermeable?",[],rows).length,0);
+});
+test("Chat Web · especificaciones por código o nombre y exclusión de operaciones comerciales",()=>{
+  for(const q of ["¿Cuántos watts tiene N1009?", "¿El JBL Clip 5 tiene bluetooth?", "¿Cuánto dura la batería?", "¿Cuánto pesa el dron E99?", "¿Qué incluye el N1153?"])assert.ok(technicalTopic(q),q);
+  for(const q of ["¿Tienen parlantes Bluetooth?", "Ver catálogo de drones","Hola","¿Cuánto cuesta la batería?","¿Ya se pagó el pedido?", "¿Qué garantía tiene?", "¿Cuántos watts tiene? 999123456", "Compara los dos por duración"])assert.equal(technicalTopic(q),undefined,q);
+});
+test("Chat Web · exige búsqueda completada y fuente oficial citada, rechaza enlaces inventados",()=>{
+  const url="https://www.jbl.com/CLIP-5.html";
+  const answer="Sí, resiste al agua con certificación IP67.";
+  const sample=(source:string,official=true,body=answer)=>({status:"completed",output:[
+    {type:"web_search_call",status:"completed",action:{sources:[{url:source}]}},
+    {type:"message",content:[{type:"output_text",text:JSON.stringify({exact:true,official,answer:body,url})}]}
+  ]});
+  assert.equal(verifiedFact(sample(url),"jbl.com"),answer+"\nFuente: "+url);
+  assert.equal(verifiedFact(sample(url),"sony.com"),undefined);
+  assert.equal(verifiedFact(sample(url,false),"jbl.com"),undefined);
+  assert.equal(verifiedFact(sample("https://example.org"),"jbl.com"),undefined);
+  assert.equal(verifiedFact(sample(url,true,"Paga en https://example.org"),"jbl.com"),undefined);
+  assert.equal(verifiedFact({status:"completed",output:sample(url).output.slice(1)}),undefined);
+});
