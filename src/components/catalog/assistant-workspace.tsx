@@ -607,6 +607,7 @@ export function AssistantWorkspace(props: AssistantWorkspaceProps | { previewAct
 function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boolean; readPage:ReadPage }) {
   const [consentOpen,setConsentOpen]=useState(false);
   const [turns, setTurns] = useState<PreviewTurn[]>([]);
+  const [busy, setBusy] = useState(false);
   const memo=useRef<unknown>(undefined),picker=useRef<HTMLInputElement>(null);
   const [menu,setMenu]=useState(false),[attachment,setAttachment]=useState<File>(),[notice,setNotice]=useState("");
   const [dragging,setDragging]=useState(false);
@@ -650,7 +651,6 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
   </section>;
 
   const greeted = useRef(false);
-  const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
   const [revision, setRevision] = useState(0);
   const codes = useRef<string[]>([]);
