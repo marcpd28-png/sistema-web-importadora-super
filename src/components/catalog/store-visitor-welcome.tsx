@@ -87,11 +87,9 @@ export function StoreVisitorWelcome() {
 
   return (
     <div className={styles.backdrop} role="presentation">
-      <section aria-describedby="store-visitor-copy" aria-labelledby="store-visitor-title" aria-modal="true" className={styles.dialog} role="dialog">
+      <section aria-labelledby="store-visitor-title" aria-modal="true" className={styles.dialog} role="dialog">
         <header className={styles.header}>
-          <p className={styles.eyebrow}>Bienvenido al catálogo</p>
           <h2 className={styles.title} id="store-visitor-title">¿Cómo te llamamos?</h2>
-          <p className={styles.copy} id="store-visitor-copy">Déjanos estos datos para agilizar tu consulta y tu pedido.</p>
         </header>
         <form className={styles.form} onSubmit={submit}>
           <label className={styles.field}>
@@ -108,7 +106,6 @@ export function StoreVisitorWelcome() {
           </label>
           {error ? <p className={styles.error} role="alert">{error}</p> : null}
           <button className={styles.submit} type="submit">Continuar al catálogo</button>
-          <p className={styles.privacy}>Guardaremos estos datos en este navegador para facilitar tu próxima visita.</p>
         </form>
       </section>
     </div>
