@@ -29,6 +29,7 @@ import { CustomerCalls, CustomerIncomingCall } from "@/components/web-call";
 import { ChatAlertSettings, notificationSession, useChatAlerts } from "./call-alerts";
 import { webSession } from "@/lib/web-assistant-session";
 import { readStoreVisitorProfile, saveStoreVisitorProfile } from "@/lib/store-visitor-profile";
+import { catalogPhotoCode } from "@/lib/telegram-product-image";
 import { catalogDraft, webPrompts } from "@/lib/web-assistant-shortcuts";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import { MessageText, ProductActions } from "./store-assistant";
@@ -47,9 +48,9 @@ type ChatMessage = ShopAssistantReply & {
 };
 type AssistantWorkspaceProps = { businessName: string; currencySymbol: string; initialCatalog: boolean };
 type CheckoutMode = "pickup" | "lima" | "shalom";
-type Overlay = "catalog" | "order" | CheckoutMode | "menu" | "social" | "prompts" | "contact" | "alerts" | PhotoDetails;
+type Overlay = "shippingInfo" | "catalog" | "order" | CheckoutMode | "menu" | "social" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
-const promptIcons = [BookOpen, Truck, Headset];
+const promptIcons = [BookOpen, ImagePlus, ShoppingCart, Truck];
 const profilePhoto = "/brand/importaciones-super-dayana.png";
 const messageTime = new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -308,7 +309,7 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
   const outgoing = message.role === "user";
   const paymentNumber = message.proofFor ?? message.paymentSheet;
   const sender = message.id.startsWith("shop-status-") ? "Estado del pedido" :
-    message.agent && !message.id.startsWith("astra-") ? "Asesor" : "Superbot";
+    message.agent && !message.id.startsWith("astra-") ? "Asesor" : "ASTRA 2.0";
   return (
     <article className={outgoing ? styles.outgoing : styles.incoming} aria-label={outgoing ? "Tú" : sender}
       data-message-id={message.agent ? message.id : undefined}
@@ -358,8 +359,8 @@ function CustomerPhoto({ session, id }: { session: string; id: string }) {
   return src ? <Image unoptimized className={styles.sentPhoto} src={src} alt="Imagen adjunta enviada" width={400} height={400} /> : null;
 }
 
-function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, privatePick, textOnly = false }: {
-  textOnly?: boolean; privatePick?:()=>void;
+function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, privatePick, webPick, textOnly = false }: {
+  textOnly?: boolean; privatePick?:()=>void;webPick?:{current:HTMLInputElement|null};
   initialDraft: string;
   sendVoice: SendVoice;
   covered: boolean;
@@ -453,7 +454,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
       <div className={styles.inputBar}>
         {privatePick&&<button type="button" disabled={busy} onClick={privatePick} aria-label="Adjuntar foto, video, audio o documento"><Plus size={23}/></button>}
         {!textOnly && <>
-        <input type="file" ref={attachment} hidden accept="image/jpeg,image/webp,image/png" onChange={e=>{
+        <input type="file" ref={node=>{attachment.current=node;if(webPick)webPick.current=node;}} hidden accept="image/jpeg,image/webp,image/png" onChange={e=>{
           const selected=e.currentTarget.files?.[0];
           e.currentTarget.value="";
           if (!selected)return;
@@ -715,6 +716,9 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
       lock.current = false;
       setBusy(false);
     }
+    if(!quote&&!payment&&!specificQuestion(text)&&(sheet?.src||catalog?.items.length&&catalog.items.every(p=>p.src))&&
+      !/agotad|acabó el stock|stock confirmado|memoria|subtotal|selección|presupuesto|confirmar|cantidad|alternativas.*precio/i.test(reply)&&
+      /por unidad|¿Cuál prefieres|¿Cuál te interesa|Responde con el número|S\/|^¿Cuántas unidades deseas/.test(reply))reply="";
     const answer: PreviewTurn = { id: newId(), role: "assistant", sheet, trace, catalog, quote, payment, text: reply, createdAt: new Date().toISOString() };
     setTurns(old => [...old.slice(0,-1), { ...turn, status: failed ? "failed" : undefined }, answer]);
   }
@@ -802,6 +806,48 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
   </main>;
 }
 
+// Keep original messages for order matching and history. Only collapse a complete,
+// same-reply group of verified product photos in the customer presentation.
+function specificQuestion(raw:string){
+  const q=raw.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  return /\b(?:cuant\w*|precio\w*|cuesta\w*|costo\w*|vale\w*|que incluye|que tiene|como|cual\w*|que trae|sirve|viene|tiene|trae|incluye|dura\w*|potencia|volt\w*|watt\w*|bateria\w*|stock|stok|compara\w*|diferencia\w*|detalle\w*|especific\w*|caracteristica\w*|medidas?|garantia|mayor\w*|unidad\w*|cotiza\w*|total|envio\w*|pago\w*|pedido\w*|comprar|quiero pagar|confirm\w*|agrega\w*|quita\w*|dame \d+)\b/.test(q);
+}
+function photoPresentation(messages:readonly ChatMessage[]){
+  const labels=new Map<string,string>();
+  const groups=new Map<string,Map<string,string>>();
+  for(const m of messages){
+    if(!m.agent||!m.catalogPhoto)continue;
+    const parent=/^(astra-(?:web-)?[a-f0-9]{64})-photo-\d+$/.exec(m.id)?.[1];
+    const code=catalogPhotoCode(m.catalogPhoto);
+    if(!parent||!code||code!==m.text.trim())continue;
+    const group=groups.get(parent)??new Map<string,string>();group.set(code,m.id);groups.set(parent,group);
+  }
+  let raw="";
+  for(const m of messages){
+    if(m.role==="user"){raw=m.text;continue;}
+    if(!raw||m.webOrder||m.proposal||m.paymentSheet||m.proofFor||m.erpDocument||m.webQuote||m.webFile||m.catalogPhoto||specificQuestion(raw))continue;
+    const photos=groups.get(m.id);
+    const cards=m.products?.length&&m.products.every(p=>p.imageUrl)?m.products:undefined;
+    if(!photos&&!cards)continue;
+    const text=m.text.replace(/\r/g,"").trim();
+    if(/\b(?:confirmas?|pedido|pago|abono|total|subtotal|dep[oó]sito|reserva|reclamo|direcci[oó]n|asesor|comprobante|transfiere|monto|transferencia|env[ií]o)\b|https?:|×/i.test(text))continue;
+    const listed=text.split("\n").filter(line=>/^\s*\d+\.\s/.test(line));
+    const codes=[...(photos?.keys()??cards?.map(p=>p.code)??[])];
+    if(!codes.length||codes.some(code=>!text.includes("("+code+")")&&!text.includes(code+" ·")))continue;
+    if(listed.length){
+      if(listed.length!==codes.length||listed.some((line,i)=>!line.includes("("+codes[i]+")")&&!line.includes(codes[i]+" ·")))continue;
+      if(!/¿Cuál prefieres\?|Responde con el número de opción|¿Cuál te interesa\?/i.test(text))continue;
+    }else if(codes.length!==1||!text.includes("por unidad")||text.split("\n").length>3)continue;
+    const unavailable=text.match(/^No tengo stock confirmado de [^.!?\n]{1,80}\./i)?.[0];
+    const sold=text.match(/^(.{1,70}?) est[áa] agotad[oa]\./i)?.[1];
+    const lead=text.split(/¿Cuál prefieres\?|\n1\. /)[0];
+    if(listed.length&&lead&&!sold&&!unavailable&&!/^(Estos son robots de compañía|Alternativas de la misma categoría)/i.test(lead))continue;
+    labels.set(m.id,sold?"Se nos acabó el stock de "+sold+" 😔":unavailable||"");
+    photos?.forEach(id=>labels.set(id,""));
+  }
+  return labels;
+}
+
 function StoreThread({ businessName, currencySymbol, initialCatalog }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [linkedQuote,setLinkedQuote]=useState(false);
@@ -811,6 +857,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const referral = useRef<string | undefined>(undefined);
   const alerts = useChatAlerts(sessionId);
   const { timeline, label, incoming } = useWebChat(sessionId, messages);
+  const captions=photoPresentation(timeline);
+  const webPick=useRef<HTMLInputElement>(null);
   const [chatCode, setChatCode] = useState("");
   const [calling, setCalling] = useState(false);
   const [contactError, setContactError] = useState("");
@@ -1002,7 +1050,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const chatReceipt=lastText?.agent && (orderNumber || lastText.paymentSheet ||
     /^astra-(?:handoff|payment)-/.test(lastText.id) && /pedido /i.test(lastText.text) && chatOrderReferences(lastText.text).length>0)
     ? lastText.text : "";
-  const choices=activeQuote.startsWith("¿Cuál prefieres?") ?
+  const choices=(activeQuote.startsWith("¿Cuál prefieres?")||!!lastText&&captions.has(lastText.id)) ?
     [...activeQuote.matchAll(/^([1-5])\. /gm)].map(m=>m[1]):[];
 
   async function send(text: string) {
@@ -1237,13 +1285,14 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
 
   const promptButtons = (
     <div className={styles.prompts}>
-      {webPrompts.map((prompt, index) => {
+      {(["Ver catálogo","Buscar por foto","Mi selección","Envíos y pagos"] as const).map((prompt, index) => {
         const Icon = promptIcons[index];
         return (
           <button key={prompt} type="button" disabled={busy} onClick={() => {
-            if (index === 0) openCatalog();
-            else setOverlay(null);
-            void send(prompt);
+            if (index === 0) return openCatalog();
+            if (index === 1) {setOverlay(null);webPick.current?.click();return;}
+            if (index === 2) {setOrderError("");setOverlay("order");return;}
+            setOverlay("shippingInfo");
           }}>
             <Icon size={19} /> {prompt}
           </button>
@@ -1342,7 +1391,13 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   function closeOverlay() { if (!showWelcome && !sendingOrder && !alerts.busy && (overlay !== "contact" || !loading)) setOverlay(null); }
 
   return (
-    <main className={styles.page} ref={page}>
+    <main className={styles.page} ref={page} onDragOver={e=>{if(e.dataTransfer.types.includes("Files"))e.preventDefault();}} onDrop={e=>{
+      if(!e.dataTransfer.files.length)return;
+      e.preventDefault();const input=webPick.current;
+      if(!input||busy||overlay||calling||incoming)return;
+      if(e.dataTransfer.files.length!==1||!e.dataTransfer.files[0].type.startsWith("image/")){window.alert("Suelta una foto del producto a la vez.");return;}
+      input.files=e.dataTransfer.files;input.dispatchEvent(new Event("change",{bubbles:true}));
+    }}>
       <section className={styles.chat} aria-label="Conversación con el asistente">
         <header className={styles.topbar}>
           <Link href="/" className={styles.back} aria-label="Volver a la tienda"><ArrowLeft size={24} /></Link>
@@ -1371,7 +1426,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           {startedAt && <>
             <div className={styles.day}>{dayLabel(new Date(startedAt))}</div>
             <Bubble message={{ id: "welcome", role: "assistant", createdAt: startedAt,
-              text: "¡Hola! Soy Superbot de Importaciones Super. ¿Qué producto buscas?" }} />
+              text: "¡Hola! Soy ASTRA 2.0 de Importaciones Super. ¿Qué producto buscas?" }} />
             {!messages.length && <>{promptButtons}{contactButton}</>}
           </>}
           {linkedQuote&&sessionId&&<FreightRequest initial send={send} busy={busy}/>}
@@ -1379,7 +1434,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
             <Fragment key={message.id}>
               {new Date(message.createdAt).toDateString() !== new Date(timeline[i - 1]?.createdAt || startedAt).toDateString()
                 && <div className={styles.day}>{dayLabel(new Date(message.createdAt))}</div>}
-              <Bubble message={message} sessionId={sessionId} busy={busy} onPreview={setOverlay} latest={i === timeline.length - 1} />
+              {captions.get(message.id)===""&&!message.catalogPhoto?<span data-message-id={message.id} aria-hidden="true" style={{height:1,width:1}}/>:
+                <Bubble message={captions.has(message.id)?{...message,text:captions.get(message.id)!}:message} sessionId={sessionId} busy={busy} onPreview={setOverlay} latest={i===timeline.length-1}/>} 
               {message.agent&&requestLink.test(message.text)&&<FreightRequest send={send} busy={busy}/>} 
               {message.meta?.intent === "web-contact" && i === timeline.length - 1 && !label && promptButtons}
               {message.role === "assistant" && message.quickActions?.some(action => action.href.startsWith("https://")) && (
@@ -1433,7 +1489,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>
           <ShoppingCart size={18} /> Ver pedido ({count}) <b>{money(cartCents / 100, currencySymbol)}</b><ChevronRight size={19} />
         </button>}
-        <Composer key={sessionId} initialDraft={initialDraft} send={send} sendVoice={sendVoice} covered={!!overlay || calling || !!incoming} busy={busy} showPrompts={label ? undefined : () => setOverlay("prompts")} />
+        <Composer key={sessionId} webPick={webPick} initialDraft={initialDraft} send={send} sendVoice={sendVoice} covered={!!overlay || calling || !!incoming} busy={busy} showPrompts={label ? undefined : () => setOverlay("prompts")} />
       </section>
       {sessionId && <CustomerIncomingCall key={"incoming-" + sessionId} session={sessionId} incoming={incoming} />}
 
@@ -1443,8 +1499,16 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         newReply={lastAgent !== lastReadAgent}
         finish={() => { setOrderError(""); setOverlay("order"); }} />
 
+      {overlay==="shippingInfo"&&<Modal title="Envíos y pagos" variant="sheet" close={closeOverlay}>
+        <h2>Envíos y pagos</h2>
+        <p>Elige recojo en tienda, Lima y Callao, Shalom u otro envío. Confirma el costo antes de pagar. Los datos de pago se muestran al confirmar tu pedido.</p>
+        <button type="button" style={visualButton} onClick={()=>setOverlay("order")}>Ver mi pedido</button>
+        <button type="button" style={{minHeight:44}} onClick={()=>{setOverlay(null);void send(webPrompts[1]);}}>Consultar métodos de envío</button>
+        <button type="button" style={{minHeight:44}} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={18}/> Hablar con un asesor</button>
+      </Modal>}
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
+        {!label&&<button type="button" disabled={busy} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={19}/> Hablar con un asesor</button>}
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
         <button type="button" aria-haspopup="dialog" onClick={() => setOverlay("social")}><Share2 size={19} /> Redes</button>
         <button type="button" onClick={() => showAlerts()} disabled={!sessionId}>
