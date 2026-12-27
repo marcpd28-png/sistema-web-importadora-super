@@ -1,5 +1,6 @@
 "use server";
 
+import { ManagementError, setManaged } from "@/lib/managed-orders";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth";
 import { reviewOrder, OrderReviewError } from "@/lib/order-review";
@@ -27,3 +28,16 @@ export async function cancelOrderAction(orderId: string, note?: string) { return
 export async function markShippedAction(orderId: string, note?: string) { return review(orderId, "SHIPPED", note); }
 export async function markDeliveredAction(orderId: string, note?: string) { return review(orderId, "DELIVERED", note); }
 export async function saveAdminNotesAction(orderId: string, note: string) { return review(orderId, "NOTE", note); }
+
+export async function manageShipmentAction(orderId: string, undoId: string | null) {
+  const actor = await requireAdmin();
+  try {
+    await setManaged(prisma, actor.userId, orderId, undoId);
+  } catch (error) {
+    if (error instanceof ManagementError) return { error: error.message };
+    throw error;
+  }
+  revalidatePath("/admin/orders");
+  revalidatePath("/admin/orders/" + orderId);
+  return {error:null};
+}

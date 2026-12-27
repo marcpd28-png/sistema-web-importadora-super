@@ -1,3 +1,4 @@
+import type { SoldView } from "@/lib/managed-orders";
 import type { OrderStatus } from "@prisma/client";
 import {methodLabels,type MethodKey} from "@/lib/payment-evidence";
 
@@ -6,6 +7,8 @@ export type OrdersFilter = {
   proof?: "with" | "without";
   method?: MethodKey;
   page?: number;
+  view?: SoldView;
+  month?: string;
 };
 
 export const statusLabels = {
@@ -17,14 +20,22 @@ export function parseOrdersFilter(params: Record<string, string | string[] | und
   const status = typeof params.status === "string" && Object.hasOwn(statusLabels, params.status)
     ? params.status as OrdersFilter["status"] : "all";
   const page = typeof params.page === "string" ? Number(params.page) : 1;
+  if (status === "REVIEW" && (params.view === "sold" || params.view === "astra" || params.view === "unverified")) {
+    const month = typeof params.month === "string" && /^20\d{2}-(0[1-9]|1[0-2])$/.test(params.month) ? params.month : undefined;
+    return { status, view: params.view, month, page: Number.isSafeInteger(page) && page > 0 ? page : 1 };
+  }
   const proof = status === "REVIEW" && (params.proof === "with" || params.proof === "without") ? params.proof : undefined;
   const method=status==="REVIEW"&&typeof params.method==="string"&&Object.hasOwn(methodLabels,params.method)
     ?params.method as MethodKey:undefined;
   return { status, page: Number.isSafeInteger(page) && page > 0 ? page : 1, proof,...(method?{method}:{}) };
 }
 
-export function ordersHref({ status, proof, page,method }: OrdersFilter, id?: string) {
+export function ordersHref({ status, proof, page,method,view,month }: OrdersFilter, id?: string) {
   const params = new URLSearchParams({ status });
+  if (status === "REVIEW" && view) {
+    params.set("view",view);
+    if (month) params.set("month",month);
+  }
   if (status === "REVIEW" && proof) params.set("proof", proof);
   if (status === "REVIEW" && method) params.set("method",method);
   if (page && page > 1) params.set("page", String(page));

@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import type { OrderStatus, Prisma } from "@prisma/client";
 import { reviewQueue } from "./astra-payment-review";
+import { managedAction, managedUnpaid } from "./managed-orders";
 import { realOrders } from "./order-scope";
 import {paymentEvidence,type MethodKey} from "./payment-evidence";
 
@@ -21,6 +22,7 @@ export async function getAdminOrders(input: { expandReview?: boolean; page?: num
       stats.all += row._count;
       stats[row.status] = row._count;
     }
+    const awaiting = input.status==="REVIEW" ? await tx.order.count({where:managedUnpaid}) : 0;
     const byMethod:Partial<Record<MethodKey,number>>={};
     const unassigned=input.status==="REVIEW"?await tx.astraProof.count({
       where:{orderId:null,receivedAt:{gte:new Date(Date.now()-30*86400000)}}
@@ -54,6 +56,7 @@ export async function getAdminOrders(input: { expandReview?: boolean; page?: num
       skip: expand ? 0 : (page - 1) * pageSize,
       take: expand ? page * pageSize : pageSize,
       include: {
+        reviews: { where:{action:managedAction}, select:{id:true}, take:1 },
         items: { select: { quantity: true } },
         astraSale: { select: { conversationId: true, channel: true, paymentReportedAt: true, reportedMethod: true,
           proofs: { orderBy: { receivedAt: "desc" }, select: {
@@ -65,7 +68,7 @@ export async function getAdminOrders(input: { expandReview?: boolean; page?: num
 
     return {
       orders: orders.map(o => ({ ...o, itemCount: o.items.reduce((sum, i) => sum + i.quantity, 0) })),
-      totalResults, totalPages, page, pageSize, stats,byMethod,unassigned,
+      totalResults, totalPages, page, pageSize, stats,byMethod,unassigned,awaiting,
     };
   }, { isolationLevel: "RepeatableRead" });
 }

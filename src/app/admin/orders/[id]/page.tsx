@@ -233,7 +233,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
             <h2 style={{ fontSize: 16 }}>Historial de revisión</h2>
             <ol style={{ paddingLeft: 20 }}>
               {order.reviews.map(review => <li key={review.id} style={{ marginBottom: 12, overflowWrap: "anywhere" }}>
-                <strong>{({ PAYMENT_CONFIRMED: "Pago confirmado manualmente", SHIPPED: "Envío registrado", DELIVERED: "Entrega registrada", CANCELED: "Cancelación", NOTE: "Nota" } as Record<string, string>)[review.action] || review.action}</strong>
+                <strong>{({ MANAGED: "Gestionado · envío informado", MANAGED_REVERSED: "Gestión de envío revertida", UNDO_MANAGED: "Gestión deshecha", PAYMENT_CONFIRMED: "Pago confirmado manualmente", SHIPPED: "Envío registrado", DELIVERED: "Entrega registrada", CANCELED: "Cancelación", NOTE: "Nota" } as Record<string, string>)[review.action] || review.action}</strong>
                 <p>{new Date(review.createdAt).toLocaleString("es-PE", { hour12: true, timeZone: "America/Lima" })} · Asesor {review.actorId}</p>
                 <p>{STATUS_CONFIG[review.previousStatus].label} → {STATUS_CONFIG[review.nextStatus].label}</p>
                 {review.note && <p style={{ whiteSpace: "pre-wrap" }}>{review.note}</p>}

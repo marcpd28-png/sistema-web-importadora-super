@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, BadgeCheck, ChevronRight, Clock3, FileText, Inbo
 import type { getAdminOrders } from "@/lib/orders-service";
 import { proofLink, salesChat } from "@/lib/astra-sales-links";
 import { formatCurrency } from "@/lib/utils";
+import { ManageButton } from "./manage-button";
 import { OlderReviews, ReviewRefresh } from "./review-refresh";
 import {paymentEvidence,methodLabels,type MethodKey} from "@/lib/payment-evidence";
 import { ordersHref, statusLabels, type OrdersFilter } from "./filters";
@@ -46,11 +47,19 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
             ? "Comprueba el ingreso en la cuenta de la tienda antes de confirmar un abono."
             : "Los abonos por verificar están incluidos en pendientes. Se excluyen pruebas y simulaciones."}</p>
         </div>
+        <div className={s.headerLinks}>
+        <Link className={s.sold} href={ordersHref({status:"REVIEW",view:"sold"})}>
+          <BadgeCheck size={18}/> Vendido
+        </Link>
         <Link href={ordersHref({ status: reviewing ? "all" : "REVIEW" })} className={s.secondary}>
           {reviewing ? "Todos los pedidos" : "Abonos por verificar"}
           <b>{reviewing ? stats.all : stats.REVIEW}</b><ArrowRight size={16} />
         </Link>
+        </div>
       </header>
+      {reviewing && data.awaiting>0 && <Link className={s.awaiting} href={ordersHref({status:"REVIEW",view:"unverified"})}>
+        <Clock3 size={16}/> Gestionados con pago por verificar · {data.awaiting}<ChevronRight size={16}/>
+      </Link>}
 
       <nav className={s.summary} aria-label="Filtrar pedidos" data-review={reviewing}>
         {cards.map(({ label, count, target, icon: Icon }) => (
@@ -127,6 +136,8 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
                   <Link className={s.open} href={href} aria-label={`${reviewing ? "Revisar abono" : "Ver pedido"} ${number}`}>
                     {reviewing ? "Revisar" : "Ver pedido"}<ChevronRight size={16} />
                   </Link>
+                  {sale && order.currencySymbol==="PEN" && (reported || ["PAID","SHIPPED","DELIVERED"].includes(order.status)) &&
+                    <ManageButton number={number} orderId={order.id} undoId={order.reviews[0]?.id} unpaid={order.status==="PENDING"}/>}
                 </div>
               </td>
             </tr>;
