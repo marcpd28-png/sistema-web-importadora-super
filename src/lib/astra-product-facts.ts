@@ -75,8 +75,27 @@ export function resolveTechnical(raw:string,previous:string[],rows:readonly Cata
     const product=new Set(tokens((p.brand??"")+" "+nameOf(p)));
     return terms.every(t=>product.has(t));
   });
-  const named=matches.filter(p=>terms.every(t=>tokens(nameOf(p)).includes(t)));
-  return choose(named.length?named:matches);
+  // The internal index also holds discontinued colours and unpublished
+  // imports. Only current products may participate in a name-based choice.
+  const eligible=matches.filter(valid);
+  const named=eligible.filter(p=>terms.every(t=>tokens(nameOf(p)).includes(t)));
+  const candidates=named.length?named:eligible;
+  // Prefer a complete, explicit manufacturer + model over a longer title
+  // (e.g. a different Pro/Plus version). Never infer the missing brand.
+  const brand=terms.find(t=>Object.hasOwn(manufacturers,t));
+  if(brand && terms.length>=2 && terms.some(t=>/^[0-9]+$/.test(t))){
+    const exact=candidates.filter(p=>{
+      const label=tokens(nameOf(p));
+      return label.includes(brand) && label.every(t=>terms.includes(t) ||
+        /^(?:parlante|altavoz|portatil|audifonos|auriculares|speaker|bluetooth|negro|pink|rosa|azul|verde|blanco|rojo)$/.test(t));
+    });
+    if(exact.length){
+      const family=(p:CatalogIdentity)=>p.code.replace(/-(?:negro|pink|rosa|azul|verde|blanco|rojo)$/i,"");
+      if(new Set(exact.map(family)).size===1)return exact.slice(0,5);
+      return choose(exact);
+    }
+  }
+  return choose(candidates);
 }
 
 const manufacturers:Record<string,string>={
@@ -110,7 +129,7 @@ export function verifiedFact(payload:unknown,domain?:string) {
 const cache=new Map<string,{until:number;value:string}>();
 let running=0;
 async function research(p:CatalogIdentity,topic:string) {
-  const name=nameOf(p),brand=p.brand?.trim()??"";
+  const name=nameOf(p),brand=Object.keys(manufacturers).some(key=>tokens(name).includes(key))?"":p.brand?.trim()??"";
   const product=(brand+" "+name).trim();
   if(product.length>180||/[<>@]|\p{Cc}|https?:|www\.|(?:\d[\s-]*){8}/iu.test(product))return;
   const domain=Object.entries(manufacturers).find(([key])=>words(product).split(" ").includes(key))?.[1];
