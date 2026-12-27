@@ -13,10 +13,11 @@ interface Props {
   onUploadFile?: (file: File) => Promise<string>;
   replyTo?: MessageReply | null;
   onCancelReply?: () => void;
+  onDraftActivity?: (typing: boolean) => void;
   onSendMessage: (content: string, mediaUrl?: string, type?: string) => Promise<void> | void;
 }
 
-export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", onUploadFile }: Props) {
+export function MessageInput({ onSendMessage, replyTo, onCancelReply, onDraftActivity, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", onUploadFile }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (replyTo) textareaRef.current?.focus(); }, [replyTo]);
   const [message, setMessage] = useState("");
@@ -180,7 +181,7 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, disabled =
           placeholder={isUploading ? "Subiendo archivo..." : "Escribe un mensaje..."}
           value={message}
           maxLength={maxLength}
-          onChange={(e) => setMessage(e.target.value)}
+          onChange={(e) => { setMessage(e.target.value); onDraftActivity?.(Boolean(e.target.value.trim())); }}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           disabled={disabled || isUploading || isRecording}
