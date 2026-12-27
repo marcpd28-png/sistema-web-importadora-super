@@ -1,4 +1,5 @@
 import "server-only";
+import { privateContext } from "./visual-memory";
 import { mkdir, readFile, readdir, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -169,9 +170,9 @@ async function catalogPage(raw: string, offset: number) {
   await check();
   if ((await headers()).get("origin") !== "https://tiendavirtualsuper.com") notFound();
   const valid = z.tuple([z.string().trim().min(1).max(160),z.number().int().min(0).max(100000)]);
-  if (!valid.safeParse([raw,offset]).success || !productQueryTerms(raw).length || confidential(raw)) return;
+  if (!valid.safeParse([raw,offset]).success || (raw!=="Catálogo" && !productQueryTerms(raw).length) || confidential(raw)) return;
   const rows = (await identities()).filter(p=>p.isVisible && p.stockUnits>0 && Number(p.unitPrice)>1 && sku.test(p.code) &&
-    !inactiveCodes.includes(p.code.toUpperCase()) && !isBlockedPublicProductCode(p.code) && !isAdultAssistantProduct(p) && matchesProductQuery(p,raw));
+    !inactiveCodes.includes(p.code.toUpperCase()) && !isBlockedPublicProductCode(p.code) && !isAdultAssistantProduct(p) && (raw==="Catálogo" || matchesProductQuery(p,raw)));
   const items: {src:string; title:string; code:string; price:string}[]=[];
   let index=offset;
   do {
@@ -446,7 +447,18 @@ async function ask(raw: string, previous: string[], consent: boolean, history: s
   return {...show(text), quote:{code:p.code,qty,cents}};
 }
 
+async function enhanced(raw:string,previous:string[],consent:boolean,history:string[]=[],pending?:PreviewQuote,state?:unknown){
+  "use server";
+  const user=await getMessageCenterSession();
+  if(!user?.userId||!canTestAstra(user)||(await headers()).get("origin")!=="https://tiendavirtualsuper.com")notFound();
+  const valid = z.tuple([z.string().trim().min(1).max(160), z.array(z.string().regex(sku)).max(5), z.boolean(), z.array(z.string().trim().min(1).max(160)).max(6), previewQuote.optional()]);
+  if (!valid.safeParse([raw, previous, consent, history, pending]).success || (pending && (previous.length !== 1 || previous[0] !== pending.code))) notFound();
+  return privateContext(user.userId,raw,previous,state,(text,prior)=>ask(text,prior,consent,history,prior.length===1&&prior[0]===pending?.code?pending:undefined),async()=>{
+    const catalog=await catalogPage("Catálogo",0);
+    return {text:catalog?.items.length?"":"No encontré fichas disponibles.",codes:catalog?.items.slice(0,5).map(p=>p.code)??[],ai:false,catalog};
+  });
+}
 export default async function AstraWeb() {
   await check();
-  return <AssistantWorkspace previewAction={ask} previewPage={catalogPage} previewReady={ready()}/>;
+  return <AssistantWorkspace previewAction={enhanced} previewPage={catalogPage} previewReady={ready()}/>;
 }

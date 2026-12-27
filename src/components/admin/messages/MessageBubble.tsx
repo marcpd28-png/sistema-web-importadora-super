@@ -16,7 +16,7 @@ import { WebProducts } from "./WebProducts";
 import { storedWebOrder } from "@/lib/web-order";
 import { WebOrderReceipt } from "@/components/catalog/web-order-receipt";
 import { CoachButton, type CoachingContext } from "./InboxBotActions";
-interface Props { message: ChatMessage; teach?: CoachingContext; onRetry?: (message: ChatMessage) => void; onReply?: (message: ChatMessage) => void; }
+interface Props { message: ChatMessage; teach?: CoachingContext; onRetry?: (message: ChatMessage) => void; webReply?: boolean; onReply?: (message: ChatMessage) => void; }
 
 function getMediaSource(message: ChatMessage) {
   const payment = message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata) &&
@@ -49,10 +49,10 @@ function MediaAttachment({ message, onOpen }: { message: ChatMessage; onOpen: ()
 
 const messageTime = new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", hour12: true });
 
-export const MessageBubble = memo(function MessageBubble({ message, onRetry, onReply, teach }: Props) {
+export const MessageBubble = memo(function MessageBubble({ message, onRetry, onReply, teach, webReply }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const reply = readMessageReply(message.metadata);
-  const canReply = Boolean(onReply && message.status !== "deleted" && message.senderType === "CUSTOMER" && (message.externalMessageId?.startsWith("tg:") || message.externalMessageId?.startsWith("wamid.")));
+  const canReply = Boolean(onReply && message.status !== "deleted" && message.senderType === "CUSTOMER" && ((webReply && message.direction==="INBOUND" && message.status!=="failed") || message.externalMessageId?.startsWith("tg:") || message.externalMessageId?.startsWith("wamid.")));
   const [isMediaOpen, setIsMediaOpen] = useState(false);
   const isCustomer = message.senderType === "CUSTOMER";
   const afterSales=message.status!=="deleted" && inboxCase(message);
@@ -80,7 +80,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
       <button type="button" className="message-options-toggle" aria-label="Opciones del mensaje" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><ChevronDown size={16} /></button>
       {menuOpen ? <button className="message-reply-option" type="button" onClick={() => { onReply?.(message); setMenuOpen(false); }}><Reply size={16} /> Responder</button> : null}
     </div> : null}
-    {isCustomer ? <div className="message-sender">Cliente</div> : (
+    {isCustomer ? <div className="message-sender">Cliente{webReply && canReply && <button type="button" style={{marginLeft:12,display:"inline-flex",alignItems:"center",gap:4,color:"#006854",minHeight:30,fontSize:12}} onClick={()=>onReply?.(message)}><Reply size={15}/>Responder</button>}</div> : (
       <MessageAuthor name={author} pending={isSending || isFailed || ["queued", "cancelled", "uncertain"].includes(message.status || "")} />
     )}
     {reply ? <div className="message-quoted-reply"><strong>{reply.senderType === "CUSTOMER" ? "Cliente" : "Asesor"}</strong><span>{reply.content}</span></div> : null}

@@ -1,3 +1,4 @@
+import {QuickBook} from "@/app/asistente/prueba-astra/quick-book";
 import Link from "next/link";
 import AstraWeb, { canTestAstra } from "@/app/asistente/prueba-astra/chat";
 import { MessagesWorkspace } from "@/components/admin/messages/MessagesWorkspace";
@@ -31,6 +32,7 @@ export default async function AdminWebInboxPage({searchParams}:{searchParams:Pro
               title="Conversación de prueba privada" style={{display:"inline-flex",alignItems:"center",minHeight:38,padding:"6px 12px",borderRadius:20,background:"#007660",color:"white",fontSize:13,fontWeight:600,textDecoration:"none"}}>
               ASTRA 2.0 · Probar
             </Link>}
+            {canTestAstra(session) && <QuickBook/>}
           </div>
           <p>Busca al visitante por código de chat, nombre o celular. Cada sesión conserva su historial.</p>
         </div>
@@ -41,7 +43,7 @@ export default async function AdminWebInboxPage({searchParams}:{searchParams:Pro
       </header>
       <div className="messages-inbox-workspace">
         <MessagesWorkspace initialId={initialId} key={initialId} initialChannel="WEB" advisorTargets={advisors}
-          viewer={{ id: session.userId, name: session.name, isMessagingOwner: true }} />
+          viewer={{ id: session.userId, name: session.name, isMessagingOwner: true, webReplies: canTestAstra(session) }} />
       </div>
     </div>
   );
