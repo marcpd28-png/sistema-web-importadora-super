@@ -11,10 +11,7 @@ import {
   QuoteLineValidationError,
 } from "@/lib/quote-pricing";
 import { getStoreSettings } from "@/lib/store";
-import { buildMessengerReferral } from "@/lib/messenger-url";
-import { buildQuoteMessengerHandoff, type QuoteHandoffRecord } from "@/lib/quote-messenger-handoff";
-import { createQuoteMessengerReference } from "@/lib/quote-messenger-reference";
-import { validateQuoteFulfillment } from "@/lib/quote-checkout-intent";
+import { cleanWhatsappNumber, formatCurrency, PUBLIC_WHATSAPP_CLONE_URL, PUBLIC_WHATSAPP_NUMBER } from "@/lib/utils";
 
 type QuoteRequestItem = {
   code: string;
@@ -31,6 +28,8 @@ type QuoteCustomerPayload = {
 };
 
 export const maxDuration = 120;
+
+const DELIVERY_TYPES = new Set(["DELIVERY", "PICKUP", "PROVINCE"]);
 
 export async function POST(request: Request) {
   let localQuoteId: string | null = null;
@@ -58,7 +57,7 @@ export async function POST(request: Request) {
     requestId = payload.requestId;
     if (payload.requestId) {
       const existing = await prisma.quote.findUnique({ where: { id: payload.requestId } });
-      if (existing) return await existingQuoteResponse(existing);
+      if (existing) return existingQuoteResponse(existing);
     }
     const customerAddress = payload.customer?.address?.trim() || payload.address?.trim() || null;
     let requestedItems: QuoteRequestItem[];
@@ -78,8 +77,13 @@ export async function POST(request: Request) {
     }
 
     const deliveryType = payload.deliveryType?.trim() || "DELIVERY";
-    const fulfillmentError = validateQuoteFulfillment(deliveryType, customerAddress);
-    if (fulfillmentError) return NextResponse.json({ message: fulfillmentError }, { status: 400 });
+    if (!DELIVERY_TYPES.has(deliveryType)) {
+      return NextResponse.json({ message: "Selecciona cómo recibirás tu pedido." }, { status: 400 });
+    }
+
+    if (deliveryType !== "PICKUP" && !customerAddress) {
+      return NextResponse.json({ message: "Ingresa la dirección o ciudad de entrega." }, { status: 400 });
+    }
 
     const customerName = payload.customer?.name?.trim() || session?.name?.trim() || "";
     const customerPhone = payload.customer?.phone?.trim() || shopper?.phone?.trim() || "";
@@ -201,14 +205,7 @@ export async function POST(request: Request) {
       },
     });
     localQuoteId = localQuote.id;
-    // Persist a signed, opaque link before ERP work begins. If it times out
-    // after receiving the request, a retry uses this same quote and chat link
-    // rather than risking a second quotation.
-    const pendingMessengerHref = buildMessengerReferral(
-      settings.messengerUrl,
-      createQuoteMessengerReference(localQuote.id),
-    ).href;
-    await prisma.quote.update({ where: { id: localQuote.id }, data: { contactHref: pendingMessengerHref } });
+    const quoteWhatsappNumber = cleanWhatsappNumber(PUBLIC_WHATSAPP_NUMBER);
     const client = new FacturadorClient({ ...getFacturadorConfig(), maxRetries: 0, timeoutMs: 10000 });
     const result = await client.createQuotation({
       customer: {
@@ -224,11 +221,15 @@ export async function POST(request: Request) {
     });
 
     const { quoteNumber, externalId: quoteExternalId } = confirmQuotationResponse(result.response);
-    const messengerReferral = buildMessengerReferral(
-      settings.messengerUrl,
-      createQuoteMessengerReference(localQuote.id),
-    );
-    const messengerHref = messengerReferral.href;
+    const whatsappHref = buildAdvisorWhatsappHref({
+      businessName: settings.businessName,
+      currencySymbol: settings.currencySymbol,
+      customerName,
+      quoteNumber,
+      advisorPhone: quoteWhatsappNumber,
+      total,
+      items,
+    });
     const warnings = result.warnings.filter(Boolean);
     const messageBase = quoteNumber
       ? `Cotización ${quoteNumber} registrada en el ERP.`
@@ -266,7 +267,7 @@ export async function POST(request: Request) {
         quoteNumber,
         status: "ERP_REGISTERED",
         statusSteps: toJson(statusSteps),
-        contactHref: messengerHref,
+        whatsappHref,
 
       },
     });
@@ -279,12 +280,12 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({
       localQuoteId: localQuote.id, message: messageBase, quoteNumber,
-      statusSteps, messengerHref, warnings, messengerConfigurationFallback: messengerReferral.usedFallback,
+      statusSteps, whatsappHref, warnings,
     });
   } catch (error) {
     if (requestId && error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const existing = await prisma.quote.findUnique({ where: { id: requestId } });
-      if (existing) return await existingQuoteResponse(existing);
+      if (existing) return existingQuoteResponse(existing);
     }
     if (localQuoteId) {
       await prisma.quote
@@ -295,18 +296,10 @@ export async function POST(request: Request) {
               error instanceof Error
                 ? error.message
                 : "No se pudo registrar la cotización en el ERP.",
-            // The customer request already exists locally. It is an adviser
-            // follow-up, not a failed checkout that should be duplicated.
-            status: "IN_REVIEW",
-            statusSteps: toJson([{
-              status: "warning",
-              text: "Solicitud recibida; un asesor confirmará la cotización antes de continuar.",
-            }]),
+            status: "ERROR",
           },
         })
         .catch(() => null);
-      const storedQuote = await prisma.quote.findUnique({ where: { id: localQuoteId } });
-      if (storedQuote) return await existingQuoteResponse(storedQuote);
     }
 
     return NextResponse.json(
@@ -325,20 +318,64 @@ function toJson(value: unknown): Prisma.InputJsonValue {
   return JSON.parse(JSON.stringify(value ?? null)) as Prisma.InputJsonValue;
 }
 
+function normalizeCustomerWhatsappNumber(value: string) {
+  const digits = cleanWhatsappNumber(value);
+
+  if (digits.startsWith("51") && digits.length >= 11) {
+    return digits;
+  }
+
+  if (digits.length === 9) {
+    return `51${digits}`;
+  }
+
+  return digits;
+}
+
+function buildAdvisorWhatsappHref(input: {
+  businessName: string;
+  currencySymbol: string;
+  customerName: string;
+  advisorPhone: string;
+  quoteNumber: string | null;
+  total: number;
+  items: PreparedCustomerWhatsappItem[];
+}) {
+  const phone = normalizeCustomerWhatsappNumber(input.advisorPhone);
+
+  if (!phone || phone.length < 11) {
+    return null;
+  }
+
+  const text = [
+    `Hola,`,
+    input.quoteNumber
+      ? `quiero revisar la cotización ${input.quoteNumber} registrada en ${input.businessName}.`
+      : `quiero revisar mi cotización registrada en ${input.businessName}.`,
+    "",
+    `Cliente: ${input.customerName}`,
+    ...input.items.map(
+      (item) =>
+        `- ${item.name} (${item.code}) x${item.quantity} · ${formatCurrency(item.unitPrice * item.quantity, input.currencySymbol)}`,
+    ),
+    "",
+    `Total referencial: ${formatCurrency(input.total, input.currencySymbol)}`,
+  ].join("\n");
+
+  return `${PUBLIC_WHATSAPP_CLONE_URL}?text=${encodeURIComponent(text)}`;
+}
+
+type PreparedCustomerWhatsappItem = QuoteRequestItem & {
+  name: string;
+  unitPrice: number;
+};
 import { buildSellableProductWhere } from "@/lib/store-shared";
 
-async function existingQuoteResponse(quote: QuoteHandoffRecord) {
-  const settings = await getStoreSettings();
-  const reference = createQuoteMessengerReference(quote.id);
-  // Rebuild the handoff instead of trusting a legacy stored URL: both old
-  // unsigned refs and malformed historical values become the current signed,
-  // official Messenger link on the next safe retry.
-  const referral = buildMessengerReferral(quote.contactHref ?? settings.messengerUrl, reference);
-  if (quote.contactHref !== referral.href) {
-    await prisma.quote.update({ where: { id: quote.id }, data: { contactHref: referral.href } }).catch(() => null);
+function existingQuoteResponse(quote: { id: string; status: string; quoteNumber: string | null; erpExternalId: string | null; whatsappHref: string | null; statusSteps: unknown }) {
+  if (quote.status === "ERP_REGISTERED" && quote.quoteNumber && quote.erpExternalId) {
+    return NextResponse.json({ localQuoteId: quote.id, quoteNumber: quote.quoteNumber,
+      message: `Cotización ${quote.quoteNumber} registrada en el ERP.`, whatsappHref: quote.whatsappHref, statusSteps: quote.statusSteps });
   }
-  return NextResponse.json({
-    ...buildQuoteMessengerHandoff(quote, referral.href),
-    messengerConfigurationFallback: referral.usedFallback,
-  });
+  return NextResponse.json({ localQuoteId: quote.id,
+    message: "Esta solicitud ya fue recibida. Su registro no está confirmado; consulta con un asesor antes de repetirla." }, { status: 409 });
 }

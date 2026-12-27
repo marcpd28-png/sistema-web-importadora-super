@@ -34,14 +34,16 @@ export function formatCompactNumber(value: number) {
   }).format(value);
 }
 
-export function cleanPhoneNumber(value: string) {
+export function cleanWhatsappNumber(value: string) {
   return value.replace(/[^\d]/g, "");
 }
 
-export const PUBLIC_MESSENGER_URL = "https://m.me/importacionessuperoficial";
+export const PUBLIC_WHATSAPP_NUMBER = "51955252609";
+export const PUBLIC_WHATSAPP_CLONE_URL =
+  process.env.NEXT_PUBLIC_WHATSAPP_CLONE_URL || "https://chatbot.tiendavirtualsuper.com";
 
-export function normalizePhoneNumber(phone: string | null | undefined) {
-  const digits = phone ? cleanPhoneNumber(phone) : "";
+export function normalizeWhatsappPhone(phone: string | null | undefined) {
+  const digits = phone ? cleanWhatsappNumber(phone) : "";
 
   if (!digits) {
     return null;
@@ -56,6 +58,32 @@ export function normalizePhoneNumber(phone: string | null | undefined) {
   }
 
   return digits;
+}
+
+export function buildWhatsappHrefFromPhone(phone: string | null | undefined, text?: string) {
+  const normalizedPhone = normalizeWhatsappPhone(phone);
+
+  if (!normalizedPhone) {
+    return null;
+  }
+
+  const base = `https://wa.me/${normalizedPhone}`;
+
+  if (!text) {
+    return base;
+  }
+
+  return `${base}?text=${encodeURIComponent(text)}`;
+}
+
+export function buildPublicWhatsappHref(text?: string) {
+  const base = PUBLIC_WHATSAPP_CLONE_URL;
+
+  if (!text) {
+    return base;
+  }
+
+  return `${base}?text=${encodeURIComponent(text)}`;
 }
 
 export function isTruthy(value: FormDataEntryValue | null) {
