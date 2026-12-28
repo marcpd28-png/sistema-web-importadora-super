@@ -4,7 +4,7 @@ import { z } from "zod";
 import { createShopAssistantLog } from "@/lib/shop-assistant-log";
 import { activeWebSession } from "@/lib/web-chat";
 import { activeWebContact, webContactLogId, webContactSchema, webIdentity, WebPhoneConflict } from "@/lib/web-inbox";
-import { contactHint, webDisplayName, type WebContact } from "@/lib/web-contact";
+import { contactHint, webDisplayName } from "@/lib/web-contact";
 import { createSuperBotRateLimiter, superBotRateLimitClientKey } from "@/lib/super-bot-security";
 
 const saves = createSuperBotRateLimiter({ perClientLimit: 15, globalLimit: 300 });
@@ -12,14 +12,11 @@ const resumes = createSuperBotRateLimiter({ perClientLimit: 120, globalLimit: 12
 // Allow a burst of tabs before the first response sets the shared cookie.
 const deviceAttempts = createSuperBotRateLimiter({ perClientLimit: 30, globalLimit: 300 });
 
-// The normalized phone selects a single active WEB conversation. Match the
-// complete name within it, never search by name or change the stored profile.
-const nameKey = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase()
-  .normalize("NFD").replace(/[\u0301\u0308]/g, "").normalize("NFC");
-
-async function openRegisteredChat(sessionId: string, contact: WebContact) {
+// The normalized phone identifies the active web chat. A returning visitor's
+// display name and district must not overwrite the registered contact.
+async function openRegisteredChat(sessionId: string, phone: string) {
   const owner = await prisma.conversation.findUnique({
-    where: { webInboxPhone: contact.phone, channel: "WEB" }, select: { id: true },
+    where: { webInboxPhone: phone, channel: "WEB" }, select: { id: true },
   });
   if (!owner || owner.id === webIdentity(sessionId, "").conversationId) return null;
   // Do not turn a profile edit in another active chat into a session switch.
@@ -28,11 +25,10 @@ async function openRegisteredChat(sessionId: string, contact: WebContact) {
   return prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${owner.id}, 0))`;
     const current = await tx.conversation.findUnique({
-      where: { id: owner.id, channel: "WEB", webInboxPhone: contact.phone },
-      select: { contact: { select: { name: true, phone: true } } },
+      where: { id: owner.id, channel: "WEB", webInboxPhone: phone, contact: { is: { channel: "WEB", phone } } },
+      select: { id: true },
     });
-    if (!current || current.contact.phone !== contact.phone ||
-        nameKey(webDisplayName(current.contact.name)) !== nameKey(contact.name)) throw new WebPhoneConflict();
+    if (!current) throw new WebPhoneConflict();
     const original = await activeWebSession(owner.id, tx);
     if (!original) throw new Error("Original web session unavailable");
     return original;
@@ -59,7 +55,7 @@ async function restoreLegacyContact(sessionId: string, expectedPhone?: string) {
     const { phone } = parsed.data;
     if (expectedPhone && expectedPhone !== phone) return false;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"web-phone:" + phone}, 0))`;
-    if (await tx.conversation.findUnique({ where: { webInboxPhone: phone }, select: { id: true } })) return parsed.data;
+    if (await tx.conversation.findUnique({ where: { webInboxPhone: phone }, select: { id: true } })) return phone;
     await tx.chatContact.update({ where: { id: chat.contact.id }, data: { phone, phoneNormalized: phone.slice(1) } });
     await tx.conversation.update({ where: { id: conversationId }, data: { webInboxPhone: phone } });
     await tx.shopAssistantLog.upsert({ where: { id: webContactLogId(conversationId) }, update: {},
@@ -134,7 +130,7 @@ export async function POST(request: Request) {
       if (previous?.phone === input.contact.phone) return success(saved.data);
     }
     const recover = async () => {
-      const original = await openRegisteredChat(sessionId, input.contact);
+      const original = await openRegisteredChat(sessionId, input.contact.phone);
       if (original === "limited") return Response.json({
         error: "Espera un minuto antes de volver a intentarlo.",
       }, { status: 429, headers });
@@ -163,7 +159,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof WebPhoneConflict) return Response.json({
       error: !resume && remember
-        ? "Revisa que el celular y el nombre completo coincidan con los que usaste al iniciar el chat."
+        ? "Ese celular pertenece a otra conversación. Revisa el número antes de actualizar tus datos."
         : error.message,
     }, { status: 409, headers });
     return Response.json({ error: "No pudimos guardar tus datos. Inténtalo de nuevo." }, { status: 503, headers });
