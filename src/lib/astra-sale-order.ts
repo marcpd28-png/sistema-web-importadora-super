@@ -1,6 +1,7 @@
+import { storePickup } from "./delivery-quote";
 import { createHash, randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { limaAddress, shalomAddress, type WebOrder } from "./web-order";
+import { courierPickupLabel, limaAddress, shalomAddress, type WebOrder } from "./web-order";
 import { catalogPortalUrl } from "./web-assistant-shortcuts";
 
 const lifetime = 24 * 60 * 60 * 1000;
@@ -61,6 +62,7 @@ export async function createChatOrder(tx:Prisma.TransactionClient,order:WebOrder
     customerName: order.lima?.recipient ?? order.shalom?.recipient ?? Array.from(input.name).slice(0,180).join(""),
     customerPhone: order.lima?.phone ?? order.shalom?.phone ?? input.phone,
     ...(order.lima ? {customerAddress:"Delivery · " + limaAddress(order.lima)}
+      : order.pickupByCourier ? {customerAddress: courierPickupLabel + " · " + storePickup.address}
       : order.shalom ? {customerAddress: shalomAddress(order.shalom) + " · Envío al recoger"} : {}),
     deliveryType: order.delivery.toUpperCase(), total: (order.totalCents / 100).toFixed(2),
     createdAt, items: { create: order.items.map(line => ({

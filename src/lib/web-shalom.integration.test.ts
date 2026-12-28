@@ -8,7 +8,7 @@ import { webChatSale } from "./web-chat-sales";
 import { readWebAgents } from "./web-chat";
 import { webOrderInput, storedWebOrder, webOrderText } from "./web-order";
 import { submitWebOrder, verifyOrder } from "./web-order-service";
-import { sheetCaption } from "./astra-payment-sheet";
+import { sheetCaption, webSheetCaption } from "./astra-payment-sheet";
 import { reserveChatOrderCode } from "./chat-order-series";
 
 const shalom = { district:"Huánuco", area:"Huánuco", agency:"JR MAYRO", recipient:"Prueba Local", phone:"900000001" };
@@ -25,6 +25,20 @@ test("Shalom requiere agencia, destinatario, celular, unidades y confirmación, 
     {shalom:{...shalom,phone:"1234"}}, {shalom:{...shalom,recipient:" "}}, {shalom:{...shalom,agency:""}},
     {shalom:{...shalom,amount:2500}}, {shippingCents:500},
   ]) assert.equal(webOrderInput.safeParse({...draft,...changes}).success,false);
+});
+
+test("El motorizado propio recoge en tienda y queda identificado en el pedido", () => {
+  const request = { ...draft, delivery: "pickup", shalom: undefined, pickupByCourier: true };
+  assert.ok(webOrderInput.safeParse(request).success);
+  assert.equal(webOrderInput.safeParse({ ...request, delivery: "delivery" }).success, false);
+  const raw = { number: "P123", currency: "S/", delivery: "pickup", pickupByCourier: true, note: "",
+    items: [{...line, name: "Prueba", wholesale: false, lineCents: 11700}],
+    subtotalCents: 11700, shippingCents: 0, totalCents: 11700 };
+  const order = storedWebOrder({webOrder: raw});
+  assert.ok(order?.pickupByCourier);
+  assert.match(webOrderText(order), /motorizado del cliente.*Abancay/);
+  assert.match(webSheetCaption(order), /motorizado del cliente/);
+  assert.equal(storedWebOrder({webOrder: {...raw, shippingCents: 500}}), undefined);
 });
 
 const url = new URL(process.env.DATABASE_URL || "http://invalid");

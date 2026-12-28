@@ -5,7 +5,7 @@ import { asksWallet, paymentNotice, walletReply } from "./astra-wallet";
 import { recentOrders } from "./astra-payment-review";
 import { confirmation, sheetPrefix } from "./astra-payment-sheet";
 import { normalizeRequest } from "./astra-sales-context";
-import { storedWebOrder, webMoney, type WebOrder } from "./web-order";
+import { courierPickupLabel, storedWebOrder, webMoney, type WebOrder } from "./web-order";
 import type { Turn } from "./whatsapp-draft";
 import { prisma } from "./prisma";
 import { currentOptions, identities } from "./astra-catalog-retrieval";
@@ -106,7 +106,7 @@ export async function orderAnswer(order: WebOrder, topic: Topic,
 export function receiptReply(order: WebOrder, topic: Exclude<Topic, "box" | "panel" | "availability" | "payment" | "methods">, paid = false, sheet = false) {
   const money = (cents: number) => webMoney(cents, order.currency);
   if(order.shippingPending) return "Pedido "+order.number+" · Productos "+money(order.subtotalCents)+". Una asesora cotizará el envío. Espera el total antes de pagar.";
-  const delivery = order.delivery === "pickup" ? "Recojo sin costo en " + storePickup.address + "." :
+  const delivery = order.delivery === "pickup" ? (order.pickupByCourier ? courierPickupLabel + " en " : "Recojo sin costo en ") + storePickup.address + "." :
     order.lima ? "Envío a " + order.lima.district + " por " + money(order.shippingCents) + "." :
     order.shippingPending===false ? "Envío de "+money(order.shippingCents)+"." : "Envío estimado de " + money(order.shippingCents) + ".";
   const summary = order.shalom ? (paid ? "Productos pagados por " : "Solo productos a Super por ") +

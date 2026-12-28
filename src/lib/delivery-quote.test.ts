@@ -30,6 +30,18 @@ test("Cada destino provincial reconoce agencias de su departamento y rechaza com
   assert.ok(!shalomOffices("Tarapoto","San Martín").some(o=>o.name==="FIORI"));
 });
 
+test("Villa María encuentra todas sus agencias por distrito, incluso nombres sin VMT", () => {
+  const district = searchDestinations(districts, "villa maria")[0];
+  assert.equal(district.name, "Villa María del Triunfo");
+  assert.deepEqual(shalomOffices(district.name, district.area).map(row => row.name).sort(), [
+    "AV. LIMA - VMT", "AV. VILLA MARIA", "LA TABLADA ZONA NUEVA", "LAS CONCHITAS", "NUEVA ESPERANZA VMT", "PESQUERO",
+  ]);
+  assert.ok(shalomOffices("Cercado del Callao", "Callao").length);
+  assert.deepEqual(shalomOffices(district.name, "Callao"), []);
+  assert.deepEqual(shalomOffices("La Punta", "Callao"), []);
+  assert.ok(!shalomOffices("Villa El Salvador", "Lima").some(row => row.name === "PESQUERO"));
+});
+
 test("El tarifario distingue 50 distritos y conserva 4 pendientes", () => {
   assert.equal(districts.length, 50);
   assert.equal(new Set(districts.map((row) => row.name)).size, 50);

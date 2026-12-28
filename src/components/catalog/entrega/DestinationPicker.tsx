@@ -8,17 +8,17 @@ const cityNames: Record<string, string> = { "Rupa-Rupa": "Tingo María", Calleri
 import regions from "./ubigeo.json";
 import s from "./delivery.module.css";
 
-const provincial = regions
+const shalomDestinations = [...districts, ...regions
   .flatMap(([region, province, names]) =>
     names.split("|").map((name) => destination(name, province === region ? region : province + " · " + region,null,cityNames[name])),
-  )
+  )]
   .sort((a, b) => a.name.localeCompare(b.name, "es"));
 export function DestinationPicker({ local, onPick }: { local: boolean; onPick: (item: Destination) => void }) {
   const [search, setSearch] = useState("");
   const [count, setCount] = useState(12);
   const input = useRef<HTMLInputElement>(null);
   const listId = useId();
-  const found = searchDestinations(local ? districts : provincial, search);
+  const found = searchDestinations(local ? districts : shalomDestinations, search);
   function change(text: string) {
     setSearch(text);
     setCount(12);
@@ -80,8 +80,8 @@ export function DestinationPicker({ local, onPick }: { local: boolean; onPick: (
         {!found.length && (
           <p className={s.note}>
             {local
-              ? "No encontramos ese distrito en Lima o Callao. Prueba otro nombre o elige envío a provincia."
-              : "Busca otro distrito o elige «Otro envío» para pedir ayuda a la asesora."}
+              ? "No encontramos ese distrito en Lima o Callao. Prueba otro nombre o consulta las agencias de Shalom."
+              : "Prueba con otro nombre de distrito, provincia o departamento."}
           </p>
         )}
       </div>

@@ -1,5 +1,5 @@
 import { ShoppingBag } from "lucide-react";
-import { limaAddress, shalomAddress, webMoney, type WebOrder } from "@/lib/web-order";
+import { courierPickupLabel, limaAddress, shalomAddress, webMoney, type WebOrder } from "@/lib/web-order";
 import { storePickup } from "@/lib/delivery-quote";
 import styles from "./web-order-receipt.module.css";
 
@@ -36,7 +36,7 @@ export function WebOrderReceipt({ order }: { order: WebOrder }) {
         <div className={styles.row}><span>Subtotal</span><span>{money(order.subtotalCents)}</span></div>
         <div className={styles.row}>
           {order.shippingPending ? <><span>Envío</span><b>Por cotizar</b></> : order.delivery === "delivery" ? <><span>{order.shippingPending===false?"Envío cotizado":"Envío estimado"}</span><span>{money(order.shippingCents)}</span></> :
-            <><span>Recojo en tienda</span><span>Gratis</span></>}
+            <><span>{order.pickupByCourier ? courierPickupLabel : "Recojo en tienda"}</span><span>Gratis</span></>}
         </div>
         {order.shippingPending ? <small>Una asesora te dará el total con envío en este chat. Espera la cotización antes de pagar.</small> : <div className={styles.row}><strong>{order.delivery === "pickup" || order.shippingPending===false ? "Total" : "Total estimado"}</strong><strong>{money(order.totalCents)}</strong></div>}
         {order.lima && order.shippingCents > 0 && <small>El PDF cotiza solo los productos. El total de este pedido ya incluye el envío.</small>}

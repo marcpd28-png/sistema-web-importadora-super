@@ -447,7 +447,10 @@
 .delivery legend, .note, .total { border-top: 1px solid var(--divider); padding-top: 14px; width: 100%; font-weight: 600; }
 .delivery label { display: flex; gap: 9px; align-items: center; min-height: 46px; cursor: pointer; }
 .delivery input { width: 18px; height: 18px; accent-color: var(--teal); flex: none; }
-.delivery b { margin-left: auto; white-space: nowrap; font-size: .9rem; }
+.deliveryOptions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.deliveryOptions label { gap: 5px; padding: 6px; border: 1px solid var(--divider); border-radius: 8px; line-height: 1.25; overflow-wrap: anywhere; }
+.deliveryOptions label:has(input:checked) { border-color: var(--teal); }
+.deliveryOptions svg { color: var(--teal); flex-shrink: 0; }
 .note { display: block; }
 .note textarea { width: 100%; font-size: 1rem; margin: 10px 0; padding: 10px; font-weight: 400; border: 1px solid #cad2d7; border-radius: 10px; box-shadow: none; }
 .total { margin-bottom: 6px; }

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Prisma } from "@prisma/client";
 import { policySchema, defaults } from "./astra-policy";
-import { quotedOrder, storedWebOrder, webMoney, type WebOrder } from "./web-order";
+import { courierPickupLabel, quotedOrder, storedWebOrder, webMoney, type WebOrder } from "./web-order";
 import { storePickup } from "./delivery-quote";
 import { chatOrderPattern } from "./chat-order-code";
 
@@ -34,7 +34,7 @@ export function sheetCaption(order: WebOrder) {
 
 export function webSheetCaption(order: WebOrder) {
   const caption = sheetCaption(order);
-  if (order.delivery === "pickup") return caption + "\nRecojo en " + storePickup.address + "\n" + storePickup.map;
+  if (order.delivery === "pickup") return caption + "\n" + (order.pickupByCourier ? courierPickupLabel + " en " : "Recojo en ") + storePickup.address + "\n" + storePickup.map;
   if (!order.lima || order.shippingPending) return caption;
   return caption + "\nEntrega en " + order.lima.district + ". " +
     (order.dispatchDay ? "Salida prevista para el " + order.dispatchDay + "." : "El pedido sale al día siguiente de confirmarlo.");

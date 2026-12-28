@@ -20,7 +20,7 @@ import {
 
 export class WebOrderConflict extends Error {}
 
-export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebOrderInput, "delivery" | "note" | "items" | "totalCents" | "shalom" | "lima">, number: string, approvedFreight?: number): Promise<WebOrder> {
+export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebOrderInput, "delivery" | "note" | "items" | "totalCents" | "pickupByCourier" | "shalom" | "lima">, number: string, approvedFreight?: number): Promise<WebOrder> {
   if (input.lima && (input.shalom || input.delivery !== "delivery" || input.items.some(i => i.mode !== "unit") ||
     !districts.some(row => row.name === input.lima?.district))) {
     throw new WebOrderConflict("Revisa el distrito y la modalidad de entrega.");
@@ -81,6 +81,7 @@ export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebO
     throw new WebOrderConflict("Verifica la moneda del pedido con la tienda.");
   return {
     number, currency: store?.currencySymbol || "S/", items, delivery: input.delivery, note: input.note,
+    ...(input.pickupByCourier ? {pickupByCourier: true} : {}),
     ...(input.lima ? {lima:input.lima, shippingPending:districtFee === null && approvedFreight === undefined}
       : input.shalom ? { shalom: input.shalom, shippingPending: false }
       : input.delivery === "delivery" ? {shippingPending: approvedFreight===undefined} : {}),

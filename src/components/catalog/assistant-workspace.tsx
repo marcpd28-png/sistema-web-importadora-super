@@ -7,7 +7,7 @@ import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
 import { Fragment, createContext, useContext, useImperativeHandle, useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
-  EllipsisVertical, Globe2, Headset, ImagePlus, MapPin, MessageCircleMore, Minus, Music2, Package, Plus, RotateCcw, SendHorizontal,
+  EllipsisVertical, Globe2, Headset, ImagePlus, MapPin, MessageCircleMore, Minus, Motorbike, Music2, Package, Plus, RotateCcw, SendHorizontal,
   ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
@@ -52,7 +52,14 @@ type ChatMessage = ShopAssistantReply & {
   status?: "pending" | "failed";
 };
 type AssistantWorkspaceProps = { businessName: string; currencySymbol: string; initialCatalog: boolean };
-type CheckoutMode = "pickup" | "lima" | "shalom";
+type CheckoutMode = "pickup" | "courier" | "lima" | "shalom";
+const deliveryOptions = [
+  { mode: "lima", label: "Lima y Callao · Motorizado", Icon: Motorbike },
+  { mode: "shalom", label: "Shalom · Lima y provincias", Icon: Package },
+  { mode: "courier", label: "Enviar mi propio motorizado", Icon: Motorbike },
+  { mode: "pickup", label: "Recojo en nuestra tienda", Icon: Store },
+] as const;
+const pickupMode = (mode: string) => mode === "pickup" || mode === "courier";
 type Overlay = "linkPhone" | "recoverPhone" | "customerTools" | "shippingInfo" | "catalog" | "order" | CheckoutMode | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
 const publicPrompts = [
@@ -292,15 +299,16 @@ function SentWebFile({path,session}:{path:string;session:string}){
 const requestLink=/https:\/\/tiendavirtualsuper\.com\/asistente#cotizar-(envio|producto)/;
 function FreightRequest({send,busy,initial=false}:{send:(text:string)=>void;busy:boolean;initial?:boolean}){
   const [open,setOpen]=useState(initial),[item,setItem]=useState(""),[qty,setQty]=useState("1"),[method,setMethod]=useState(""),[dest,setDest]=useState("");
+  const needsDestination = method === "lima" || method === "shalom";
   const field={border:"1px solid #b8cfc8",borderRadius:10,background:"white",color:"#153933",padding:12,minHeight:44,width:"100%",fontSize:16} as const;
   return <div style={{maxWidth:"94%",width:310,marginBottom:10}}><button type="button" style={visualButton} onClick={()=>setOpen(true)}><Truck size={18}/>Cotizar sin carrito</button>
     {open&&<Modal title="Solicitar cotización" variant="sheet" close={()=>setOpen(false)}>
-      <form style={{display:"grid",gap:12}} onSubmit={e=>{e.preventDefault();if(busy||!item.trim()||!method||!qty||method!=="Recojo en tienda"&&!dest.trim())return;
-        send("Solicito cotización de "+qty+" × "+item.trim()+" · "+method+(method==="Recojo en tienda"?"":" · "+dest.trim()));setOpen(false);}}>
+      <form style={{display:"grid",gap:12}} onSubmit={e=>{e.preventDefault();if(busy||!item.trim()||!method||!qty||needsDestination&&!dest.trim())return;
+        send("Solicito cotización de "+qty+" × "+item.trim()+" · "+deliveryOptions.find(option => option.mode === method)!.label+(needsDestination?" · "+dest.trim():""));setOpen(false);}}>
         <h2>Solicitar cotización</h2><label>Producto o código<input style={field} required maxLength={100} value={item} onChange={e=>setItem(e.target.value)}/></label>
         <label>Cantidad<input style={field} type="number" inputMode="numeric" required min={1} max={9999} value={qty} onChange={e=>setQty(e.target.value)}/></label>
-        <label>¿Cómo lo recibirás?<select style={field} value={method} required onChange={e=>{setMethod(e.target.value);setDest("");}}><option value="">Elige una opción</option><option>Recojo en tienda</option><option>Lima y Callao</option><option>Shalom</option><option>Otro envío</option></select></label>
-        {method&&method!=="Recojo en tienda"&&<label>{method==="Lima y Callao"?"Distrito de Lima o Callao":method==="Shalom"?"Ciudad y agencia Shalom":"Ciudad, distrito y agencia de preferencia"}<input style={field} maxLength={140} required value={dest} onChange={e=>setDest(e.target.value)}/></label>}
+        <label>¿Cómo lo recibirás?<select style={field} value={method} required onChange={e=>{setMethod(e.target.value);setDest("");}}><option value="">Elige una opción</option>{deliveryOptions.map(option => <option key={option.mode} value={option.mode}>{option.label}</option>)}</select></label>
+        {needsDestination&&<label>{method==="lima"?"Distrito de Lima o Callao":"Distrito y agencia Shalom"}<input style={field} maxLength={140} required value={dest} onChange={e=>setDest(e.target.value)}/></label>}
         <small>Un asesor confirmará el costo antes del pago. Esta consulta no crea un pedido.</small>
         <button type="submit" style={visualButton} disabled={busy}>Enviar consulta al chat</button><button type="button" onClick={()=>setOpen(false)}>Cancelar</button>
       </form></Modal>}
@@ -1549,7 +1557,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
 
   const lastText=[...timeline].reverse().find(m=>!m.agent || !m.catalogPhoto);
   const proposal = !label ? webProposal(lastText) : undefined;
-  const directMode = overlay === "shalom" || overlay === "lima" || overlay === "pickup" ? overlay : undefined;
+  const directMode = overlay === "shalom" || overlay === "lima" || overlay === "pickup" || overlay === "courier" ? overlay : undefined;
   const direct = directMode && lastText?.id === proposalId ? proposal : undefined;
   const mode = directMode ?? delivery;
   const selectedLines = direct?.items ?? items;
@@ -1596,17 +1604,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     return <>
       {(orderNumber || proposal) && <div className={styles.prompts} style={archivedStyle} aria-label="Continuar pedido">
         {proposal ? <>
-          <button type="button" disabled={disabled} onClick={() => chooseDelivery("lima",true)}>
-            <Truck size={18} /> Lima y Callao · Cotizar por distrito
-          </button>
-          <button type="button" disabled={disabled} onClick={() => chooseDelivery("pickup",true)}>
-            <Store size={18} /> Recojo en tienda · Gratis
-          </button>
-          <button type="button" disabled={disabled} onClick={() => chooseDelivery("shalom",true)}>
-            <Package size={18} /> Shalom · Envío al recoger
-          </button>
-          <button type="button" disabled={disabled} onClick={() => void send(proposal.shippingPending ?
-            "Confirmo mi pedido " + proposal.number : "Quiero envío")}>Otro envío por cotizar</button>
+          {deliveryOptions.map(({mode, label, Icon}) => <button type="button" key={mode}
+            disabled={disabled} onClick={() => chooseDelivery(mode, true)}>
+            <Icon size={18} aria-hidden /> {label}
+          </button>)}
         </> : orderNumber && quote.includes("«Confirmo mi pedido»") ?
           <button type="button" disabled={disabled} onClick={()=>void send("Confirmo mi pedido "+orderNumber)}>
             {quote.includes("solicitar la cotización")?"Confirmar y cotizar envío":"Confirmar pedido y ver QR"}
@@ -1719,7 +1720,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     if (!sessionId || !selectedLines.length || active.current || (directMode && !direct) || incomplete) return;
     if(carton) {
       const detail=items.map(i=>i.quantity+(i.mode==="box"?" cajones de ":" unidades de ")+i.code).join(", ");
-      return send("Quiero cotizar por cajón. "+detail+". "+(delivery==="pickup"?"Recojo":"Envío")+(note ? ". "+note : ""));
+      return send("Quiero cotizar por cajón. "+detail+". "+(delivery==="courier"?"Enviar mi propio motorizado":delivery==="pickup"?"Recojo en nuestra tienda":"Envío")+(note ? ". "+note : ""));
     }
     const controller = new AbortController();
     active.current = controller;
@@ -1728,7 +1729,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     const timeout = window.setTimeout(() => controller.abort(), 30000);
     try {
       const draft = {
-        sessionId, delivery: mode === "pickup" ? "pickup" : "delivery", shalom: shipping, lima,
+        sessionId, delivery: pickupMode(mode) ? "pickup" : "delivery",
+        pickupByCourier: mode === "courier" ? true : undefined, shalom: shipping, lima,
         note: direct ? "" : note.trim(), totalCents, referral: direct ? undefined : referral.current, confirmOrder: true,
         summaryId: direct ? lastText?.id : undefined,
         items: direct ? direct.items.map(({code,mode,quantity,priceCents,unitsPerBox}) =>
@@ -1902,7 +1904,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       setOrderError("");
     }} address={address} setAddress={setAddress} reference={reference} setReference={setReference}
       recipient={recipient} setRecipient={setRecipient} phone={phone} setPhone={setPhone} /> :
-    !carton && mode === "pickup" ? <PickupLocation /> : null;
+    pickupMode(mode) ? <PickupLocation /> : null;
   const checkout = <div className={styles.checkout}>
     {orderError && <p role="alert" className={styles.orderError}>{orderError}</p>}
     <div className={styles.total}>{totalLabel}<strong>{carton ? "Por cotizar" : grandTotal}</strong></div>
@@ -1949,15 +1951,13 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         ))}
         <fieldset className={styles.delivery}>
           <legend>Entrega</legend>
-          <label><input type="radio" name="delivery" checked={delivery === "pickup"} onChange={() => chooseDelivery("pickup")} /> Recojo en tienda <b>Gratis</b></label>
-          {!carton && <>
-            <label><input type="radio" name="delivery" checked={usingLima}
-              onChange={() => chooseDelivery("lima")} /> Lima y Callao <b>Por distrito</b></label>
-            <label><input type="radio" name="delivery" checked={usingShalom}
-              onChange={() => chooseDelivery("shalom")} /> Shalom <b>Envío al recoger</b></label>
-          </>}
-          <label><input type="radio" name="delivery" checked={delivery === "delivery" || (carton && delivery !== "pickup")} onChange={() => { setOrderError(""); setDelivery("delivery"); }} />
-            {!carton ? "Otro envío" : "Envío"} <b>Por cotizar</b></label>
+          <div className={styles.deliveryOptions}>
+            {deliveryOptions.filter(option => !carton || pickupMode(option.mode)).map(({mode, label, Icon}) =>
+              <label key={mode}><input type="radio" name="delivery" checked={delivery === mode}
+                onChange={() => chooseDelivery(mode)} /><Icon size={18} aria-hidden /><span>{label}</span></label>)}
+            {carton && <label><input type="radio" name="delivery" checked={!pickupMode(delivery)}
+              onChange={() => { setOrderError(""); setDelivery("delivery"); }} /><Truck size={18} aria-hidden /> Envío por cotizar</label>}
+          </div>
         </fieldset>
         {deliveryFields}
         <label className={styles.note}>Nota para el pedido
@@ -2097,7 +2097,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         photos={[...new Set(timeline.slice(-10).flatMap(m=>m.catalogPhoto?[catalogPhotoCode(m.catalogPhoto)]:[]).filter((v):v is string=>!!v))].slice(-5)}/>}
       {overlay==="shippingInfo"&&<Modal title="Envíos y pagos" variant="sheet" close={closeOverlay}>
         <h2>Envíos y pagos</h2>
-        <p>Elige recojo en tienda, Lima y Callao, Shalom u otro envío. Confirma el costo antes de pagar. Los datos de pago se muestran al confirmar tu pedido.</p>
+        <p>Elige motorizado para Lima y Callao, Shalom para Lima y provincias, envía tu propio motorizado o recoge en nuestra tienda. Confirma el costo antes de pagar. Los datos de pago se muestran al confirmar tu pedido.</p>
         <button type="button" style={visualButton} onClick={()=>setOverlay("order")}>Ver mi pedido</button>
         <button type="button" style={{minHeight:44}} onClick={()=>{setOverlay(null);void send(webPrompts[1]);}}>Consultar métodos de envío</button>
         <button type="button" style={{minHeight:44}} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={18}/> Hablar con un asesor</button>
@@ -2150,10 +2150,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         </form>
       </Modal>}
       {overlay === "order" && <Modal title="Mi pedido" variant="sheet" close={closeOverlay}>{order}</Modal>}
-      {directMode && <Modal title={directMode === "lima" ? "Lima y Callao" : directMode === "pickup" ? "Recojo en tienda" : "Envío por Shalom"} variant="sheet" close={closeOverlay}>
+      {directMode && <Modal title={deliveryOptions.find(option => option.mode === directMode)!.label} variant="sheet" close={closeOverlay}>
         {!direct ? <p role="status">El pedido cambió. Vuelve al chat para revisar el último mensaje.</p> :
           <section className={styles.order}>
-            <h2>{directMode === "pickup" ? <Store size={21}/> : <Truck size={21}/>} Pedido {direct.number}</h2>
+            <h2>{directMode === "pickup" ? <Store size={21}/> : directMode === "shalom" ? <Package size={21}/> : <Motorbike size={21}/>} Pedido {direct.number}</h2>
             <fieldset disabled={sendingOrder} className={styles.fields}>
               {direct.items.map(item => <p key={item.code}>{item.quantity} × {item.name} · {money(item.lineCents / 100, currencySymbol)}</p>)}
               {deliveryFields}

@@ -5,6 +5,7 @@ import { districts, storePickup } from "./delivery-quote";
 // Amounts crossing the chat boundary use integer minor units.
 // A district without a rate requires a quote. Shalom collects its own freight.
 export const webDeliveryCents = 0;
+export const courierPickupLabel = "Recojo por motorizado del cliente";
 const cents = z.number().int().nonnegative().safe();
 const quantity = z.number().int().positive().max(2147483647);
 const orderItem = z.object({
@@ -46,6 +47,7 @@ export const webOrderInput = z.object({
   sessionId: z.string().uuid(), requestId: z.string().uuid(),
   items: z.array(orderItem).min(1).max(500),
   delivery: z.enum(["pickup", "delivery"]),
+  pickupByCourier: z.literal(true).optional(),
   shalom: shalomDelivery.optional(),
   lima: limaDelivery.optional(),
   note: z.string().trim().max(300).default(""),
@@ -53,6 +55,7 @@ export const webOrderInput = z.object({
 }).strict().refine(({ items }) =>
   new Set(items.map(item => item.code + ":" + item.mode)).size === items.length,
   "El carrito contiene líneas repetidas.").refine(o => {
+    if (o.pickupByCourier && o.delivery !== "pickup") return false;
     if (!o.shalom && !o.lima && !o.summaryId) return true;
     if (!o.confirmOrder || o.items.some(i => i.mode === "box") || (o.shalom && o.lima)) return false;
     return o.shalom || o.lima ? o.delivery === "delivery" : o.delivery === "pickup";
@@ -63,6 +66,7 @@ export type WebOrderInput = z.infer<typeof webOrderInput>;
 const receipt = z.object({
   number: z.string().regex(chatOrderCode), currency: z.string().min(1).max(16),
   delivery: z.enum(["pickup", "delivery"]), note: z.string().max(300),
+  pickupByCourier: z.literal(true).optional(),
   shalom: shalomDelivery.optional(),
   lima: limaDelivery.optional(),
   dispatchDay: z.string().max(80).optional(),
@@ -72,6 +76,7 @@ const receipt = z.object({
   })).min(1).max(500),
   shippingPending: z.boolean().optional(), subtotalCents: cents, shippingCents: cents, totalCents: cents,
 }).refine(o => {
+  if (o.pickupByCourier && (o.delivery !== "pickup" || o.shippingCents || o.shippingPending)) return false;
   if (!o.shalom && !o.lima) return true;
   if (o.delivery !== "delivery" || o.items.some(i => i.mode !== "unit") ||
     o.totalCents !== o.subtotalCents + o.shippingCents) return false;
@@ -119,7 +124,7 @@ export function webOrderText(order: WebOrder) {
     ...(order.shalom ? [shalomAddress(order.shalom), order.shalom.recipient + " · " + order.shalom.phone,
       "Pago a Super " + money(order.totalCents) + ". El envío se paga a Shalom al recoger."] :
       order.shippingPending ? ["Envío por cotizar con una asesora. Espera el total antes de pagar."] : [
-      order.delivery === "delivery" ? "Envío " + money(order.shippingCents) : "Recojo en tienda · Gratis · " + storePickup.address,
+      order.delivery === "delivery" ? "Envío " + money(order.shippingCents) : (order.pickupByCourier ? courierPickupLabel : "Recojo en tienda") + " · Gratis · " + storePickup.address,
       "Total " + money(order.totalCents),
     ]),
     ...(order.note ? ["Nota del cliente · " + order.note] : []),

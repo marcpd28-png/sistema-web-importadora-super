@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Building2, ChevronRight, MapPin, Search, Truck } from "lucide-react";
 import type { Destination } from "@/lib/delivery-quote";
-import { agencySearchKey, shalomOffices } from "@/lib/shalom-directory";
+import { agencySearchKey, isMetroDistrict, shalomOffices } from "@/lib/shalom-directory";
 import { webMoney } from "@/lib/web-order";
 import { DestinationPicker } from "./DestinationPicker";
 import s from "./delivery.module.css";
@@ -29,6 +29,7 @@ export default function ShalomCheckout({
   const selected = offices.find(row => row.name === agency);
   const filter = agencySearchKey(query);
   const results = offices.filter(row => row.key.includes(filter));
+  const metro = district && isMetroDistrict(district.name, district.area);
   const region = district?.area.split(" · ").at(-1);
   return (
     <section className={s.inlineCheckout} aria-label="Entrega por Shalom">
@@ -47,8 +48,8 @@ export default function ShalomCheckout({
         <div className={s.carrierRoute}><Truck size={18}/> Desde Lima a <b>{place}</b></div>
         {selected ? <div className={s.chosen}>
           <MapPin size={18} /><div><strong>{selected.name}</strong><small>{selected.address}</small></div>
-        </div> : !offices.length ? <p role="status">Revisa el distrito o elige «Otro envío» para coordinar con una asesora.</p> : <>
-          <p>Agencias del departamento de {region}. Verifica la dirección antes de elegir dónde recoger.</p>
+        </div> : !offices.length ? <p role="status">Shalom no registra puntos de destino en {district.name}. Usa «Cambiar destino» para consultar otro distrito.</p> : <>
+          <p>{metro ? "Agencias de " + district.name : "Agencias del departamento de " + region}. Verifica la dirección antes de elegir dónde recoger.</p>
           {offices.length > 5 && <label className={s.search}>
             <Search size={18}/><input aria-label="Filtrar agencias" type="search" value={query}
               onChange={e=>setQuery(e.target.value)} placeholder="Agencia, ciudad o dirección" maxLength={100}/>
