@@ -1,4 +1,5 @@
 import {readMessageReply} from "./message-reply";
+import { webCatalogMessages } from "./web-catalog";
 import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {homedir} from "node:os";
@@ -85,7 +86,7 @@ export async function readWebAgents(sessionId: string, before?: HistoryBoundary,
   }) : [];
   const attached = new Set(rows.filter(m => m.messageType === "DOCUMENT" && m.id.startsWith("astra-quote-"))
     .map(m => m.id.slice("astra-quote-".length)));
-  return rows.reverse().map(({ id, content, createdAt, messageType, mediaUrl, metadata }) => {
+  const messages = rows.reverse().map(({ id, content, createdAt, messageType, mediaUrl, metadata }) => {
     const reply=readMessageReply(metadata);
     const quoteNumber = (metadata as { quoteNumber?: string } | null)?.quoteNumber;
     const sheet = id.startsWith(sheetPrefix);
@@ -103,6 +104,7 @@ export async function readWebAgents(sessionId: string, before?: HistoryBoundary,
           " No vuelvas a pagar."
         : "Ficha de pago cerrada para este pedido.") : content,
       createdAt, role: "assistant" as const, agent: true,
+      ...(metadata && typeof metadata === "object" && "photoOnly" in metadata && metadata.photoOnly === true ? { photoOnly: true } : {}),
       ...(reply?{webQuote:reply.content}:{}),
       ...(mediaUrl?.startsWith(webAssetPrefix)?{webFile:{url:mediaUrl,type:messageType}}:{}),
       ...(proposal ? {proposal} : {}),
@@ -122,6 +124,7 @@ export async function readWebAgents(sessionId: string, before?: HistoryBoundary,
         (/^astra-[a-f0-9]{64}-photo-\d+$/.test(id) && getVerifiedLocalProductImageFileName(mediaUrl))) ? { catalogPhoto: mediaUrl } : {}),
     };
   });
+  return webCatalogMessages(messages);
 }
 
 // Use the same row lock for the last check before saving a generated answer

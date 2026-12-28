@@ -285,7 +285,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       if(!answer.text || answer.text.length>1800)return false;
       const photos=specReply ? [] : gallery.length && answer===recommendation ? gallery : policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
       const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
-      await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal);
+      await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal,photos.length > 0 && !proposal);
       for(const [index,photo] of photos.entries()){
         const key=outgoingId+"-photo-"+index;
         await tx.chatMessage.create({data:{id:key,externalMessageId:key,conversationId,createdAt,
@@ -312,7 +312,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
 }
 
 async function sendText(tx:Prisma.TransactionClient,conversationId:string,id:string,content:string,createdAt:Date,
-  proposal?: ReturnType<typeof storedWebOrder>){
+  proposal?: ReturnType<typeof storedWebOrder>, photoOnly = false){
   await tx.chatMessage.create({data:{conversationId,id,externalMessageId:id,content,createdAt,messageType:"TEXT",
-    direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true,...(proposal ? {proposal} : {})}}});
+    direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true,...(proposal ? {proposal} : {}),...(photoOnly ? {photoOnly:true} : {})}}});
 }

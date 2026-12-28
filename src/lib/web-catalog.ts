@@ -24,6 +24,21 @@ export function galleryGroups(messages: readonly {
   return {groups,hidden};
 }
 
+// Keep the complete answer in Astra's conversation memory. Deliver the product
+// card itself to the customer, independent of how the catalog text was phrased.
+export function webCatalogMessages<T extends {
+  id: string; text: string; catalogPhoto?: string; agent?: boolean; proposal?: unknown; photoOnly?: boolean;
+}>(messages: T[]): T[] {
+  const { groups } = galleryGroups(messages);
+  return messages.map(message => {
+    if (!message.proposal && (message.photoOnly || groups.has(message.id))) return { ...message, text: "" };
+    if (message.id.startsWith("astra-") && message.catalogPhoto && catalogPhotoCode(message.catalogPhoto) === message.text) {
+      return { ...message, text: "" };
+    }
+    return message;
+  });
+}
+
 // Resolve the department only from current public inventory, never from a
 // customer's free-form message or from a model-generated URL.
 export function photoCategoryKeys(products:readonly {code:string;category?:string|null}[],codes:readonly string[]) {

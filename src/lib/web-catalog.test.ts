@@ -69,7 +69,18 @@ test("tres fichas abren la categoría completa vigente sin mezclar productos de 
   assert.deepEqual(photoCategoryKeys(rows,["retirado"]),[]);
 });
 
-import { galleryRequest, gallerySelection, galleryIntro } from "./web-catalog";
+import { galleryRequest, gallerySelection, galleryIntro, webCatalogMessages } from "./web-catalog";
+
+test("Chat Web entrega la ficha de Astra sin título, precio o código, incluso al recuperar historial", () => {
+  const id = "astra-web-" + "a".repeat(64);
+  const offer = { id, agent: true, text: "Mini ventilador (N1153)\nS/ 19.00 por unidad. Desde 3 unidades, S/ 15.00 c/u." };
+  const photo = { id: id + "-photo-0", agent: true, catalogPhoto: "/api/catalogo/fotos/4e31313533/erp-n1153.webp", text: "N1153" };
+  const wholesale = { id: "general", text: "El precio mayorista aplica desde 3 unidades del mismo modelo." };
+  assert.deepEqual(webCatalogMessages([offer, photo, wholesale]), [{...offer, text:""}, {...photo, text:""}, wholesale]);
+  const separatePage = { ...offer, photoOnly: true };
+  assert.deepEqual(webCatalogMessages([separatePage]), [{...separatePage, text:""}]);
+  assert.deepEqual(webCatalogMessages([offer, wholesale]), [offer, wholesale]);
+});
 import { matchesFilter, webBrowseFilter } from "./astra-catalog-search";
 
 test("Galería para consultas sin pedido, conserva el orden y admite cinco modelos",()=>{

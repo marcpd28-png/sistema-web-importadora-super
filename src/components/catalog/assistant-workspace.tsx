@@ -32,7 +32,7 @@ import { webSession } from "@/lib/web-assistant-session";
 import { readStoreVisitorProfile, saveStoreVisitorProfile } from "@/lib/store-visitor-profile";
 import { catalogPhotoCode } from "@/lib/telegram-product-image";
 import { galleryGroups, galleryIntro } from "@/lib/web-catalog";
-import { webGalleryTopic, webPreviewSize, webBrowseFilter } from "@/lib/astra-catalog-search";
+import { webPreviewSize, webBrowseFilter } from "@/lib/astra-catalog-search";
 import { catalogDraft, webPrompts, webBotName as customerBotName, webFirstName, webWelcome, visibleWebMessages } from "@/lib/web-assistant-shortcuts";
 import { STORE_ORDER_HASH } from "./cart-events";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
@@ -893,7 +893,7 @@ function specificQuestion(raw:string){
   if(/^(?:y |que |cuales )?(?:(?:tiene|tienes|tienen|hay|vende|venden|manejan|manejas|ofrecen|ofreces) )?(?:mas|otras?|otros?|algun otro|alguna otra)(?: (?:opcion(?:es)?|modelos?|productos?|alternativas?|fotos?|variedades?|disponibles?|marcas?|tipos?))?(?: disponibles?)?(?: tiene| tienes| tienen| hay)?$/.test(browse)||/^(?:que mas|cuales mas) (?:tiene|tienes|tienen|hay|ofrecen)$/.test(browse))return false;
   return /\b(?:cuant\w*|precio\w*|cuesta\w*|costo\w*|vale\w*|que incluye|que tiene|como|cual\w*|que trae|sirve|viene|tiene|trae|incluye|dura\w*|potencia|volt\w*|watt\w*|bateria\w*|stock|stok|compara\w*|diferencia\w*|detalle\w*|especific\w*|caracteristica\w*|medidas?|garantia|mayor\w*|unidad\w*|cotiza\w*|total|envio\w*|pago\w*|pedido\w*|comprar|quiero pagar|confirm\w*|agrega\w*|quita\w*|dame \d+)\b/.test(q);
 }
-type CategoryEnd = { filter?:string; codes:string[]; complete:boolean };
+type CategoryEnd = { filter?:string; codes:string[]; complete:boolean; moreModels?: boolean };
 function CategoryEndButton({group, open, busy, preview}: {group:CategoryEnd; open:(group:CategoryEnd)=>void; busy:boolean; preview:(photo:PhotoDetails)=>void}) {
   const [more,setMore]=useState<{code:string;url:string}[]>([]);
   const {filter,complete,codes}=group;
@@ -920,6 +920,7 @@ function CategoryEndButton({group, open, busy, preview}: {group:CategoryEnd; ope
         <AddPhotoToCart code={p.code} busy={busy}/>
       </div>
     </article>)}
+    {group.moreModels && <p>Puedes ver todos los modelos de esta categoría en el catálogo completo.</p>}
     <button type="button" style={{...visualButton,width:"min(80vw,340px)",maxWidth:"94%",marginBottom:12,background:"#006453"}}
       onClick={()=>open(group)}><BookOpen size={18}/>Ver catálogo completo<ChevronRight size={17}/></button>
   </>;
@@ -942,38 +943,33 @@ function photoPresentation(messages:readonly ChatMessage[]){
       const codes=m.products.slice(0,webPreviewSize).filter(p=>p.imageUrl).map(p=>p.code);
       endings.set(m.id,{codes,complete:true,filter:webBrowseFilter(raw)});
     }
-    if(!raw)continue;
     const photos=groups.get(m.id);
+    if (photos) {
+      const subject = raw.replace(/^(?:hola[,! ]+)?(?:(?:quiero|deseo|necesito|quisiera|dame|me das) )?info(?:rmaci[oó]n)? (?:de|sobre|del) /i,"");
+      const filter = webBrowseFilter(subject);
+      const codes = [...photos.keys()];
+      const moreModels = /\b(?:m[aá]s|otr[oa]s)\s+(?:modelos|opciones|productos)\b|\bqu[eé] otros\b/i.test(raw);
+      endings.set([...photos.values()].at(-1)!, { codes, complete: !filter, filter, moreModels });
+      labels.set(m.id, "");
+      continue;
+    }
+    if(!raw)continue;
     const cards=m.products?.length&&m.products.every(p=>p.imageUrl)?m.products:undefined;
-    if(!photos&&!cards)continue;
+    if(!cards)continue;
     const text=m.text.replace(/\r/g,"").trim();
     // Older replies can mix product cards and a transaction or stock notice.
     // Preserve those notices even when the remaining lines look like a gallery.
     if (/\b(?:pedidos?|pagos?|pagar|abonos?|subtotal|total|confirm\w*|reservas?|reclamos?|comprobantes?|transfiere|monto|transferencias?|dep[oó]sitos?|env[ií]os?|asesor(?:a|es|as)?|direcci[oó]n|devoluci[oó]n|no hay|sin stock|no disponible[s]?|no queda[n]?)\b|×/i.test(text)) continue;
     if (/\bagotad[oa]s?\b/i.test(text) && !/^.{1,70}? est[áa] agotad[oa]\./i.test(text)) continue;
-    if(photos?.size) {
-      const codes=[...photos.keys()];
-      const subject=raw.replace(/^(?:hola[,! ]+)?(?:(?:quiero|deseo|necesito|quisiera|dame|me das) )?info(?:rmaci[oó]n)? (?:de|sobre|del) /i,"");
-      const filter=webBrowseFilter(subject);
-      if(filter)endings.set([...photos.values()].at(-1)!,{filter,codes,complete:true});
-      const topic=webGalleryTopic(subject,text,codes);
-      if(topic){
-        labels.set(m.id,"");
-        photos.forEach(id=>labels.set(id,""));
-        endings.set([...photos.values()].at(-1)!,{...topic,codes});
-        continue;
-      }
-    }
     if(specificQuestion(raw)&&!webBrowseFilter(raw))continue;
-    const previewCodes = photos ? [...photos.keys()] : cards?.map(card => card.code) ?? [];
+    const previewCodes = cards.map(card => card.code);
     if ((!m.agent || m.id.startsWith("astra-")) && galleryIntro(raw, text, previewCodes)) {
       labels.set(m.id, "");
-      photos?.forEach(id=>labels.set(id, ""));
       continue;
     }
     if(/\b(?:confirmas?|pedido|pago|abono|total|subtotal|dep[oó]sito|reserva|reclamo|direcci[oó]n|asesor|comprobante|transfiere|monto|transferencia|env[ií]o)\b|https?:|×/i.test(text))continue;
     const listed=text.split("\n").filter(line=>/^\s*\d+\.\s/.test(line));
-    const codes=[...(photos?.keys()??cards?.map(p=>p.code)??[])];
+    const codes=previewCodes;
     if(!codes.length||codes.some(code=>!text.includes("("+code+")")&&!text.includes(code+" ·")))continue;
     if(!/agotad|no tengo|no hay|sin stock|confirmad|no disponible|no queda|devoluci[oó]n|no encontr/i.test(text) &&
        /S\/|por unidad|¿Cuál te interesa|¿Cuál prefieres|¿Cuántas unidades/i.test(text)){
@@ -993,7 +989,6 @@ function photoPresentation(messages:readonly ChatMessage[]){
     const lead=text.split(/¿Cuál prefieres\?|\n1\. /)[0];
     if(listed.length&&lead&&!sold&&!unavailable&&!/^(Estos son robots de compañía|Alternativas de la misma categoría)/i.test(lead))continue;
     labels.set(m.id,sold?"Se nos acabó el stock de "+sold+" 😔":unavailable||"");
-    photos?.forEach(id=>labels.set(id,""));
   }
   return {labels,endings,hidden};
 }

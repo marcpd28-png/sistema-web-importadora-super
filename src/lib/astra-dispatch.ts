@@ -561,7 +561,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
             senderType: "BOT",
             status: "sent",
             content: text,
-            metadata: { astra: true },
+            metadata: { astra: true, ...(photos.length ? { photoOnly: true } : {}) },
           },
         });
         for (const [i, { code, url, reference }] of photos.entries()) {
