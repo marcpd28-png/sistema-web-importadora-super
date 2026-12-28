@@ -13,7 +13,7 @@ test("La pregunta de la ficha devuelve el dato solicitado y evita interpretar un
 test("La ficha técnica responde con frases naturales y omite las etiquetas numeradas",()=>{
   assert.equal(answerFromProductFacts("¿Qué resolución tiene la cámara?",["Característica 1 · Cámara Full HD."]),
     "La cámara graba en Full HD.");
-  assert.equal(answerFromProductFacts("¿Tiene visión nocturna?",["Característica 3: Visión nocturna"]),
+  assert.equal(answerFromProductFacts("¿Tiene visión nocturna?",["Característica 3: Visión nocturna y detección de movimiento"]),
     "Sí, tiene visión nocturna.");
   assert.equal(answerFromProductFacts("¿Incluye cable?",["Característica 2 · No incluye cable USB-C"]),
     "No incluye cable USB-C.");

@@ -7,7 +7,7 @@ import { descriptionFacts, imageFacts, fieldFor, genericSpec, technicalQuery } f
 const unconfirmed="Por ahora no puedo confirmarte ese dato para este modelo. Si tienes una foto de la etiqueta o del manual, compártela y lo revisamos.";
 const commercial=/\b(?:precio\w*|cuesta\w*|stock|disponibilidad|cotiza\w*|envio\w*|pedidos?|garantia)\b/;
 
-function naturalProductFact(fact:string) {
+function naturalProductFact(fact:string, question:string) {
   const detail=fact.replace(/^[\s·:–-]*(?:caracter[ií]stica\s*\d+\s*[·:–-]\s*)+/i,"")
     .replace(/[.\s]+$/,"");
   if(!detail)return "";
@@ -16,8 +16,12 @@ function naturalProductFact(fact:string) {
     const resolution=/^full/i.test(camera[1])?"Full HD":camera[1].replace(/\s/g,"").replace(/k$/i,"K");
     return "La cámara graba en "+resolution+".";
   }
-  if(/^visi[oó]n nocturna$/i.test(detail))return "Sí, tiene visión nocturna.";
-  if(/^audio bidireccional$/i.test(detail))return "Sí, tiene audio bidireccional.";
+  const capability=/^(visi[oó]n nocturna|audio bidireccional)(?: y .+)?$/i.exec(detail);
+  if(capability && !/\b(?:no|sin|excepto|opcional)\b/i.test(detail)) {
+    const feature=capability[1].toLowerCase();
+    const onlyAsked=question.replace(/^(?:y )?(?:tiene|cuenta con|trae) /,"")===words(feature);
+    return "Sí, tiene "+(onlyAsked ? feature : detail.charAt(0).toLowerCase()+detail.slice(1))+".";
+  }
   if(/^bater[ií]a recargable$/i.test(detail))return "La batería es recargable.";
   const reading=/^(potencia|voltaje|autonom[ií]a)\s*(?:[·:]\s*|de\s+)(.+)$/i.exec(detail);
   if(reading){
@@ -50,7 +54,7 @@ export function answerFromProductFacts(question:string, facts:string[]) {
       .map(amount=>amount.toLowerCase().replace(/\s+/g,"")));
     if(amounts.size>1)return;
   }
-  return [...new Set(matches.map(naturalProductFact).filter(Boolean))].slice(0,genericSpec(q)?2:1).join(" ") || undefined;
+  return [...new Set(matches.map(line=>naturalProductFact(line,q)).filter(Boolean))].slice(0,genericSpec(q)?2:1).join(" ") || undefined;
 }
 
 export async function webProductQuestion(code:string, question:string, readImage:boolean) {
