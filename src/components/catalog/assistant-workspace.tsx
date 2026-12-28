@@ -1169,11 +1169,10 @@ function CustomerTools({session,initial,close,ask,basket,photos}:{
   </Modal>;
 }
 
-function PhoneHistory({ sessionId, linking, existing, close, numberFromContact }: {
-  numberFromContact?: string;
+function PhoneHistory({ sessionId, linking, existing, close }: {
   sessionId: string; linking: boolean; existing: boolean; close: () => void;
 }) {
-  const [number, setNumber] = useState(() => numberFromContact || readStoreVisitorProfile()?.phone || "");
+  const [number, setNumber] = useState(() => readStoreVisitorProfile()?.phone || "");
   const [request, setRequest] = useState<{browser: string; url: string}>();
   const [waiting, setWaiting] = useState(false);
   const [linked, setLinked] = useState(false);
@@ -1181,11 +1180,6 @@ function PhoneHistory({ sessionId, linking, existing, close, numberFromContact }
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
   const autoCheck = useEffectEvent(() => { if (!linked) void submit(true); });
-  useEffect(() => {
-    if (!linking || !numberFromContact) return;
-    const timer = window.setTimeout(() => autoCheck(), 0);
-    return () => window.clearTimeout(timer);
-  }, [linking, numberFromContact]);
   useEffect(() => {
     if (!request || linked) return;
     const check = () => { if (!document.hidden) autoCheck(); };
@@ -1229,7 +1223,6 @@ function PhoneHistory({ sessionId, linking, existing, close, numberFromContact }
       } else if (data.pending) {
         if (!automatic) setNotice("Aún no recibimos la confirmación. Envía el mensaje sin editar desde el número indicado y vuelve a comprobar.");
       } else if (data.linked && linking) {
-        if (!request && numberFromContact) { close(); return; }
         setLinked(true);
       } else if (request && !linking && typeof data.sessionId === "string") {
         webSession(() => data.sessionId, null, true);
@@ -1256,8 +1249,7 @@ function PhoneHistory({ sessionId, linking, existing, close, numberFromContact }
     <h2><MessageCircleMore size={21}/>{linking ? "Vincular mi WhatsApp" : "Recuperar mi chat"}</h2>
     {linked ? <p role="status">Listo. En otro navegador elige «Recuperar mi chat» y confirma con este WhatsApp. La vinculación dura 90 días y se renueva al verificar.</p> : <>
       {request ? <>
-        <p>Envía el mensaje sin editar desde tu WhatsApp antes de 5 minutos. {linking ? "Tu número se vinculará automáticamente al confirmarlo." : "Regresa a esta pestaña para abrir tu historial."}</p>
-        <p>Hazlo solo si tú iniciaste esta solicitud. No compartas el enlace.</p>
+        {!linking && <p>Después de confirmar en WhatsApp, regresa aquí para abrir tu historial.</p>}
         <a style={{...visualButton, textDecoration:"none"}} href={request.url} target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>
       </> : <>
         <p>{linking ? "Usa el número guardado en tus datos para recuperar este chat en otro navegador durante 90 días." :
@@ -1271,7 +1263,7 @@ function PhoneHistory({ sessionId, linking, existing, close, numberFromContact }
       <button type="submit" disabled={waiting}>{waiting ? "Verificando…" : request ? "Comprobar ahora" : "Verificar por WhatsApp"}</button>
       {request && <button type="button" disabled={waiting} onClick={() => {setRequest(undefined);setNotice("");}}>Volver a empezar</button>}
     </>}
-    <button type="button" disabled={waiting} onClick={close}>{linked ? "Volver al chat" : linking && numberFromContact ? "Continuar al chat" : "Cancelar"}</button>
+    <button type="button" disabled={waiting} onClick={close}>{linked ? "Volver al chat" : "Cancelar"}</button>
   </form>;
 }
 
@@ -1331,7 +1323,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const {labels:captions,endings,hidden}=photoPresentation(timeline);
   const webPick=useRef<HTMLInputElement>(null);
   const question = useRef<((code: string) => void) | null>(null);
-  const [linkNumber,setLinkNumber]=useState("");
   const [calling, setCalling] = useState(false);
   const [contactError, setContactError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -1830,11 +1821,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         { id: newId(), role: "user", createdAt, text: result.userMessage, meta: { intent: "web-contact" } },
         ...(result.text ? [{ id: newId(), role: "assistant" as const, createdAt, text: result.text, meta: { intent: "web-contact" } }] : []),
       ]);
-      if (contact.phone.trim()) {
-        setLinkNumber(contact.phone.trim());
-        setOverlay("linkPhone");
-      }
-      else if (!showWelcome) setOverlay(null);
+      setOverlay(null);
     } catch {
       if (!controller.signal.aborted) setContactError("No pudimos guardar los datos. Revisa tu conexión.");
     } finally {
@@ -1859,7 +1846,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     setStartedAt(new Date().toISOString());
     setOverlay(null);
     setGallery(undefined);
-    setLinkNumber("");
     setFirstName("");
     setCatalogKey(key => key + 1);
     setSessionId(next);
@@ -2108,7 +2094,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         {!label&&<button type="button" disabled={busy} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={19}/> Hablar con un asesor</button>}
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
-        <button type="button" onClick={() => {setLinkNumber("");setOverlay("linkPhone");}} disabled={busy}><MessageCircleMore size={19}/> Vincular mi WhatsApp</button>
+        <button type="button" onClick={() => setOverlay("linkPhone")} disabled={busy}><MessageCircleMore size={19}/> Vincular mi WhatsApp</button>
         <button type="button" onClick={() => setOverlay("recoverPhone")} disabled={busy}><RotateCcw size={19}/> Recuperar mi chat</button>
         <a href="https://www.tiktok.com/@super_importaciones" target="_blank" rel="noreferrer"><Music2 size={19} /> TikTok</a>
         <a href="https://www.facebook.com/importacionessuperoficial/?locale=es_LA" target="_blank" rel="noreferrer"><Globe2 size={19} /> Facebook</a>
@@ -2127,22 +2113,17 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       {(overlay === "linkPhone" || overlay === "recoverPhone") && sessionId && <Modal
         title={overlay === "linkPhone" ? "Vincular mi WhatsApp" : "Recuperar mi chat"}
         variant="sheet" close={closePhoneDialog}>
-        <PhoneHistory key={overlay} numberFromContact={overlay==="linkPhone"?linkNumber:undefined} sessionId={sessionId} existing={messages.length > 0} linking={overlay === "linkPhone"} close={closePhoneDialog} />
+        <PhoneHistory key={overlay} sessionId={sessionId} existing={messages.length > 0} linking={overlay === "linkPhone"} close={closePhoneDialog} />
       </Modal>}
       {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay} dismissible={!showWelcome}>
         <h2><UserRound size={22} /> {showWelcome ? "¿Cómo te llamamos?" : "Mis datos de contacto"}</h2>
         <form className={styles.contactForm} onSubmit={event => { event.preventDefault(); void saveContact(event.currentTarget); }}>
-          {showWelcome && <button type="button" disabled={busy} style={{background:"#e7f7f0", borderRadius:12, minHeight:44}}
-            onClick={() => setOverlay("recoverPhone")}><RotateCcw size={17}/> Recuperar mi chat con WhatsApp</button>}
-          <p>El equipo de la tienda usará estos datos para identificar tu conversación y atender tu consulta.</p>
-          <p>Al volver a este navegador podrás retomar el chat. Si compartes el dispositivo, elige «Nueva consulta» al terminar.</p>
           <label>Nombre o apodo
             <input name="name" autoComplete="given-name" required minLength={2} maxLength={100} placeholder="Tu nombre" defaultValue={profile?.name} />
           </label>
           <label>Celular o WhatsApp (opcional)
             <input name="phone" type="tel" autoComplete="tel" maxLength={30} placeholder="Ej. 987 654 321" defaultValue={profile?.phone} />
           </label>
-          <p>Si ingresas tu número, te pediremos confirmarlo por WhatsApp para recuperar tu chat en otro dispositivo.</p>
           <label>Distrito o provincia (opcional)
             <input name="location" autoComplete="address-level2" maxLength={100} placeholder="Ej. Los Olivos o Arequipa" defaultValue={profile?.location} />
           </label>
