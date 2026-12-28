@@ -660,7 +660,7 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
     const product = await prisma.product.create({data:{code, slug:code.toLowerCase(), name:"Parlante BT grande",
       category:"Parlantes", isVisible:true, stockUnits:3, unitPrice:99, imageUrl, localImageUrl:imageUrl}});
     t.after(async () => { await prisma.product.delete({where:{id:product.id}}); });
-    const ask = async () => {
+    const ask = async (userMessage: string) => {
       const sessionId = randomUUID(), { conversationId, externalId } = webIdentity(sessionId, "");
       t.after(async () => {
         await prisma.astraCheckout.deleteMany({ where: { channel, conversationId } });
@@ -668,18 +668,31 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
         await prisma.shopAssistantLog.deleteMany({ where: { sessionId } });
       });
       await registerTestContact(sessionId);
-      await createShopAssistantLog({ sessionId, userMessage: "parlantes geandes" });
+      await createShopAssistantLog({ sessionId, userMessage });
       const message = await prisma.chatMessage.findFirstOrThrow({ where: { conversationId, direction: "INBOUND" } });
       const deliver = () => webChatSale(conversationId, message.id, message.createdAt);
       await Promise.all([deliver(), deliver()]);
-      const replies = await readWebAgents(sessionId);
-      assert.equal(replies.length, 1);
-      return replies[0].text;
+      return (await readWebAgents(sessionId)).filter(m => !m.photoOnly);
     };
-    const answer = await ask();
-    assert.ok(answer.endsWith("https://tiendavirtualsuper.com/?q=parlantes+grandes&inStock=1"), answer);
+    const [answer, ...duplicates] = await ask("parlantes geandes");
+    assert.equal(duplicates.length, 0);
+    assert.ok(answer.text.endsWith("https://tiendavirtualsuper.com/?q=parlantes+grandes&inStock=1"), answer.text);
+    const photo = catalogPhotoUrls(code, product)[0];
+    assert.ok(photo);
+    assert.deepEqual((await ask("parlantes grandes")).map(m => m.catalogPhoto), [photo]);
     await prisma.product.update({ where: { id: product.id }, data: { stockUnits: 0 } });
-    assert.doesNotMatch(await ask(), /https?:\/\//);
+    for (const question of ["parlantes geandes", "parlantes grandes"]) {
+      const replies = await ask(question);
+      assert.equal(replies.length, 1);
+      assert.equal(replies[0].catalogPhoto, undefined);
+      assert.doesNotMatch(replies[0].text, /https?:\/\//);
+    }
+    // The accent is absent from the search query and the slug contains only
+    // the SKU. A verified gallery photo is still usable without a public link.
+    await prisma.product.update({ where: { id: product.id }, data: { name: "Parlante inalámbrico", stockUnits: 1 } });
+    const recovered = await ask("parlantes inalambrcios");
+    assert.deepEqual(recovered.map(m => m.catalogPhoto), [photo]);
+    assert.equal(recovered[0].galleryFilter, "atributo|parlante|inalambricos");
   });
   await t.test("Pregunta escrita, sin conexión a OpenAI, reintento concurrente", async()=>{
     const sessionId=randomUUID(), conversationId=webIdentity(sessionId,"").conversationId;

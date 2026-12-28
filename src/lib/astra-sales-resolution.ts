@@ -701,8 +701,11 @@ export async function correctedCatalogSearch(raw: string, policy: Policy, load =
   const requested = catalogSearchSubject(raw);
   if (!requested) return;
   const catalogSearch = { requested, corrected: resolveCatalogQuery(requested, await load()) };
-  const text = await catalogSearchText(catalogSearch, policy);
-  if (text) return { text, catalogSearch };
+  if (catalogSearch.requested === catalogSearch.corrected ||
+      catalogFamilyKey(requested) !== catalogFamilyKey(catalogSearch.corrected)) return;
+  // A title may match the gallery even when the public search URL has no results.
+  // Only the verified storefront search may produce a link.
+  return { text: await catalogSearchText(catalogSearch, policy), catalogSearch };
 }
 
 function delayNotice(policy:Policy){
@@ -851,7 +854,7 @@ export async function resolveSales(
   const plain = policy.interpretNames && !formal && batch.length > 0 && batch.every(t => !t.media && !t.productContextCode);
   const corrected = plain && batch.length === 1 && !batch[0].unverifiedAttachment
     ? await correctedCatalogSearch(raw, policy, io.identities) : undefined;
-  if (corrected) {
+  if (corrected?.text) {
     return { status: 200 as const, text: corrected.text, evidence: {
       writer: "Ficha del catálogo", reason: "Búsqueda corregida en el catálogo", history: policy.history,
       resolution: { type: "catalogSearch", groups: [], catalogSearch: corrected.catalogSearch }, products: [],

@@ -66,20 +66,31 @@ export async function scopedGallery(db:Reader, subject:string|undefined, saved:s
   const items=rows.map(row=>({code:row.code, name:getPublicProductName(row.name), brand:row.brand,
     stock:row.stockUnits, category:getReviewedCategoryName(row)||row.categoryRef?.name.trim()||row.category?.trim()||"Otros productos",
     fanTypes:catalogFanTypes(row.name,row.technicalSpecs)}));
-  const filter=saved===jblSpeakers ? "tipo|parlante|jbl" : saved ?? resolveGalleryScope(subject!,items,
-    new Set(items.map(item=>galleryWords(resolveProductBrand(item) ?? "")).filter(Boolean)));
+  const brands = new Set(items.map(item=>galleryWords(resolveProductBrand(item) ?? "")).filter(Boolean));
+  const filter=saved===jblSpeakers ? "tipo|parlante|jbl" : saved ?? resolveGalleryScope(subject!,items,brands);
   const scope=parseGalleryScope(filter);
   if (!scope || !filter) return;
   const seen=new Set(shown.map(catalogPhotoCode));
-  const codes=items.filter(p=>matchesGalleryScope(p,scope)).map(p=>p.code)
-    .sort((a,b)=>Number(seen.has(a))-Number(seen.has(b)));
-  const photos:ProductPhoto[]=[];
-  for(let i=0;i<codes.length && photos.length<webPreviewSize;i+=32){
-    photos.push(...await verifiedPhotos(codes.slice(i,i+32),db));
+  async function photosFor(selection:NonNullable<ReturnType<typeof parseGalleryScope>>) {
+    const codes=items.filter(p=>matchesGalleryScope(p,selection)).map(p=>p.code)
+      .sort((a,b)=>Number(seen.has(a))-Number(seen.has(b)));
+    const photos:ProductPhoto[]=[];
+    for(let i=0;i<codes.length && photos.length<webPreviewSize;i+=32){
+      photos.push(...await verifiedPhotos(codes.slice(i,i+32),db));
+    }
+    return photos.slice(0,webPreviewSize);
   }
-  // Keep the current vocabulary for the spelling fallback, including codes
-  // and brands which must never be treated as misspelled words.
-  return {filter,photos:photos.slice(0,webPreviewSize),catalog:rows};
+  // Reuse the current products if a spelling correction has no working URL.
+  // Never turn a requested brand into a descriptive word or change the family.
+  async function correctedAttribute(corrected:string) {
+    if (!subject || /\bmarca\b/.test(subject) || scope?.kind !== "tipo" || brands.has(scope.brand)) return;
+    const filter=resolveGalleryScope(corrected,items,brands);
+    const next=parseGalleryScope(filter);
+    if (!filter || !next?.attribute || next.topic !== scope.topic) return;
+    const photos=await photosFor(next);
+    if (photos.length) return {filter,photos};
+  }
+  return {filter, photos:await photosFor(scope), catalog:rows, correctedAttribute};
 }
 
 type CategoryRow = { code: string; name: string; category: string | null; categoryRef: {name: string} | null };

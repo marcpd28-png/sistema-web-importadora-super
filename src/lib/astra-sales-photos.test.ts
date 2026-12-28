@@ -33,6 +33,29 @@ test("Una categoría, una marca y su intersección se conservan como búsquedas 
   assert.equal(matchesGalleryScope({name:"AUDIFONO TIPO SONY"},sony),false);
 });
 
+test("La galería reconoce atributos en plural sin confundirlos con marcas o accesorios", () => {
+  const rows = [
+    {name:"Parlante grande", brand:"Sony"}, {name:"Parlante pequeño portátil", brand:"JBL"},
+    {name:"Parlante inalámbrico"}, {name:"Funda para parlante grande"},
+    {name:"Parlante para eventos grandes"}, {name:"Parlante grande", stock:0}, {name:"Televisor grande"},
+    {name:"Parlante con micrófono inalámbrico"},
+  ];
+  const hits = (subject:string, brands:string[] = []) => {
+    const value = resolveGalleryScope(subject, rows, new Set(brands));
+    const scope = parseGalleryScope(savedGalleryFilter({galleryFilter:value}));
+    assert.ok(scope);
+    return rows.filter(p => matchesGalleryScope(p,scope));
+  };
+  assert.deepEqual(hits("parlantes grandes"), [rows[0]]);
+  assert.deepEqual(hits("parlantes pequenos"), [rows[1]]);
+  assert.deepEqual(hits("parlantes portátiles"), [rows[1]]);
+  assert.deepEqual(hits("parlantes inalambricos"), [rows[2]]);
+  assert.deepEqual(hits("parlantes marca grandes"), []);
+  assert.deepEqual(hits("parlantes grandes", ["grandes"]), []);
+  assert.deepEqual(hits("parlantes Sony"), [rows[0]]);
+  assert.equal(parseGalleryScope("atributo|parlante|sony"), undefined);
+});
+
 test("La galería JBL conserva la marca y la familia de productos", () => {
   for (const request of ["parlantes JBL", "¿Tienes parlantes de marca JBL?", "catálogo de parlantes JBL"])
     assert.equal(webBrowseFilter(request), jblSpeakers);

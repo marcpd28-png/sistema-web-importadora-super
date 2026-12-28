@@ -9,6 +9,7 @@ on:
       - 'src/lib/astra-*.ts'
       - 'src/lib/web-order*.ts'
       - 'src/lib/web-chat-sales.ts'
+      - 'src/lib/web-gallery-scope.ts'
       - 'src/lib/store-catalog.ts'
       - 'src/lib/catalog*.ts'
       - '.github/workflows/astra-evaluation.yml'

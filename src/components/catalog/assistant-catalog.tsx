@@ -259,7 +259,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
     } finally { setSaving(false); }
   }
 
-  const title = review ? "Tu selección" : requested ? [requested.topic,requested.brand].filter(Boolean).join(" ") :
+  const title = review ? "Tu selección" : requested ? [requested.topic,requested.brand,requested.attribute].filter(Boolean).join(" ") :
     asking ? (category || "Consultar productos") : category || (isShared ? (initialCodes?.length ? "Categorías de los productos" : "Catálogo compartido") : "Catálogo");
   const totalLabel = (n: number) => n === 1 ? "1 producto" : n + " productos";
   return (

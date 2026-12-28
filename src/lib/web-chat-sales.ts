@@ -213,12 +213,14 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     });
     const anchor = latestPhoto && catalogPhotoCode(latestPhoto.mediaUrl);
     const scoped = await scopedGallery(tx,browseSubject,latestPhoto ? savedGalleryFilter(latestPhoto.metadata) : undefined,moreModels ? cart.shown : []);
-    const galleryFilter=scoped?.filter;
-    const gallery = scoped?.photos ?? (anchor ? await relatedModelPhotos(anchor,tx) : picks ? await verifiedPhotos(picks,tx,{photoRequest:true}) : []);
     // Use the same products as this gallery. A cached list can predate an ERP
     // update. The corrected URL still requires a fresh in-stock storefront match.
-    const correctedCatalog = scoped && !gallery.length && browseSubject
+    const correctedCatalog = scoped && !scoped.photos.length && browseSubject
       ? await correctedCatalogSearch(raw, policy, async () => scoped.catalog).catch(() => undefined) : undefined;
+    const alternative = correctedCatalog && !correctedCatalog.text
+      ? await scoped?.correctedAttribute(correctedCatalog.catalogSearch.corrected) : undefined;
+    const galleryFilter=alternative?.filter ?? scoped?.filter;
+    const gallery = alternative?.photos ?? scoped?.photos ?? (anchor ? await relatedModelPhotos(anchor,tx) : picks ? await verifiedPhotos(picks,tx,{photoRequest:true}) : []);
     if (galleryFilter && !gallery.length) {
       specReply=true;
       recommendation={kind:"notice",text:correctedCatalog?.text ?? "Por ahora no tengo fichas disponibles para esa búsqueda.",cart};
@@ -354,7 +356,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       if(!answer.text || answer.text.length>1800)return false;
       const photos=specReply ? [] : gallery.length && answer===recommendation ? gallery : policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
       const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
-      const scope = answer === recommendation && galleryFilter && !correctedCatalog ? { galleryFilter } : {};
+      const scope = answer === recommendation && galleryFilter && !correctedCatalog?.text ? { galleryFilter } : {};
       const photoOnly = photos.length && !proposal
         ? !namedModelReply && (answer.text === "Fotos del catálogo" || galleryIntro(raw, answer.text, photos.map(photo => photo.code)))
         : undefined;

@@ -31,10 +31,22 @@ export function savedGalleryFilter(metadata: unknown) {
   if (typeof value === "string" && (value === jblSpeakers || parseGalleryScope(value))) return value;
 }
 
+// Only these whole words are product attributes. Never stem a brand or SKU.
+export function galleryAttribute(word: string) {
+  if (/^(?:grandes?|pequen[oa]s?|median[oa]s?|inalambric[oa]s?|recargables?)$/.test(word)) return word.replace(/s$/, "");
+  if (/^(?:portatil|industrial)(?:es)?$/.test(word)) return word.replace(/es$/, "");
+}
+
 export function parseGalleryScope(value?: string) {
   if (!value || value.length > 160) return;
-  const match = /^(tipo|categoria|marca)\|([a-z0-9]+(?: [a-z0-9]+)*)\|([a-z0-9]+(?: [a-z0-9]+)*|)$/.exec(value);
-  if (match && (match[1] !== "marca" || !match[3])) return {kind:match[1], topic:match[2], brand:match[3]};
+  const match = /^(tipo|categoria|marca|atributo)\|([a-z0-9]+(?: [a-z0-9]+)*)\|([a-z0-9]+(?: [a-z0-9]+)*|)$/.exec(value);
+  if (!match || (match[1] === "marca" && match[3])) return;
+  if (match[1] === "atributo") {
+    const attribute = galleryAttribute(match[3]);
+    if (attribute) return {kind:match[1], topic:match[2], brand:"", attribute};
+    return;
+  }
+  return {kind:match[1], topic:match[2], brand:match[3]};
 }
 
 const filters = [
