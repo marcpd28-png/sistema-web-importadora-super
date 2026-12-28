@@ -68,6 +68,10 @@ export async function redirectMessenger(job: {conversationId:string; messageId:s
   if (conversation.archivedAt || conversation.assignedUserId || !conversation.botEnabled || inbox.id!==event.contactInboxId ||
       Date.now()-Date.parse(event.createdAt)>=86400000 || !await draftServices.enabled()) return;
   const firstName = messengerFirstName(conversation.contact);
+  const payload = record.payload;
+  if (firstName && payload && typeof payload === "object" && !Array.isArray(payload) && typeof payload.question === "string" && !payload.firstName) {
+    await prisma.astraCheckout.update({where:{id:record.id},data:{payload:{...payload,firstName}}});
+  }
   const text = greetMessengerReply("Continúa tu consulta en nuestro chat de ventas.", firstName) + "\n" + messengerLink + record.id;
   const reply=await socialRequest<SocialMessage>("/conversations/"+conversationId+"/messages",
     {inboxId:inbox.inboxId,text}, "astra-link-"+receiptKey("MESSENGER",conversationId,messageId));

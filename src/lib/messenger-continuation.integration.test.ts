@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { POST as continueMessenger } from "../app/api/shop-assistant/messenger/route";
+import { GET as readHistory } from "../app/api/shop-assistant/history/route";
 import { greetingInquiry } from "./messenger-inquiry";
 import { prisma } from "./prisma";
 import { createShopAssistantLog } from "./shop-assistant-log";
@@ -31,21 +32,29 @@ test("Messenger continúa la consulta una sola vez y el chat muestra la foto del
   });
   const question = "Precio de " + code;
 
-  for (const scenario of ["con contexto", "sin contexto", "Astra en pausa"]) await t.test(scenario, async () => {
+  for (const scenario of ["con nombre de Messenger", "sin nombre", "sin contexto", "Astra en pausa"]) await t.test(scenario, async () => {
     const sessionId = randomUUID(), token = randomUUID();
     const { conversationId } = webIdentity(sessionId, "");
-    await createShopAssistantLog({ sessionId, userMessage: "Compartí mis datos de contacto." }, { name: "Lucía", phone: null });
     const paused = scenario === "Astra en pausa";
+    if (paused) await createShopAssistantLog({ sessionId, userMessage: "Compartí mis datos de contacto." }, { name: "Lucía", phone: null });
     if (paused) await prisma.conversation.update({ where: { id: conversationId }, data: { botEnabled: false } });
     const hasContext = scenario !== "sin contexto";
+    const firstName = paused ? "Ana" : scenario === "sin nombre" ? undefined : "Lucía";
     await prisma.astraCheckout.create({ data: {
       id: token, channel: "MESSENGER", conversationId: "qa-messenger", messageId: token, kind: "messenger-link",
-      payload: { question: hasContext ? question : greetingInquiry }, status: "accepted",
+      payload: { question: hasContext ? question : greetingInquiry, ...(firstName ? {firstName} : {}) }, status: "accepted",
     } });
     const open = () => continueMessenger(new Request("http://localhost/api/shop-assistant/messenger", {
       method: "POST", body: JSON.stringify({ token, sessionId }),
     }));
+    if (!firstName) {
+      assert.equal((await open()).status,409);
+      await createShopAssistantLog({ sessionId, userMessage: "Compartí mis datos de contacto." }, { name: "Lucía", phone: null });
+    }
     assert.deepEqual((await Promise.all([open(), open()])).map(response => response.status), [204, 204]);
+    assert.equal(await prisma.shopAssistantLog.count({where:{sessionId,intent:"web-contact"}}),1);
+    const history = await readHistory(new Request("http://localhost/api/shop-assistant/history?sessionId="+sessionId));
+    assert.equal((await history.json()).firstName,"Lucía");
     const imported = await prisma.shopAssistantLog.findMany({ where: { sessionId, id: { startsWith: "messenger-" } } });
     assert.deepEqual(imported.map(row => [row.userMessage, row.intent, row.finalReply]),
       hasContext ? [[question, paused ? "web-human" : "web-astra", null]] : []);

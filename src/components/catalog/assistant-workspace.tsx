@@ -1332,7 +1332,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const alerts = useChatAlerts(sessionId);
   const [attempt, setAttempt] = useState(0);
   const [restoreError, setRestoreError] = useState(false);
-  const [messengerTransfer, setMessengerTransfer] = useState<{ token: string; failed: boolean } | null>(null);
+  const [messengerTransfer, setMessengerTransfer] = useState<{ token: string; failed: boolean; needsContact?: boolean } | null>(null);
   const [expiredMessenger, setExpiredMessenger] = useState(false);
   useEffect(() => {
     const openLink = () => {
@@ -1375,8 +1375,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [needsMessengerContact, setNeedsMessengerContact] = useState(false);
   const messengerToken = messengerTransfer?.token;
   const showWelcome = Boolean(sessionId && !hasContact &&
-    (!messages.length || (!initialCatalog && (messengerToken || needsMessengerContact))));
-  const transferringMessenger = Boolean(sessionId && hasContact && messengerToken && !messengerTransfer?.failed);
+    (messengerTransfer ? messengerTransfer.needsContact : !messages.length || (!initialCatalog && needsMessengerContact)));
+  const transferringMessenger = Boolean(sessionId && messengerToken && !messengerTransfer?.failed &&
+    (!messengerTransfer?.needsContact || hasContact));
   const phoneDialog = requestedOverlay === "linkPhone" || requestedOverlay === "recoverPhone";
   const overlay = restoreError ? null : phoneDialog ? requestedOverlay : showWelcome ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
   const profile = overlay === "contact" ? readStoreVisitorProfile() : null;
@@ -1499,7 +1500,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   }, [initialCatalog, attempt]);
 
   useEffect(() => {
-    // Transfer the question once the site's contact form has been saved.
+    // Messenger can supply the name. If it did not, wait for the web contact form.
     if (!sessionId || !messengerToken || !transferringMessenger) return;
     const request = new AbortController();
     let disposed = false;
@@ -1515,6 +1516,12 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           if (disposed) return;
           setMessages(result.messages);
           setOlder(result.older);
+          setFirstName(result.firstName);
+          setHasContact(result.hasContact);
+          setNeedsMessengerContact(result.needsMessengerContact);
+        } else if (response.status === 409) {
+          if (!disposed) setMessengerTransfer({ token:messengerToken, failed:false, needsContact:true });
+          return;
         } else if (response.status === 410 || response.status === 400) {
           if (disposed) return;
           setExpiredMessenger(true);
@@ -2063,7 +2070,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           </div>}
           {startedAt && !showWelcome && <>
             <div className={styles.day}>{dayLabel(new Date(older ? timeline[0]?.createdAt || startedAt : welcomeAt))}</div>
-            {!transferringMessenger && !older && !timeline.some(m=>m.id.startsWith("messenger-")) && <Bubble message={{ id: "welcome", role: "assistant", createdAt: welcomeAt, text: webWelcome(firstName) }} />}
+            {!transferringMessenger && !older && !timeline.some(m=>m.id.startsWith("messenger-") && m.id.endsWith(":assistant")) && <Bubble message={{ id: "welcome", role: "assistant", createdAt: welcomeAt, text: webWelcome(firstName) }} />}
             {promptButtons(publicPrompts)}
           </>}
           {transferringMessenger && <p role="status">Recuperando tu consulta de Messenger…</p>}

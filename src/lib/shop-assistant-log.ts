@@ -28,7 +28,9 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
     // Serialize first-contact creation too. Never hold locks during inference.
     if (id) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
     if (messengerImportId) {
-      const imported = await tx.shopAssistantLog.findUnique({where:{id:messengerImportId},select:{createdAt:true}});
+      const imported = contact
+        ? await tx.shopAssistantLog.findFirst({where:{sessionId:input.sessionId,intent:"web-contact"},select:{createdAt:true}})
+        : await tx.shopAssistantLog.findUnique({where:{id:messengerImportId},select:{createdAt:true}});
       if (imported) return {answered:false,queued:false,createdAt:imported.createdAt};
     }
     const state = id ? await lockWebChat(tx, id) : null;
