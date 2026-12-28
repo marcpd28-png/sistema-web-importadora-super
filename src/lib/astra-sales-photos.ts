@@ -1,6 +1,8 @@
 import sharp from "sharp";
 import { inFilter } from "./astra-brief-offer";
 import { catalogFilter, webPreviewSize } from "./astra-catalog-search";
+import { getReviewedCategoryName } from "./storefront-taxonomy";
+import { catalogKey } from "./web-catalog";
 import { prisma } from "./prisma";
 import { salesGuard } from "./astra-eligibility";
 import { buildSellableProductWhere } from "./store-shared";
@@ -49,6 +51,32 @@ export async function salesPhotos(answer: Answer, raw: string, prior: Cart, db: 
 }
 
 type Reader = Pick<import("@prisma/client").Prisma.TransactionClient, "product">;
+
+type CategoryRow = { code: string; name: string; category: string | null; categoryRef: {name: string} | null };
+
+export function relatedModelCodes(anchor: string, rows: CategoryRow[]) {
+  const source = rows.find(row => row.code === anchor);
+  if (!source) return [];
+  const key = (row: CategoryRow) => catalogKey(getReviewedCategoryName(row) ||
+    row.categoryRef?.name.trim() || row.category?.trim() || "Otros productos");
+  const category = key(source);
+  return [...rows.filter(row => row.code !== anchor && key(row) === category).map(row => row.code), anchor];
+}
+
+export async function relatedModelPhotos(anchor: string, db: Reader) {
+  const rows = await db.product.findMany({
+    where: buildSellableProductWhere(),
+    select: { code:true, name:true, category:true, categoryRef:{select:{name:true}} },
+    orderBy: [{isFeatured:"desc"},{stockUnits:"desc"},{code:"asc"}],
+  });
+  const codes = relatedModelCodes(anchor, rows);
+  const photos: ProductPhoto[] = [];
+  for (let i = 0; i < codes.length && photos.length < webPreviewSize; i += 32) {
+    photos.push(...await verifiedPhotos(codes.slice(i, i + 32), db));
+  }
+  return photos.slice(0, webPreviewSize);
+}
+
 export async function verifiedPhotos(codes: string[], db: Reader, filter?: string) {
   if (!codes.length) return [];
   const rows = await db.product.findMany({

@@ -5,6 +5,18 @@ import { planCart } from "./astra-chat-cart";
 import { prisma } from "./prisma";
 import assert from "node:assert/strict";
 import sharp from "sharp";
+import { relatedModelCodes } from "./astra-sales-photos";
+
+test("Más modelos usa la categoría del último producto y prioriza alternativas", () => {
+  const row = (code:string, name:string, category:string) => ({
+    code, name, category:"Importados", categoryRef:{name:category},
+  });
+  const rows = [row("TEST11","Modelo uno","Climatización"), row("TEST12","Modelo dos","Climatizacion"),
+    row("TEST13","Modelo tres","Audio")];
+  assert.deepEqual(relatedModelCodes("TEST11", rows), ["TEST12","TEST11"]);
+  assert.deepEqual(relatedModelCodes("TEST13", rows), ["TEST13"]);
+  assert.deepEqual(relatedModelCodes("DESCONOCIDO", rows), []);
+});
 
 test("Aclara cómo pedir directamente por chat y conserva la selección sin crear un pedido",async()=>{
   for(const channel of ["MESSENGER","WHATSAPP"] as const) {

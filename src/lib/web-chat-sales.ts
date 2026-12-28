@@ -25,7 +25,8 @@ import { provinceQuestion } from "./astra-brief-offer";
 import {colorReply} from "./astra-quote-context";
 import {fanPower,quoteOnly,shortPriceQuestion,webQuoteRequest} from "./web-quote-request";
 import { gallerySelection } from "./web-catalog";
-import { salesPhotos, webCategoryPhotos, verifiedPhotos } from "./astra-sales-photos";
+import { salesPhotos, webCategoryPhotos, verifiedPhotos, relatedModelPhotos } from "./astra-sales-photos";
+import { catalogPhotoCode } from "./telegram-product-image";
 import { webBrowseFilter, searchLink } from "./astra-catalog-search";
 import { catalogPortalUrl } from "./web-assistant-shortcuts";
 import { photoIntent } from "./astra-photo-request";
@@ -161,9 +162,24 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       policy.catalog!=="advisor" && policy.images && policy.matchPhoto &&
       (!cart.noPhotos || photoIntent(raw)==="request") && photoIntent(raw)!=="avoid";
     const picks = canBrowse ? gallerySelection(raw) : undefined;
-    const category = canBrowse && !picks && webBrowseFilter(q);
-    const gallery = picks ? await verifiedPhotos(picks,tx) : category ? await webCategoryPhotos(category,tx) : [];
-    if(picks){
+    const moreModels = canBrowse && /^(?:y )?(?:(?:tienes?|tienen|hay|muestrame|quiero ver) )?(?:mas|otros) modelos(?: por favor)?$/.test(q);
+    const category = canBrowse && !picks && !moreModels && webBrowseFilter(q);
+    const latestPhoto = moreModels && await tx.chatMessage.findFirst({
+      where: { conversationId, direction:"OUTBOUND", senderType:"BOT", messageType:"IMAGE",
+        status:{in:["sent","read"]}, id:{startsWith:"astra-"}, createdAt:{gte:control.enabledFrom,lt:last.createdAt},
+        OR:[{mediaUrl:{startsWith:"/api/catalogo/fotos/"}},{mediaUrl:{startsWith:"/api/telegram/product-image/"}}] },
+      orderBy:[{createdAt:"desc"},{id:"desc"}], select:{mediaUrl:true},
+    });
+    const anchor = latestPhoto && catalogPhotoCode(latestPhoto.mediaUrl);
+    const gallery = anchor ? await relatedModelPhotos(anchor,tx) : picks ? await verifiedPhotos(picks,tx) : category ? await webCategoryPhotos(category,tx) : [];
+    if(moreModels){
+      if (gallery.length) {
+        recommendation={kind:"select",text:"Fotos del catálogo",cart:{...cart,choices:gallery.map(photo=>photo.code)}};
+      } else {
+        specReply=true;
+        recommendation={kind:"notice",text:"¿De qué producto quieres ver más modelos?",cart};
+      }
+    } else if(picks){
       // Keep the exact displayed order for “el primero”, “el segundo”, etc.
       // Never remap an ordinal if some photos are no longer available.
       if(gallery.length !== picks.length) {
