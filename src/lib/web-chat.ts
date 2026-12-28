@@ -23,7 +23,7 @@ import { sheetPrefix } from "./astra-payment-sheet";
 import { storedWebOrder } from "./web-order";
 import { webIdentity } from "./web-inbox";
 import { quoteDocumentId } from "./quote-document";
-import { documentFields, quoteForChat } from "./erp-quote-document";
+import { deskPrefix, documentFields, quoteForChat } from "./erp-quote-document";
 import { ConversationAssignmentError } from "./conversation-assignment";
 import { MessageTransportError } from "./message-transport-error";
 import { catalogPhotoCode, catalogPhotoUrls, getTelegramProductImageUrl, getVerifiedLocalProductImageFileName } from "./telegram-product-image";
@@ -192,6 +192,13 @@ export async function sendWebMessage(id: string, input: {
     const doc = quote ? documentFields(quote) : null;
     if (quoteId && (!doc || input.content !== doc.content))
       throw new MessageTransportError("La cotización no pertenece a esta conversación.", 409);
+    if (doc && quoteId?.startsWith(deskPrefix({ channel: "WEB", conversationId: id }) + "revision-")) {
+      const sent = await tx.chatMessage.findFirst({
+        where: { conversationId: id, direction: "OUTBOUND", messageType: "DOCUMENT",
+          mediaUrl: doc.mediaUrl, status: { in: ["sent", "read"] } },
+      });
+      if (sent) return { message: sent, created: false };
+    }
     const externalMessageId = "web-agent:" + input.requestId;
     const previous = await tx.chatMessage.findUnique({ where: { externalMessageId } });
     if (previous) {

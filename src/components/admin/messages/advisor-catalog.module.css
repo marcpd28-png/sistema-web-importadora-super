@@ -256,3 +256,37 @@
 .docLinks a:hover { border-color: currentColor; }
 .quoteBox :is(a, button):focus-visible { outline: 2px solid #3731ba; outline-offset: 2px; }
 .quoteBox [role=status] { color: #33416a; }
+.quoteEditor {
+  margin: auto;
+  width: min(94vw, 610px);
+  max-height: 92dvh;
+  border: 0;
+  border-radius: 16px;
+  padding: 0;
+  color: #172447;
+  background: white;
+}
+.quoteEditor::backdrop { background: #0b124a77; }
+.quoteEditor h2 { margin: 0; font-size: 1.2rem; }
+.quoteEditorLines, .quoteEditorActions { display: grid; gap: 8px; }
+.quoteEditorLines { max-height: 42dvh; overflow-y: auto; }
+.quoteEditorLine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 78px minmax(64px, auto) 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid #dbe2f6;
+}
+.quoteEditorLine :is(strong, small) { display: block; overflow-wrap: anywhere; }
+.quoteEditorLine label { font-size: 12px; }
+.quoteEditorLine input, .quoteEditorSearch input { width: 100%; min-width: 0; min-height: 40px; }
+.quoteEditorSearch { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.quoteEditorActions > div:first-of-type { display: flex; flex-wrap: wrap; gap: 8px; }
+.quoteEditorActions .quoteBox { display: grid; }
+.quoteEditor .quoteEditorResult { justify-content: flex-start; text-align: left; }
+@media (max-width: 460px) {
+  .quoteEditorLine { grid-template-columns: 78px minmax(0, 1fr) 44px; }
+  .quoteEditorLine > div { grid-column: 1 / -1; }
+  .quoteEditorLine > b { justify-self: end; }
+}

@@ -13,6 +13,7 @@ type Props = {
   chat: QuoteChat;
   customer: string;
   items?: { code: string; quantity: number; priceCents: number }[];
+  prepared?: Document & { sent?: boolean };
   disabled: boolean;
   upload?: (file: File) => Promise<string>;
   send: (text: string, media?: string, type?: string) => Promise<void>;
@@ -22,12 +23,13 @@ type Props = {
 const endpoint = "/api/admin/conversations/erp-quote";
 const currency = new Intl.NumberFormat("es-PE", { style: "currency", currency: "PEN" });
 
-export function QuoteDocuments({ chat, customer, items, disabled, upload, send, setBusy, onSent }: Props) {
+export function QuoteDocuments({ chat, customer, items, prepared, disabled, upload, send, setBusy, onSent }: Props) {
   const [history, setHistory] = useState<History>();
-  const [document, setDocument] = useState<Document>();
+  const [selectedDocument, setDocument] = useState<Document>();
+  const document = prepared ?? selectedDocument;
   const [status, setStatus] = useState("");
   const [working, setWorking] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState(!!prepared?.sent);
   const lock = useRef<AbortController | null>(null);
   const available = useRef(!disabled);
   useEffect(() => {
@@ -140,7 +142,7 @@ export function QuoteDocuments({ chat, customer, items, disabled, upload, send, 
               Descargar
             </a>
           </div>
-          {!sent && (
+          {sent ? <small>PDF enviado al cliente.</small> : (
             <button
               type="button"
               className={styles.primary}
@@ -151,7 +153,7 @@ export function QuoteDocuments({ chat, customer, items, disabled, upload, send, 
               Enviar PDF al chat
             </button>
           )}
-          {!items && (
+          {!items && !prepared && (
             <button
               type="button"
               disabled={working}
@@ -216,7 +218,7 @@ export function QuoteDocuments({ chat, customer, items, disabled, upload, send, 
       {status && <small role="status">{status}</small>}
     </div>
   );
-  if (items) return controls;
+  if (items || prepared) return controls;
   return (
     <details
       className={styles.categoryShare}

@@ -18,6 +18,7 @@ import { CustomerPanel } from "./CustomerPanel";
 import {AdvisorCatalog} from "./AdvisorCatalog";
 import {AdvisorTools} from "./AdvisorTools";
 import { MessageBubble } from "./MessageBubble";
+import { WebQuoteEditor } from "./WebQuoteEditor";
 import { AstraDraft } from "./AstraDraft";
 import {QuoteTask} from "./QuoteTask";
 import {ChatPaymentReview} from "./WebPaymentReview";
@@ -277,6 +278,7 @@ export function MessagesWorkspace({
   const [assignmentAnnouncement, setAssignmentAnnouncement] = useState("");
   const [selectedConversationIds, setSelectedConversationIds] = useState<string[]>([]);
   const timeline = useRef<ChatTimeline<ChatMessage>>(null);
+  const [quoteReceipt, setQuoteReceipt] = useState<string>();
   const activeMessagesRef = useRef<ChatMessage[]>([]);
   const conversationsRef = useRef<Conversation[]>([]);
   const listController = useRef<AbortController | null>(null);
@@ -612,6 +614,7 @@ export function MessagesWorkspace({
     if (!target) return;
     // Reading a shared thread leaves automation and assignment untouched.
 
+    setQuoteReceipt(undefined);
     setActiveId(id);
     setLoadingOlderMessages(false);
     setReplyTo(null);
@@ -621,6 +624,7 @@ export function MessagesWorkspace({
   };
 
   const handleBackToConversations = () => {
+    setQuoteReceipt(undefined);
     setReplyTo(null);
     setActiveId(undefined);
     setActiveMessages([]);
@@ -983,6 +987,7 @@ export function MessagesWorkspace({
                     webReply={privateWeb}
                     onReply={historyOnly || (webChat && !privateWeb) ? undefined : replyToMessage}
                     onRetry={historyOnly ? undefined : retryMessage}
+                    onEditQuote={webChat && !historyOnly && !assignmentBusy ? setQuoteReceipt : undefined}
                   />
               )} />
 
@@ -1041,6 +1046,11 @@ export function MessagesWorkspace({
               />
             )}
           </div>
+          {webChat && !readOnly && quoteReceipt && (
+            <WebQuoteEditor key={activeConversation.id + ":" + quoteReceipt} conversationId={activeConversation.id}
+              receiptId={quoteReceipt} customer={activeConversation.contact.name} disabled={historyOnly || assignmentBusy}
+              onClose={() => setQuoteReceipt(undefined)} send={advisorSend} />
+          )}
 
           {narrow?<dialog ref={drawer} key={activeConversation.id} className="desk-drawer" aria-label="Productos, venta y cliente">
             <button className="btn btn-outline" type="button" onClick={()=>drawer.current?.close()}>Volver al chat</button>

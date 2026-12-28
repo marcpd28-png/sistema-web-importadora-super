@@ -6,7 +6,7 @@ import { ChatThumbnail } from "./SocialImageAttachment";
 import { chatAuthor } from "@/lib/message-author";
 import { MessageAuthor } from "./MessageAuthor";
 import { DeliveryReceipt } from "./DeliveryReceipt";
-import { Expand, X, ChevronDown, Reply } from "lucide-react";
+import { Expand, X, ChevronDown, Reply, FilePenLine } from "lucide-react";
 import { readMessageReply } from "@/lib/message-reply";
 import type { ChatMessage } from "@/types/messages";
 import { DocumentAttachment } from "./DocumentAttachment";
@@ -16,7 +16,7 @@ import { WebProducts } from "./WebProducts";
 import { storedWebOrder } from "@/lib/web-order";
 import { WebOrderReceipt } from "@/components/catalog/web-order-receipt";
 import { CoachButton, type CoachingContext } from "./InboxBotActions";
-interface Props { message: ChatMessage; teach?: CoachingContext; onRetry?: (message: ChatMessage) => void; webReply?: boolean; onReply?: (message: ChatMessage) => void; }
+interface Props { message: ChatMessage; teach?: CoachingContext; onRetry?: (message: ChatMessage) => void; webReply?: boolean; onReply?: (message: ChatMessage) => void; onEditQuote?: (receiptId: string) => void; }
 
 function getMediaSource(message: ChatMessage) {
   const payment = message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata) &&
@@ -49,7 +49,7 @@ function MediaAttachment({ message, onOpen }: { message: ChatMessage; onOpen: ()
 
 const messageTime = new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", hour12: true });
 
-export const MessageBubble = memo(function MessageBubble({ message, onRetry, onReply, teach, webReply }: Props) {
+export const MessageBubble = memo(function MessageBubble({ message, onRetry, onReply, teach, webReply, onEditQuote }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const reply = readMessageReply(message.metadata);
   const canReply = Boolean(onReply && message.status !== "deleted" && message.senderType === "CUSTOMER" && ((webReply && message.direction==="INBOUND" && message.status!=="failed") || message.externalMessageId?.startsWith("tg:") || message.externalMessageId?.startsWith("wamid.")));
@@ -88,6 +88,10 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
       {afterSales?<AfterSalesCard data={afterSales} name={message.caseProduct}/>:order ? <>
         {!message.externalMessageId?.startsWith("shop:order-") && <span>{message.content}</span>}
         {message.orderLabel && <strong style={{display:"block"}}>{message.orderLabel}</strong>}
+        {onEditQuote && message.canEditOrderQuote && !["deleted", "failed"].includes(message.status ?? "") &&
+          <button className="message-media-open" type="button" aria-haspopup="dialog" onClick={() => onEditQuote(message.id)}>
+            <FilePenLine size={16} /> Editar cotización
+          </button>}
         <WebOrderReceipt order={order} />
       </> : isTextLike ? <span>{message.content}</span> : null}
       {isBot && message.externalMessageId?.startsWith("shop:") && <WebProducts metadata={message.metadata} />}

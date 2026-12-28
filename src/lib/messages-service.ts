@@ -797,7 +797,8 @@ export async function getConversationMessages(input: GetConversationMessagesInpu
         const order=sale?.handoff?.kind==="shipping"?quotedOrder(storedWebOrder(m.metadata),sale.handoff):undefined;
         const finalOrder=order && order.shippingPending===false && order.number===sale?.order.orderNumber &&
           order.totalCents===Math.round(Number(sale.order.total)*100) ? order : undefined;
-        return {...m,orderLabel:labels.get(m.id),...(finalOrder?{metadata:{...m.metadata as Prisma.JsonObject,webOrder:finalOrder}}:{})};
+        return {...m,orderLabel:labels.get(m.id),canEditOrderQuote:!!sale && !sale.order.isTest,
+          ...(finalOrder?{metadata:{...m.metadata as Prisma.JsonObject,webOrder:finalOrder}}:{})};
       }
       const data=inboxCase(m);
       return data?{...m,caseProduct:products.find(p=>p.code.toUpperCase()===data.code.toUpperCase())?.name}:m;
