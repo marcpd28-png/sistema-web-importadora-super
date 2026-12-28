@@ -66,7 +66,7 @@ export async function redirectMessenger(job: {conversationId:string; messageId:s
   if (record.kind!=="messenger-link" || record.status==="accepted") return;
   const {conversation,inbox} = await socialConversation(conversationId,"messenger");
   if (conversation.archivedAt || conversation.assignedUserId || !conversation.botEnabled || inbox.id!==event.contactInboxId ||
-      !inbox.lastIncomingMessageAt || Date.now()-Date.parse(inbox.lastIncomingMessageAt)>=86400000 || !await draftServices.enabled()) return;
+      Date.now()-Date.parse(event.createdAt)>=86400000 || !await draftServices.enabled()) return;
   const text="Continúa en nuestro chat de ventas. Al abrir el enlace verás la respuesta a tu consulta.\n"+messengerLink+record.id;
   const reply=await socialRequest<SocialMessage>("/conversations/"+conversationId+"/messages",
     {inboxId:inbox.inboxId,text}, "astra-link-"+receiptKey("MESSENGER",conversationId,messageId));

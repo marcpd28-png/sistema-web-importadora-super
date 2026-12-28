@@ -52,8 +52,12 @@ async function messengerQueue(since: Date) {
     }
     for (const c of page.data) {
       const inbox=c.contactInboxes.find(i=>i.channel==="messenger");
-      if (!inbox || !inbox.lastIncomingMessageAt || Date.parse(inbox.lastIncomingMessageAt)<+since ||
-          c.archivedAt || !c.botEnabled || c.assignedUserId) continue;
+      // The Messenger list sometimes omits the inbox timestamp, even when the
+      // history already contains the inbound message. Activity is a scan hint.
+      const activity = Math.max(Date.parse(c.lastActivityAt || c.createdAt) || 0,
+        Date.parse(inbox?.lastIncomingMessageAt || "") || 0,
+        ...(c.messages || []).map(m=>Date.parse(m.createdAt) || 0));
+      if (!inbox || activity < +since || c.archivedAt || !c.botEnabled || c.assignedUserId) continue;
       const history=await messengerMessagesSince(c.id,+since);
       const targets=history.filter(m=>m.contactInboxId===inbox.id && m.messageType==="incoming" &&
         !m.deletedAt && !m.systemEvent && !m.sendError && Date.parse(m.createdAt)>=+since);
