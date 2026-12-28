@@ -37,6 +37,13 @@ export function getOptimizedImageUrl(
     return safeUrl;
   }
 
+  // Remote ERP URLs are not all covered by Next's remotePatterns. Sending
+  // them through /_next/image makes valid photos fail at the optimizer.
+  // Same-origin uploads remain optimized as before.
+  if (!safeUrl.startsWith("/uploads/")) {
+    return safeUrl;
+  }
+
   return `/_next/image?url=${encodeURIComponent(safeUrl)}&w=${width}&q=${quality}`;
 }
 

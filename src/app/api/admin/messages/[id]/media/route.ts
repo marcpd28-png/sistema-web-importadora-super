@@ -44,7 +44,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (mediaKind === "api") headers.set("X-API-Key", apiKey!);
     const range = request.headers.get("range");
     if (range && /^bytes=\d*-\d*$/.test(range)) headers.set("Range", range);
-    const response = await fetch(message.mediaUrl!, { headers, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(30_000) });
+    // YCloud API media URLs may redirect to a short-lived provider CDN URL.
+    // Rejecting redirects made valid WhatsApp images appear blank in the inbox.
+    // The source URL is still restricted by ycloudMediaKind above, and the
+    // request never accepts arbitrary destinations from the client.
+    const response = await fetch(message.mediaUrl!, { headers, cache: "no-store", redirect: "follow", signal: AbortSignal.timeout(30_000) });
     if (response.status !== 200 && response.status !== 206) {
       await response.body?.cancel();
       return NextResponse.json({ error: "YCloud no pudo entregar el archivo" }, { status: 502 });
