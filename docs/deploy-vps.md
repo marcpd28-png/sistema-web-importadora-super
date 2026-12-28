@@ -33,13 +33,18 @@ a la rama `main` al realizar la migración remota.
 
 ## Secretos de GitHub
 
-En el repositorio, crea estos **Actions secrets**:
+Configura estos **Actions secrets** en el entorno `production`:
 
 - `VPS_HOST`: IP o dominio del VPS.
 - `VPS_USER`: usuario de despliegue (`root` solo mientras no exista un usuario
   de despliegue dedicado).
 - `VPS_SSH_PRIVATE_KEY`: clave privada de una clave SSH exclusiva para GitHub
   Actions. Nunca uses ni subas la contraseña del VPS.
+- `VPS_SSH_KNOWN_HOSTS`: entrada `known_hosts` para el host de `VPS_HOST`.
+  Obtén la clave pública de `/etc/ssh/ssh_host_ed25519_key.pub` desde una
+  sesión previamente autenticada en el VPS, comprueba su huella y antepone
+  el host al tipo y a la clave pública. Si el servidor cambia de clave,
+  verifica la nueva huella y actualiza este secreto antes de volver a desplegar.
 
 Configura además estas **Actions variables** (los valores por defecto del
 workflow ya coinciden con este VPS):
