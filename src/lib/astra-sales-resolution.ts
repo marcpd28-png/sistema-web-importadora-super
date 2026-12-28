@@ -695,6 +695,16 @@ async function catalogSearchText(search: SalesPlan["catalogSearch"], policy: Pol
   return "Puedes ver las opciones disponibles aquí:\n" + catalogStoreSearchUrl(search.corrected);
 }
 
+export async function correctedCatalogSearch(raw: string, policy: Policy, load = identities) {
+  if (!policy.enabled || !policy.interpretNames || policy.catalog === "advisor" ||
+      policy.training?.behavior?.clarification === "review") return;
+  const requested = catalogSearchSubject(raw);
+  if (!requested) return;
+  const catalogSearch = { requested, corrected: resolveCatalogQuery(requested, await load()) };
+  const text = await catalogSearchText(catalogSearch, policy);
+  if (text) return { text, catalogSearch };
+}
+
 function delayNotice(policy:Policy){
   return selected(policy,"delay") ? "Gracias por tu paciencia. " + delayReply : delayReply;
 }
@@ -839,17 +849,13 @@ export async function resolveSales(
   }
   const q = normalizeRequest(raw);
   const plain = policy.interpretNames && !formal && batch.length > 0 && batch.every(t => !t.media && !t.productContextCode);
-  if (plain && batch.length === 1 && !batch[0].unverifiedAttachment && policy.catalog !== "advisor" &&
-      policy.training?.behavior?.clarification !== "review") {
-    const requested = catalogSearchSubject(raw);
-    if (requested) {
-      const catalogSearch = { requested, corrected: resolveCatalogQuery(requested, await io.identities()) };
-      const text = await catalogSearchText(catalogSearch, policy);
-      if (text) return { status: 200 as const, text, evidence: {
-        writer: "Ficha del catálogo", reason: "Búsqueda corregida en el catálogo", history: policy.history,
-        resolution: { type: "catalogSearch", groups: [], catalogSearch }, products: [],
-      } as Evidence };
-    }
+  const corrected = plain && batch.length === 1 && !batch[0].unverifiedAttachment
+    ? await correctedCatalogSearch(raw, policy, io.identities) : undefined;
+  if (corrected) {
+    return { status: 200 as const, text: corrected.text, evidence: {
+      writer: "Ficha del catálogo", reason: "Búsqueda corregida en el catálogo", history: policy.history,
+      resolution: { type: "catalogSearch", groups: [], catalogSearch: corrected.catalogSearch }, products: [],
+    } as Evidence };
   }
   const writtenOnly = plain && channel === "MESSENGER" ? writtenTopic(batch) : undefined;
   const guidance = writtenOnly === "hours" || writtenOnly === "promotion" ? writtenOnly :

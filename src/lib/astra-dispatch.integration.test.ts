@@ -492,6 +492,21 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
   t.mock.method(globalThis,"fetch",async()=>{throw Error("Sin red en las pruebas")});
   await prisma.storeSettings.upsert({where:{id:1},create:{id:1,botMasterSwitch:true},update:{botMasterSwitch:true}});
   t.after(async()=>{await prisma.$disconnect()});
+  await t.test("Corrige el enlace cuando la galería no reconoce la errata", async t => {
+    const code = "QA-PARLANTE-" + randomUUID().slice(0, 8);
+    const imageUrl = "/uploads/products/parlante-grande-prueba.webp";
+    const product = await prisma.product.create({data:{code, slug:code.toLowerCase(), name:"Parlante BT grande",
+      category:"Parlantes", isVisible:true, stockUnits:3, unitPrice:99, imageUrl, localImageUrl:imageUrl}});
+    t.after(async () => { await prisma.product.delete({where:{id:product.id}}); });
+    const sessionId = randomUUID(), conversationId = webIdentity(sessionId, "").conversationId;
+    await createShopAssistantLog({sessionId, userMessage:"parlantes geandes"});
+    const message = await prisma.chatMessage.findFirstOrThrow({where:{conversationId}});
+    const deliver = () => webChatSale(conversationId, message.id, message.createdAt);
+    await Promise.all([deliver(), deliver()]);
+    const replies = await readWebAgents(sessionId);
+    assert.equal(replies.length, 1);
+    assert.ok(replies[0].text.endsWith("https://tiendavirtualsuper.com/?q=parlantes+grandes&inStock=1"));
+  });
   await t.test("Pregunta escrita, sin conexión a OpenAI, reintento concurrente", async()=>{
     const sessionId=randomUUID(), conversationId=webIdentity(sessionId,"").conversationId;
     await createShopAssistantLog({sessionId,userMessage:"Buenos días precio de la maquina dispensador de hielo"});

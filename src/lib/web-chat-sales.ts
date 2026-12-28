@@ -26,6 +26,7 @@ import { provinceQuestion } from "./astra-brief-offer";
 import {colorReply} from "./astra-quote-context";
 import {fanPower,quoteOnly,shortPriceQuestion,webQuoteRequest} from "./web-quote-request";
 import { gallerySelection } from "./web-catalog";
+import { correctedCatalogSearch } from "./astra-sales-resolution";
 import { salesPhotos, verifiedPhotos, relatedModelPhotos, scopedGallery } from "./astra-sales-photos";
 import { catalogPhotoCode } from "./telegram-product-image";
 import { webBrowseSubject, savedGalleryFilter } from "./astra-catalog-search";
@@ -197,9 +198,11 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     const scoped = await scopedGallery(tx,browseSubject,latestPhoto ? savedGalleryFilter(latestPhoto.metadata) : undefined,moreModels ? cart.shown : []);
     const galleryFilter=scoped?.filter;
     const gallery = scoped?.photos ?? (anchor ? await relatedModelPhotos(anchor,tx) : picks ? await verifiedPhotos(picks,tx) : []);
+    const correctedCatalog = galleryFilter && !gallery.length && browseSubject
+      ? await correctedCatalogSearch(raw, policy).catch(() => undefined) : undefined;
     if (galleryFilter && !gallery.length) {
       specReply=true;
-      recommendation={kind:"notice",text:"Por ahora no tengo fichas disponibles para esa búsqueda.",cart};
+      recommendation={kind:"notice",text:correctedCatalog?.text ?? "Por ahora no tengo fichas disponibles para esa búsqueda.",cart};
     }
     else if(moreModels){
       if (gallery.length) {
@@ -330,7 +333,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       if(!answer.text || answer.text.length>1800)return false;
       const photos=specReply ? [] : gallery.length && answer===recommendation ? gallery : policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
       const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
-      const scope = answer === recommendation && galleryFilter ? { galleryFilter } : {};
+      const scope = answer === recommendation && galleryFilter && !correctedCatalog ? { galleryFilter } : {};
       await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal,photos.length > 0 && !proposal,scope.galleryFilter);
       for(const [index,photo] of photos.entries()){
         const key=outgoingId+"-photo-"+index;
