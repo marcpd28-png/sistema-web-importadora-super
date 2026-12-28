@@ -1,9 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { monthInLima, serviceReceipt, summarizeUsage, usageRange, whatsappBotPaused } from "./ycloud-usage";
+import { monthInLima, serviceReceipt, summarizeUsage, usageRange, usageSender, whatsappBotPaused } from "./ycloud-usage";
 import type { Prisma } from "@prisma/client";
 
 const sender = "+15550001111";
+test("el panel recupera la línea del saldo inicial sin configurar el remitente de envíos", () => {
+  const baseline = sender + "|2026-12-17T21:17:00Z|21";
+  assert.equal(usageSender(undefined, baseline), sender);
+  assert.equal(usageSender("+15550002222", baseline), "+15550002222");
+  assert.equal(usageSender("", sender + "|sin fecha|21"), "");
+  assert.equal(usageSender("", sender), "");
+  assert.equal(usageSender(undefined, undefined), "");
+});
+
 const receipt = (overrides = {}) => serviceReceipt({
   type: "whatsapp.message.updated",
   whatsappMessage: {

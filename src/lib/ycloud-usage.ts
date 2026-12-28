@@ -73,8 +73,18 @@ export function summarizeUsage(initial: number, counts: Record<string, number>) 
   };
 }
 
+// The saved starting balance also identifies the line when sending is disconnected.
+export function usageSender(from?: string, baseline?: string) {
+  const active = phone(from);
+  if (active) return active;
+  const parts = baseline?.split("|");
+  if (parts?.length !== 3 || !Number.isFinite(Date.parse(parts[1])) || !/^\d+$/.test(parts[2])) return "";
+  return phone(parts[0]);
+}
+
 export async function whatsAppUsage(now = new Date()) {
-  const sender = phone(process.env.YCLOUD_WHATSAPP_FROM);
+  const from = phone(process.env.YCLOUD_WHATSAPP_FROM);
+  const sender = usageSender(from, process.env.YCLOUD_SERVICE_BASELINE);
   if (!sender) return null;
   const quota = await serviceQuota(prisma, sender, now);
   const recent = await prisma.chatMessage.findMany({
@@ -85,7 +95,7 @@ export async function whatsAppUsage(now = new Date()) {
   const firstSuccess=recent.findIndex(row=>row.status!=="failed");
   const failures=firstSuccess<0?recent.length:firstSuccess;
   const billing=recent.slice(0,failures).some(row=>record(row.metadata).billingFailure===true);
-  return { ...quota, failures, billing };
+  return { ...quota, failures, billing, sendingConfigured: Boolean(from && process.env.YCLOUD_API_KEY?.trim()) };
 }
 
 async function serviceQuota(db: Prisma.TransactionClient, sender: string, now: Date) {

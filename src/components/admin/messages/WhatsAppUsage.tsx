@@ -54,14 +54,19 @@ export function WhatsAppUsage() {
             <progress aria-label="Mensajes de servicio gratuitos utilizados" value={usage.used} max={usage.limit} />
             <strong className={styles.left}>
               {low && <TriangleAlert size={14} aria-hidden />}
-              {exhausted ? "Bot pausado" : usage.available + " disponibles"}
+              {usage.available} disponibles
             </strong>
           </>
         )}
       </div>
       {exhausted && (
         <div className={styles.warning} role="status">
-          El bot de WhatsApp está pausado por el cupo mensual. Las respuestas manuales siguen disponibles.
+          El cupo se renueva el {new Date(usage.resetsAt).toLocaleDateString("es-PE", {
+            day: "numeric", month: "long", timeZone: "America/Lima",
+          })} a las 00:00 (hora de Lima).{" "}
+          {usage.sendingConfigured
+            ? "El bot está pausado por el cupo mensual. Las respuestas manuales siguen disponibles."
+            : "Los envíos por YCloud están sin configurar."}
         </div>
       )}
       {usage && usage.failures>=2 && (
