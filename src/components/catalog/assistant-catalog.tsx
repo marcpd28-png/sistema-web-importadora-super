@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronRight, MessageCircle, Minus, Package, Plus, Search, ShoppingBag, ShoppingCart, X } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, ChevronRight, MessageCircle, Minus, Package, Plus, Search, ShoppingBag, ShoppingCart, X } from "lucide-react";
 import { currentCartProducts } from "./current-cart-products";
 import { ProductPhoto } from "./product-photo";
 import { validGalleryCodes, catalogKey, catalogLine, catalogScope, photoCategoryKeys, type WebProduct } from "@/lib/web-catalog";
@@ -63,9 +63,11 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
   }
   const [review, setReview] = useState(false);
   const [notice, setNotice] = useState("");
-  const [added, setAdded] = useState("");
+  const [added, setAdded] = useState<WebProduct | null>(null);
   const [saving, setSaving] = useState(false);
   const cart = useCartStore(state => state.items);
+  const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const cartOnly = !references.length && cartCount > 0;
   const requested = useMemo(()=>parseGalleryScope(initialFilter),[initialFilter]);
   const { groups, products: scopedProducts } = useMemo(() =>
     catalogScope(requested ? products.filter(p=>matchesGalleryScope(p,requested)) : products, shared), [products, shared, requested]);
@@ -102,7 +104,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
     if (open) {
       setReferences([]);
       setNotice("");
-      setAdded("");
+      setAdded(null);
       setReview(false);
       const scope = initialFilter && catalogQuery(initialFilter);
       if (requested) {
@@ -160,6 +162,12 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
 
   useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0; }, [category, review, query, open]);
 
+  useEffect(() => {
+    if (!open || !added) return;
+    const timer = window.setTimeout(() => setAdded(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [open, added]);
+
   function exit() {
     if (saving) return;
     setQuery(""); setCategory(""); setReview(false); setLimit(pageSize);
@@ -187,7 +195,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
     if (saving) return;
     setSaving(true);
     setNotice("");
-    setAdded("");
+    setAdded(null);
     try {
       if (!isCartStoreHydrated()) await rehydrateCartStore();
       const { products: liveProducts } = await currentCartProducts([product.code]);
@@ -205,7 +213,12 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
         return;
       }
       current.addItem(live, "unit", line.quantity);
-      setAdded("Agregaste 1 unidad de " + product.code + " al carrito.");
+      const after = catalogLine(fresh, useCartStore.getState().items, 0);
+      if (after.units !== line.units + line.quantity) {
+        setNotice("Revisa la cantidad de " + product.code + " en tu carrito.");
+        return;
+      }
+      setAdded(fresh);
     } catch {
       setNotice("No se pudo verificar el stock. Vuelve a intentarlo.");
     } finally {
@@ -275,7 +288,6 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
           Elige hasta {webPreviewSize} modelos para consultar en el chat.
         </p>}
         {notice && <p role="alert" className={styles.notice}>{notice}</p>}
-        {added && <p role="status" className={styles.added}>{added}</p>}
         {!review && isShared && <button className={styles.more} type="button"
           onClick={() => { setShared([]); setCategory(""); setQuery(""); setLimit(pageSize); }}>Ver todas las categorías</button>}
         <div ref={body} className={styles.body}>
@@ -350,12 +362,24 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
           </>}
         </div>
         {asking ? <footer className={styles.footer}>
-          <div aria-live="polite">
-            <strong>{references.length} de {webPreviewSize}</strong>
-            <span>{references.length === 1 ? "modelo" : "modelos"}</span>
+          <div role="status" aria-atomic="true">
+            {added && <p className={`store-cart-feedback ${styles.added}`}>
+              <CheckCircle2 size={22} aria-hidden="true" />
+              <span><strong>Agregado al carrito</strong><small>{added.code} · {added.name}</small></span>
+            </p>}
           </div>
-          <button type="button" disabled={saving || chatBusy || !references.length}
+          <div aria-live="polite">
+            {cartOnly ? <>
+              <strong>{cartCount} {cartCount === 1 ? "unidad" : "unidades"}</strong>
+              <span>en el carrito</span>
+            </> : <>
+              <strong>{references.length} de {webPreviewSize}</strong>
+              <span>{references.length === 1 ? "modelo" : "modelos"}</span>
+            </>}
+          </div>
+          <button type="button" disabled={saving || (references.length ? chatBusy : !cartCount)}
             onClick={() => {
+              if (cartOnly) return exit();
               if (validGalleryCodes(references) && !chatBusy) {
                 setCategory(""); setShared([]); setQuery(""); setLimit(pageSize);
                 consult?.(references);

@@ -40,6 +40,15 @@
 .page button:not(:disabled):active { opacity: .68; }
 .page :is(button, a, input, textarea):focus-visible { outline: 2px solid var(--teal); outline-offset: -3px; }
 
+/* Keep the store notification clear of the order bar and composer. */
+.page ~ :global(.store-cart-feedback) {
+  top: calc(88px + env(safe-area-inset-top));
+  bottom: auto;
+  width: max-content;
+  pointer-events: none;
+  font-family: Roboto, -apple-system, "Segoe UI", system-ui, sans-serif;
+}
+
 .chat {
   display: flex;
   flex-direction: column;

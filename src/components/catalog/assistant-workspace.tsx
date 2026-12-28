@@ -35,6 +35,7 @@ import { galleryGroups, galleryIntro, gallerySelectionLabel } from "@/lib/web-ca
 import { webPreviewSize, webBrowseFilter } from "@/lib/astra-catalog-search";
 import { catalogDraft, isShippingPaymentMenu, shippingPaymentMenu, webPrompts, webBotName as customerBotName, webFirstName, webWelcome, visibleWebMessages } from "@/lib/web-assistant-shortcuts";
 import { STORE_ORDER_HASH } from "./cart-events";
+import { announceCartAddition } from "./cart-feedback";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import { trackStoreEvent } from "@/lib/store-analytics-client";
 import { MessageText, ProductActions } from "./store-assistant";
@@ -406,6 +407,7 @@ function AddPhotoToCart({code, busy}: {code:string; busy?:boolean}) {
       cart.addItem(product,"unit",1);
       if(useCartStore.getState().items.find(i=>i.id===product.id&&i.mode==="unit")?.quantity!==before+1){setStatus("Revisa tu carrito");return;}
       setStatus("✓ Agregado");
+      announceCartAddition({ productName: `${code} · ${getPublicProductName(product.name)}`, quantity: 1 });
       try{trackStoreEvent("add_to_cart",{productCode:code});}catch{/* La medición es opcional. */}
     }catch{setStatus("Reintentar");}finally{pending.current=false;}
   }

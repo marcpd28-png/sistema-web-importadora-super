@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowUp, ArrowUpRight, Check, MessageCircle, Minus, Plus, RotateCcw, ShoppingCart, Square, X } from "lucide-react";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
+import { announceCartAddition } from "./cart-feedback";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-assistant-types";
 import styles from "./store-assistant.module.css";
 
@@ -65,7 +66,10 @@ export function ProductActions({ product, carousel = false, children }: {
         updatedAt: new Date().toISOString(), hasPhoto: Boolean(product.imageUrl), technicalSpecs: product.technicalSpecs || null,
       }, "unit", Math.min(quantity, available));
       const after = useCartStore.getState().items.find(item => item.key === `${product.id}:unit`)?.quantity || 0;
-      if (after > before) trackStoreEvent("add_to_cart", { productCode: product.code });
+      if (after > before) {
+        announceCartAddition({ productName: `${product.code} · ${product.name}`, quantity: after - before });
+        trackStoreEvent("add_to_cart", { productCode: product.code });
+      }
       setAdded(Math.max(0, after - before));
     } finally { busy.current = false; setAdding(false); }
   }
