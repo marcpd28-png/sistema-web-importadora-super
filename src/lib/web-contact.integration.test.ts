@@ -176,6 +176,20 @@ test("una sesión antigua recupera su propio celular local y conserva los mensaj
   assert.equal(await resume(id), id);
   assert.equal(await resume(id), id);
   assert.equal(await resume(other), null);
+  const resumeRegistered = async (sessionId: string, phone?: string) => {
+    const response = await save(post({ action: "resume", sessionId, useRegisteredContact: true, phone }));
+    assert.equal(response.status, 200);
+    return (await response.json()).resumedSession;
+  };
+  assert.equal(await resumeRegistered(other), id);
+  const privateLink = await save(post({ action: "resume", sessionId: other, privateLink: true, useRegisteredContact: true }));
+  assert.equal((await privateLink.json()).resumedSession, null);
+  assert.equal(privateLink.headers.get("set-cookie"), null);
+  assert.equal(await resumeRegistered(other, testWebContact(other).phone), null);
+  assert.equal(await resumeRegistered(randomUUID(), contact.phone), null);
+  await prisma.chatContact.update({ where: { channel_externalId: { channel: "WEB", externalId: ids[1].externalId } },
+    data: { name: "Contacto diferente" } });
+  assert.equal(await resumeRegistered(other), null);
   assert.equal((await read(id)).hasContact, true);
   assert.deepEqual((await read(id)).messages.map((m: {text: string}) => m.text), ["Historial antiguo 0"]);
   assert.equal((await read(other)).messages[0].text, "Historial antiguo 1");
@@ -184,6 +198,15 @@ test("una sesión antigua recupera su propio celular local y conserva los mensaj
   assert.equal(await prisma.conversation.count({ where: { webInboxPhone: contact.phone } }), 1);
   assert.equal((await (await recover(randomUUID(), contact.phone)).json()).resumedSession, id);
   assert.equal((await (await recover(other, contact.phone)).json()).resumedSession, id);
+  // Old chats have no dedicated registration row. Recovery still works when
+  // the most recent inbox message points to a turn that no longer exists.
+  await prisma.shopAssistantLog.deleteMany({ where: { sessionId: id, intent: "web-contact" } });
+  const turn = await prisma.shopAssistantLog.findFirstOrThrow({ where: { sessionId: id } });
+  await prisma.chatMessage.createMany({ data: [turn.id, randomUUID()].map((logId, i) => ({
+    id: "shop:" + logId + ":0", conversationId: ids[0].conversationId, content: "Mensaje antiguo",
+    senderType: "CUSTOMER", direction: "INBOUND", createdAt: new Date(Date.now() + i),
+  })) });
+  assert.equal((await (await recover(randomUUID(), contact.phone)).json()).resumedSession, id);
 });
 
 test("dos navegadores que registran a la vez conservan un solo chat por celular", { skip: !local }, async t => {

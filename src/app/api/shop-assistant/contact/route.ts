@@ -59,7 +59,7 @@ async function restoreLegacyContact(sessionId: string, expectedPhone?: string) {
     const { phone } = parsed.data;
     if (expectedPhone && expectedPhone !== phone) return false;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"web-phone:" + phone}, 0))`;
-    if (await tx.conversation.findUnique({ where: { webInboxPhone: phone }, select: { id: true } })) return false;
+    if (await tx.conversation.findUnique({ where: { webInboxPhone: phone }, select: { id: true } })) return parsed.data;
     await tx.chatContact.update({ where: { id: chat.contact.id }, data: { phone, phoneNormalized: phone.slice(1) } });
     await tx.conversation.update({ where: { id: conversationId }, data: { webInboxPhone: phone } });
     await tx.shopAssistantLog.upsert({ where: { id: webContactLogId(conversationId) }, update: {},
@@ -72,6 +72,7 @@ const requestSchema = z.union([z.object({
   remember: z.boolean().optional(), recoverOnly: z.literal(true).optional(),
 }).strict(), z.object({
   action: z.literal("resume"), sessionId: z.string().uuid(), phone: webContactSchema.shape.phone.optional(),
+  useRegisteredContact: z.literal(true).optional(), privateLink: z.literal(true).optional(),
 }).strict()]);
 
 export async function POST(request: Request) {
@@ -90,7 +91,7 @@ export async function POST(request: Request) {
   const input = parsed.data;
   const { sessionId } = input;
   const resume = "action" in input;
-  const remember = resume || input.remember;
+  const remember = resume ? !input.privateLink : input.remember;
   function success(id: string, createdAt?: Date) {
     const response = NextResponse.json({
       chatCode: webIdentity(id, "").code, userMessage: "", text: "", createdAt,
@@ -108,13 +109,23 @@ export async function POST(request: Request) {
     const saved = z.string().uuid().safeParse(cookies.get(resumeCookie)?.value);
     if (resume) {
       // Passive tab synchronization never opens history by phone alone.
-      const candidates = new Set(saved.success ? [sessionId, saved.data] : [sessionId]);
+      const candidates = new Set(remember && saved.success ? [sessionId, saved.data] : [sessionId]);
       for (const id of candidates) {
         const existing = await activeWebContact(prisma, id);
         if (existing && (!input.phone || existing.phone === input.phone)) return success(id);
       }
       for (const id of candidates) {
-        if (await restoreLegacyContact(id, input.phone)) return success(id);
+        const restored = await restoreLegacyContact(id, input.phone);
+        if (restored === true) return success(id);
+        if (restored && input.useRegisteredContact && !input.privateLink && id === sessionId) {
+          try {
+            const original = await openRegisteredChat(id, restored);
+            if (original === "limited") return Response.json({ error: "Espera un minuto antes de volver a intentarlo." }, { status: 429, headers });
+            if (original) return success(original);
+          } catch (error) {
+            if (!(error instanceof WebPhoneConflict)) throw error;
+          }
+        }
       }
       return Response.json({ resumedSession: null }, { headers });
     }

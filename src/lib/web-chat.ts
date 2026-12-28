@@ -178,14 +178,14 @@ export async function activeWebSession(id: string, db: Prisma.TransactionClient)
   const registered = z.string().uuid().safeParse(registration?.sessionId);
   if (registered.success && webIdentity(registered.data, "").conversationId === id &&
       await activeWebContact(db, registered.data)) return registered.data;
-  const first = await db.chatMessage.findFirst({
-    where: { conversationId: id, senderType: "CUSTOMER", id: { startsWith: "shop:" } },
-    select: { id: true },
-  });
-  if (!first) return null;
-  const log = await db.shopAssistantLog.findUnique({
-    where: { id: first.id.split(":")[1] }, select: { sessionId: true },
-  });
+  // Some historical inbox messages outlive their original turn. Look up a
+  // surviving turn rather than depending on a particular message being first.
+  const [log] = await db.$queryRaw<Array<{ sessionId: string }>>`
+    SELECT f."sessionId" FROM "ChatMessage" m
+    JOIN "ShopAssistantLog" f ON f.id = split_part(m.id, ':', 2)
+    WHERE m."conversationId" = ${id} AND m."senderType" = 'CUSTOMER'
+      AND m.id LIKE 'shop:%:0' AND f."sessionId" IS NOT NULL
+    ORDER BY m."createdAt" DESC, m.id DESC LIMIT 1`;
   const token = z.string().uuid().safeParse(log?.sessionId);
   if (!token.success || webIdentity(token.data, "").conversationId !== id || !await activeWebContact(db, token.data)) return null;
   return token.data;

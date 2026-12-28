@@ -1275,10 +1275,11 @@ async function readHistory(id: string, signal: AbortSignal, before?: string) {
   };
 }
 
-async function resumeContact(sessionId: string, signal: AbortSignal, phone?: string): Promise<string | null> {
+async function resumeContact(sessionId: string, signal: AbortSignal, phone?: string, privateLink = false): Promise<string | null> {
   const response = await fetch("/api/shop-assistant/contact", {
     method: "POST", headers: { "Content-Type": "application/json" }, signal,
-    body: JSON.stringify({ action: "resume", sessionId: savedWebSession() ?? sessionId, phone }),
+    body: JSON.stringify({ action: "resume", sessionId, phone,
+      ...(privateLink ? { privateLink: true } : { useRegisteredContact: true }) }),
   });
   if (!response.ok) throw new Error("resume");
   const { resumedSession } = await response.json();
@@ -1309,7 +1310,9 @@ async function openContact(sessionId: string, contact: StoreVisitorProfile | nul
       if (id !== savedWebSession()) webSession(() => id, null, true);
       return { id };
     }
-    return create && contact ? registerContact(sessionId, contact, signal, true) : null;
+    // An archive can open an existing registration using the saved profile.
+    // Recovery-only prevents attaching an unrelated profile to that archive.
+    return contact ? registerContact(sessionId, contact, signal, true, create ? undefined : true) : null;
   };
   return create && contact && navigator.locks
     ? navigator.locks.request("super-web-contact", { signal }, open) : open();
@@ -1453,7 +1456,12 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       const fromUrl = new URLSearchParams(window.location.search).get("s");
       // Keep the same capability for retries, including single-use notification links.
       const link = fromUrl || (!restoreId.current && notificationSession());
-      if (link) privateLink.current = true;
+      if (link) privateLink.current = link !== savedWebSession();
+      if (fromUrl && !privateLink.current) {
+        const personalUrl = new URL(window.location.href);
+        personalUrl.searchParams.delete("s");
+        window.history.replaceState(window.history.state, "", personalUrl);
+      }
       let id = restoreId.current ?? webSession(newId, link || null);
       restoreId.current = id;
       const source = /^#astra=([a-f0-9]{48})$/.exec(window.location.hash);
@@ -1470,7 +1478,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         if (history.signal.aborted) return;
         // An archived history can still resume a known chat, but must never
         // receive another person's details just because a store profile exists.
-        if (!privateLink.current && !result.hasContact) {
+        if (privateLink.current && !result.hasContact) {
+          const repaired = await resumeContact(id, history.signal, undefined, true);
+          if (repaired === id) result = await readHistory(id, history.signal);
+        } else if (!result.hasContact) {
           const visitor = readStoreVisitorProfile();
           const saved = await openContact(id, visitor, history.signal, !result.messages.length && !result.older);
           if (history.signal.aborted) return;
@@ -1546,7 +1557,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       const phone = raw && webContactSchema.shape.phone.safeParse(raw);
       if (phone && !phone.success) return;
       try {
-        const id = await resumeContact(sessionId, controller.signal, phone ? phone.data : undefined);
+        const id = await resumeContact(savedWebSession() ?? sessionId, controller.signal, phone ? phone.data : undefined);
         if (!id || controller.signal.aborted || active.current) return;
         restoreChat(id);
       } catch { /* A later focus or manual submission retries the lookup. */ }
