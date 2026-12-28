@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 760" role="img" aria-labelledby="title desc">
+  <title id="title">Importaciones Super</title>
+  <desc id="desc">Banner promocional de importación directa y distribución mayorista</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#312e81"/>
+      <stop offset="0.52" stop-color="#4338ca"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="box" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbbf24"/>
+      <stop offset="1" stop-color="#d97706"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="20" stdDeviation="18" flood-color="#020617" flood-opacity=".35"/>
+    </filter>
+  </defs>
+  <rect width="2400" height="760" fill="url(#bg)"/>
+  <circle cx="2020" cy="120" r="330" fill="#818cf8" opacity=".16"/>
+  <circle cx="2200" cy="650" r="300" fill="#fbbf24" opacity=".1"/>
+  <g opacity=".14" fill="none" stroke="#fff" stroke-width="3">
+    <path d="M0 610 520 260l410 250 420-300 1050 390"/>
+    <path d="M0 680 520 330l410 250 420-300 1050 390"/>
+  </g>
+  <g filter="url(#shadow)" transform="translate(1430 145)">
+    <path d="m0 120 250-120 270 125-250 125z" fill="#fde68a"/>
+    <path d="M0 120v250l270 130V250z" fill="url(#box)"/>
+    <path d="M270 250v250l250-125V125z" fill="#b45309"/>
+    <path d="m105 168 170-80 170 80-170 80z" fill="#fff7ed" opacity=".9"/>
+    <path d="M275 98v150" stroke="#d97706" stroke-width="12"/>
+    <path d="m185 210 180-85" stroke="#4338ca" stroke-width="12"/>
+  </g>
+  <g fill="#fff" font-family="Arial, Helvetica, sans-serif">
+    <text x="150" y="220" font-size="42" font-weight="700" fill="#fbbf24">IMPORTACIONES SUPER</text>
+    <text x="150" y="350" font-size="82" font-weight="800">Importación directa</text>
+    <text x="150" y="445" font-size="82" font-weight="800">para tu negocio</text>
+    <text x="155" y="525" font-size="30" fill="#e0e7ff">Tecnología, hogar y más productos con stock listo para distribuir.</text>
+    <rect x="150" y="590" width="330" height="70" rx="35" fill="#fbbf24"/>
+    <text x="315" y="637" text-anchor="middle" font-size="27" font-weight="700" fill="#1e1b4b">VER CATÁLOGO</text>
+  </g>
+</svg>

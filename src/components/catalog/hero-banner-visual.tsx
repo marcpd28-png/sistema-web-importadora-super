@@ -13,7 +13,7 @@ import {
 } from "@/lib/hero-banners";
 
 const FALLBACK_BANNER_IMAGE =
-  "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=2400&h=760&q=88";
+  "/banner-promocional.svg";
 
 export type HeroBannerVisualData = {
   id?: string;
