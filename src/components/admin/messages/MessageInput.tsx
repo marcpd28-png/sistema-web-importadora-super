@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import type { KeyboardEvent, ChangeEvent, ClipboardEvent } from "react";
+import type { KeyboardEvent, ChangeEvent, ClipboardEvent, DragEvent } from "react";
 import { Paperclip, Send, Loader2, X } from "lucide-react";
 import type { MessageReply } from "@/lib/message-reply";
 import { AudioRecorder } from "./AudioRecorder";
@@ -96,6 +96,19 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, onDraftAct
     files.forEach(selectAttachment);
   };
 
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!attachmentsEnabled || disabled || isUploading || isRecording) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  };
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (!attachmentsEnabled || disabled || isUploading || isRecording) return;
+    event.preventDefault();
+    const files = Array.from(event.dataTransfer.files);
+    files.forEach(selectAttachment);
+  };
+
   const uploadAndSend = async (files: File[]) => {
     if (sendingRef.current) return;
     sendingRef.current = true;
@@ -121,7 +134,8 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, onDraftAct
 
         const data = await res.json();
         const type = file.type.startsWith("image/") ? "IMAGE" : file.type.startsWith("video/") ? "VIDEO" : file.type.startsWith("audio/") ? "AUDIO" : "DOCUMENT";
-        await onSendMessage(message.trim() || `Archivo adjunto: ${file.name}`, data.url, type);
+        const label = type === "IMAGE" ? "Imagen adjunta" : type === "VIDEO" ? "Video adjunto" : type === "AUDIO" ? "Audio adjunto" : "Archivo adjunto";
+        await onSendMessage(message.trim() || label, data.url, type);
       }
       setMessage("");
       setAttachments([]);
@@ -139,7 +153,7 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, onDraftAct
   };
 
   return (
-    <div className="chat-input-container">
+    <div className="chat-input-container" onDragOver={handleDragOver} onDrop={handleDrop}>
       {replyTo ? <div className="chat-reply-preview" role="status"><div className="message-quoted-reply"><strong>Respondiendo al cliente</strong><span>{replyTo.content}</span></div><button type="button" className="icon-btn" aria-label="Cancelar respuesta" onClick={onCancelReply}><X size={18} /></button></div> : null}
       {attachments.length ? (
         <div className="chat-input-attachment" role="group" aria-label="Archivos listos para enviar">
@@ -147,11 +161,11 @@ export function MessageInput({ onSendMessage, replyTo, onCancelReply, onDraftAct
           {item.previewUrl && item.file.type.startsWith("audio/") ? <audio className="chat-audio-preview" controls src={item.previewUrl} aria-label="Escuchar audio antes de enviar" /> : item.previewUrl ? (
             // Clipboard previews use a local blob URL, not a server image.
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={item.previewUrl} alt={`Vista previa de ${item.file.name}`} />
+            <img src={item.previewUrl} alt="Vista previa de imagen adjunta" />
           ) : <Paperclip size={24} aria-hidden="true" />}
-          <button type="button" className="attachment-select" aria-label={`${item.selected ? "No enviar" : "Seleccionar"} ${item.file.name}`} onClick={() => setAttachments((current) => current.map((entry, i) => i === index ? { ...entry, selected: !entry.selected } : entry))}>{item.selected ? "Seleccionada" : "No enviar"}</button>
-          <span>{item.file.name || "Imagen pegada"}</span>
-          <button type="button" className="icon-btn" aria-label={`Quitar ${item.file.name}`} disabled={isUploading} onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}><X size={18} /></button>
+          <button type="button" className="attachment-select" aria-label={`${item.selected ? "No enviar" : "Seleccionar"} archivo adjunto ${index + 1}`} onClick={() => setAttachments((current) => current.map((entry, i) => i === index ? { ...entry, selected: !entry.selected } : entry))}>{item.selected ? "Seleccionada" : "No enviar"}</button>
+          <span>{item.file.type.startsWith("image/") ? "Imagen lista para enviar" : item.file.type.startsWith("video/") ? "Video listo para enviar" : item.file.type.startsWith("audio/") ? "Audio listo para enviar" : "Archivo listo para enviar"}</span>
+          <button type="button" className="icon-btn" aria-label={`Quitar archivo adjunto ${index + 1}`} disabled={isUploading} onClick={() => setAttachments((current) => current.filter((_, i) => i !== index))}><X size={18} /></button>
           </div>)}
         </div>
       ) : null}
