@@ -116,8 +116,8 @@ export async function syncWebTurn(
   } else if (options.contact && row.sessionId) {
     const details = webContactSchema.parse(options.contact);
     const phone = details.phone;
-    // Serialize different sessions competing for the same number. Never disclose
-    // the other session, even if the supplied name also matches.
+    // Registration never replaces a phone owner. Resuming a customer's existing
+    // chat is handled separately, without adding a new log or greeting.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"web-phone:" + phone}, 0))`;
     const owner = await tx.conversation.findUnique({ where: { webInboxPhone: phone }, select: { id: true } });
     if (owner && owner.id !== conversationId) throw new WebPhoneConflict();

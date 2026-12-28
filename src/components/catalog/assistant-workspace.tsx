@@ -2225,7 +2225,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <h2><UserRound size={22} /> {showWelcome ? "Tus datos para iniciar el chat" : "Mis datos de contacto"}</h2>
         <form ref={contactForm} className={styles.contactForm} onSubmit={event => { event.preventDefault(); void saveContact(event.currentTarget); }}>
           <label>Nombre (obligatorio)
-            <input name="name" autoComplete="given-name" required minLength={2} maxLength={100} placeholder="Tu nombre" defaultValue={profile?.name} />
+            <input name="name" autoComplete="name" required minLength={2} maxLength={100} placeholder="Tu nombre" defaultValue={profile?.name} />
           </label>
           <label>Celular o WhatsApp (obligatorio)
             <input name="phone" required type="tel" autoComplete="tel" maxLength={30} placeholder="Ej. 987 654 321" defaultValue={profile?.phone} />
