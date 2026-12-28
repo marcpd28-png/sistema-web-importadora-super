@@ -43,6 +43,7 @@ import { draftServices, type Turn } from "./whatsapp-draft";
 import { lockWebChat } from "./web-chat";
 import { galleryIntro } from "./web-catalog";
 import { lessonStillActive } from "./astra-lesson-store";
+import { viewsStillActive } from "./astra-product-views";
 import { socialConversation, socialRequest, type SocialMessage } from "./social-inbox";
 import { saveSocialAuthor } from "./social-message-authors";
 import { locationQuestion,hoursQuestion } from "./astra-commerce";
@@ -278,6 +279,7 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
     return renderSequence(ev,p);
   }
   if(ev.photoGuide){
+    if((ev.photoGuide.topic==="view" || ev.photoGuide.topic==="variant") && (!p.multipleViews || ev.products.length))return;
     if(!p.images || ev.medium!=="image" || ev.products.length>1 || ev.mediaQuote || ev.resolution ||
       !Object.hasOwn(questions,ev.photoGuide.topic) || raw!=="consulta de foto "+ev.photoGuide.topic)return;
     if(ev.products.length){
@@ -295,6 +297,7 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
     const [card]=await currentOptions(ev.products);
     if(!card || card.id!==ev.products[0].id || card.code!==code || card.stockUnits<1 ||
        !(card.unitPriceValue>1) || /[\r\n]|https?:|www\./i.test(card.name))return;
+    if(ev.approvedViews && !await viewsStillActive(card,ev.approvedViews,p))return;
     return quoteMatch(card,{medium:ev.medium,products:[],writer:ev.writer,history:0,reason:ev.reason},p).text;
   }
   const info = !ev.medium && serviceInquiry(raw, p);

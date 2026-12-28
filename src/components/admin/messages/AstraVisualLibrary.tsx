@@ -101,11 +101,11 @@ export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
         offer: sourceUrl && (start || end || price) ? { start, end, price: price ? Number(price) : undefined, minUnits: Number(minimum) } : undefined,
         terms: terms.split(",").map(t => t.trim()).filter(Boolean) });
       setPhoto(""); setPreview(undefined); setFilter(""); setQuery({ filter: "", page: 0 });
-      setNotice("Referencia vinculada a " + p.code + ". Se aplicará en ambos canales en unos segundos.");
+      setNotice("Referencia vinculada a " + p.code + " en la biblioteca compartida.");
     });
   }
   function detach(ref: Reference) {
-    if (!window.confirm("¿Quitar esta referencia de " + ref.code + " para ambos canales? Se conserva la ficha del catálogo.")) return;
+    if (!window.confirm("¿Quitar esta referencia de " + ref.code + " de la biblioteca compartida? Se conserva la ficha del catálogo.")) return;
     void run("Quitando referencia…", async () => {
       await request({ action: "detach", file: ref.file, reviewedAt: ref.reviewedAt });
       setQuery({ ...query, page: 0 }); setNotice("Referencia retirada.");
@@ -116,7 +116,7 @@ export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
       <AstraPublications counts={library?.videoCounts} />
       <section className={s.card}>
         <h2><Camera size={18} /> Fotos y capturas de anuncios</h2>
-        <p>Biblioteca compartida por WhatsApp y Messenger. Puedes probar una imagen o añadir otra vista de un producto. Usa solo material propio y sin datos de clientes.</p>
+        <p>Para reconocer un producto desde distintos ángulos, vincula dos o más fotos propias al mismo código. Prueba con otra toma, en un fondo diferente. Usa solo material propio y sin datos de clientes.</p>
         <label>Foto, captura o video de tu dispositivo
           <input type="file" accept="image/jpeg,image/webp,image/png,video/*" onChange={e => {
             const file = e.target.files?.[0]; if (file) load(file); e.target.value = "";
@@ -137,7 +137,12 @@ export function AstraVisualLibrary({ channel }: { channel: AstraChannel }) {
             setPreview(undefined); setPreview({ ...await request<Preview>({ action: "test", channel, image: photo, question }), channel });
           })}><Eye size={16} /> Probar en {channelNames[channel]}</button>
           <p>Usa las reglas guardadas y puede consumir tokens. La prueba no guarda la imagen ni envía mensajes.</p></> :
-          <p>Elige WhatsApp o Messenger para probar la imagen.</p>}
+          <p>Elige WhatsApp o Messenger para probar una consulta con texto.</p>}
+          <button type="button" className={s.secondary} disabled={!!busy} onClick={()=>void run("Comparando vistas del producto…",async()=>{
+            setPreview(undefined);
+            setPreview({...await request<Preview>({action:"testViews",channel,image:photo}),channel});
+          })}><Eye size={16}/> Probar otro ángulo</button>
+          <p>Esta prueba analiza solo la foto. Puede consumir tokens. No activa el reconocimiento en el canal ni envía mensajes.</p>
           {preview?.channel === channel && <div className={s.result}><strong><Check size={16} /> Borrador de prueba</strong><div>{preview.text}</div>
             <AstraEvidence evidence={preview.evidence} /></div>}
         </>}

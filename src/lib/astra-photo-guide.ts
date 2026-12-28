@@ -6,6 +6,8 @@ import {plainCustomer,protectedInquiry} from "./astra-sales-context";
 import type {ShopAssistantProductCard as Card} from "./shop-assistant-types";
 
 export const questions={
+  variant:"Veo versiones muy parecidas. ¿Qué modelo o versión figura en la etiqueta?",
+  view:"¿Me envías una foto del modelo o del código que aparece en la etiqueta? Así puedo confirmar cuál es.",
   ...sheetField("question"),
   tablet:"¿Buscas una tablet infantil con Android como la de la foto? Dime tu presupuesto y te muestro opciones disponibles.",
   watch:"¿Buscas un reloj inteligente con llamadas como el de la foto? ¿Lo prefieres con pantalla redonda o cuadrada?",
@@ -14,7 +16,7 @@ export const questions={
 export type PhotoTopic=keyof typeof questions;
 
 // Reviewed substitutes only. Recheck the live card before drafting and again at delivery.
-export const alternativeCodes={...sheetField("code"),tablet:"O1135-PINK",watch:"N1445",gimbal:"N2321"};
+export const alternativeCodes={...sheetField("code"),tablet:"O1135-PINK",watch:"N1445",gimbal:"N2321",variant:"",view:""};
 export function alternativeText(topic:PhotoTopic,item:Card){
   if(!item.id || item.code!==alternativeCodes[topic] || item.artwork?.conflict ||
     !(item.stockUnits>0 && item.unitPriceValue>1) || /[\r\n]|https?:|www\./i.test(item.name))return;

@@ -9,6 +9,13 @@ import { adReferencesForCodes, addVisualReference, detachVisualReference, listVi
   readAdReferenceImage, visualOrigin } from "./product-ad-references";
 import { matchSimulatorProductImage, screenshotHashes } from "./super-bot-simulator-image-match";
 import { createVisualImageHash, visualImageHashDistance } from "./product-visual-image-index";
+import { hasOwnViews } from "./product-ad-references";
+import { analyzeProductPhoto } from "./astra-visual-inquiry";
+import { ambiguousView, compareApprovedViews, viewsStillActive } from "./astra-product-views";
+import { defaults } from "./astra-policy";
+import { mapAssistantProduct } from "./shop-assistant";
+import { catalogPhotoUrls } from "./telegram-product-image";
+import { galleryIntro } from "./web-catalog";
 
 async function isolate(run: (root: string) => Promise<void>) {
   const previous = process.env.PRODUCT_AD_REFERENCES_DIR;
@@ -24,6 +31,52 @@ async function isolate(run: (root: string) => Promise<void>) {
 const frame = () => sharp(Buffer.from('<svg width="360" height="640"><rect x="54" y="170" width="153" height="242" fill="blue"/><circle cx="170" cy="160" r="100" fill="black"/></svg>'))
   .flatten({ background: "#ffffff" }).jpeg().toBuffer();
 const item = { id: "sku-1", code: "O123" };
+
+test("Vistas propias, fondo distinto, verificación de referencia y revocación sin proveedor real",async()=>isolate(async()=>{
+  const product={...item,name:"Cámara EZVIZ H9C 3K doble lente",slug:"test",category:"Cámaras de seguridad",
+    brand:"EZVIZ",description:null,externalCode:null,imageUrl:null,localImageUrl:"/uploads/products/ezviz.jpg",
+    unitPrice:269,stockUnits:4,wholesalePrice:null,wholesaleMinQty:3,boxPrice:null,unitsPerBox:null,isVisible:true};
+  const policy={...defaults,multipleViews:true};
+  const front=await frame();
+  const side=await sharp(front).flop().rotate(25,{background:"white"}).jpeg().toBuffer();
+  const customer=await sharp(side).extend({top:70,bottom:70,left:80,right:80,background:"navy"}).jpeg().toBuffer();
+  await addVisualReference(front,item,"Foto propia",[]);
+  await addVisualReference(side,item,"Facebook",[]);
+  assert.equal(await hasOwnViews(),false);
+  await addVisualReference(side,item,"Foto propia",[]);
+  assert.equal(await hasOwnViews(),true);
+  let calls=0, cropCount=0, second="";
+  const obs=await analyzeProductPhoto("data:image/jpeg;base64,"+customer.toString("base64"),"test",{
+    multipleViews:true,findCandidates:async()=>[product],readCandidateImage:async()=>null,
+    findVisualCandidates:async(_,crops)=>{cropCount=crops.length;return [];},
+    refreshCandidate:async()=>product,getCurrencySymbol:async()=>"S/",
+    fetchImpl:async(_,init)=>{
+      if(++calls===2)second=String(init?.body);
+      return Response.json({status:"completed",output_text:JSON.stringify(calls===1?
+        {scene:"single",capture:"none",category:"other",model:"",sku:"",noun:"cámara",searchTerms:["doble lente"]}:
+        {productId:product.id,confidence:.99,ambiguous:false,evidence:"visual_reference"})});
+    },
+  });
+  assert.equal(calls,2);
+  assert.ok(cropCount>=2);
+  assert.equal(second.match(/fotograma revisado/g)?.length,2);
+  assert.ok(obs?.approvedViews && obs.approvedViews.length===2);
+  const card={...mapAssistantProduct(product,"S/"),catalogPhotos:catalogPhotoUrls(product.code,product)};
+  const io={identities:async()=>[product],currentOptions:async()=>[card]};
+  assert.equal(await compareApprovedViews(obs,defaults,"image",io),undefined);
+  const match=await compareApprovedViews(obs,policy,"image",io);
+  assert.equal(match?.evidence.mediaQuote?.code,item.code);
+  assert.equal(galleryIntro("foto de producto",match!.text,[item.code]),true);
+  const sibling={...product,id:"other",name:"EZVIZ H9C 2K",code:"O810",isVisible:false,stockUnits:0};
+  const risky=await compareApprovedViews(obs,policy,"image",{...io,identities:async()=>[product,sibling]});
+  assert.match(risky!.text,/versión/);
+  assert.equal(risky!.evidence.products.length,0);
+  assert.equal(ambiguousView(product,[{id:"charger",name:"Cargador Xiaomi Super SI",code:"O220"}]),false);
+  const view=obs.approvedViews[0];
+  await detachVisualReference(view.file,view.reviewedAt);
+  assert.equal(await viewsStillActive(card,obs.approvedViews,policy,[product]),false);
+  assert.equal((await compareApprovedViews(obs,policy,"image",io))?.evidence.products.length,0);
+}));
 
 test("a reviewed frame survives a vertical screenshot with application bars, without saving the screenshot", async () => isolate(async () => {
   const bytes = await frame();

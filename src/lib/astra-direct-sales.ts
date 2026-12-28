@@ -42,6 +42,7 @@ import { buildSellableProductWhere } from "./store-shared";
 import { salesGuard } from "./astra-eligibility";
 import { approvedLesson } from "./astra-lesson-store";
 import { learningEnabled } from "./astra-learning";
+import { hasOwnViews } from "./product-ad-references";
 import { modelCandidates, modelInquiry } from "./astra-model-inquiry";
 import { selected } from "./astra-options";
 import type { Policy } from "./astra-policy";
@@ -63,8 +64,9 @@ export async function productBeforeReferral(input:Incoming,policy:Policy) {
   }
   if(files.length!==1 || files[0].kind!=="IMAGE" || !learningEnabled(policy,true) ||
     !/^(?:imagen|foto de producto|precio|cuanto cuesta|stock|disponible|lo tienen)?$/.test(words(text)))return false;
-  if(!await prisma.superBotCorrection.findFirst({where:{channel:"ASTRA_"+channel,status:"ACCEPTED",rule:"photo"},select:{id:true}}) ||
-    await prisma.astraProof.findFirst({where:{channel,conversationId,messageId},select:{id:true}}))return false;
+  if(await prisma.astraProof.findFirst({where:{channel,conversationId,messageId},select:{id:true}}))return false;
+  if(policy.multipleViews && await hasOwnViews())return true;
+  if(!await prisma.superBotCorrection.findFirst({where:{channel:"ASTRA_"+channel,status:"ACCEPTED",rule:"photo"},select:{id:true}}))return false;
   const {downloadIncoming}=await import("./astra-media-files");
   const id=channel==="MESSENGER"?files[0].attachmentId:messageId;
   const bytes=await downloadIncoming({channel,conversationId,source:{id:messageId,media:{kind:"image",id}}}).catch(()=>null);

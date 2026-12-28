@@ -102,7 +102,7 @@ export async function whatsappDraft(target: Target, deps = draftServices, policy
     policy.training?.behavior?.clarification!=="review" ? webPhotoPrice(thread,new Date(0)) : undefined;
   const localCandidate=!sequence && deps.findFacts===reviewFacts && source?.media.kind==="image" &&
     ((source.id===latest.id && !pending.length) || pair?.image.id===source.id)
-    ? await localPhotoDraft(context.channel,target.conversationId,pair?[pair.image,...thread.slice(2)]:thread,policy) : undefined;
+    ? await localPhotoDraft(context.channel,target.conversationId,pair?[pair.image,...thread.slice(2)]:thread,policy,true) : undefined;
   const local=pair && localCandidate?.status===200 && !localCandidate.evidence.mediaQuote ? undefined : localCandidate;
   const verified = sequence ?? local ?? (deps.findFacts===reviewFacts ? await resolveSales(context.channel,target.conversationId,thread,policy) : undefined);
   const draft = verified ?? (source ? await prepareMediaDraft({ ...context, conversationId: target.conversationId,

@@ -10,7 +10,7 @@ import { mapAssistantProduct, type AssistantProductRecord } from "@/lib/shop-ass
 import type { ShopAssistantProductCard } from "@/lib/shop-assistant-types";
 import { createVisualImageHash, rankVisualImageMatches } from "@/lib/product-visual-image-index";
 import { catalogImageAliases, imageCodeKey } from "./catalog-image-codes";
-import { adReferencesForCodes, rankedAdReferences, readAdReferenceImage } from "./product-ad-references";
+import { adReferencesForCodes, ownViews, rankedAdReferences, readAdReferenceImage } from "./product-ad-references";
 
 export const SIMULATOR_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
 /** Largest accepted data URL after the trusted channel base64-encodes 4 MiB. */
@@ -59,6 +59,7 @@ const candidateSelect = {
 let visualIndexCache: { expiresAt: number; rows: Array<{ id: string; imageVisualHash: string | null }> } | null = null;
 
 type Dependencies = {
+  multipleViews?: boolean;
   // The sales pipeline already classified this image in its observation step.
   observedSignals?: z.infer<typeof visionSchema>;
   apiKey?: string;
@@ -75,6 +76,7 @@ type Dependencies = {
 };
 
 export type SimulatorImageMatch = {
+  approvedViews?: {file:string;reviewedAt:string}[];
   status: "matched" | "unmatched" | "unavailable";
   product?: ShopAssistantProductCard;
   productIsSellable?: boolean;
@@ -286,20 +288,24 @@ async function localCandidateImage(url: string | null | undefined) {
   }
 }
 
-async function candidateVisualInputs(candidates: Candidate[], includeVideo: boolean, read = localCandidateImage) {
+async function candidateVisualInputs(candidates: Candidate[], includeVideo: boolean, read = localCandidateImage, hashes?:string[]) {
   const referencedIds = new Set<string>();
+  const views=new Map<string,NonNullable<SimulatorImageMatch["approvedViews"]>>();
   const extraIds = new Set<string>();
   const advertisements = await adReferencesForCodes(candidates.map(candidate => candidate.code), includeVideo);
   const visuals = await Promise.all(candidates.map(async (candidate) => {
     const sources = [...new Set([candidate.localImageUrl, ...(candidate.media ?? []).filter(item => item.type === "IMAGE").map(item => item.url), candidate.imageUrl])];
     const result: Array<Record<string, unknown>> = [];
-    const adFiles = [...new Set([...(candidate.recognitionReferences ?? []), ...advertisements.filter(reference => reference.code === candidate.code && (!reference.productId || reference.productId === candidate.id)).reverse().map(reference => reference.file)])].slice(0, 2);
+    const pair=hashes && !includeVideo ? ownViews(advertisements,candidate,hashes) : [];
+    const adFiles = [...new Set([...pair.map(view=>view.file),...(candidate.recognitionReferences ?? []), ...advertisements.filter(reference => reference.code === candidate.code && (!reference.productId || reference.productId === candidate.id)).reverse().map(reference => reference.file)])].slice(0, 2);
     for (const file of adFiles) {
       if (!advertisements.some(ref => ref.file === file && ref.code === candidate.code && (!ref.productId || ref.productId === candidate.id))) continue;
       const imageUrl = await readAdReferenceImage(file);
       if (!imageUrl) continue;
       referencedIds.add(candidate.id);
       extraIds.add(candidate.id);
+      const view=pair.find(v=>v.file===file);
+      if(view)views.set(candidate.id,[...(views.get(candidate.id)??[]),{file,reviewedAt:view.reviewedAt}]);
       result.push({ type: "input_text", text: `Foto o fotograma revisado para productId=${candidate.id}; código=${candidate.code}; nombre=${candidate.name}. Los precios del anuncio no son datos actuales.` }, { type: "input_image", image_url: imageUrl, detail: "high" });
     }
     for (const source of sources) {
@@ -312,7 +318,7 @@ async function candidateVisualInputs(candidates: Candidate[], includeVideo: bool
     }
     return result;
   }));
-  return { content: visuals.flat(), referencedIds, extraIds };
+  return { content: visuals.flat(), referencedIds, extraIds, views };
 }
 
 export const visionJsonSchema = {
@@ -389,9 +395,24 @@ export async function matchSimulatorProductImage(imageDataUrl: string, dependenc
     const includeVideo = !!capture;
     const scene = includeVideo ? await (dependencies.findScene ?? findPublicationScene)(parsed.bytes) : undefined;
     let visualCandidates: VisualCandidate[] = [];
+    let viewHashes:string[]|undefined;
     try {
       const visualHash = await createVisualImageHash(parsed.bytes);
-      visualCandidates = await (dependencies.findVisualCandidates ?? findVisualCatalogCandidates)(visualHash, await screenshotHashes(parsed.bytes).catch(() => []), includeVideo);
+      const crops:string[]=await screenshotHashes(parsed.bytes).catch(() => []);
+      if(dependencies.multipleViews && !includeVideo) {
+        // A centred object can fill only a fraction of a customer's photo.
+        // Crops expand retrieval only. Verification sees the complete image.
+        const base=await sharp(parsed.bytes,{limitInputPixels:40000000}).rotate()
+          .resize({width:640,height:640,fit:"inside",withoutEnlargement:true}).png().toBuffer({resolveWithObject:true});
+        const {width,height}=base.info;
+        if(Math.min(width,height)>=120)for(const fraction of [.8,.6]){
+          const w=Math.floor(width*fraction),h=Math.floor(height*fraction);
+          const crop=await sharp(base.data).extract({width:w,height:h,left:Math.floor((width-w)/2),top:Math.floor((height-h)/2)}).png().toBuffer();
+          crops.push(await createVisualImageHash(crop));
+        }
+        viewHashes=[visualHash,...crops];
+      }
+      visualCandidates = await (dependencies.findVisualCandidates ?? findVisualCatalogCandidates)(visualHash,crops,includeVideo);
     } catch {
       // Vision still provides a fallback when a malformed or uncommon image
       // cannot produce a local perceptual hash.
@@ -402,7 +423,7 @@ export async function matchSimulatorProductImage(imageDataUrl: string, dependenc
       : [];
     const candidates = mergeImageCandidates(visualCandidates, textCandidates, signals?.codes ?? []);
     if (!candidates.length) return { status: "unmatched", reason: "no_candidates" };
-    const references = await candidateVisualInputs(candidates, includeVideo, dependencies.readCandidateImage);
+    const references = await candidateVisualInputs(candidates, includeVideo, dependencies.readCandidateImage,viewHashes);
 
     const selectionText = await responsesJson(
       fetchImpl, apiKey, model,
@@ -447,6 +468,8 @@ export async function matchSimulatorProductImage(imageDataUrl: string, dependenc
     const currency = await (dependencies.getCurrencySymbol ?? (async () => (await prisma.storeSettings.findUnique({ where: { id: 1 }, select: { currencySymbol: true } }))?.currencySymbol ?? "S/"))();
     return {
       status: "matched",
+      ...(verifiedVisual && references.views.get(product.id)?.length===2 ?
+        {approvedViews:references.views.get(product.id)} : {}),
       product: mapAssistantProduct(fresh, currency),
       productIsSellable: isSellableCandidate(fresh),
       capture, sceneOrigin: scene?.origin,

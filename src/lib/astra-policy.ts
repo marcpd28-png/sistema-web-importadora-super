@@ -49,6 +49,7 @@ export const policySchema = z.object({
   enabled: z.boolean(),
   interpretNames: z.boolean().default(true),
   images: z.boolean().default(true),
+  multipleViews: z.boolean().optional(),
   voice: z.boolean().default(true),
   matchPhoto: z.boolean().default(true),
   allProductPhotos: z.boolean().default(true),
@@ -99,6 +100,7 @@ export type ShoppingMemory = {
 };
 export const galleryVersion = 4;
 export type Evidence = {
+  approvedViews?: {file:string;reviewedAt:string}[];
   lesson?: import("./astra-learning").LessonRef;
   batchDigest?: string;
   bundle?: import("./astra-bundle").Bundle;

@@ -1482,6 +1482,23 @@
   },
   {
     "topic": "Imágenes, videos y audios",
+    "title": "Otras vistas del producto",
+    "description": "Al activar la comparación por canal, Astra contrasta las fotos propias vinculadas a la ficha. Si encuentra variantes similares, pide el modelo antes de cotizar.",
+    "example": "Una foto de otra perspectiva de la cámara no permite distinguir 2K de 3K sin datos adicionales.",
+    "edit": "Conocimiento",
+    "sources": [
+      "astra-product-views",
+      "astra-visual-inquiry",
+      "astra-media"
+    ],
+    "details": [],
+    "option": "",
+    "note": "Reconocer el producto desde otros ángulos y fondos requiere fotos propias y análisis de imágenes activo.",
+    "scope": "",
+    "choices": []
+  },
+  {
+    "topic": "Imágenes, videos y audios",
     "title": "Identidad visual",
     "description": "Contrasta categoría, modelo, color, capacidad y otras señales. La foto del artículo no es prueba de todo lo que incluye.",
     "example": "Parecerse a un dispositivo de mayor capacidad no confirma esa capacidad.",

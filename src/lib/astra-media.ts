@@ -3,6 +3,10 @@ import { photoIntent } from "./astra-photo-request";
 import {readProductLabel,corroboratedName,photoQuestion,validPhotoSku} from "./astra-local-photo";
 import { salesGuard } from "./astra-eligibility";
 import { approvedLesson } from "./astra-lesson-store";
+import { learningEnabled } from "./astra-learning";
+import { hasOwnViews } from "./product-ad-references";
+import { observePhoto } from "./astra-visual-inquiry";
+import { compareApprovedViews } from "./astra-product-views";
 import {quoteMatch} from "./astra-product-quote";
 import {matchesSheet,reviewedSheet,sheetFor} from "./astra-reviewed-sheets";
 import { prepareBundle } from "./astra-bundle";
@@ -90,7 +94,7 @@ export const mediaServices = {
 
 // Only use the authenticated incoming attachment. Never learn a price or stock
 // level from the printed artwork, even if the entire sheet matches.
-export async function localPhotoDraft(channel:AstraChannel, conversationId:string, turns:Turn[],policy:Policy){
+export async function localPhotoDraft(channel:AstraChannel, conversationId:string, turns:Turn[],policy:Policy,single=false){
   const latest=turns[0];
   if(!policy.enabled || !policy.images || latest?.media?.kind!=="image" || !simplePhoto(latest))return;
   if(supportThread(turns))return {status:422 as const,error:"Foto vinculada a una consulta de posventa. Revisar el caso."};
@@ -140,6 +144,11 @@ export async function localPhotoDraft(channel:AstraChannel, conversationId:strin
     return quoteMatch(item,{...evidence,reason:"Ficha, nombre y código verificados con la foto del catálogo",mediaQuote:{code,attachmentId}},policy);
   }
   const topic=categoryHint(label.text);
+  if(single && !topic && !label.code && policy.multipleViews && learningEnabled(policy,true) && await hasOwnViews()){
+    const observation=await observePhoto(channel,conversationId,latest,attachmentId,bytes);
+    const result=await compareApprovedViews(observation,policy,attachmentId);
+    if(result)return result;
+  }
   if(!topic || label.code)return;
   const item=await currentProduct(alternativeCodes[topic]);
   const text=item && alternativeText(topic,item);

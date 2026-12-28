@@ -26,7 +26,7 @@ export function quotedPosition(text:string,count:number){
   return "opcion "+(position===-1?count:position)+(match[2]?" "+match[2]+" unidades":"");
 }
 export const photoPrices=(raw:string)=>/^(?:precio|precios|sus precios|precio de cada uno|precio de cada una|precios de todos|cuanto cuestan|cuanto estan|cuanto salen|cotizame|cotizame todos)(?: por favor| porfa)?$/.test(words(raw));
-const labels={...sheetField("label"),watch:"reloj",gimbal:"estabilizador",tablet:"tablet"};
+const labels:Partial<Record<PhotoTopic,string>>={...sheetField("label"),watch:"reloj",gimbal:"estabilizador",tablet:"tablet"};
 export const albumPrompt=(count:number,hints:Part[]=[])=>{
   const names=hints.filter(h=>h.topic && Object.hasOwn(labels,h.topic)).slice(0,albumLimit)
     .map(h=>"foto "+h.position+" ("+labels[h.topic!]+")");

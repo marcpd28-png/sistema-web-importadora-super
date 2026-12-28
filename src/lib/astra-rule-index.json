@@ -1345,6 +1345,10 @@
   ],
   [
     "Fotos y audios",
+    "Vistas propias, fondo distinto, verificación de referencia y revocación sin proveedor real"
+  ],
+  [
+    "Fotos y audios",
     "a reviewed frame survives a vertical screenshot with application bars, without saving the screenshot"
   ],
   [

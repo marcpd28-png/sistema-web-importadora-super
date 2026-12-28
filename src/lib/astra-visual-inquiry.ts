@@ -62,6 +62,7 @@ const visualObservation = observation.extend(
 );
 export type ReelProduct = Pick<Row, "id" | "code" | "name">;
 export type Observation = z.infer<typeof observation> & {
+  approvedViews?: {file:string;reviewedAt:string}[];
   publishedFamily?: "aibi" | "emo";
   reel?: ReelProduct | null;
   comparison?: ReelProduct;
@@ -133,8 +134,10 @@ export async function analyzeProductPhoto(
   if (capture === "none") {
     if (match.status !== "matched" || !product?.id || !match.productIsSellable ||
         (match.confidence ?? 0) < .97 || !["catalog", "reference"].includes(match.source ?? "") ||
-        !samePhotoFamily(obs.noun, product.name)) return obs;
-    return { ...obs, comparison: { id: product.id, code: product.code, name: product.name } };
+        !(samePhotoFamily(obs.noun, product.name) || (match.approvedViews &&
+          /^camara(?: de (?:seguridad|vigilancia))?$/.test(words(obs.noun)) && modelFamily(product,"camara")))) return obs;
+    return { ...obs, comparison: { id: product.id, code: product.code, name: product.name },
+      ...(match.approvedViews ? {approvedViews:match.approvedViews} : {}) };
   }
   if (match.status !== "matched" || !product?.id) return { ...obs, reel: null };
   return { ...obs, reel: { id: product.id, code: product.code, name: product.name } };
@@ -142,7 +145,7 @@ export async function analyzeProductPhoto(
 
 // Short-lived, process-local observations only. No images, customer text, prices or URLs in this cache.
 const observations = new Map<string, { until: number; task: Promise<Observation | null> }>();
-export async function observePhoto(channel: AstraChannel, conversationId: string, turn: Turn, id: string) {
+export async function observePhoto(channel: AstraChannel, conversationId: string, turn: Turn, id: string, ownPhoto?:Buffer) {
   const key = createHash("sha256")
     .update(JSON.stringify([channel, conversationId, turn.id, id]))
     .digest("hex");
@@ -151,7 +154,7 @@ export async function observePhoto(channel: AstraChannel, conversationId: string
   const task = (async () => {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) return null;
-    const bytes = await downloadIncoming({
+    const bytes = ownPhoto ?? await downloadIncoming({
       channel,
       conversationId,
       messageId: turn.id,
@@ -160,7 +163,7 @@ export async function observePhoto(channel: AstraChannel, conversationId: string
       caption: "",
       source: { id: turn.id, media: { kind: "image", id } },
     });
-    return analyzeProductPhoto(await cleanImage(bytes), apiKey);
+    return analyzeProductPhoto(await cleanImage(bytes), apiKey,{multipleViews:!!ownPhoto});
   })().catch(() => null);
   if (observations.size >= 128) observations.delete(observations.keys().next().value!);
   observations.set(key, { until: Date.now() + 10 * 60_000, task });

@@ -13,9 +13,9 @@ export type AdReference = z.infer<typeof referenceSchema>;
 const directory = () => process.env.PRODUCT_AD_REFERENCES_DIR || "/home/IMPORTADORA-media/product-ad-references";
 let cached: { directory: string; expires: number; references: AdReference[] } | null = null;
 
-async function approvedReferences() {
+async function approvedReferences(fresh=false) {
   const root = directory();
-  if (!cached || cached.directory !== root || cached.expires < Date.now()) {
+  if (fresh || !cached || cached.directory !== root || cached.expires < Date.now()) {
     const manifest = manifestSchema.parse(JSON.parse(await fs.readFile(path.join(root, "manifest.json"), "utf8")));
     cached = { directory: root, expires: Date.now() + 5_000, references: manifest.references };
   }
@@ -58,12 +58,37 @@ export function visualOrigin(ref: AdReference): VisualSource {
   return ref.origin ?? (ref.sourceUrl?.includes("tiktok.com/") ? "TikTok" : "Facebook");
 }
 
-export async function listVisualReferences() {
-  try { return await approvedReferences(); }
+export async function listVisualReferences(fresh=false) {
+  try { return await approvedReferences(fresh); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
+}
+
+// Order only references approved for the actual catalogue identity. Two
+// near-identical exports of the same photo don't count as two useful views.
+export function ownViews(refs:AdReference[], item:{id:string;code:string}, hashes:string[] = []) {
+  const distance=(ref:AdReference)=>Math.min(...hashes.map(h=>visualImageHashDistance(h,ref.hash)),65);
+  const eligible=refs.filter(r=>r.productId===item.id && r.code===item.code && visualOrigin(r)==="Foto propia")
+    .map(r=>({r,d:distance(r)})).sort((a,b)=>a.d-b.d || b.r.reviewedAt.localeCompare(a.r.reviewedAt));
+  const first=eligible[0]?.r;
+  if(!first)return [];
+  const second=eligible.find(({r})=>r.file!==first.file && visualImageHashDistance(first.hash,r.hash)>=6)?.r;
+  return second ? [first,second] : [first];
+}
+
+export async function hasOwnViews(){
+  const groups=new Map<string,AdReference[]>();
+  for (const r of await listVisualReferences().catch(()=>[])) {
+    if(!r.productId || visualOrigin(r)!=="Foto propia")continue;
+    const key=JSON.stringify([r.productId,r.code]);
+    const group=groups.get(key)??[];
+    group.push(r);
+    groups.set(key,group);
+  }
+  return [...groups.values()].some(group=>group.length>=2 &&
+    ownViews(group,{id:group[0].productId!,code:group[0].code}).length===2);
 }
 
 export class ReferenceError extends Error {}

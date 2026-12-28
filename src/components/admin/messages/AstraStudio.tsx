@@ -65,6 +65,10 @@ function Rules({ channel, p, update,tab }: {
       <p>Superbot compara las fotos con el catálogo. Las notas de voz se transcriben para identificar el modelo o atender la pregunta.</p>
       <label className={s.check}><input type="checkbox" checked={p.images} onChange={e => update({ images: e.target.checked })} />
         Analizar imágenes recibidas</label>
+      <label className={s.check}><input type="checkbox" disabled={!p.images || !p.matchPhoto || !p.interpretNames}
+        checked={!!p.multipleViews} onChange={e=>update({multipleViews:e.target.checked})}/>
+        Reconocer el producto desde otros ángulos y fondos</label>
+      <p>En Fotos y videos vincula al menos dos vistas distintas como «Foto propia» al mismo código. Al activar esta opción se comparan las fotos del canal antes de derivar la consulta. Puede generar cargos de análisis visual. Si hay versiones parecidas, Astra pide el modelo.</p>
       <label className={s.check}><input type="checkbox" checked={p.voice} onChange={e => update({ voice: e.target.checked })} />
         Transcribir y analizar audios</label>
       <p>Superbot compara las fotos localmente cuando es posible. Los análisis que usan la API de OpenAI pueden generar cargos.</p>
