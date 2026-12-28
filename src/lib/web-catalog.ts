@@ -160,8 +160,10 @@ export function gallerySelection(text: string, allowPlainReferences = false) {
 
 // Only suppress the introduction when the rendered reply contains actual product
 // images. Keep the original message in history for follow-up questions.
-export function galleryIntro(raw: string, text: string, codes: string[]) {
-  if (!codes.length || !raw.trim()) return false;
+export function galleryIntro(raw: string, text: string, codes: string[], quantity?: number) {
+  // A multi-unit order still needs its numbered model choices. Use the cart's
+  // parsed count so digits in a product name never become an order quantity.
+  if (!codes.length || !raw.trim() || (quantity ?? 1) > 1) return false;
   if (text === "Fotos del catálogo" && galleryRequest(codes) === raw) return true;
   const normalize = (s:string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
   const request = normalize(raw);

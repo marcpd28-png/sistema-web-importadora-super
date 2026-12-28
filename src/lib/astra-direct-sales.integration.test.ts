@@ -1,4 +1,5 @@
 import { registerTestContact } from "./web-contact.fixture";
+import { catalogPhotoCode } from "./telegram-product-image";
 import { salesAttention } from "./astra-attention";
 import { completeQuote, pendingQuote } from "./astra-quote";
 import { test } from "node:test";
@@ -312,7 +313,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     }
     return "";
   };
-  await db.astraCheckout.create({data:{id:randomUUID(),channel:"MESSENGER",conversationId:messenger,messageId:"power-in",outgoingId:"power-choice",status:"accepted",kind:"ask",payload:{asking:true,technicalChoice:"power"}}});
+  await db.astraCheckout.create({data:{id:randomUUID(),channel:"MESSENGER",conversationId:messenger,messageId:"power-in",outgoingId:"power-choice",status:"accepted",kind:"ask",createdAt:new Date(Date.now()-2000),payload:{asking:true,technicalChoice:"power"}}});
   ms={...ms,previousBot:true,previousId:"power-choice",previousText:"1. Estación 3K3200 de 3000 W\n2. Necesito una salida de 3200 W"};
   assert.match(await step("Una salida de 3200"),/3000 W de salida/);
   assert.equal(await db.astraCheckout.count({where:{kind:"summary"}}),0);
@@ -533,8 +534,10 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     const msg=await db.chatMessage.findFirstOrThrow({where:{conversationId,senderType:"CUSTOMER"},orderBy:{createdAt:"desc"}});
     const job={channel:"WEB",conversationId,messageId:msg.id,receivedAt:msg.createdAt,state:"running"};
     const handled=await directSales(job,{...salesIO,enabled:async()=>true});
-    const reply=(await readWebAgents(sessionId)).filter(m=>!m.catalogPhoto).at(-1);
-    return {handled,reply,job};
+    const messages=await readWebAgents(sessionId);
+    const reply=messages.filter(m=>!m.catalogPhoto).at(-1);
+    const photos=messages.filter(m=>reply && m.id.startsWith(reply.id+"-photo-")).map(m=>catalogPhotoCode(m.catalogPhoto));
+    return {handled,reply,job,photos};
   }
   const webSummary=await webTurn("Quiero 3 VM120");
   assert.ok(webSummary.handled,"web summary");
@@ -844,12 +847,20 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   const change=randomUUID();
   assert.match((await webTurn("Buen día el precio del robot mascota con inteligencia artificial",change)).reply?.text??"",/QAEM/);
   const alexa = await webTurn("Y Alexa kid", change);
-  assert.match(alexa.reply?.text ?? "", /Alexa Echo Pop Kids \(QAKID\)[\s\S]*S\/ 128\.00/i);
-  assert.equal(alexa.reply?.photoOnly, false);
+  assert.equal(alexa.reply?.photoOnly, true);
+  assert.equal(alexa.reply.text, "");
+  assert.deepEqual(alexa.photos, ["QAKID"]);
   assert.equal(alexa.reply?.proposal, undefined);
   for (const question of ["Alexa Kids", "Alexa Echo Pop Kids", "¿Tienen stock del Echo Pop Kids?"]) {
     const response = await webTurn(question, randomUUID());
-    assert.match(response.reply?.text ?? "", /Alexa Echo Pop Kids \(QAKID\)[\s\S]*S\/ 128\.00/i);
+    assert.deepEqual(response.photos, ["QAKID"]);
+    if (question.includes("stock")) {
+      assert.match(response.reply?.text ?? "", /Alexa Echo Pop Kids \(QAKID\)[\s\S]*S\/ 128\.00/i);
+      assert.equal(response.reply?.photoOnly, false);
+    } else {
+      assert.equal(response.reply?.photoOnly, true);
+      assert.equal(response.reply.text, "");
+    }
     assert.equal(response.reply?.proposal, undefined);
   }
   const unavailableAlexa = await webTurn("Precio del Echo Dot Kids", randomUUID());
@@ -857,7 +868,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.doesNotMatch(unavailableAlexa.reply?.text ?? "", /QAKID|S\//);
   const repeatPrice=await webTurn("Precio",change,["Quiero comprar"]);
   assert.equal(repeatPrice.handled,true);
-  assert.match(repeatPrice.reply?.text??"",/QAKID/);
+  assert.match(repeatPrice.reply?.text??"",/QAKID[\s\S]*128\.00/);
   assert.equal(repeatPrice.reply?.proposal,undefined);
   assert.match((await webTurn("Y hacen envios para arequip",change,["Quiero comprar","Precio"])).reply?.text??"",/Arequipa/);
   const large=await webTurn("Una unidad ventiladores grandes",randomUUID());

@@ -94,6 +94,10 @@ test("En una búsqueda solo se muestran las fotos verificadas, nunca se oculta e
     assert.equal(galleryIntro("Scooter", note + "\n" + card, ["O1009"]), false, note);
   }
   assert.equal(galleryIntro("Scooter", card, []), false);
+  const choices = "1. Ventilador de mesa (VM120) a S/ 50\n2. Ventilador de techo (VM121) a S/ 65\n¿Cuál prefieres?";
+  assert.equal(galleryIntro("Quiero 2 ventiladores", choices, ["VM120","VM121"], 2), false);
+  assert.equal(galleryIntro("Quiero dos ventiladores", choices, ["VM120","VM121"], 2), false);
+  assert.equal(galleryIntro("Ventiladores", choices, ["VM120","VM121"], 1), true);
 });
 test("Chat Web conserva respuestas con texto y recupera avisos de stock de galerías anteriores", () => {
   const id = "astra-web-" + "a".repeat(64);

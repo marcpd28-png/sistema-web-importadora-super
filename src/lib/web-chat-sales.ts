@@ -358,7 +358,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
       const scope = answer === recommendation && galleryFilter && !correctedCatalog?.text ? { galleryFilter } : {};
       const photoOnly = photos.length && !proposal
-        ? answer.text === "Fotos del catálogo" || galleryIntro(raw, answer.text, photos.map(photo => photo.code))
+        ? answer.text === "Fotos del catálogo" || galleryIntro(raw, answer.text, photos.map(photo => photo.code), answer.cart.quantity)
         : undefined;
       await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal,photoOnly,scope.galleryFilter);
       for(const [index,photo] of photos.entries()){
