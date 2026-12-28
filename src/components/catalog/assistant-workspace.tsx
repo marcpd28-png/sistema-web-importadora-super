@@ -4,7 +4,7 @@ import { customerLookup } from "./customer-lookup";
 import Link from "next/link";
 import Image from "next/image";
 import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
-import { Fragment, createContext, useContext, useImperativeHandle, useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
+import { Fragment, createContext, useContext, useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
   EllipsisVertical, Globe2, Headset, ImagePlus, MapPin, MessageCircleMore, Minus, Motorbike, Music2, Package, Plus, RotateCcw, SendHorizontal,
@@ -336,8 +336,45 @@ async function snapshots(file:File,body:FormData){
   }catch{/* Algunos códecs móviles no permiten extraer cuadros. */}finally{video.removeAttribute("src");video.load();URL.revokeObjectURL(url);}
 }
 
-type QuestionInput = { current: ((code: string) => void) | null };
-const QuestionContext = createContext<QuestionInput | null>(null);
+const QuestionContext = createContext<((text:string, code:string) => void) | null>(null);
+
+function ProductQuestion({code, busy}: {code:string; busy?:boolean}) {
+  const send=useContext(QuestionContext);
+  const [open,setOpen]=useState(false);
+  const [name,setName]=useState("");
+  const [value,setValue]=useState("");
+  const field=useRef<HTMLTextAreaElement>(null);
+  useEffect(()=>{
+    if(!open)return;
+    field.current?.focus();
+    let active=true;
+    void currentCartProducts([code]).then(({products})=>{
+      const product=products.find(p=>p.code===code && p.isVisible);
+      if(active && product)setName(getPublicProductName(product.name));
+    }).catch(()=>{});
+    return ()=>{active=false;};
+  },[code,open]);
+  if(!send)return null;
+  return <>
+    <button type="button" disabled={busy} aria-expanded={open}
+      style={{...visualButton,flex:"1 1 92px",background:"#e0f4ed",color:"#005846"}}
+      onClick={()=>setOpen(!open)}>Preguntar</button>
+    {open && <form className={styles.productQuestion} onSubmit={event=>{
+      event.preventDefault();
+      if(busy || !value.trim())return;
+      send(value.trim(),code);
+      setValue("");
+      setOpen(false);
+    }}>
+      <label>
+        <strong>{name || "Pregunta sobre este producto"}</strong>
+        <textarea ref={field} value={value} onChange={event=>setValue(event.target.value)}
+          aria-label="Pregunta sobre este producto" placeholder="¿Qué te gustaría saber?" rows={2} maxLength={160} required/>
+      </label>
+      <button type="submit" disabled={busy || !value.trim()} style={visualButton}>Enviar pregunta</button>
+    </form>}
+  </>;
+}
 
 function AddPhotoToCart({code, busy}: {code:string; busy?:boolean}) {
   const pending=useRef(false);
@@ -347,7 +384,6 @@ function AddPhotoToCart({code, busy}: {code:string; busy?:boolean}) {
   useEffect(()=>{if(!status || status==="Consultando…")return;
     const timer=window.setTimeout(()=>setStatus(""),2300);return ()=>window.clearTimeout(timer);
   },[status]);
-  const input = useContext(QuestionContext);
   async function add(){
     if(busy||pending.current)return;
     pending.current=true;setStatus("Consultando…");
@@ -371,8 +407,7 @@ function AddPhotoToCart({code, busy}: {code:string; busy?:boolean}) {
     }catch{setStatus("Reintentar");}finally{pending.current=false;}
   }
   return <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:5}}>
-    {input && <button type="button" disabled={busy} style={{...visualButton,flex:"1 1 92px",background:"#e0f4ed",color:"#005846"}}
-      aria-label={"Preguntar por "+code} onClick={()=>input.current?.(code)}>Preguntar</button>}
+    <ProductQuestion code={code} busy={busy}/>
     <button type="button" style={{...visualButton,flex:"1 1 92px",background:"#007660"}}
       disabled={busy||status==="Consultando…"} aria-live="polite" onClick={()=>void add()}>{status||"Agregar"}</button>
   </div>;
@@ -469,22 +504,6 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
   const [draft, setDraft] = useState(initialDraft);
   const [emojisOpen, setEmojisOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
-  const question = useContext(QuestionContext);
-  const lastPhotoPrefix = useRef("");
-  useImperativeHandle(question, () => (code: string) => {
-    const field = input.current;
-    if (!field || covered) return;
-    const prefix = code + " ";
-    const body = lastPhotoPrefix.current && draft.startsWith(lastPhotoPrefix.current)
-      ? draft.slice(lastPhotoPrefix.current.length) : draft;
-    const next = body.startsWith(prefix) ? body : prefix + body;
-    if (next.length <= field.maxLength) {
-      lastPhotoPrefix.current = prefix;
-      setDraft(next);
-    }
-    field.focus({preventScroll:true});
-    requestAnimationFrame(() => field.setSelectionRange(field.value.length, field.value.length));
-  }, [draft,covered]);
 
   function setImage(file: File | null) {
     if (textOnly) return;
@@ -515,7 +534,6 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
   function submit() {
     if (!draft.trim() || busy) return;
     send(draft);
-    lastPhotoPrefix.current = "";
     setDraft("");
     setEmojisOpen(false);
     input.current?.focus({ preventScroll: true });
@@ -1326,7 +1344,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const timeline = useMemo(() => visibleWebMessages(events), [events]);
   const {labels:captions,endings,hidden}=photoPresentation(timeline);
   const webPick=useRef<HTMLInputElement>(null);
-  const question = useRef<((code: string) => void) | null>(null);
   const [calling, setCalling] = useState(false);
   const [contactError, setContactError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -1624,7 +1641,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   }
 
   function openTools(which:ToolTab){setToolTab(which);setOverlay("customerTools");}
-  async function send(text: string, fromTools=false) {
+  async function send(text: string, fromTools=false, productQuestionCode?:string) {
     const message = text.trim();
     if(!fromTools && !label && !direct && !chatReceipt && !busy && !proposal){
       const q=message.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[¿?¡!.]/g,"").trim();
@@ -1652,7 +1669,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       const response = await fetch("/api/shop-assistant", {
         method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
         body: JSON.stringify({
-          message, presentation: "web-carousel", context: { sessionId },
+          message, presentation: "web-carousel", context: { sessionId }, productQuestionCode,
             recentMessages: messages.filter(item => !item.agent && !item.voiceId && !item.webOrder && item.meta?.intent !== "web-call").slice(-24).map(item => ({ role: item.role, text: item.text.slice(0, 1600) })),
         }),
       });
@@ -1992,7 +2009,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       if(e.dataTransfer.files.length!==1||!e.dataTransfer.files[0].type.startsWith("image/")){window.alert("Suelta una foto del producto a la vez.");return;}
       input.files=e.dataTransfer.files;input.dispatchEvent(new Event("change",{bubbles:true}));
     }}>
-      <QuestionContext.Provider value={question}>
+      <QuestionContext.Provider value={(text,code)=>void send(text,true,code)}>
       <section className={styles.chat} aria-label="Conversación con el asistente">
         <header className={styles.topbar}>
           <Link href="/" className={styles.back} aria-label="Volver a la tienda"><ArrowLeft size={24} /></Link>

@@ -14,6 +14,7 @@ type CreateShopAssistantLogInput = {
   userMessage: string;
   productContextCode?: string | null;
   contextCategorySlug?: string | null;
+  productQuestionCode?: string;
   // Legacy callers may pass an answer, but human review always takes precedence.
   finalReply?: string | null;
   intent?: string | null;
@@ -32,10 +33,11 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
       intent: contact ? "web-contact" : auto ? "web-astra" : "web-human",
     } });
     await syncWebTurn(tx, row, { contact, customerText: contact ? undefined : row.userMessage });
-    if (id && !contact) await registerPaymentNotice(tx, id, row.userMessage, row.createdAt);
-    if (input.productContextCode || input.contextCategorySlug) {
+    if (id && !contact && !input.productQuestionCode) await registerPaymentNotice(tx, id, row.userMessage, row.createdAt);
+    if (input.productContextCode || input.contextCategorySlug || input.productQuestionCode) {
       await tx.chatMessage.update({ where: { id: "shop:" + row.id + ":0" }, data: {
-        metadata: { productContextCode: input.productContextCode, contextCategorySlug: input.contextCategorySlug },
+        metadata: input.productQuestionCode ? {productQuestionCode:input.productQuestionCode} :
+          { productContextCode: input.productContextCode, contextCategorySlug: input.contextCategorySlug },
       } });
     }
     // The initial name/phone form is not an unanswered sales question.
@@ -45,6 +47,7 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
       where: { id }, data: { status: state?.assignedUserId ? "ATENDIENDO" : welcome ? "ESPERANDO_CLIENTE" : "REQUIERE_ASESOR",
         botEnabled: auto, ...(welcome ? {unreadCount:0} : {}) },
     });
+    if(input.productQuestionCode)return {answered:false,queued:!state?.assignedUserId,createdAt:row.createdAt};
     if(id&&!contact&&await flagPickup(tx,{channel:"WEB",conversationId:id},row.userMessage,row.createdAt))
       return {answered:false,queued:true,createdAt:row.createdAt};
     if(id && !contact && cartonRequest(row.userMessage)) await webHandoff(tx,id,row.id,auto);

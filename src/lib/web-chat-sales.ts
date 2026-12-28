@@ -1,6 +1,7 @@
 import { ceiling } from "./store-consultation";
 import {useWebTools, webToolPlan, verifyWebPlan, type Inquiry} from "./astra-web-tools";
 import { technicalTopic } from "./astra-product-facts";
+import { webProductQuestion } from "./web-product-question";
 import { turnTrace } from "./astra-turn-trace";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
@@ -48,6 +49,8 @@ export async function webChatSale(conversationId:string,messageId:string,receive
   // checks afterwards so a newer message or a human takeover always wins.
   let inquiry:Inquiry|undefined;
   let plan:Awaited<ReturnType<typeof webToolPlan>>;
+  let productQuestion:{code:string; text:string; images:boolean; revision:number}|undefined;
+  let productAnswer:string|undefined;
   const perform=async(planned:boolean)=>prisma.$transaction(async tx=>{
     const state=await lockWebChat(tx,conversationId);
     if(await tx.astraCheckout.findUnique({where:{id}}))return true;
@@ -64,9 +67,29 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       take:policy.history+1,select:{id:true,createdAt:true,direction:true,senderType:true,status:true,content:true,messageType:true,metadata:true}});
     const [last,...history]=messages;
     if(!last || last.id!==messageId || last.senderType!=="CUSTOMER" || last.direction!=="INBOUND" ||
-      last.messageType!=="TEXT" || ["failed","deleted"].includes(last.status??"") || last.metadata ||
+      last.messageType!=="TEXT" || ["failed","deleted"].includes(last.status??"") ||
       last.content!==log.userMessage || last.createdAt<control.enabledFrom || Date.now()- +last.createdAt>=120000)return false;
     const raw=last.content.trim(),q=normalizeRequest(raw);
+    if(last.metadata){
+      const meta=last.metadata;
+      if(typeof meta!=="object" || !("productQuestionCode" in meta) ||
+        typeof meta.productQuestionCode!=="string" || !meta.productQuestionCode || meta.productQuestionCode.length>64 ||
+        !raw || raw.length>160 || matchRule(policy,raw) || policy.catalog==="advisor" ||
+        behavior(policy).clarification==="review" ||
+        await tx.astraHandoff.findFirst({where:{...chat,closedAt:null}}) ||
+        await tx.astraSale.findFirst({where:{...chat,order:{status:"PENDING"}}}))return false;
+      const current={code:meta.productQuestionCode,text:raw,images:policy.images,revision:revision?.revision??0};
+      if(!planned){productQuestion=current;return false;}
+      if(!productAnswer || JSON.stringify(productQuestion)!==JSON.stringify(current))return false;
+      const createdAt=new Date(Math.max(Date.now(),+last.createdAt+1));
+      const outgoingId="astra-web-"+id;
+      await sendText(tx,conversationId,outgoingId,productAnswer,createdAt);
+      await tx.conversation.update({where:{id:conversationId},data:{status:"ESPERANDO_CLIENTE",lastMessageAt:createdAt,unreadCount:0}});
+      await tx.astraCheckout.create({data:{...chat,id,messageId,kind:"notice",payload:{choices:[current.code]},
+        outgoingId,createdAt,status:"accepted"}});
+      saved={kind:"notice",text:productAnswer,cart:{choices:[current.code]}};
+      return true;
+    }
     const confirming=orderConfirmation(raw);
     if(!raw || !q || matchRule(policy,raw) || (!confirming && protectedInquiry(raw) && !/^(?:cancelar|cancela|anula) (?:el |mi )?pedido$/.test(q)) ||
       /\b(?:yape|plin|deposito|abono|asesora?|posventa|garantia|reclamo|voucher|comprobante|transferencia)\b/.test(q))return false;
@@ -324,7 +347,11 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     return true;
   },{timeout:10000});
   let handled=await perform(false);
-  if(!handled&&inquiry){
+  if(!handled&&productQuestion){
+    productAnswer=await webProductQuestion(productQuestion.code,productQuestion.text,productQuestion.images)
+      .catch(()=>"Ahora no pude comprobar ese dato. Si lo intentas de nuevo en un momento, lo reviso contigo.");
+    handled=await perform(true);
+  }else if(!handled&&inquiry){
     plan=await webToolPlan(inquiry).catch(()=>undefined);
     handled=await perform(true);
   }

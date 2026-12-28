@@ -8,10 +8,11 @@ const schema = z.object({
   message: z.string().trim().min(1).max(1200),
   context: z.object({ sessionId: z.string().uuid() }),
   productContextCode: z.string().max(64).nullish(),
+  productQuestionCode: z.string().trim().min(1).max(64).optional(),
   contextCategorySlug: z.string().max(120).nullish(),
   presentation: z.enum(["web-carousel"]).optional(),
   recentMessages: z.array(z.object({ role: z.enum(["assistant", "user"]), text: z.string().max(4000) })).max(24).optional(),
-});
+}).refine(input=>!input.productQuestionCode || input.message.length<=160);
 export async function POST(request: Request) {
   const input = schema.safeParse(await request.json().catch(() => null));
   if (!input.success) return Response.json({ error: "Consulta no válida." }, { status: 400 });
@@ -33,6 +34,7 @@ export async function POST(request: Request) {
     const saved = await createShopAssistantLog({
       sessionId: session, userMessage: input.data.message,
       productContextCode: input.data.productContextCode, contextCategorySlug: input.data.contextCategorySlug,
+      productQuestionCode: input.data.productQuestionCode,
     });
     // Acknowledge the incoming turn. The chat receives Astra's verified reply
     // through its message feed, with the same ID on delivery and on reload.
