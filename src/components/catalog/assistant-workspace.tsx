@@ -532,7 +532,8 @@ function CustomerPhoto({ session, id }: { session: string; id: string }) {
   return src ? <Image unoptimized className={styles.sentPhoto} src={src} alt="Imagen adjunta enviada" width={400} height={400} /> : null;
 }
 
-function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, privatePick, webPick, textOnly = false, replyTo, replyPhoto, onCancelReply }: {
+function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, privatePick, webPick, textOnly = false, archive = false, replyTo, replyPhoto, onCancelReply }: {
+  archive?: boolean;
   replyTo?: MessageReply;
   replyPhoto?: string;
   onCancelReply?: () => void;
@@ -585,7 +586,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
   function submit() {
     if (!draft.trim() || busy) return;
     send(draft);
-    setDraft("");
+    if (!archive) setDraft("");
     setEmojisOpen(false);
     input.current?.focus({ preventScroll: true });
   }
@@ -647,7 +648,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
               submit();
             }
           }}
-          rows={1} maxLength={textOnly ? 160 : 1200} placeholder={replyTo ? "Escribe tu respuesta…" : "Mensaje"} aria-label={textOnly || showPrompts ? "Mensaje para el asistente" : "Mensaje para el asesor"} enterKeyHint="send" onPaste={textOnly || replyTo ? undefined : handlePaste} />
+          rows={1} readOnly={archive && busy} maxLength={textOnly && !archive ? 160 : 1200} placeholder={replyTo ? "Escribe tu respuesta…" : "Mensaje"} aria-label={textOnly || showPrompts ? "Mensaje para el asistente" : "Mensaje para el asesor"} enterKeyHint="send" onPaste={textOnly || replyTo ? undefined : handlePaste} />
         {showPrompts && <button type="button" aria-label="Consultas rápidas" disabled={busy} onClick={() => { setEmojisOpen(false); showPrompts(); }}><Zap size={22} /></button>}
       </div>
       {draft.trim() || replyTo || (textOnly&&!privatePick) ? (
@@ -1331,6 +1332,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   useEffect(()=>{const check=()=>setLinkedQuote(/^#cotizar-(envio|producto)$/.test(window.location.hash));check();window.addEventListener("hashchange",check);return()=>window.removeEventListener("hashchange",check);},[]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [initialDraft, setInitialDraft] = useState("");
+  const archiveMessage = useRef("");
   const referral = useRef<string | undefined>(undefined);
   const alerts = useChatAlerts(sessionId);
   const [attempt, setAttempt] = useState(0);
@@ -1536,7 +1538,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   // Tabs left at the welcome screen should follow a successful registration
   // without interrupting active or private conversations.
   useEffect(() => {
-    if (!showWelcome || !personalBrowser || !sessionId || loading) return;
+    if (!showWelcome || readingArchive || !personalBrowser || !sessionId || loading) return;
     const controller = new AbortController();
     let timer: number | undefined;
     const check = async () => {
@@ -1564,7 +1566,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       window.removeEventListener("storage", changed);
       window.removeEventListener("focus", schedule);
     };
-  }, [showWelcome, personalBrowser, sessionId, loading, restoreChat]);
+  }, [showWelcome, readingArchive, personalBrowser, sessionId, loading, restoreChat]);
 
   useEffect(() => {
     // Import the original question only after this session has saved both contact fields.
@@ -1943,16 +1945,35 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     setOverlay("contact");
   }
 
-  async function continueArchivedChat() {
+  async function finishContact(id: string, signal: AbortSignal) {
+    const message = archiveMessage.current;
+    if (message) {
+      const response = await fetch("/api/shop-assistant", {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal,
+        body: JSON.stringify({ message, presentation: "web-carousel", context: { sessionId: id } }),
+      });
+      if (!response.ok) throw new Error("message_not_saved");
+      archiveMessage.current = "";
+      setInitialDraft("");
+    }
+    restoreChat(id);
+  }
+
+  async function continueArchivedChat(message = "") {
+    if (active.current) return;
+    archiveMessage.current = message;
     const contact = personalBrowser && readStoreVisitorProfile();
-    if (!contact || !sessionId || active.current) return showContact();
+    if (!contact || !sessionId) return showContact();
     const controller = new AbortController();
     active.current = controller;
     setLoading(true);
     try {
       const result = await registerContact(sessionId, contact, controller.signal, true, true);
       if (controller.signal.aborted) return;
-      if (result && "id" in result) return restoreChat(result.id);
+      if (result && "id" in result) {
+        await finishContact(result.id, controller.signal);
+        return;
+      }
       showContact();
       setContactError(result?.error ?? contactHint);
     } catch {
@@ -1993,7 +2014,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       }
       if (!privateLink.current) saveStoreVisitorProfile(contact);
       if (showWelcome || result.id !== sessionId) {
-        restoreChat(result.id);
+        await finishContact(result.id, controller.signal);
         return;
       }
       setHasContact(true);
@@ -2108,7 +2129,12 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     </section>
   );
 
-  function closeOverlay() { if ((!showWelcome || readingArchive) && !sendingOrder && !alerts.busy && (overlay !== "contact" || !loading)) setOverlay(null); }
+  function closeOverlay() {
+    if ((!showWelcome || readingArchive) && !sendingOrder && !alerts.busy && (overlay !== "contact" || !loading)) {
+      if (overlay === "contact") archiveMessage.current = "";
+      setOverlay(null);
+    }
+  }
 
   return (
     <main className={styles.page} ref={page} onDragOver={e=>{if(e.dataTransfer.types.includes("Files"))e.preventDefault();}} onDrop={e=>{
@@ -2207,11 +2233,12 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>
           <ShoppingCart size={18} /> Ver pedido ({count}) <b>{money(cartCents / 100, currencySymbol)}</b><ChevronRight size={19} />
         </button>}
-        {!readingArchive && <Composer key={sessionId} webPick={webPick} initialDraft={initialDraft}
+        <Composer key={sessionId} webPick={webPick} initialDraft={initialDraft} archive={readingArchive} textOnly={readingArchive}
           replyTo={replyTo} onCancelReply={() => setReplyTo(undefined)}
           replyPhoto={replyTo && timeline.find(m => m.id === replyTo.id)?.catalogPhoto}
-          send={text => void send(text, false, undefined, undefined, replyTo)} sendVoice={sendVoice}
-          covered={!!overlay || calling || !!incoming} busy={busy} showPrompts={() => setOverlay("prompts")} />}
+          send={text => readingArchive ? void continueArchivedChat(text) : void send(text, false, undefined, undefined, replyTo)} sendVoice={sendVoice}
+          covered={!!overlay || calling || !!incoming} busy={readingArchive ? savingOrRestoring : busy}
+          showPrompts={readingArchive ? undefined : () => setOverlay("prompts")} />
       </section>
       </QuestionContext.Provider>
       {sessionId && <CustomerIncomingCall key={"incoming-" + sessionId} session={sessionId} incoming={incoming} />}
