@@ -1,4 +1,6 @@
 {
+  "Modelo y versión solicitados": ["Personalidad", "La interpretación de nombres y el número de mensajes anteriores se configuran por canal."],
+  "Imágenes al buscar productos": ["El envío requiere una foto verificada y respeta las solicitudes de precio, disponibilidad y aclaración."],
   "Monitor de calidad": ["La detección y los tiempos están en el código para que la revisión sea uniforme. Marca cada aviso como resuelto o falsa alarma desde el monitor."],
   "Mensajes pendientes": ["Personalidad","Mensajes anteriores limita cuánto contexto se lee. Se siguen descartando mensajes fallidos y eliminados."],
   "Cambio de tema": ["Evita arrastrar un producto anterior a una consulta distinta."],

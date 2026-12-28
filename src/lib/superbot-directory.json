@@ -1,6 +1,40 @@
 [
   {
     "topic": "Conversación y memoria",
+    "title": "Modelo y versión solicitados",
+    "description": "Valida la familia, el modelo y la versión con la ficha. Conserva la consulta tras una pausa breve y pide aclaración cuando hay varias versiones.",
+    "example": "«Scooters xiomi 6 ultra» busca el scooter de esa versión. «Cotizar cámara EZVIZ H9C 3K» conserva la resolución al indicar una unidad.",
+    "edit": "Personalidad",
+    "sources": [
+      "astra-model-inquiry",
+      "astra-sales-resolution",
+      "astra-catalog-retrieval"
+    ],
+    "details": [],
+    "option": "",
+    "note": "La interpretación de nombres y el número de mensajes anteriores se configuran por canal.",
+    "scope": "",
+    "choices": []
+  },
+  {
+    "topic": "Conversación y memoria",
+    "title": "Imágenes al buscar productos",
+    "description": "Una búsqueda con fichas verificadas muestra solo las imágenes. Las cotizaciones, consultas de precio, aclaraciones y avisos de agotados conservan el texto.",
+    "example": "«Scooter Xiaomi 6 Ultra» muestra la ficha. «Precio del scooter Xiaomi 6 Ultra» también muestra el precio.",
+    "edit": "",
+    "sources": [
+      "astra-dispatch",
+      "astra-direct-sales",
+      "astra-whatsapp-delivery"
+    ],
+    "details": [],
+    "option": "",
+    "note": "El envío requiere una foto verificada y respeta las solicitudes de precio, disponibilidad y aclaración.",
+    "scope": "",
+    "choices": []
+  },
+  {
+    "topic": "Conversación y memoria",
     "title": "Saludo de Superbot",
     "description": "Si el canal tiene un saludo propio lo usa en los casos de bienvenida. Si está vacío conserva la presentación habitual.",
     "example": "Un cliente escribe «hola» por primera vez.",

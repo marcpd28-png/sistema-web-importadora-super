@@ -157,6 +157,10 @@
   ],
   [
     "Productos y catálogo",
+    "Astra entrega la búsqueda corregida y confirma el stock al enviarla"
+  ],
+  [
+    "Productos y catálogo",
     "Corrige el tipo de producto sin alterar marca, montaje, potencia ni SKU"
   ],
   [
@@ -238,6 +242,14 @@
   [
     "Productos y catálogo",
     "no semantic lookup for protected turns, verified products, disabled settings or adviser handoff"
+  ],
+  [
+    "Productos y catálogo",
+    "El intérprete conserva el tema dentro del historial configurado y corta al cambiar de asunto"
+  ],
+  [
+    "Productos y catálogo",
+    "Una sugerencia de IA no puede cambiar de modelo, versión ni familia aunque indique confianza alta"
   ],
   [
     "Productos y catálogo",
@@ -401,7 +413,7 @@
   ],
   [
     "Decisiones y revisión · integración",
-    "Recuperación limitada al último pendiente, jamás a WhatsApp o a entregas inciertas"
+    "Solo recupera el último pendiente web, sin reintentar Messenger, WhatsApp ni entregas inciertas"
   ],
   [
     "Decisiones y revisión · integración",
@@ -524,6 +536,30 @@
     "only an explicit current voice request can restore previously sent photos"
   ],
   [
+    "Decisiones y revisión",
+    "Una respuesta breve nunca abre la galería de un artículo cuyo nombre contiene SI"
+  ],
+  [
+    "Decisiones y revisión",
+    "Un modelo abreviado conserva su familia y la variante impresa en una foto"
+  ],
+  [
+    "Decisiones y revisión",
+    "La versión elegida debe ser única en la última oferta y seguir coincidiendo con la ficha"
+  ],
+  [
+    "Decisiones y revisión",
+    "Retoma la cotización después de un horario sin cruzar productos, asesores, pagos ni el límite de historial"
+  ],
+  [
+    "Decisiones y revisión",
+    "Reconoce otras familias, pregunta por la variante y descarta referencias incompletas"
+  ],
+  [
+    "Decisiones y revisión",
+    "Un artículo agotado y oculto admite una alternativa verificada, uno oculto con stock no se anuncia agotado"
+  ],
+  [
     "Precios y negociación",
     "Distingue batería suelta, estación, potencia y capacidad sin inferir la unidad"
   ],
@@ -574,6 +610,10 @@
   [
     "Decisiones y revisión",
     "Una foto sin evidencia sigue pidiendo aclaración y nunca cotiza un producto inventado"
+  ],
+  [
+    "Pagos, entrega y posventa · integración",
+    "Envíos y pagos conserva el mensaje y el QR informativo sin iniciar un pedido"
   ],
   [
     "Pagos, entrega y posventa · integración",
@@ -917,6 +957,10 @@
   ],
   [
     "Conversación",
+    "WhatsApp adjunta únicamente imágenes al buscar y conserva el texto de la cotización"
+  ],
+  [
+    "Conversación",
     "WhatsApp detiene las fotos si una asesora interviene o cambia el turno"
   ],
   [
@@ -1126,6 +1170,22 @@
   [
     "Pedidos y seguimiento",
     "Recupera el subtotal, usa precios actuales y pregunta el destino una sola vez"
+  ],
+  [
+    "Fotos y audios",
+    "Una categoría, una marca y su intersección se conservan como búsquedas distintas"
+  ],
+  [
+    "Fotos y audios",
+    "La galería reconoce atributos en plural sin confundirlos con marcas o accesorios"
+  ],
+  [
+    "Fotos y audios",
+    "La galería JBL conserva la marca y la familia de productos"
+  ],
+  [
+    "Fotos y audios",
+    "Más modelos usa la categoría del último producto y prioriza alternativas"
   ],
   [
     "Fotos y audios",
@@ -1698,6 +1758,14 @@
   [
     "Decisiones y revisión",
     "un catálogo específico entrega tres referencias y el enlace filtrado, no un PDF automático"
+  ],
+  [
+    "Decisiones y revisión",
+    "Astra usa la consulta corregida con stock para buscar, enlazar y confirmar el PDF"
+  ],
+  [
+    "Decisiones y revisión",
+    "Astra pide una precisión cuando no puede verificar resultados para el enlace"
   ],
   [
     "Decisiones y revisión",
