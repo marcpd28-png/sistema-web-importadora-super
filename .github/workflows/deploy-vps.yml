@@ -198,8 +198,8 @@ jobs:
           uploads="${VPS_SHARED_UPLOADS_PATH:-/home/IMPORTADORA-shared/uploads}"
           keep="${VPS_RELEASES_TO_KEEP:-3}"
 
-          test -f "$env_file"
-          test -d "$uploads"
+          [[ -r "$env_file" && -f "$env_file" ]] || { echo "VPS_ENV_FILE does not name a readable file." >&2; exit 1; }
+          [[ -d "$uploads" ]] || { echo "VPS_SHARED_UPLOADS_PATH does not name a directory." >&2; exit 1; }
           cp --preserve=mode "$env_file" "$release/.env"
           mkdir -p "$release/public"
           ln -sfn "$uploads" "$release/public/uploads"
@@ -304,15 +304,21 @@ jobs:
           CHECK
 
           # Remove only CI-created releases, never manually named releases.
-          mapfile -t old_releases < <(find "$release_root" -maxdepth 1 -mindepth 1 -type d -name 'github-*' -printf '%T@ %p\n' | sort -nr | tail -n +$((keep + 1)) | cut -d' ' -f2-)
+          mapfile -t old_releases < <(find "$release_root" -maxdepth 1 -mindepth 1 -type d -name 'github-*' -printf '%T@ %f\n' |
+            grep -E ' github-[0-9a-f]{40}-[0-9]+-[0-9]+$' | sort -nr | tail -n +$((keep + 1)) | cut -d' ' -f2-)
           # A long sync may still own a much older release. Defer cleanup if
           # systemd is switching and the worker directory cannot be confirmed.
           worker_pid=$(systemctl show importadora-erp.service -p MainPID --value)
           worker_release=$(readlink -e "/proc/$worker_pid/cwd" || true)
           if [[ -f "$worker_release/prisma/erp-sync-scheduler.ts" ]]; then
-            for old in "${old_releases[@]}"; do
+            for name in "${old_releases[@]}"; do
+              old="$release_root/$name"
               if [[ "$old" != "$worker_release" && "$old" != "$release" && "$old" != "$previous" ]]; then
-                rm -rf -- "$old"
+                [[ -d "$old" && ! -L "$old" ]] || continue
+                if { readlink /proc/[0-9]*/cwd 2>/dev/null || true; } | awk -v p="$old" '$0==p || index($0,p"/")==1 {busy=1} END{exit !busy}'; then
+                  continue
+                fi
+                rm -rf --one-file-system -- "$old"
               fi
             done
           fi

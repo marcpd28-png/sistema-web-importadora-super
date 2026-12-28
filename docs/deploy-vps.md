@@ -54,6 +54,6 @@ workflow ya coinciden con este VPS):
 - `VPS_SHARED_UPLOADS_PATH=/home/IMPORTADORA-shared/uploads`
 - `VPS_RELEASES_TO_KEEP=3`
 
-El VPS conserva el `.env` y las imágenes subidas fuera de cada release. Solo
-se eliminan releases anteriores creados por CI cuyo nombre comienza con
-`github-`; los releases manuales nunca se tocan.
+El VPS conserva el `.env` y las imágenes subidas fuera de cada release.
+`VPS_ENV_FILE` debe apuntar al archivo estable del VPS. La limpieza solo
+considera releases de CI con el formato `github-<sha>-<run_id>-<intento>`.
