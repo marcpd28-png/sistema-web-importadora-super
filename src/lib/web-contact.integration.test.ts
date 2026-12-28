@@ -41,7 +41,10 @@ test("un número admite una sola sesión activa, sin revelar la sesión ni confu
   const first = await Promise.all([submit(0, phone.slice(3)), submit(1, phone.slice(1))]);
   assert.deepEqual(first.map(r => r.status).sort(), [200, 409]);
   const owner = first.findIndex(r => r.ok), other = 1 - owner;
-  assert.deepEqual(Object.keys(await first[other].json()), ["error"]);
+  const conflict = await first[other].json();
+  assert.deepEqual(Object.keys(conflict), ["error"]);
+  assert.match(conflict.error, /navegador/);
+  assert.doesNotMatch(conflict.error, /WhatsApp|wa\.me/i);
   assert.equal((await read(sessions[other])).hasContact, false);
   assert.equal((await read(sessions[owner])).hasContact, true);
   assert.equal((await getConversations(query)).total, 1);

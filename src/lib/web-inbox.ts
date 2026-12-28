@@ -46,7 +46,7 @@ export class WebContactRequired extends MessageTransportError {
 
 export class WebPhoneConflict extends MessageTransportError {
   constructor() {
-    super("Este número corresponde a otro chat. Abre el chat de la tienda para recuperar su historial.", 409);
+    super("Este número ya tiene una conversación. Usa el navegador donde iniciaste el chat o revisa el número ingresado.", 409);
   }
 }
 
