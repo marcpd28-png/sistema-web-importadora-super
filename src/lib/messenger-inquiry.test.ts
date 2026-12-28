@@ -7,8 +7,8 @@ test("saluda con el primer nombre del perfil sin exponer apellidos ni usar marca
   assert.equal(messengerFirstName({firstName:"Cliente",fullName:"Lucía Pérez"}), "Lucía");
   assert.equal(messengerFirstName({fullName:"@lucia",lastName:"Pérez"}), "");
   assert.equal(messengerFirstName({fullName:"Cliente sin nombre"}), "");
-  const text = "Vi que pediste el catálogo de parlantes en Messenger.";
-  assert.equal(greetMessengerReply(text, "Lucía"), "Hola, Lucía, vi que pediste el catálogo de parlantes en Messenger.");
+  const text = "Continúa tu consulta en nuestro chat de ventas.";
+  assert.equal(greetMessengerReply(text, "Lucía"), "¡Hola, Lucía! " + text);
   assert.equal(greetMessengerReply(text, ""), text);
   assert.equal(greetMessengerReply("¡Hola! Ya estás en el chat.", "Lucía"), "¡Hola, Lucía! Ya estás en el chat.");
 });
@@ -20,9 +20,9 @@ function incoming(text:string,id:string):SocialMessage {
 test("un enlace por turno conserva el tema anterior incluso si llegan juntos",()=>{
   const rows=[incoming("¿Tienen catálogo de drones?","4"),incoming("¿Me pasas el catálogo?","3"),
     {...incoming("Continúa en el chat de ventas","2"),messageType:"outgoing"},incoming("Busco parlantes","1")];
-  assert.equal(messengerInquiry(rows,"1",12),"Catálogo de parlante");
+  assert.equal(messengerInquiry(rows,"1",12),"Busco parlantes");
   assert.equal(messengerInquiry(rows,"3",12),"Catálogo de parlante");
-  assert.equal(messengerInquiry(rows,"4",12),"Catálogo de drone");
+  assert.equal(messengerInquiry(rows,"4",12),"¿Tienen catálogo de drones?");
 });
 test("respeta el presupuesto y descarta turnos borrados y referencias vencidas",()=>{
   const first=incoming("busco parlantes","1");
@@ -38,4 +38,17 @@ test("una consulta nueva no hereda el producto anterior ni comparte datos de pag
   assert.equal(ask("ya pagué por Yape al 987654321"),"Consulta sobre pagos");
   assert.equal(ask("Hola"),greetingInquiry);
   assert.equal(messengerInquiry([{...incoming("","1"),attachments:[{id:"x",name:null,url:null}]}],"1",8),attachmentInquiry);
+});
+
+test("conserva la consulta completa y el modelo al pedir fotos después", () => {
+  const question = "¿Tienen fotos de parlantes JBL negros hasta 200 soles?";
+  assert.equal(messengerInquiry([incoming(question,"1")],"1",8),question);
+  const ask = incoming("fotos","4");
+  const prior = incoming("Precio del robot Eilik","1");
+  const otherInbox = {...incoming("Busco parlantes","3"),contactInboxId:"2"};
+  assert.equal(messengerInquiry([ask,otherInbox,incoming("Hola","2"),prior],"4",8),"Fotos de robot Eilik");
+  assert.equal(messengerInquiry([incoming("¿Me pasas fotos?","4"),incoming("O894-NEGRO","1")],"4",8),"Fotos de O894-NEGRO");
+  assert.equal(messengerInquiry([ask,otherInbox],"4",8),greetingInquiry);
+  assert.equal(messengerInquiry([ask],"4",8,"O894-NEGRO"),"Fotos de O894-NEGRO");
+  assert.equal(messengerInquiry([incoming("O894-NEGRO stock","1")],"1",8,"O894-NEGRO"),"Stock de O894-NEGRO");
 });

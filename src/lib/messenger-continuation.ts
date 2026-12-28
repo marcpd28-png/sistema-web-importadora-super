@@ -7,7 +7,7 @@ import { saveSocialAuthor } from "./social-message-authors";
 import { enabledFrom, messengerProductCode, messengerPhotoCode } from "./astra-direct-sales";
 import { collectProof, receiptKey, type Incoming } from "./astra-collection";
 import { socialAttachmentKind } from "./social-inbox";
-import { messengerFirstName, messengerInquiry, messengerLink } from "./messenger-inquiry";
+import { greetMessengerReply, messengerFirstName, messengerInquiry, messengerLink } from "./messenger-inquiry";
 import { draftServices } from "./whatsapp-draft";
 
 export async function messengerMessagesSince(id: string, since: number, target?: string) {
@@ -68,11 +68,7 @@ export async function redirectMessenger(job: {conversationId:string; messageId:s
   if (conversation.archivedAt || conversation.assignedUserId || !conversation.botEnabled || inbox.id!==event.contactInboxId ||
       Date.now()-Date.parse(event.createdAt)>=86400000 || !await draftServices.enabled()) return;
   const firstName = messengerFirstName(conversation.contact);
-  const payload = record.payload;
-  if (firstName && payload && typeof payload === "object" && !Array.isArray(payload) && typeof payload.question === "string" && !payload.firstName) {
-    await prisma.astraCheckout.update({where:{id:record.id},data:{payload:{...payload, firstName}}});
-  }
-  const text="Continúa en nuestro chat de ventas. Al abrir el enlace verás la respuesta a tu consulta.\n"+messengerLink+record.id;
+  const text = greetMessengerReply("Continúa tu consulta en nuestro chat de ventas.", firstName) + "\n" + messengerLink + record.id;
   const reply=await socialRequest<SocialMessage>("/conversations/"+conversationId+"/messages",
     {inboxId:inbox.inboxId,text}, "astra-link-"+receiptKey("MESSENGER",conversationId,messageId));
   if(!reply?.id || reply.sendError) throw Error("Messenger did not accept the reply");

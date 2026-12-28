@@ -15,6 +15,7 @@ type CreateShopAssistantLogInput = {
   productContextCode?: string | null;
   contextCategorySlug?: string | null;
   productQuestionCode?: string;
+  messengerImportId?: string;
   // Legacy callers may pass an answer, but human review always takes precedence.
   finalReply?: string | null;
   intent?: string | null;
@@ -22,14 +23,19 @@ type CreateShopAssistantLogInput = {
 
 export async function createShopAssistantLog(input: CreateShopAssistantLogInput, contact?: WebContact) {
   const id = input.sessionId ? webIdentity(input.sessionId, "").conversationId : null;
+  const { messengerImportId } = input;
   const result = await prisma.$transaction(async tx => {
     // Serialize first-contact creation too. Never hold locks during inference.
     if (id) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`;
+    if (messengerImportId) {
+      const imported = await tx.shopAssistantLog.findUnique({where:{id:messengerImportId},select:{createdAt:true}});
+      if (imported) return {answered:false,queued:false,createdAt:imported.createdAt};
+    }
     const state = id ? await lockWebChat(tx, id) : null;
     const auto = id && !state?.assignedUserId && (!state || state.botEnabled)
       ? !!(await tx.astraDeliveryChannel.findUnique({where:{channel:"WEB"}}))?.enabledFrom : false;
     const row = await tx.shopAssistantLog.create({ data: {
-      createdAt: new Date(), sessionId: input.sessionId, userMessage: input.userMessage,
+      id: messengerImportId, createdAt: new Date(), sessionId: input.sessionId, userMessage: input.userMessage,
       intent: contact ? "web-contact" : auto ? "web-astra" : "web-human",
     } });
     await syncWebTurn(tx, row, { contact, customerText: contact ? undefined : row.userMessage });
@@ -51,7 +57,7 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
     if(id&&!contact&&await flagPickup(tx,{channel:"WEB",conversationId:id},row.userMessage,row.createdAt))
       return {answered:false,queued:true,createdAt:row.createdAt};
     if(id && !contact && cartonRequest(row.userMessage)) await webHandoff(tx,id,row.id,auto);
-    else if (id && auto && !contact) await confirmFromChat(tx, id, row.userMessage, row.createdAt);
+    else if (id && auto && !contact && !messengerImportId) await confirmFromChat(tx, id, row.userMessage, row.createdAt);
     return { answered: false, queued: !state?.assignedUserId, createdAt: row.createdAt };
   });
   if (id && result.queued) notifyWebChat(id);

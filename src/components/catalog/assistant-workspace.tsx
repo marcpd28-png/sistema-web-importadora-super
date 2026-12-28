@@ -1332,6 +1332,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const alerts = useChatAlerts(sessionId);
   const [attempt, setAttempt] = useState(0);
   const [restoreError, setRestoreError] = useState(false);
+  const [messengerTransfer, setMessengerTransfer] = useState<{ token: string; failed: boolean } | null>(null);
   const [expiredMessenger, setExpiredMessenger] = useState(false);
   useEffect(() => {
     const openLink = () => {
@@ -1372,8 +1373,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [requestedOverlay, setOverlay] = useState<Overlay | null>(initialCatalog ? "catalog" : null);
   const [hasContact, setHasContact] = useState(false);
   const [needsMessengerContact, setNeedsMessengerContact] = useState(false);
-  const showWelcome = Boolean(sessionId && !expiredMessenger && !hasContact &&
-    (!messages.length || (!initialCatalog && needsMessengerContact)));
+  const messengerToken = messengerTransfer?.token;
+  const showWelcome = Boolean(sessionId && !hasContact &&
+    (!messages.length || (!initialCatalog && (messengerToken || needsMessengerContact))));
+  const transferringMessenger = Boolean(sessionId && hasContact && messengerToken && !messengerTransfer?.failed);
   const phoneDialog = requestedOverlay === "linkPhone" || requestedOverlay === "recoverPhone";
   const overlay = restoreError ? null : phoneDialog ? requestedOverlay : showWelcome ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
   const profile = overlay === "contact" ? readStoreVisitorProfile() : null;
@@ -1452,22 +1455,15 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
 
       let restored: ChatMessage[];
       const messenger = !fromUrl && !initialCatalog && /^#messenger=([a-f0-9-]{36})$/i.exec(window.location.hash);
-      const timeout = window.setTimeout(() => history.abort(), messenger ? 45000 : 15000);
+      const timeout = window.setTimeout(() => history.abort(), 15000);
       try {
-        if (messenger) {
-          const response = await fetch("/api/shop-assistant/messenger", {
-            method: "POST", headers: {"Content-Type":"application/json"}, signal: history.signal,
-            body: JSON.stringify({token:messenger[1],sessionId:id})
-          });
-          if (!response.ok && response.status !== 410 && response.status !== 400) throw Error("messenger_unavailable");
-          if (history.signal.aborted) return;
-          setExpiredMessenger(!response.ok);
-        }
         const result = await readHistory(id, history.signal);
         if (history.signal.aborted) return;
         restored = result.messages;
-        if (messenger && window.location.hash === messenger[0])
-          window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+        if (messenger && window.location.hash === messenger[0]) {
+          setMessengerTransfer({ token: messenger[1], failed: false });
+          setExpiredMessenger(false);
+        }
         setRestoreError(false);
         setFirstName(result.firstName);
         setHasContact(result.hasContact);
@@ -1501,6 +1497,46 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       active.current?.abort();
     };
   }, [initialCatalog, attempt]);
+
+  useEffect(() => {
+    // Transfer the question once the site's contact form has been saved.
+    if (!sessionId || !messengerToken || !transferringMessenger) return;
+    const request = new AbortController();
+    let disposed = false;
+    const timeout = window.setTimeout(() => request.abort(), 12000);
+    void (async () => {
+      try {
+        const response = await fetch("/api/shop-assistant/messenger", {
+          method: "POST", headers: { "Content-Type": "application/json" }, signal: request.signal,
+          body: JSON.stringify({ token: messengerToken, sessionId }),
+        });
+        if (response.ok) {
+          const result = await readHistory(sessionId, request.signal);
+          if (disposed) return;
+          setMessages(result.messages);
+          setOlder(result.older);
+        } else if (response.status === 410 || response.status === 400) {
+          if (disposed) return;
+          setExpiredMessenger(true);
+        } else {
+          throw Error("messenger_unavailable");
+        }
+        if (window.location.hash === "#messenger=" + messengerToken) {
+          window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+        }
+        setMessengerTransfer(null);
+      } catch {
+        if (!disposed) setMessengerTransfer({ token: messengerToken, failed: true });
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    })();
+    return () => {
+      disposed = true;
+      request.abort();
+      window.clearTimeout(timeout);
+    };
+  }, [sessionId, messengerToken, transferringMessenger]);
 
   // Keep the destination through the contact and optional phone recovery dialogs.
   useEffect(() => {
@@ -1601,7 +1637,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     district: district?.name, area: district?.area, agency, recipient, phone,
   }).data : undefined;
   const grandTotal = money(totalCents / 100, currencySymbol);
-  const busy = loading || sendingVoice || sendingOrder || !sessionId;
+  const busy = loading || sendingVoice || sendingOrder || transferringMessenger || !sessionId;
   const incomplete = (usingShalom && !shipping) || (usingLima && !lima);
   const reviewFreight = mode === "delivery" || (usingLima && localDistrict?.price === null);
   const totalLabel = reviewFreight || (usingLima && !localDistrict) ? "Subtotal" :
@@ -2027,9 +2063,12 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           </div>}
           {startedAt && !showWelcome && <>
             <div className={styles.day}>{dayLabel(new Date(older ? timeline[0]?.createdAt || startedAt : welcomeAt))}</div>
-            {!older && !timeline.some(m=>m.id.startsWith("messenger-")) && <Bubble message={{ id: "welcome", role: "assistant", createdAt: welcomeAt, text: webWelcome(firstName) }} />}
+            {!transferringMessenger && !older && !timeline.some(m=>m.id.startsWith("messenger-")) && <Bubble message={{ id: "welcome", role: "assistant", createdAt: welcomeAt, text: webWelcome(firstName) }} />}
             {promptButtons(publicPrompts)}
           </>}
+          {transferringMessenger && <p role="status">Recuperando tu consulta de Messenger…</p>}
+          {messengerTransfer?.failed && <p role="status">Puedes contarnos aquí qué producto buscas. <button type="button"
+            disabled={busy} onClick={() => setMessengerTransfer({ token: messengerTransfer.token, failed: false })}>Reintentar cargar la consulta</button></p>}
           {expiredMessenger && <p role="status">Este enlace de Messenger venció. Puedes continuar tu consulta en este chat.</p>}
           {linkedQuote&&sessionId&&<FreightRequest initial send={send} busy={busy}/>}
           {timeline.map((message, i) => message.replacedSheet || hidden.has(message.id) ? null : (
@@ -2061,7 +2100,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
               {(message.meta?.intent === "web-advisor" || message.meta?.intent === "human-assistance") && !hasContact && contactButton}
             </Fragment>
           ))}
-          {busy && !sendingVoice && !sendingOrder && !label && <div className={styles.thinking} role="status" aria-label={loading ? "Enviando mensaje" : "Cargando conversación"}><i /><i /><i /></div>}
+          {busy && !sendingVoice && !sendingOrder && !transferringMessenger && !label && <div className={styles.thinking} role="status" aria-label={loading ? "Enviando mensaje" : "Cargando conversación"}><i /><i /><i /></div>}
         </div>
 
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>
