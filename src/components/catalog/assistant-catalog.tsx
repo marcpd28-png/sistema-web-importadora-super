@@ -8,11 +8,22 @@ import { ProductPhoto } from "./product-photo";
 import { galleryRequest, catalogKey, catalogLine, catalogScope, photoCategoryKeys, type WebProduct } from "@/lib/web-catalog";
 import { catalogQuery, matchesFilter, parseGalleryScope, webPreviewSize } from "@/lib/astra-catalog-search";
 import { matchesGalleryScope } from "@/lib/web-gallery-scope";
+import type { CatalogProduct } from "@/lib/store-types";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import styles from "./assistant-catalog.module.css";
 
 const pageSize = 24;
 const format = new Intl.NumberFormat("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function refreshedProduct(product: WebProduct, live?: CatalogProduct): WebProduct {
+  return live && live.id === product.id && live.hasPhoto && live.isVisible
+    ? { ...product, stock: live.stockUnits, price: live.unitPrice, wholesale: live.wholesalePrice, min: live.wholesaleMinQty }
+    : { ...product, stock: 0 };
+}
+
+function changedPrice(product: WebProduct, fresh: WebProduct) {
+  return product.price !== fresh.price || product.wholesale !== fresh.wholesale || product.min !== fresh.min;
+}
 
 function Photo({ product, eager }: { product: WebProduct; eager: boolean }) {
   const [broken, setBroken] = useState(false);
@@ -52,6 +63,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
   }
   const [review, setReview] = useState(false);
   const [notice, setNotice] = useState("");
+  const [added, setAdded] = useState("");
   const [saving, setSaving] = useState(false);
   const cart = useCartStore(state => state.items);
   const requested = useMemo(()=>parseGalleryScope(initialFilter),[initialFilter]);
@@ -90,6 +102,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
     if (open) {
       setReferences([]);
       setNotice("");
+      setAdded("");
       setReview(false);
       const scope = initialFilter && catalogQuery(initialFilter);
       if (requested) {
@@ -170,6 +183,36 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
     setNotice("");
   }
 
+  async function addToCart(product: WebProduct) {
+    if (saving) return;
+    setSaving(true);
+    setNotice("");
+    setAdded("");
+    try {
+      if (!isCartStoreHydrated()) await rehydrateCartStore();
+      const { products: liveProducts } = await currentCartProducts([product.code]);
+      const live = liveProducts.find(item => item.code === product.code);
+      const fresh = refreshedProduct(product, live);
+      setProducts(previous => previous.map(item => item.id === product.id ? fresh : item));
+      const current = useCartStore.getState();
+      const line = catalogLine(fresh, current.items, 1);
+      if (!live || !line.quantity) {
+        setNotice("No hay más unidades disponibles de " + product.code + ".");
+        return;
+      }
+      if (changedPrice(product, fresh)) {
+        setNotice("Cambió el precio de " + product.code + ". Revísalo antes de agregar.");
+        return;
+      }
+      current.addItem(live, "unit", line.quantity);
+      setAdded("Agregaste 1 unidad de " + product.code + " al carrito.");
+    } catch {
+      setNotice("No se pudo verificar el stock. Vuelve a intentarlo.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function confirm() {
     if (asking || saving || !selected.length) return;
     setSaving(true);
@@ -182,15 +225,11 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
       const next = { ...amounts };
       const updated = products.map(p => {
         if (!amounts[p.id]) return p;
-        const item = live.get(p.code);
-        const fresh = item && item.id === p.id && item.hasPhoto && item.isVisible ? {
-          ...p, stock: item.stockUnits, price: item.unitPrice, wholesale: item.wholesalePrice, min: item.wholesaleMinQty,
-        } : { ...p, stock: 0 };
+        const fresh = refreshedProduct(p, live.get(p.code));
         next[p.id] = catalogLine(fresh, current.items, amounts[p.id]).quantity;
         return fresh;
       });
-      if (updated.some((p, i) => amounts[p.id] && (next[p.id] !== amounts[p.id] || products[i].price !== p.price ||
-          products[i].wholesale !== p.wholesale || products[i].min !== p.min))) {
+      if (updated.some((p, i) => amounts[p.id] && (next[p.id] !== amounts[p.id] || changedPrice(products[i], p)))) {
         setAmounts(next);
         setProducts(updated);
         if (!Object.values(next).some(Boolean)) setReview(false);
@@ -233,9 +272,10 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
             onChange={e => { setQuery(e.target.value); setLimit(pageSize); }} />
         </div>}
         {asking && <p role="note" style={{margin:0,padding:"8px 16px",fontSize:14,background:"#dcf6eb",color:"#064e42"}}>
-          Elige hasta {webPreviewSize} modelos para preguntar en el chat. Tu carrito no cambia.
+          Elige hasta {webPreviewSize} modelos para consultar en el chat.
         </p>}
         {notice && <p role="alert" className={styles.notice}>{notice}</p>}
+        {added && <p role="status" className={styles.added}>{added}</p>}
         {!review && isShared && <button className={styles.more} type="button"
           onClick={() => { setShared([]); setCategory(""); setQuery(""); setLimit(pageSize); }}>Ver todas las categorías</button>}
         <div ref={body} className={styles.body}>
@@ -275,14 +315,20 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
                     <h4>{p.name}</h4>
                     <b>{money(line.price)} <small>c/u</small></b>
                     {p.wholesale !== null && p.wholesale < p.price && <span className={styles.tier}>{line.wholesale ? "✓ Precio mayorista" : "Desde " + p.min + " a " + money(p.wholesale) + " c/u"}</span>}
-                    {asking ? <button type="button" className={styles.choose}
+                    {asking ? <div className={styles.actions}><button type="button" className={styles.choose}
                       aria-pressed={ordinal > 0} aria-label={(ordinal ? "Quitar de la consulta " : "Consultar ") + p.code}
                       disabled={!ordinal && (!p.image || p.stock <= 0 || !galleryRequest([...references, p.code]))}
                       style={ordinal ? {background:"#006453",color:"white"} : undefined}
                       onClick={() => toggleReference(p.code)}>
                       {ordinal ? <><Check size={17}/> Elegido · {ordinal}</> :
                         !p.image || p.stock <= 0 ? "Sin ficha disponible" : <><MessageCircle size={17}/> Consultar</>}
-                    </button> : line.quantity ? <div className={styles.row}>
+                    </button>
+                      <button type="button" className={styles.choose} data-cart="true"
+                        aria-label={"Agregar " + p.code + " al carrito"} disabled={saving || !p.image || !line.max}
+                        onClick={() => void addToCart(p)}>
+                        <Plus size={17} /> Agregar
+                      </button>
+                    </div> : line.quantity ? <div className={styles.row}>
                       <div className={styles.step}>
                         <button type="button" aria-label={"Restar " + p.code} disabled={saving} onClick={() => adjust(p, line.quantity - 1)}><Minus size={17} /></button>
                         <strong>{line.quantity}</strong>
@@ -308,7 +354,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
             <strong>{references.length} de {webPreviewSize}</strong>
             <span>{references.length === 1 ? "modelo" : "modelos"}</span>
           </div>
-          <button type="button" disabled={chatBusy || !references.length}
+          <button type="button" disabled={saving || chatBusy || !references.length}
             onClick={() => {
               const message = galleryRequest(references);
               if (message && !chatBusy) {

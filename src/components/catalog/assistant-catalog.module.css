@@ -91,6 +91,9 @@
 .tier { color: var(--action); font-weight: 500; font-size: .82rem; }
 .catalog .choose, .catalog .more { color: var(--action); font-weight: 600; font-size: .9rem; border-radius: 24px; }
 .catalog .choose { background: #e1f6ee; padding: 0 16px; margin-top: 5px; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.catalog .actions .choose { padding-inline: 9px; font-size: .82rem; gap: 4px; }
+.catalog .actions .choose[data-cart="true"] { background: var(--teal); color: white; }
 .catalog .more { width: 100%; margin: 0 0 9px; }
 .row { width: 100%; display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px; margin-top: 4px; color: var(--action); font-size: .86rem; }
 .step { display: flex; justify-content: space-between; align-items: center; border-radius: 24px; background: #e6f5ef; font-size: .97rem; }
@@ -110,6 +113,7 @@
 .catalog .footer button { background: var(--teal); color: white; border-radius: 25px; padding: 8px 18px; min-height: 48px; font-weight: 600; font-size: .92rem; }
 .empty { display: grid; place-items: center; text-align: center; margin: 42px 12px; gap: 14px; color: var(--muted); }
 .notice, .alert { margin: 0; background: #fff3ce; padding: 10px 16px; font-size: .9rem; color: #795113; }
+.added { margin: 0; padding: 8px 16px; font-size: .85rem; background: #ddf8e7; color: var(--action); }
 .catalog .alert { background: #ddf8e7; color: var(--action); }
 @media (max-width: 680px) {
   .catalog { inset: var(--visible-top, 0px) 0 auto; margin: 0; border-radius: 0; height: var(--visible-height, 100dvh); }
