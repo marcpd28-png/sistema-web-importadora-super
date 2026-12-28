@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { createShopAssistantLog } from "@/lib/shop-assistant-log";
 import { webIdentity } from "@/lib/web-inbox";
+import { prisma } from "@/lib/prisma";
+import { isShippingPaymentMenu, shippingPaymentMenu } from "@/lib/web-assistant-shortcuts";
 
 const schema = z.object({
   message: z.string().trim().min(1).max(1200),
@@ -17,6 +19,17 @@ export async function POST(request: Request) {
   const chatCode = webIdentity(session, "").code;
   const headers = { "Cache-Control": "private, no-store" };
   try {
+    if (input.data.presentation === "web-carousel" && isShippingPaymentMenu(input.data.message)) {
+      const { text, intent } = shippingPaymentMenu;
+      const meta = { intent };
+      // A self-service menu turn belongs in the visitor's history. Queuing it as
+      // a new sales question would interrupt a pending reply or order proposal.
+      const saved = await prisma.shopAssistantLog.create({
+        data: { sessionId: session, userMessage: input.data.message, finalReply: text, intent, replyPayload: { meta } },
+        select: { createdAt: true },
+      });
+      return Response.json({ text, meta, chatCode, createdAt: saved.createdAt }, { headers });
+    }
     const saved = await createShopAssistantLog({
       sessionId: session, userMessage: input.data.message,
       productContextCode: input.data.productContextCode, contextCategorySlug: input.data.contextCategorySlug,
