@@ -7,6 +7,27 @@ import { descriptionFacts, imageFacts, fieldFor, genericSpec, technicalQuery } f
 const unconfirmed="Por ahora no puedo confirmarte ese dato para este modelo. Si tienes una foto de la etiqueta o del manual, compártela y lo revisamos.";
 const commercial=/\b(?:precio\w*|cuesta\w*|stock|disponibilidad|cotiza\w*|envio\w*|pedidos?|garantia)\b/;
 
+function naturalProductFact(fact:string) {
+  const detail=fact.replace(/^[\s·:–-]*(?:caracter[ií]stica\s*\d+\s*[·:–-]\s*)+/i,"")
+    .replace(/[.\s]+$/,"");
+  if(!detail)return "";
+  const camera=/^c[aá]mara\s+(?:de\s+)?(full\s*hd|\d{3,4}\s*p|[248]k)$/i.exec(detail);
+  if(camera){
+    const resolution=/^full/i.test(camera[1])?"Full HD":camera[1].replace(/\s/g,"").replace(/k$/i,"K");
+    return "La cámara graba en "+resolution+".";
+  }
+  if(/^visi[oó]n nocturna$/i.test(detail))return "Sí, tiene visión nocturna.";
+  if(/^audio bidireccional$/i.test(detail))return "Sí, tiene audio bidireccional.";
+  if(/^bater[ií]a recargable$/i.test(detail))return "La batería es recargable.";
+  const reading=/^(potencia|voltaje|autonom[ií]a)\s*(?:[·:]\s*|de\s+)(.+)$/i.exec(detail);
+  if(reading){
+    const label=reading[1].toLowerCase();
+    return (label==="voltaje"?"El ":"La ")+label+" es de "+reading[2]+".";
+  }
+  if(/^(?:incluye|trae|viene|tiene|soporta|cuenta|es|funciona|no|puedes|usa|admite)\b/i.test(detail))return detail+".";
+  return "La ficha indica «"+detail+"».";
+}
+
 export function answerFromProductFacts(question:string, facts:string[]) {
   const q=words(question);
   const field=fieldFor(q);
@@ -29,7 +50,7 @@ export function answerFromProductFacts(question:string, facts:string[]) {
       .map(amount=>amount.toLowerCase().replace(/\s+/g,"")));
     if(amounts.size>1)return;
   }
-  return [...new Set(matches)].slice(0,genericSpec(q)?2:1).map(line=>line.replace(/[.]+$/,"")+".").join(" ");
+  return [...new Set(matches.map(naturalProductFact).filter(Boolean))].slice(0,genericSpec(q)?2:1).join(" ") || undefined;
 }
 
 export async function webProductQuestion(code:string, question:string, readImage:boolean) {
@@ -44,6 +65,5 @@ export async function webProductQuestion(code:string, question:string, readImage
   const found=local ?? photo ?? await exactTechnicalFact(product,question);
   if(!found || found.length>440 || /https?:|www\.|@|[<>]|s\s*\//i.test(found) ||
     words(found).includes(words(card.name)) || (" "+words(found)+" ").includes(" "+words(code)+" "))return unconfirmed;
-  if(local || photo)return found;
   return found;
 }
