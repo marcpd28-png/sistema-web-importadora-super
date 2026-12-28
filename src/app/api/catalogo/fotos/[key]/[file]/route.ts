@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   if (!code || search) return serve(request, null);
   const product = await prisma.product.findFirst({
     where: { code, isVisible: true },
-    select: { localImageUrl: true, media: { where: { type: "IMAGE" }, select: { type: true, url: true } } },
+    select: { localImageUrl: true, imageUrl: true, media: { where: { type: "IMAGE" }, select: { type: true, url: true } } },
   });
   if (!product || !catalogPhotoUrls(code, product).includes(pathname)) return serve(request, null);
   return serve(request, { localImageUrl: "/uploads/products/" + pathname.split("/").at(-1) });

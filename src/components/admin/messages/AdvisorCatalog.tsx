@@ -567,7 +567,7 @@ export function AdvisorCatalog({
                           <button
                             type="button"
                             aria-label={
-                              "Seleccionar " + p.code + " foto " + (i + 1)
+                              "Seleccionar foto " + (i + 1) + " de " + p.name
                             }
                             aria-pressed={picked}
                             disabled={
@@ -587,7 +587,7 @@ export function AdvisorCatalog({
                               className={styles.zoom}
                               title="Ampliar foto"
                               aria-label={
-                                "Ampliar " + p.code + " foto " + (i + 1)
+                                "Ampliar foto " + (i + 1) + " de " + p.name
                               }
                               onClick={() => {
                                 setPhoto({ p, url });
@@ -672,7 +672,7 @@ export function AdvisorCatalog({
         {photo && (
           <div className={styles.viewer}>
             <div className={styles.head}>
-              <strong>{photo.p.code}</strong>
+              <strong>{photo.p.name}</strong>
               <button
                 type="button"
                 aria-label="Cerrar foto"
@@ -681,7 +681,6 @@ export function AdvisorCatalog({
                 <X size={20} />
               </button>
             </div>
-            <strong>{photo.p.name}</strong>
             <div className={styles.full}>
               <button
                 type="button"

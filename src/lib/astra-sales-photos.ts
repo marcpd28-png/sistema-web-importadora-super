@@ -104,16 +104,14 @@ export async function relatedModelPhotos(anchor: string, db: Reader) {
   return photos.slice(0, webPreviewSize);
 }
 
-export async function verifiedPhotos(codes: string[], db: Reader, { filter, ignoreCase = false }: {
-  filter?: string; ignoreCase?: boolean;
+export async function verifiedPhotos(codes: string[], db: Reader, { filter, photoRequest = false }: {
+  filter?: string; photoRequest?: boolean;
 } = {}) {
   if (!codes.length) return [];
   const rows = await db.product.findMany({
     where: {
-      AND: [buildSellableProductWhere(), salesGuard],
-      code: { in: codes, ...(ignoreCase ? { mode: "insensitive" } : {}) },
-      stockUnits: { gt: 0 },
-      unitPrice: { gt: 1 },
+      AND: [buildSellableProductWhere(), ...(photoRequest ? [] : [salesGuard, {stockUnits:{gt:0},unitPrice:{gt:1}}])],
+      code: { in: codes, ...(photoRequest ? { mode: "insensitive" } : {}) },
     },
     select: {
       id: true,
@@ -123,6 +121,7 @@ export async function verifiedPhotos(codes: string[], db: Reader, { filter, igno
       category: true,
       technicalSpecs: true,
       localImageUrl: true,
+      imageUrl: true,
       unitPrice: true,
       wholesalePrice: true,
       wholesaleMinQty: true,
@@ -132,7 +131,7 @@ export async function verifiedPhotos(codes: string[], db: Reader, { filter, igno
   // Preserve punctuation and order. Case can vary in a typed request.
   return codes.flatMap((requested) => {
     const exact = rows.find(p => p.code === requested);
-    const matches = !exact && ignoreCase ? rows.filter(p => p.code.toUpperCase() === requested.toUpperCase()) : [];
+    const matches = !exact && photoRequest ? rows.filter(p => p.code.toUpperCase() === requested.toUpperCase()) : [];
     const row = exact ?? (matches.length === 1 ? matches[0] : undefined);
     if (!row || isAdultAssistantProduct(row) || reviewedArtwork(row)?.conflict || (filter && !inFilter(row, filter))) return [];
     const { code } = row;

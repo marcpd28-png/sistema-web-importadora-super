@@ -127,23 +127,35 @@ export function catalogScope(products: WebProduct[], shared: string[]) {
 // A public gallery selection is a request for photos, never a quantity or an order.
 // Resolve the exact codes against the live sellable inventory on the server.
 const photoPrefix = "Muéstrame las fotos de ";
+export function validGalleryCodes(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= webPreviewSize &&
+    value.every(code => typeof code === "string" && /^[A-Za-z0-9(][A-Za-z0-9()_. /}-]{0,63}$/.test(code) &&
+      /[A-Za-z0-9]/.test(code) && code.trim() === code && !/\.\.|\/\/|[\n\r]/.test(code)) &&
+    new Set(value.map(code => code.toUpperCase())).size === value.length;
+}
+
+export function gallerySelectionLabel(count: number) {
+  return count === 1 ? "Quiero ver la foto del modelo seleccionado." : `Quiero ver las fotos de los ${count} modelos seleccionados.`;
+}
+
 export function galleryRequest(codes: readonly string[]) {
-  if (!codes.length || codes.length > webPreviewSize || new Set(codes.map(code => code.toUpperCase())).size !== codes.length ||
-    codes.some(code => !/^[A-Za-z0-9(][A-Za-z0-9()_. /}-]{0,63}$/.test(code) ||
-      !/[A-Za-z0-9]/.test(code) || code.trim() !== code || /\.\.|\/\/|[\n\r]/.test(code))) return;
+  if (!validGalleryCodes(codes)) return;
   const text = photoPrefix + codes.join(", ");
   return text.length <= 160 ? text : undefined;
 }
 
-export function gallerySelection(text: string) {
-  if (text.length > 160) return;
+const photoRequestDetails = /\b(?:precio|precios|stock|cu[aá]nto|caracteristicas|características|unidades|disponibilidad)\b/i;
+
+export function gallerySelection(text: string, allowPlainReferences = false) {
+  if (text.length > photoPrefix.length + 66 * webPreviewSize) return;
   const canonical = text.startsWith(photoPrefix) ? text.slice(photoPrefix.length).split(", ") : [];
-  if (canonical.every(code => /\d/.test(code) && (!/\s/.test(code) ||
+  if (canonical.every(code => !photoRequestDetails.test(code) && /\d/.test(code) && (!/\s/.test(code) ||
       (code === code.toUpperCase() && !/\s[YEO]\s/.test(code)))) && galleryRequest(canonical) === text) return canonical;
   const subject = /^[¿¡]?(?:(?:mu[eé]strame|env[íi]ame|m[aá]ndame|quiero ver)\s+)?(?:las\s+)?(?:fotos?|im[aá]genes?)\s+(?:de|del)\s+([^\r\n]+)$/i.exec(text)?.[1];
   if (!subject) return;
   const codes = subject.replace(/[!?]+$/, "").split(/\s*(?:,|\s+[ye]\s+)\s*/);
-  if (codes.every(code => /^(?=[a-z0-9_.-]*\d)[a-z0-9][a-z0-9_.-]*$/i.test(code)) && galleryRequest(codes)) return codes;
+  if (validGalleryCodes(codes) && codes.every(code => !photoRequestDetails.test(code) &&
+    (allowPlainReferences || (/\d/.test(code) && (/^\S*\d/.test(code) || /^[a-z]{1,16} \d[\w./-]*$/i.test(code)))))) return codes;
 }
 
 // Only suppress the introduction when the rendered reply contains actual product

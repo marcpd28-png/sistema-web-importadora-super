@@ -25,6 +25,7 @@ export async function catalogFile(code: string, url: string, reference?: string)
       category:true,brand:true,
       name: true,
       localImageUrl: true,
+      imageUrl: true,
       media: { where: { type: "IMAGE" }, select: { url: true, type: true } },
       unitPrice: true,
       wholesalePrice: true,

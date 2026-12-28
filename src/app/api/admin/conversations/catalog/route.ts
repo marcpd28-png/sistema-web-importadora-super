@@ -93,7 +93,8 @@ export async function GET(request: Request) {
             ? bulk
             : null,
         images,
-        webImages: catalogPhotoUrls(p.code, { localImageUrl: p.localImageUrl, media: p.media.map(m => ({ ...m, type: "IMAGE" })) }),
+        webImages: catalogPhotoUrls(p.code, { localImageUrl: p.localImageUrl, imageUrl: p.imageUrl,
+          media: p.media.map(m => ({ ...m, type: "IMAGE" })) }),
       };
     }),
     { headers: { "Cache-Control": "private, no-store" } },

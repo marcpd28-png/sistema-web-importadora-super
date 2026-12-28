@@ -153,7 +153,7 @@ export function PhotoViewer({ photo, close }: { photo: PhotoDetails; close: () =
     box.scrollTop = center.current.y * box.scrollHeight - box.clientHeight / 2;
   }, [zoom, index]);
 
-  return <dialog ref={dialog} className={styles.viewer} aria-label={"Galería del producto " + photo.code}
+  return <dialog ref={dialog} className={styles.viewer} aria-label="Galería del producto"
     onKeyDown={event => {
       if (event.target instanceof HTMLVideoElement || zoom > 1) return;
       if (event.key === "ArrowRight" || event.key === "ArrowLeft") {

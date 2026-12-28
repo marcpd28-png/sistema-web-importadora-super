@@ -15,6 +15,7 @@ type CreateShopAssistantLogInput = {
   productContextCode?: string | null;
   contextCategorySlug?: string | null;
   productQuestionCode?: string;
+  galleryCodes?: string[];
   messengerImportId?: string;
   // Legacy callers may pass an answer, but human review always takes precedence.
   finalReply?: string | null;
@@ -47,10 +48,10 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
     } });
     await syncWebTurn(tx, row, { contact, customerText: contact ? undefined : row.userMessage });
     if (privateContact && state) return { answered: false, queued: true, createdAt: row.createdAt };
-    if (id && !contact && !input.productQuestionCode) await registerPaymentNotice(tx, id, row.userMessage, row.createdAt);
-    if (input.productContextCode || input.contextCategorySlug || input.productQuestionCode) {
+    if (id && !contact && !input.productQuestionCode && !input.galleryCodes) await registerPaymentNotice(tx, id, row.userMessage, row.createdAt);
+    if (input.productContextCode || input.contextCategorySlug || input.productQuestionCode || input.galleryCodes) {
       await tx.chatMessage.update({ where: { id: "shop:" + row.id + ":0" }, data: {
-        metadata: input.productQuestionCode ? {productQuestionCode:input.productQuestionCode} :
+        metadata: input.galleryCodes ? {galleryCodes:input.galleryCodes} : input.productQuestionCode ? {productQuestionCode:input.productQuestionCode} :
           { productContextCode: input.productContextCode, contextCategorySlug: input.contextCategorySlug },
       } });
     }
@@ -61,7 +62,7 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
       where: { id }, data: { status: state?.assignedUserId ? "ATENDIENDO" : welcome ? "ESPERANDO_CLIENTE" : "REQUIERE_ASESOR",
         botEnabled: auto, ...(welcome ? {unreadCount:0} : {}) },
     });
-    if(input.productQuestionCode)return {answered:false,queued:!state?.assignedUserId,createdAt:row.createdAt};
+    if(input.productQuestionCode || input.galleryCodes)return {answered:false,queued:!state?.assignedUserId,createdAt:row.createdAt};
     if(id&&!contact&&await flagPickup(tx,{channel:"WEB",conversationId:id},row.userMessage,row.createdAt))
       return {answered:false,queued:true,createdAt:row.createdAt};
     if(id && !contact && cartonRequest(row.userMessage)) await webHandoff(tx,id,row.id,auto);

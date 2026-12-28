@@ -212,7 +212,7 @@ export async function sendWebMessage(id: string, input: {
     if (code) {
       const product = await tx.product.findFirst({
         where: { code, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
-        select: { localImageUrl: true, media: { where: { type: "IMAGE" }, orderBy: { sortOrder: "asc" },
+        select: { localImageUrl: true, imageUrl: true, media: { where: { type: "IMAGE" }, orderBy: { sortOrder: "asc" },
           select: { type: true, url: true } } },
       });
       if (!product || (getTelegramProductImageUrl(code, product) !== input.mediaUrl &&

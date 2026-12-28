@@ -31,7 +31,7 @@ import { ChatAlertSettings, notificationSession, useChatAlerts } from "./call-al
 import { webSession } from "@/lib/web-assistant-session";
 import { readStoreVisitorProfile, saveStoreVisitorProfile } from "@/lib/store-visitor-profile";
 import { catalogPhotoCode } from "@/lib/telegram-product-image";
-import { galleryGroups, galleryIntro } from "@/lib/web-catalog";
+import { galleryGroups, galleryIntro, gallerySelectionLabel } from "@/lib/web-catalog";
 import { webPreviewSize, webBrowseFilter } from "@/lib/astra-catalog-search";
 import { catalogDraft, isShippingPaymentMenu, shippingPaymentMenu, webPrompts, webBotName as customerBotName, webFirstName, webWelcome, visibleWebMessages } from "@/lib/web-assistant-shortcuts";
 import { STORE_ORDER_HASH } from "./cart-events";
@@ -452,7 +452,7 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
         <><QuoteFile session={sessionId} id={message.id} number={message.erpDocument}/>
           <time className={styles.stamp} dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time></>
         : bare && productCode && message.catalogPhoto ? <div style={{width:"min(76vw,320px,42dvh)",maxWidth:"100%"}}>
-          <ProductPhoto variant="message" src={message.catalogPhoto} title={"Producto "+productCode} code={productCode} onPreview={onPreview}
+          <ProductPhoto variant="message" src={message.catalogPhoto} title="Foto del producto" code={productCode} onPreview={onPreview}
             hideGalleryLabel={message.advisorPhotoOnly}/>
           {!message.advisorPhotoOnly && <AddPhotoToCart code={productCode} busy={busy}/>}
         </div> : location ? <>
@@ -949,7 +949,7 @@ function CategoryEndButton({group, open, busy, preview}: {group:CategoryEnd; ope
   return <>
     {extras.map(p=><article key={p.code} className={styles.incoming} aria-label={customerBotName}>
       <div style={{width:"min(76vw,320px,42dvh)",maxWidth:"100%"}}>
-        <ProductPhoto variant="message" src={p.url} code={p.code} title={"Producto "+p.code} onPreview={preview}/>
+        <ProductPhoto variant="message" src={p.url} code={p.code} title="Foto del producto" onPreview={preview}/>
         <AddPhotoToCart code={p.code} busy={busy}/>
       </div>
     </article>)}
@@ -1694,7 +1694,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   }
 
   function openTools(which:ToolTab){setToolTab(which);setOverlay("customerTools");}
-  async function send(text: string, fromTools=false, productQuestionCode?:string) {
+  async function send(text: string, fromTools=false, productQuestionCode?:string, galleryCodes?:string[]) {
     const message = text.trim();
     if(!fromTools && !label && !direct && !chatReceipt && !busy && !proposal){
       const q=message.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[¿?¡!.]/g,"").trim();
@@ -1722,7 +1722,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       const response = await fetch("/api/shop-assistant", {
         method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
         body: JSON.stringify({
-          message, presentation: "web-carousel", context: { sessionId }, productQuestionCode,
+          message, presentation: "web-carousel", context: { sessionId }, productQuestionCode, galleryCodes,
             recentMessages: messages.filter(item => !item.agent && !item.voiceId && !item.webOrder && item.meta?.intent !== "web-call").slice(-24).map(item => ({ role: item.role, text: item.text.slice(0, 1600) })),
         }),
       });
@@ -2124,10 +2124,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       <AssistantCatalog initialFilter={gallery?.filter} initialCodes={gallery?.filter || !gallery?.codes.length ? undefined : gallery.codes} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
         resumeChat={initialCatalog && !gallery && messages.length > 0}
         chatBusy={busy || !!incoming || calling}
-        consult={gallery ? message => {
+        consult={gallery ? codes => {
           if (busy || active.current || incoming || calling) return;
           setOverlay(null);
-          void send(message, true);
+          void send(gallerySelectionLabel(codes.length), true, undefined, codes);
         } : undefined}
         newReply={lastAgent !== lastReadAgent}
         finish={() => { setOrderError(""); setOverlay("order"); }} />

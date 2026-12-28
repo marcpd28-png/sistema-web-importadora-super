@@ -5,6 +5,8 @@ import { mkdtemp, readdir, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { POST } from "../app/api/shop-assistant/photo/route";
+import { POST as askWeb } from "../app/api/shop-assistant/route";
+import { GET as webHistory } from "../app/api/shop-assistant/history/route";
 import { downloadIncoming } from "./astra-media-files";
 import { randomUUID } from "node:crypto";
 import { prisma } from "./prisma";
@@ -502,7 +504,7 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
       unitPrice: 199 + i, wholesalePrice: 150 + i,
       localImageUrl: `/uploads/products/qa-gallery-${i}.webp`,
     }));
-    for (const [code, name] of [["QASC10", "Scooter eléctrico"], ["QADR10", "Drone con cámara"]]) {
+    for (const [code, name] of [["QASC10", "Scooter eléctrico"], ["QADR10", "Drone con cámara"], ["GALERIA-ZETA", "Accesorio de prueba"]]) {
       products.push({code, name, slug:code.toLowerCase(), brand:null, isVisible:true, stockUnits:5,
         unitPrice:100, wholesalePrice:90, localImageUrl:`/uploads/products/${code.toLowerCase()}.webp`});
     }
@@ -510,13 +512,17 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
     t.after(async () => { await prisma.product.deleteMany({where:{code:{in:products.map(p=>p.code)}}}); });
     const sessionId = randomUUID();
     const conversationId = webIdentity(sessionId, "").conversationId;
-    async function ask(userMessage: string) {
-      await createShopAssistantLog({sessionId, userMessage});
+    async function ask(userMessage: string, galleryCodes?: string[]) {
+      if (galleryCodes) {
+        const accepted = await askWeb(new Request("https://example.invalid/api/shop-assistant", {method:"POST",
+          body:JSON.stringify({message:userMessage,context:{sessionId},galleryCodes})}));
+        assert.equal(accepted.status, 200);
+      } else await createShopAssistantLog({sessionId, userMessage});
       const inbound = await prisma.chatMessage.findFirstOrThrow({where:{conversationId, direction:"INBOUND"}, orderBy:{createdAt:"desc"}});
       assert.equal(await webChatSale(conversationId, inbound.id, inbound.createdAt), true);
       const rows = await prisma.chatMessage.findMany({where:{conversationId, direction:"OUTBOUND", createdAt:{gt:inbound.createdAt}},
         orderBy:[{createdAt:"asc"},{id:"asc"}]});
-      return {rows, inbox:webCatalogInboxMessages(rows),
+      return {inbound, inbox:webCatalogInboxMessages(rows),
         customer:(await readWebAgents(sessionId)).filter(m => +new Date(m.createdAt) > +inbound.createdAt)};
     }
     const browse = await ask("Parlante jbl");
@@ -530,14 +536,29 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
     const photos = await ask("Muéstrame las fotos de BT454., AU212, BT201, BT20");
     assert.deepEqual(imageCodes(photos), requested);
     assert.ok(photos.inbox.every(m => m.messageType === "IMAGE" && m.content === ""));
-    await prisma.product.update({where:{code:"AU212"},data:{stockUnits:0}});
+    await prisma.product.update({where:{code:"BT454."},data:{isVisible:false,stockUnits:0}});
+    await prisma.product.update({where:{code:"AU212"},data:{stockUnits:0,unitPrice:0,localImageUrl:null,imageUrl:"/uploads/products/qa-gallery-4.webp"}});
     const partial = await ask("¿Envíame fotos de bt454., AU212, BT201 y BT20?");
-    assert.deepEqual(imageCodes(partial), ["BT454.", "BT201", "BT20"]);
+    assert.deepEqual(imageCodes(partial), ["AU212", "BT201", "BT20"]);
     const note = partial.inbox.find(m => m.messageType === "TEXT")?.content;
     assert.match(note ?? "", /no tengo fotos disponibles de todos los modelos/);
-    const unavailable = await ask("Fotos de AU212");
+    const unavailable = await ask("Fotos de BT454.");
     assert.deepEqual(imageCodes(unavailable), []);
     assert.match(unavailable.customer[0]?.text ?? "", /no tengo fotos disponibles/);
+    const selected = await ask("Muéstrame las fotos de AU212 y BT454.", ["AU212", "BT454."]);
+    const label = "Quiero ver las fotos de los 2 modelos seleccionados.";
+    assert.equal(selected.inbound.content, label);
+    assert.deepEqual(selected.inbound.metadata, {galleryCodes:["AU212", "BT454."]});
+    assert.deepEqual(imageCodes(selected), ["AU212"]);
+    assert.equal(selected.customer.find(m=>m.catalogPhoto)?.catalogPhoto,
+      catalogPhotoUrls("AU212", {imageUrl:"/uploads/products/qa-gallery-4.webp"})[0]);
+    const history = await webHistory(new Request("https://example.invalid/api/shop-assistant/history", {
+      headers:{"x-web-session":sessionId},
+    }));
+    const { messages } = await history.json();
+    assert.equal(messages.filter((m:{role:string}) => m.role === "user").at(-1)?.text, label);
+    const letterSku = await ask("Fotos de galeria-zeta");
+    assert.deepEqual(imageCodes(letterSku), ["GALERIA-ZETA"]);
     for (const [request, code] of [["Tienes scooter?", "QASC10"], ["Drones", "QADR10"], ["Parlante jbl", jbl[0]]]) {
       const gallery = await ask(request);
       assert.equal(imageCodes(gallery)[0], code);

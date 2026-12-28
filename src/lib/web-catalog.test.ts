@@ -69,7 +69,7 @@ test("tres fichas abren la categoría completa vigente sin mezclar productos de 
   assert.deepEqual(photoCategoryKeys(rows,["retirado"]),[]);
 });
 
-import { galleryRequest, gallerySelection, galleryIntro, webCatalogInboxMessages, webCatalogMessages } from "./web-catalog";
+import { galleryRequest, gallerySelection, gallerySelectionLabel, validGalleryCodes, galleryIntro, webCatalogInboxMessages, webCatalogMessages } from "./web-catalog";
 
 test("Chat Web entrega la ficha de Astra sin título, precio o código, incluso al recuperar historial", () => {
   const id = "astra-web-" + "a".repeat(64);
@@ -122,8 +122,17 @@ test("Reconoce una lista de códigos fotográficos sin quitar el punto del SKU",
   const codes = ["BT454.","AU212","BT201","BT20"];
   assert.deepEqual(gallerySelection("Muéstrame las fotos de BT454., AU212, BT201, BT20"), codes);
   assert.deepEqual(gallerySelection("¿Envíame fotos de bt454., AU212, BT201 y BT20?"), ["bt454.",...codes.slice(1)]);
+  assert.deepEqual(gallerySelection("Fotos de o237-azul., o938-negro/blanco y kaperh 220"), ["o237-azul.", "o938-negro/blanco", "kaperh 220"]);
   assert.equal(gallerySelection("Muéstrame las fotos de parlantes JBL"), undefined);
   assert.equal(gallerySelection("Muéstrame las fotos de BT201 y el precio"), undefined);
+});
+
+test("La selección estructurada admite SKU sin dígitos y no los escribe en el mensaje", () => {
+  assert.equal(validGalleryCodes(["BT454.", "BT454", "Kaperh 220", "O938-NEGRO/BLANCO", "LANYARD"]), true);
+  assert.equal(validGalleryCodes(["bt454.", "BT454."]), false);
+  assert.equal(validGalleryCodes(["N2/../foto"]), false);
+  assert.equal(gallerySelectionLabel(1), "Quiero ver la foto del modelo seleccionado.");
+  assert.equal(gallerySelectionLabel(3), "Quiero ver las fotos de los 3 modelos seleccionados.");
 });
 
 test("Robots inteligentes abre fichas sin el listado y conserva consultas explícitas",()=>{

@@ -14,6 +14,7 @@ const LOCAL_PRODUCT_IMAGE_PATTERN = /^\/uploads\/products\/([A-Za-z0-9][A-Za-z0-
 
 export type TelegramProductImageSource = {
   localImageUrl?: string | null;
+  imageUrl?: string | null;
   media?: Array<{
     type?: string;
     url: string;
@@ -31,9 +32,13 @@ export function normalizeTelegramProductImageCode(value: string | null | undefin
 const galleryPath = "/api/catalogo/fotos/";
 const encodedCode = (code: string) => Array.from(new TextEncoder().encode(code), b => b.toString(16).padStart(2, "0")).join("");
 
+function localPhotoCandidates(product: TelegramProductImageSource) {
+  return [product.localImageUrl, ...(product.media ?? []).filter(item => item.type === "IMAGE").map(item => item.url), product.imageUrl];
+}
+
 export function catalogPhotoUrls(code: string, product: TelegramProductImageSource) {
   if (!code || code.length > 64 || /[\r\n\0]/.test(code)) return [];
-  const files = [product.localImageUrl, ...(product.media ?? []).filter(m => m.type === "IMAGE").map(m => m.url)]
+  const files = localPhotoCandidates(product)
     .map(getVerifiedLocalProductImageFileName).filter((file): file is string => !!file);
   const prefix = galleryPath + encodedCode(code) + "/";
   return [...new Set(files)].flatMap(file => {
@@ -81,14 +86,7 @@ export function getVerifiedLocalProductImageFileName(value: string | null | unde
 export function getVerifiedLocalProductImageFileNameFromProduct(
   product: TelegramProductImageSource,
 ) {
-  const candidates = [
-    product.localImageUrl,
-    ...(product.media ?? [])
-      .filter((item) => item.type === "IMAGE")
-      .map((item) => item.url),
-  ];
-
-  for (const candidate of candidates) {
+  for (const candidate of localPhotoCandidates(product)) {
     const fileName = getVerifiedLocalProductImageFileName(candidate);
     if (fileName) return fileName;
   }

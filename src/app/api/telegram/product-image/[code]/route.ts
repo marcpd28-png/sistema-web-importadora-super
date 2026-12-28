@@ -14,6 +14,7 @@ export const GET = createTelegramProductImageHandler({
     where: { code, isVisible: true },
     select: {
       localImageUrl: true,
+      imageUrl: true,
       media: {
         where: { type: "IMAGE" },
         orderBy: { sortOrder: "asc" },

@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, MessageCircle, Minus, Package, Plus, Search, ShoppingBag, ShoppingCart, X } from "lucide-react";
 import { currentCartProducts } from "./current-cart-products";
 import { ProductPhoto } from "./product-photo";
-import { galleryRequest, catalogKey, catalogLine, catalogScope, photoCategoryKeys, type WebProduct } from "@/lib/web-catalog";
+import { validGalleryCodes, catalogKey, catalogLine, catalogScope, photoCategoryKeys, type WebProduct } from "@/lib/web-catalog";
 import { catalogQuery, matchesFilter, parseGalleryScope, webPreviewSize } from "@/lib/astra-catalog-search";
 import { matchesGalleryScope } from "@/lib/web-gallery-scope";
 import type { CatalogProduct } from "@/lib/store-types";
@@ -34,7 +34,7 @@ function Photo({ product, eager }: { product: WebProduct; eager: boolean }) {
 
 export function AssistantCatalog({ open, close, finish, symbol, newReply, initialFilter, initialCodes, consult, chatBusy, resumeChat }: {
   resumeChat?: boolean;
-  consult?: (message: string) => void;
+  consult?: (codes: string[]) => void;
   chatBusy?: boolean;
   initialCodes?: string[];
   initialFilter?: string;
@@ -58,7 +58,7 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
     setReferences(previous => {
       if (previous.includes(code)) return previous.filter(item => item !== code);
       const next = [...previous, code];
-      return galleryRequest(next) ? next : previous;
+      return validGalleryCodes(next) ? next : previous;
     });
   }
   const [review, setReview] = useState(false);
@@ -311,20 +311,20 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
                 return <article className={styles.item} key={p.id} data-selected={asking ? ordinal > 0 : line.quantity > 0}>
                   <ProductPhoto variant="thumb" src={p.image} title={p.name} code={p.code} />
                   <div className={styles.info}>
-                    <small>{p.code}{line.units > 0 && " · " + line.units + " en el carrito"}</small>
+                    {!asking && <small>{p.code}{line.units > 0 && " · " + line.units + " en el carrito"}</small>}
                     <h4>{p.name}</h4>
                     <b>{money(line.price)} <small>c/u</small></b>
                     {p.wholesale !== null && p.wholesale < p.price && <span className={styles.tier}>{line.wholesale ? "✓ Precio mayorista" : "Desde " + p.min + " a " + money(p.wholesale) + " c/u"}</span>}
                     {asking ? <div className={styles.actions}><button type="button" className={styles.choose}
-                      aria-pressed={ordinal > 0} aria-label={(ordinal ? "Quitar de la consulta " : "Consultar ") + p.code}
-                      disabled={!ordinal && (!p.image || p.stock <= 0 || !galleryRequest([...references, p.code]))}
+                      aria-pressed={ordinal > 0} aria-label={(ordinal ? "Quitar de la consulta " : "Consultar ") + p.name}
+                      disabled={!ordinal && (!p.image || !validGalleryCodes([...references, p.code]))}
                       style={ordinal ? {background:"#006453",color:"white"} : undefined}
                       onClick={() => toggleReference(p.code)}>
                       {ordinal ? <><Check size={17}/> Elegido · {ordinal}</> :
-                        !p.image || p.stock <= 0 ? "Sin ficha disponible" : <><MessageCircle size={17}/> Consultar</>}
+                        !p.image ? "Sin ficha disponible" : <><MessageCircle size={17}/> Consultar</>}
                     </button>
                       <button type="button" className={styles.choose} data-cart="true"
-                        aria-label={"Agregar " + p.code + " al carrito"} disabled={saving || !p.image || !line.max}
+                        aria-label={"Agregar " + p.name + " al carrito"} disabled={saving || !p.image || !line.max}
                         onClick={() => void addToCart(p)}>
                         <Plus size={17} /> Agregar
                       </button>
@@ -356,10 +356,9 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
           </div>
           <button type="button" disabled={saving || chatBusy || !references.length}
             onClick={() => {
-              const message = galleryRequest(references);
-              if (message && !chatBusy) {
+              if (validGalleryCodes(references) && !chatBusy) {
                 setCategory(""); setShared([]); setQuery(""); setLimit(pageSize);
-                consult?.(message);
+                consult?.(references);
               }
             }}>
             <MessageCircle size={18}/> Volver al chat

@@ -25,7 +25,7 @@ import { recentCompanion } from "./astra-catalog-context";
 import { provinceQuestion } from "./astra-brief-offer";
 import {colorReply} from "./astra-quote-context";
 import {fanPower,quoteOnly,shortPriceQuestion,webQuoteRequest} from "./web-quote-request";
-import { galleryIntro, gallerySelection } from "./web-catalog";
+import { galleryIntro, gallerySelection, validGalleryCodes } from "./web-catalog";
 import { correctedCatalogSearch } from "./astra-sales-resolution";
 import { salesPhotos, verifiedPhotos, relatedModelPhotos, scopedGallery } from "./astra-sales-photos";
 import { catalogPhotoCode } from "./telegram-product-image";
@@ -71,8 +71,10 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       last.messageType!=="TEXT" || ["failed","deleted"].includes(last.status??"") ||
       last.content!==log.userMessage || last.createdAt<control.enabledFrom || Date.now()- +last.createdAt>=120000)return false;
     const raw=last.content.trim(),q=normalizeRequest(raw);
-    if(last.metadata){
-      const meta=last.metadata;
+    const meta=last.metadata;
+    const selectedCodes=meta && typeof meta==="object" && "galleryCodes" in meta &&
+      validGalleryCodes(meta.galleryCodes) ? meta.galleryCodes : undefined;
+    if(meta && !selectedCodes){
       if(typeof meta!=="object" || !("productQuestionCode" in meta) ||
         typeof meta.productQuestionCode!=="string" || !meta.productQuestionCode || meta.productQuestionCode.length>64 ||
         !raw || raw.length>160 || matchRule(policy,raw) || policy.catalog==="advisor" ||
@@ -96,7 +98,8 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       /\b(?:yape|plin|deposito|abono|asesora?|posventa|garantia|reclamo|voucher|comprobante|transferencia)\b/.test(q))return false;
     if(await tx.astraHandoff.findFirst({where:{...chat,closedAt:null}}) ||
       await tx.astraSale.findFirst({where:{...chat,order:{status:"PENDING"}}}))return false;
-    let before=history.find(m=>m.messageType!=="IMAGE" || m.senderType!=="BOT" || !m.id.startsWith("astra-") || m.id.startsWith(sheetPrefix));
+    let before=history.find(m=>(!selectedCodes || m.direction==="OUTBOUND") &&
+      (m.messageType!=="IMAGE" || m.senderType!=="BOT" || !m.id.startsWith("astra-") || m.id.startsWith(sheetPrefix)));
     // Keep the short-message guard for real inbound messages. The first
     // contact form is identified by its log, never by matching customer text.
     if (history.length===1 && before?.direction==="INBOUND" && before.id.startsWith("shop:") &&
@@ -105,7 +108,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     // A late "precio" can still refer to a recent unanswered text. This
     // extends only the context window, never the deadline to send the reply.
     const contextMs=shortPriceQuestion(raw) ? windowMs : 120000;
-    const burst=before?.direction==="INBOUND" && +last.createdAt- +before.createdAt<contextMs;
+    const burst=!selectedCodes && before?.direction==="INBOUND" && +last.createdAt- +before.createdAt<contextMs;
     let technical=technicalTopic(raw)?raw:undefined;
     let request=webQuoteRequest([raw]);
     let repeatPrices=false;
@@ -183,8 +186,15 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       !cart.pendingUnits && !cart.quantity && !cart.technicalChoice && !cart.detailChoice && !cart.cameraChoice &&
       before?.senderType!=="AGENT" && behavior(policy).clarification!=="review" &&
       policy.catalog!=="advisor" && policy.images && policy.matchPhoto &&
-      (!cart.noPhotos || photoIntent(raw)==="request") && photoIntent(raw)!=="avoid";
-    const picks = canBrowse ? gallerySelection(raw) : undefined;
+      (!cart.noPhotos || selectedCodes || photoIntent(raw)==="request") && photoIntent(raw)!=="avoid";
+    let picks = canBrowse ? selectedCodes ?? gallerySelection(raw) : undefined;
+    if(canBrowse && !picks){
+      // A photo request may name a code made only of letters or a product family.
+      const references=gallerySelection(raw,true);
+      if(references && await tx.product.findFirst({where:{code:{in:references,mode:"insensitive"}},select:{id:true}}))
+        picks=references;
+    }
+    if(selectedCodes && !picks)return false;
     const moreModels = canBrowse && /^(?:y )?(?:(?:tienes?|tienen|hay|muestrame|quiero ver) )?(?:mas|otros) modelos(?: por favor)?$/.test(q);
     const browseSubject = canBrowse && !picks && !moreModels ? webBrowseSubject(raw) : undefined;
     const latestPhoto = moreModels && await tx.chatMessage.findFirst({
@@ -197,7 +207,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     const anchor = latestPhoto && catalogPhotoCode(latestPhoto.mediaUrl);
     const scoped = await scopedGallery(tx,browseSubject,latestPhoto ? savedGalleryFilter(latestPhoto.metadata) : undefined,moreModels ? cart.shown : []);
     const galleryFilter=scoped?.filter;
-    const gallery = scoped?.photos ?? (anchor ? await relatedModelPhotos(anchor,tx) : picks ? await verifiedPhotos(picks,tx,{ignoreCase:true}) : []);
+    const gallery = scoped?.photos ?? (anchor ? await relatedModelPhotos(anchor,tx) : picks ? await verifiedPhotos(picks,tx,{photoRequest:true}) : []);
     const correctedCatalog = galleryFilter && !gallery.length && browseSubject
       ? await correctedCatalogSearch(raw, policy).catch(() => undefined) : undefined;
     if (galleryFilter && !gallery.length) {
