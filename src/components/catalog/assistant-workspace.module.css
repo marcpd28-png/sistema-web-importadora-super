@@ -458,6 +458,27 @@
 .order .share { width: 100%; padding: 12px; margin-top: 16px; background: var(--teal); color: white; font-weight: 500; border-radius: 24px; }
 .fields { min-width: 0; border: 0; padding: 0; margin: 0; }
 .sheet:has(.order) { max-height: min(96dvh, var(--visible-height, 96dvh)); }
+.shalomSummary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; }
+.shalomSummary button { flex: none; padding-inline: 12px; border: 1px solid var(--divider); border-radius: 12px; color: var(--action); }
+.deliveryEditor { padding: 0; overflow: hidden; background: var(--paper); }
+.deliveryEditor > div { display: flex; flex-direction: column; max-height: inherit; height: 100%; }
+.deliveryHeader { display: flex; flex: none; gap: 8px; align-items: center; padding: 4px 12px; border-bottom: 1px solid var(--divider); }
+.deliveryHeader h2 { margin: 0; font-size: 1.1rem; font-weight: 650; }
+.deliveryHeader button { color: var(--action); border-radius: 50%; }
+.deliveryBody { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px; scroll-padding-block: 16px; }
+.deliveryBody > section { border: 0; padding: 0; margin: 0; }
+.deliveryEditor .deliveryBody input { font-size: 16px; scroll-margin-block: 12px; }
+.deliveryBody .reviewDelivery { width: 100%; margin-top: 16px; min-height: 48px; background: var(--action); color: white; border-radius: 24px; font-weight: 600; }
+.deliveryBody .reviewDelivery:disabled { opacity: .6; }
+@media (max-width: 640px), (max-height: 500px) and (pointer: coarse) {
+  .modal.deliveryEditor {
+    inset: var(--visible-top, 0px) 0 auto;
+    width: 100%; height: var(--visible-height, 100dvh); max-height: none;
+    margin: 0; border-radius: 0;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    box-sizing: border-box;
+  }
+}
 .checkout { position: sticky; bottom: 0; padding: 8px 0 max(8px, env(safe-area-inset-bottom)); background: var(--paper); }
 .checkout .total { padding-top: 8px; margin: 0; }
 .order .share { min-height: 48px; margin-top: 8px; }

@@ -215,6 +215,9 @@
   border-radius: 14px;
 }
 .inlineCheckout .line { margin-bottom: 8px; align-items: center; }
+.shalomHeading { margin: 0; font-size: 1.125rem; line-height: 1.25; font-weight: 650; }
+.inlineCheckout .search:focus-within { border-color: var(--blue); box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 22%, transparent); }
+.inlineCheckout .search input:focus { outline: none; box-shadow: none; }
 .inlineCheckout .line strong { display:flex; align-items:center; gap:5px; }
 .inlineCheckout .line button { flex-shrink: 0; }
 .inlineCheckout .fieldHint { margin: 7px 0 0; }

@@ -34,7 +34,7 @@ export default function ShalomCheckout({
   return (
     <section className={s.inlineCheckout} aria-label="Entrega por Shalom">
       <div className={s.line}>
-        <strong>{selected ? "Agencia de recojo" : district ? "Elige tu agencia" : "¿Dónde recogerás tu pedido?"}</strong>
+        <h3 className={s.shalomHeading}>{selected ? "¿Quién recogerá el pedido?" : district ? "Elige tu agencia" : "¿Dónde recogerás tu pedido?"}</h3>
         {district && <button type="button" onClick={() => {
           setQuery("");
           if (selected) setAgency("");
@@ -65,11 +65,11 @@ export default function ShalomCheckout({
       </div>}
       {selected && <>
         <label className={s.field}>Nombre y apellidos de quien recoge
-          <input value={recipient} autoComplete="name" maxLength={180}
+          <input value={recipient} autoComplete="name" enterKeyHint="next" maxLength={180}
             onChange={event => setRecipient(event.target.value)} />
         </label>
         <label className={s.field}>Celular de quien recoge
-          <input type="tel" inputMode="numeric" autoComplete="tel-national" value={phone} placeholder="9 dígitos"
+          <input type="tel" inputMode="numeric" autoComplete="tel-national" enterKeyHint="done" value={phone} placeholder="9 dígitos"
             onChange={event => setPhone(event.target.value.replace(/\D/g, "").replace(/^519(\d{8})$/, "9$1"))} />
         </label>
         {(!/\p{L}/u.test(recipient) || recipient.trim().length < 2 || !/^9\d{8}$/.test(phone)) &&

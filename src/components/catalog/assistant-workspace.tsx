@@ -61,7 +61,7 @@ const deliveryOptions = [
   { mode: "pickup", label: "Recojo en nuestra tienda", Icon: Store },
 ] as const;
 const pickupMode = (mode: string) => mode === "pickup" || mode === "courier";
-type Overlay = "linkPhone" | "recoverPhone" | "customerTools" | "shippingInfo" | "catalog" | "order" | CheckoutMode | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
+type Overlay = "linkPhone" | "recoverPhone" | "customerTools" | "shippingInfo" | "catalog" | "order" | "cartShalom" | "proposalShalom" | CheckoutMode | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
 const publicPrompts = [
   ["Ver catálogo", BookOpen], ["Mi selección", ShoppingCart], ["Envíos y pagos", Truck],
@@ -112,7 +112,7 @@ function money(value: number, symbol: string) {
 
 function Modal({ title, variant, close, children, dismissible = true }: {
   title: string;
-  variant: "sheet" | "menu";
+  variant: "sheet" | "menu" | "deliveryEditor";
   close: () => void;
   children: ReactNode;
   dismissible?: boolean;
@@ -135,7 +135,7 @@ function Modal({ title, variant, close, children, dismissible = true }: {
             onTouchStart={event => { startY.current = event.touches[0].clientY; }}
             onTouchEnd={event => { if (event.changedTouches[0].clientY - startY.current > 42) close(); }} />
         )}
-        {variant !== "menu" && dismissible && (
+        {variant === "sheet" && dismissible && (
           <button type="button" className={styles.close} onClick={close} aria-label="Cerrar">
             <X size={22} />
           </button>
@@ -1552,7 +1552,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
 
   const lastText=[...timeline].reverse().find(m=>!m.agent || !m.catalogPhoto);
   const proposal = !label ? webProposal(lastText) : undefined;
-  const directMode = overlay === "shalom" || overlay === "lima" || overlay === "pickup" || overlay === "courier" ? overlay : undefined;
+  const editingShalom = overlay === "cartShalom" || overlay === "proposalShalom";
+  const directMode = overlay === "proposalShalom" ? "shalom" :
+    overlay === "shalom" || overlay === "lima" || overlay === "pickup" || overlay === "courier" ? overlay : undefined;
   const direct = directMode && lastText?.id === proposalId ? proposal : undefined;
   const mode = directMode ?? delivery;
   const selectedLines = direct?.items ?? items;
@@ -1703,8 +1705,11 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     if (fromSummary) {
       if (!lastText?.id || !proposal) return;
       setProposalId(lastText.id);
-      setOverlay(value);
-    } else setDelivery(value);
+      setOverlay(value === "shalom" ? "proposalShalom" : value);
+    } else {
+      setDelivery(value);
+      if (value === "shalom") setOverlay("cartShalom");
+    }
     setOrderError("");
     const customer = readStoreVisitorProfile();
     if (!recipient) setRecipient(customer?.name ?? "");
@@ -1884,9 +1889,16 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     </div>
   );
 
-  const deliveryFields = usingShalom ? <ShalomCheckout district={district} agency={agency} setAgency={setAgency}
-    setDistrict={value => { setDistrict(value); setAgency(""); setOrderError(""); }}
-    recipient={recipient} setRecipient={setRecipient} phone={phone} setPhone={setPhone} amount={subtotal} /> :
+  const returnToOrder = () => setOverlay(overlay === "proposalShalom" ? "shalom" : "order");
+  const deliveryFields = usingShalom ? <div className={styles.shalomSummary}>
+    <div><strong>{agency || "Agencia de recojo"}</strong>
+      <small>{shipping ? [district?.name, recipient, phone].join(" · ") : "Completa los datos de recojo para continuar."}</small>
+      {shipping && <small>El envío se paga en la agencia.</small>}
+    </div>
+    <button type="button" onClick={() => setOverlay(direct ? "proposalShalom" : "cartShalom")}>
+      {shipping ? "Editar" : "Completar datos"}
+    </button>
+  </div> :
     usingLima ? <DistrictCheckout place={localDistrict} subtotal={subtotal} onPick={value => {
       setLocalDistrict(value);
       setAddress("");
@@ -2135,7 +2147,23 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         </form>
       </Modal>}
       {overlay === "order" && <Modal title="Mi pedido" variant="sheet" close={closeOverlay}>{order}</Modal>}
-      {directMode && <Modal title={deliveryOptions.find(option => option.mode === directMode)!.label} variant="sheet" close={closeOverlay}>
+      {editingShalom && <Modal title="Envío por Shalom" variant="deliveryEditor" close={returnToOrder}>
+        <header className={styles.deliveryHeader}>
+          <button type="button" aria-label="Volver al pedido" onClick={returnToOrder}><ArrowLeft size={22} /></button>
+          <h2>Envío por Shalom</h2>
+        </header>
+        <div className={styles.deliveryBody}>
+          {usingShalom && (directMode ? direct : items.length > 0) ? <>
+            <ShalomCheckout district={district} agency={agency} setAgency={setAgency}
+              setDistrict={value => { setDistrict(value); setAgency(""); setOrderError(""); }}
+              recipient={recipient} setRecipient={setRecipient} phone={phone} setPhone={setPhone} amount={subtotal} />
+            {agency && <button type="button" className={styles.reviewDelivery} disabled={!shipping} onClick={returnToOrder}>
+              Revisar pedido <ChevronRight size={18} />
+            </button>}
+          </> : <p role="status">El pedido cambió. Vuelve al pedido para revisarlo.</p>}
+        </div>
+      </Modal>}
+      {directMode && !editingShalom && <Modal title={deliveryOptions.find(option => option.mode === directMode)!.label} variant="sheet" close={closeOverlay}>
         {!direct ? <p role="status">El pedido cambió. Vuelve al chat para revisar el último mensaje.</p> :
           <section className={styles.order}>
             <h2>{directMode === "pickup" ? <Store size={21}/> : directMode === "shalom" ? <Package size={21}/> : <Motorbike size={21}/>} Pedido {direct.number}</h2>
