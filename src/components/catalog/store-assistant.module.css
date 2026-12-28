@@ -23,13 +23,12 @@
 .assistantMessage a { color: #433cc4; text-underline-offset: 3px; }
 .productActions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; margin-top: 12px; font-size: 12px; }
 .productActions a { text-decoration: underline; }
-.productActions button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: #433cc4; cursor: pointer; font-size: 12px; }
-.productActions button:disabled { color: #708079; cursor: default; }
+.productActions > button, .productActions .quantityControl button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: #433cc4; cursor: pointer; font-size: 12px; }
+.productActions > button:disabled, .productActions .quantityControl button:disabled { color: #708079; cursor: default; }
 .quantityControl { display: inline-flex; align-items: center; border: 1px solid #e2e5ec; border-radius: 8px; overflow: hidden; }
 .quantityControl button { justify-content: center; width: 36px; height: 36px; }
 .quantityControl input { width: 56px; min-width: 0; padding: 6px 2px; border: 0; background: #fff; color: #19212e; text-align: center; font-size: 16px; }
 .quantityControl input:focus-visible { outline: 2px solid #5047de; outline-offset: -2px; }
-.cartFeedback { display: flex; align-items: center; gap: 4px; flex-basis: 100%; color: #52685b; }
 .actionLink { display: inline-flex; gap: 8px; align-items: center; margin: 12px 16px 0 0; font-size: 12px; text-decoration: underline; }
 .loading { display: flex; align-items: center; gap: 10px; color: #838b98; font-size: 11px; padding: 4px 0 20px; }
 .loading > span { display: flex; gap: 3px; }
@@ -102,5 +101,3 @@
   border-radius: 24px;
 }
 .carouselActions > button:disabled { background: #64767b; }
-.carouselActions .cartFeedback { grid-column: 1 / -1; justify-content: center; font-size: .82rem; color: var(--action); }
-.carouselActions .cartFeedback:empty { display: none; }

@@ -10,9 +10,10 @@ import { trackStoreEvent } from "@/lib/store-analytics-client";
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, ArrowUpRight, Check, MessageCircle, Minus, Plus, RotateCcw, ShoppingCart, Square, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, MessageCircle, Minus, Plus, RotateCcw, ShoppingCart, Square, X } from "lucide-react";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
-import { announceCartAddition } from "./cart-feedback";
+import { announceCartAddition, dismissCartFeedback } from "./cart-feedback";
+import { CartUnitStepper } from "./cart-unit-stepper";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-assistant-types";
 import styles from "./store-assistant.module.css";
 
@@ -39,12 +40,12 @@ export function ProductActions({ product, carousel = false, children }: {
   children?: (quantity: number) => ReactNode;
 }) {
   const addItem = useCartStore(s => s.addItem);
-  const inCart = useCartStore(s => s.items.find(item => item.key === `${product.id}:unit`)?.quantity || 0);
-  const [added, setAdded] = useState(0);
+  const unit = useCartStore(s => s.items.find(item => item.key === `${product.id}:unit`));
+  const inCart = unit?.quantity ?? 0;
   const [adding, setAdding] = useState(false);
   const [selectedQuantity, setSelectedQuantity] = useState(product.recommendedQuantity || 1);
   const remaining = Math.max(0, product.stockUnits - inCart);
-  const quantity = Math.max(1, Math.min(selectedQuantity, remaining));
+  const quantity = inCart ? 1 : Math.max(1, Math.min(selectedQuantity, remaining));
   const busy = useRef(false);
   async function add() {
     if (busy.current || !remaining) return;
@@ -70,12 +71,13 @@ export function ProductActions({ product, carousel = false, children }: {
         announceCartAddition({ productName: `${product.code} · ${product.name}`, quantity: after - before });
         trackStoreEvent("add_to_cart", { productCode: product.code });
       }
-      setAdded(Math.max(0, after - before));
     } finally { busy.current = false; setAdding(false); }
   }
-  return <>{children?.(quantity)}<div className={carousel ? styles.carouselActions : styles.productActions}>
+  return <>{children?.(inCart || quantity)}<div className={carousel ? styles.carouselActions : styles.productActions}>
     {!carousel && <Link href={`/producto/${encodeURIComponent(product.slug)}`}>Ver producto</Link>}
-    {product.stockUnits > 0 && <>
+    {unit ? <CartUnitStepper item={unit} disabled={adding} canIncrease={remaining > 0 && !!product.imageUrl}
+      onIncrease={() => void add()} onDecrease={() => { setSelectedQuantity(1); dismissCartFeedback(); }} />
+    : product.stockUnits > 0 && <>
       <div className={styles.quantityControl} role="group" aria-label={`Cantidad de ${product.name}`}>
         <button type="button" aria-label={`Reducir cantidad de ${product.code}`} disabled={adding || !remaining || quantity <= 1} onClick={() => setSelectedQuantity(quantity - 1)}><Minus size={14} /></button>
         <input type="number" inputMode="numeric" aria-label={`Cantidad de ${product.code}`} min={1} max={Math.max(1, remaining)} step={1} value={quantity} disabled={adding || !remaining}
@@ -87,9 +89,6 @@ export function ProductActions({ product, carousel = false, children }: {
           ? !product.imageUrl ? "Sin foto" : !remaining ? "Máximo" : <><ShoppingCart size={17} /> Agregar</>
           : <><Plus size={13} />{!remaining ? "Stock completo en tu carrito" : `Agregar ${quantity} al carrito`}</>}
       </button>
-      <span className={styles.cartFeedback} role="status">{carousel
-        ? inCart > 0 && <><Check size={15} /> {inCart} en tu pedido</>
-        : <>{added > 0 && <><Check size={13} /> Agregaste {added}. </>}{inCart > 0 && `En tu carrito: ${inCart} unidades.`}</>}</span>
     </>}
     {carousel && <Link href={`/producto/${encodeURIComponent(product.slug)}`}><ArrowUpRight size={18} /> Ver producto</Link>}
   </div></>;

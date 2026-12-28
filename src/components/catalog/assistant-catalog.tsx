@@ -10,6 +10,7 @@ import { catalogQuery, matchesFilter, parseGalleryScope, webPreviewSize } from "
 import { matchesGalleryScope } from "@/lib/web-gallery-scope";
 import type { CatalogProduct } from "@/lib/store-types";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
+import { CartUnitStepper } from "./cart-unit-stepper";
 import styles from "./assistant-catalog.module.css";
 
 const pageSize = 24;
@@ -319,6 +320,9 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
                 : "No encontramos productos. Prueba con otro nombre o código."}</p>}
               {(review ? visible : visible.slice(0, limit)).map(p => {
                 const line = catalogLine(p, cart, asking ? 0 : amounts[p.id] || 0);
+                const unit = asking && line.units > 0
+                  ? cart.find(item => item.mode === "unit" && item.id === p.id && item.code === p.code)
+                  : undefined;
                 const ordinal = references.indexOf(p.code) + 1;
                 return <article className={styles.item} key={p.id} data-selected={asking ? ordinal > 0 : line.quantity > 0}>
                   <ProductPhoto variant="thumb" src={p.image} title={p.name} code={p.code} />
@@ -335,11 +339,13 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
                       {ordinal ? <><Check size={17}/> Elegido · {ordinal}</> :
                         !p.image ? "Sin ficha disponible" : <><MessageCircle size={17}/> Consultar</>}
                     </button>
-                      <button type="button" className={styles.choose} data-cart="true"
+                      {unit ? <CartUnitStepper item={unit} disabled={saving} canIncrease={!!p.image && line.max > 0}
+                        onIncrease={() => void addToCart(p)} onDecrease={() => { setAdded(null); setNotice(""); }} />
+                      : <button type="button" className={styles.choose} data-cart="true"
                         aria-label={"Agregar " + p.name + " al carrito"} disabled={saving || !p.image || !line.max}
                         onClick={() => void addToCart(p)}>
                         <Plus size={17} /> Agregar
-                      </button>
+                      </button>}
                     </div> : line.quantity ? <div className={styles.row}>
                       <div className={styles.step}>
                         <button type="button" aria-label={"Restar " + p.code} disabled={saving} onClick={() => adjust(p, line.quantity - 1)}><Minus size={17} /></button>

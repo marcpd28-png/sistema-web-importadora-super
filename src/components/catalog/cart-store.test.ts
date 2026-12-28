@@ -34,6 +34,29 @@ test("agregar varias veces suma unidades sin superar el stock", () => {
   }
 });
 
+test("restar hasta cero solo quita las unidades del modelo elegido y permite volver a agregarlo", () => {
+  const previous = useCartStore.getState().items;
+  try {
+    useCartStore.setState({ items: [] });
+    const product = buildProduct({ stockUnits: 10, unitsPerBox: 4 });
+    const other = buildProduct({ id: "product-2", code: "SKU-2" });
+    const cart = useCartStore.getState();
+    const quantities = () => useCartStore.getState().items.map(item => [item.key, item.quantity]);
+    cart.addItem(product, "unit");
+    cart.addItem(other, "unit", 2);
+    cart.addItem(product, "box");
+    cart.addItem(product, "unit");
+    cart.setQuantity("product-1:unit", 1);
+    assert.deepEqual(quantities(), [["product-1:unit", 1], ["product-2:unit", 2], ["product-1:box", 1]]);
+    cart.setQuantity("product-1:unit", 0);
+    assert.deepEqual(quantities(), [["product-2:unit", 2], ["product-1:box", 1]]);
+    cart.addItem(product, "unit");
+    assert.deepEqual(quantities(), [["product-2:unit", 2], ["product-1:box", 1], ["product-1:unit", 1]]);
+  } finally {
+    useCartStore.setState({ items: previous });
+  }
+});
+
 function buildProduct(
   overrides: Partial<CatalogProduct> = {},
 ): CatalogProduct {

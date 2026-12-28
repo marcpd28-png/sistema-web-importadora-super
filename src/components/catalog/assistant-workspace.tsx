@@ -35,7 +35,8 @@ import { galleryGroups, galleryIntro, gallerySelectionLabel } from "@/lib/web-ca
 import { webPreviewSize, webBrowseFilter } from "@/lib/astra-catalog-search";
 import { catalogDraft, isShippingPaymentMenu, shippingPaymentMenu, webPrompts, webBotName as customerBotName, webFirstName, webWelcome, visibleWebMessages } from "@/lib/web-assistant-shortcuts";
 import { STORE_ORDER_HASH } from "./cart-events";
-import { announceCartAddition } from "./cart-feedback";
+import { announceCartAddition, dismissCartFeedback } from "./cart-feedback";
+import { CartUnitStepper } from "./cart-unit-stepper";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import { trackStoreEvent } from "@/lib/store-analytics-client";
 import { MessageText, ProductActions } from "./store-assistant";
@@ -381,6 +382,9 @@ function ProductQuestion({code, busy}: {code:string; busy?:boolean}) {
 }
 
 function AddPhotoToCart({code, busy}: {code:string; busy?:boolean}) {
+  const unit = useCartStore(state => state.items.find(item => item.code === code && item.mode === "unit"));
+  const boxes = useCartStore(state => state.items.find(item => item.code === code && item.mode === "box"));
+  const reserved = boxes ? boxes.quantity * (boxes.unitsPerBox || boxes.stockUnits) : 0;
   const pending=useRef(false);
   const live=useRef(true);
   const [status,setStatus]=useState("");
@@ -406,15 +410,20 @@ function AddPhotoToCart({code, busy}: {code:string; busy?:boolean}) {
       const before=related.find(i=>i.mode==="unit")?.quantity??0;
       cart.addItem(product,"unit",1);
       if(useCartStore.getState().items.find(i=>i.id===product.id&&i.mode==="unit")?.quantity!==before+1){setStatus("Revisa tu carrito");return;}
-      setStatus("✓ Agregado");
+      setStatus("");
       announceCartAddition({ productName: `${code} · ${getPublicProductName(product.name)}`, quantity: 1 });
       try{trackStoreEvent("add_to_cart",{productCode:code});}catch{/* La medición es opcional. */}
     }catch{setStatus("Reintentar");}finally{pending.current=false;}
   }
   return <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:5}}>
     <ProductQuestion code={code} busy={busy}/>
-    <button type="button" style={{...visualButton,flex:"1 1 92px",background:"#007660"}}
-      disabled={busy||status==="Consultando…"} aria-live="polite" onClick={()=>void add()}>{status||"Agregar"}</button>
+    {unit ? <>
+      <CartUnitStepper item={unit} disabled={busy || status === "Consultando…"}
+        canIncrease={unit.quantity + reserved < unit.stockUnits}
+        onIncrease={() => void add()} onDecrease={() => { setStatus(""); dismissCartFeedback(); }} />
+      {status && status !== "Consultando…" && <small role="status" style={{flexBasis:"100%"}}>{status}</small>}
+    </> : <button type="button" style={{...visualButton,flex:"1 1 92px",background:"#007660"}}
+      disabled={busy||status==="Consultando…"} aria-live="polite" onClick={()=>void add()}>{status||"Agregar"}</button>}
   </div>;
 }
 

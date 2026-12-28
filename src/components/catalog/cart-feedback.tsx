@@ -4,6 +4,7 @@ import { CheckCircle2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 export const CART_FEEDBACK_EVENT = "store-cart:added";
+const CART_DISMISS_EVENT = "store-cart:dismiss";
 
 type CartFeedbackDetail = {
   productName: string;
@@ -12,6 +13,10 @@ type CartFeedbackDetail = {
 
 export function announceCartAddition(detail: CartFeedbackDetail) {
   window.dispatchEvent(new CustomEvent<CartFeedbackDetail>(CART_FEEDBACK_EVENT, { detail }));
+}
+
+export function dismissCartFeedback() {
+  window.dispatchEvent(new Event(CART_DISMISS_EVENT));
 }
 
 export function CartFeedback() {
@@ -26,9 +31,15 @@ export function CartFeedback() {
       setMessage(detail);
       timeoutRef.current = window.setTimeout(() => setMessage(null), 3600);
     };
+    const dismiss = () => {
+      if (timeoutRef.current) window.clearTimeout(timeoutRef.current);
+      setMessage(null);
+    };
     window.addEventListener(CART_FEEDBACK_EVENT, show);
+    window.addEventListener(CART_DISMISS_EVENT, dismiss);
     return () => {
       window.removeEventListener(CART_FEEDBACK_EVENT, show);
+      window.removeEventListener(CART_DISMISS_EVENT, dismiss);
       if (timeoutRef.current) window.clearTimeout(timeoutRef.current);
     };
   }, []);
