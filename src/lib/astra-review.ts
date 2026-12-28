@@ -8,6 +8,7 @@ import type { AstraDraft, ChatMessage } from "@prisma/client";
 import { prisma } from "./prisma";
 import { orderMessage } from "./astra-web-order";
 import { storedWebOrder } from "./web-order";
+import { withoutLegacyWebContact } from "./web-inbox";
 import { draftServices, whatsappDraft, type Turn } from "./whatsapp-draft";
 import { socialConversationHistory } from "./social-inbox-history";
 import { socialAttachmentKind, type SocialMessage } from "./social-inbox";
@@ -113,6 +114,7 @@ export async function reviewThread(target: DraftTarget, history = 0,
       { externalId: null }, { externalId: { not: { startsWith: "SIMULATOR:" } } },
     ] } } },
     select: { messages: {
+      ...(channel === "WEB" ? { where: withoutLegacyWebContact } : {}),
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: history ? 34 : 13,
       select: { id: true, direction: true, senderType: true, messageType: true, content: true,
         status: true, createdAt: true, metadata: true },

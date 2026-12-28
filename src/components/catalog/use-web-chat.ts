@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ShopAssistantReply } from "@/lib/shop-assistant-types";
 
@@ -11,11 +11,12 @@ type Snapshot = { sessionId: string; mode: "bot" | "waiting" | "advisor"; messag
 // Stream frames are wakeups only. The snapshot also recovers missed messages
 // after reconnect, browser sleep or a deployment to another server process.
 export function useWebChat<T extends { id: string; createdAt?: string }>(
-  sessionId: string | null, messages: T[], open = true,
+  sessionId: string | null, messages: T[], open = true, hasContact = false,
 ) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const syncNow = useRef<(() => Promise<void>) | null>(null);
-  const enabled = open && messages.length > 0;
+  const refresh = useCallback(() => { void syncNow.current?.(); }, []);
+  const enabled = open && (messages.length > 0 || hasContact);
   useEffect(() => {
     if (!sessionId || !enabled) return;
     const headers = { "x-web-session": sessionId };
@@ -122,5 +123,5 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
   }, [messages, current]);
   const label = current?.mode === "advisor" ? "Te atiende un asesor" :
     current?.mode === "waiting" ? "Esperando asesor" : "";
-  return { timeline, label, incoming: current?.incoming, refresh: () => { void syncNow.current?.(); } };
+  return { timeline, label, incoming: current?.incoming, refresh };
 }

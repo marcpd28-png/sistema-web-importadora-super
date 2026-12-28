@@ -1299,7 +1299,7 @@ async function readHistory(id: string, signal: AbortSignal, before?: string) {
   });
   if (!response.ok) throw new Error("history");
   const payload = await response.json() as {
-    messages?: ChatMessage[]; older?: string; firstName?: string; hasContact?: boolean; needsMessengerContact?: boolean;
+    messages?: ChatMessage[]; older?: string; firstName?: string; hasContact?: boolean; messengerOrigin?: boolean;
   };
   if (!Array.isArray(payload.messages)) throw new Error("history");
   return {
@@ -1308,7 +1308,7 @@ async function readHistory(id: string, signal: AbortSignal, before?: string) {
     older: payload.older || null,
     firstName: payload.firstName ?? "",
     hasContact: payload.hasContact === true,
-    needsMessengerContact: payload.needsMessengerContact === true,
+    messengerOrigin: payload.messengerOrigin === true,
   };
 }
 
@@ -1347,8 +1347,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const pageRequest = useRef<AbortController | null>(null);
   const scrollAnchor = useRef<{ node: Element; top: number } | null>(null);
   const [firstName, setFirstName] = useState("");
+  const [hasContact, setHasContact] = useState(false);
   // Keep contact events for inbox and polling, never for the conversation bubbles.
-  const { timeline: events, label, incoming, refresh } = useWebChat(sessionId, messages);
+  const { timeline: events, label, incoming, refresh } = useWebChat(sessionId, messages, true, hasContact);
   const timeline = useMemo(() => visibleWebMessages(events), [events]);
   const {labels:captions,endings,hidden}=photoPresentation(timeline);
   const webPick=useRef<HTMLInputElement>(null);
@@ -1371,11 +1372,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [orderError, setOrderError] = useState("");
   const pendingOrder = useRef<{ signature: string; requestId: string } | null>(null);
   const [requestedOverlay, setOverlay] = useState<Overlay | null>(initialCatalog ? "catalog" : null);
-  const [hasContact, setHasContact] = useState(false);
-  const [needsMessengerContact, setNeedsMessengerContact] = useState(false);
+  const [messengerOrigin, setMessengerOrigin] = useState(false);
   const messengerToken = messengerTransfer?.token;
   const showWelcome = Boolean(sessionId && !hasContact &&
-    (messengerTransfer ? messengerTransfer.needsContact : !messages.length || (!initialCatalog && needsMessengerContact)));
+    (messengerTransfer ? messengerTransfer.needsContact : !messages.length || (!initialCatalog && messengerOrigin)));
   const transferringMessenger = Boolean(sessionId && messengerToken && !messengerTransfer?.failed &&
     (!messengerTransfer?.needsContact || hasContact));
   const phoneDialog = requestedOverlay === "linkPhone" || requestedOverlay === "recoverPhone";
@@ -1468,7 +1468,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         setRestoreError(false);
         setFirstName(result.firstName);
         setHasContact(result.hasContact);
-        setNeedsMessengerContact(result.needsMessengerContact);
+        setMessengerOrigin(result.messengerOrigin);
         setOlder(result.older);
       } catch {
         if (!disposed) setRestoreError(true);
@@ -1518,7 +1518,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           setOlder(result.older);
           setFirstName(result.firstName);
           setHasContact(result.hasContact);
-          setNeedsMessengerContact(result.needsMessengerContact);
+          setMessengerOrigin(result.messengerOrigin);
+          refresh();
         } else if (response.status === 409) {
           if (!disposed) setMessengerTransfer({ token:messengerToken, failed:false, needsContact:true });
           return;
@@ -1543,7 +1544,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       request.abort();
       window.clearTimeout(timeout);
     };
-  }, [sessionId, messengerToken, transferringMessenger]);
+  }, [sessionId, messengerToken, transferringMessenger, refresh]);
 
   // Keep the destination through the contact and optional phone recovery dialogs.
   useEffect(() => {
@@ -1884,7 +1885,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     try {
       const response = await fetch("/api/shop-assistant/contact", {
         method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
-        body: JSON.stringify({ sessionId, contact }),
+        body: JSON.stringify({ sessionId, contact, messengerToken }),
       });
       const result = await response.json();
       if (controller.signal.aborted) return;
@@ -1896,7 +1897,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       saveStoreVisitorProfile(contact);
       setHasContact(true);
       setFirstName(webFirstName(contact.name));
-      setMessages(current => [...current,
+      if (result.userMessage) setMessages(current => [...current,
         { id: newId(), role: "user", createdAt, text: result.userMessage, meta: { intent: "web-contact" } },
         ...(result.text ? [{ id: newId(), role: "assistant" as const, createdAt, text: result.text, meta: { intent: "web-contact" } }] : []),
       ]);
@@ -2070,7 +2071,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           </div>}
           {startedAt && !showWelcome && <>
             <div className={styles.day}>{dayLabel(new Date(older ? timeline[0]?.createdAt || startedAt : welcomeAt))}</div>
-            {!transferringMessenger && !older && !timeline.some(m=>m.id.startsWith("messenger-") && m.id.endsWith(":assistant")) && <Bubble message={{ id: "welcome", role: "assistant", createdAt: welcomeAt, text: webWelcome(firstName) }} />}
+            {!messengerToken && !messengerOrigin && !older && <Bubble message={{ id: "welcome", role: "assistant", createdAt: welcomeAt, text: webWelcome(firstName) }} />}
             {promptButtons(publicPrompts)}
           </>}
           {transferringMessenger && <p role="status">Recuperando tu consulta de Messenger…</p>}

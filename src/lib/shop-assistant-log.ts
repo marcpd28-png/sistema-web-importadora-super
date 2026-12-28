@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { lockWebChat, notifyWebChat } from "./web-chat";
 import { registerPaymentNotice } from "./astra-payment-review";
 import { confirmFromChat } from "./web-order-service";
-import { webIdentity, syncWebTurn, type WebContact } from "./web-inbox";
+import { webIdentity, syncWebTurn, webContactLogId, type WebContact } from "./web-inbox";
 
 type CreateShopAssistantLogInput = {
   sessionId?: string | null;
@@ -36,11 +36,17 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
     const state = id ? await lockWebChat(tx, id) : null;
     const auto = id && !state?.assignedUserId && (!state || state.botEnabled)
       ? !!(await tx.astraDeliveryChannel.findUnique({where:{channel:"WEB"}}))?.enabledFrom : false;
-    const row = await tx.shopAssistantLog.create({ data: {
+    const privateContact = id && contact && !input.userMessage ? webContactLogId(id) : undefined;
+    const row = privateContact ? await tx.shopAssistantLog.upsert({
+      where: { id: privateContact },
+      create: { id: privateContact, sessionId: input.sessionId, userMessage: "", intent: "web-contact" },
+      update: {},
+    }) : await tx.shopAssistantLog.create({ data: {
       id: messengerImportId, createdAt: new Date(), sessionId: input.sessionId, userMessage: input.userMessage,
       intent: contact ? "web-contact" : auto ? "web-astra" : "web-human",
     } });
     await syncWebTurn(tx, row, { contact, customerText: contact ? undefined : row.userMessage });
+    if (privateContact && state) return { answered: false, queued: true, createdAt: row.createdAt };
     if (id && !contact && !input.productQuestionCode) await registerPaymentNotice(tx, id, row.userMessage, row.createdAt);
     if (input.productContextCode || input.contextCategorySlug || input.productQuestionCode) {
       await tx.chatMessage.update({ where: { id: "shop:" + row.id + ":0" }, data: {

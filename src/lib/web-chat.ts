@@ -21,7 +21,7 @@ import { z } from "zod";
 import { prisma } from "./prisma";
 import { sheetPrefix } from "./astra-payment-sheet";
 import { storedWebOrder } from "./web-order";
-import { webIdentity } from "./web-inbox";
+import { webIdentity, webContactLogId } from "./web-inbox";
 import { quoteDocumentId } from "./quote-document";
 import { deskPrefix, documentFields, quoteForChat } from "./erp-quote-document";
 import { ConversationAssignmentError } from "./conversation-assignment";
@@ -154,8 +154,8 @@ export async function requireWebSession(id: string, db: Prisma.TransactionClient
     where: { conversationId: id, senderType: "CUSTOMER", id: { startsWith: "shop:" } },
     select: { id: true },
   });
-  const log = first && await db.shopAssistantLog.findUnique({
-    where: { id: first.id.split(":")[1] }, select: { sessionId: true },
+  const log = await db.shopAssistantLog.findUnique({
+    where: { id: first ? first.id.split(":")[1] : webContactLogId(id) }, select: { sessionId: true },
   });
   const token = z.string().uuid().safeParse(log?.sessionId);
   if (!token.success || webIdentity(token.data, "").conversationId !== id) {

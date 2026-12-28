@@ -4,7 +4,20 @@ import { z } from "zod";
 import { storedWebOrder } from "./web-order";
 import { classifyTurn } from "./bot-studio/segments";
 
-type Turn = Pick<ShopAssistantLog, "id" | "sessionId" | "createdAt" | "userMessage" | "finalReply" | "replyPayload">;
+type Turn = Pick<ShopAssistantLog, "id" | "sessionId" | "createdAt" | "userMessage" | "finalReply" | "replyPayload">
+  & Partial<Pick<ShopAssistantLog, "intent">>;
+
+export const webContactLogId = (conversationId: string) => "contact-" + conversationId;
+export const legacyWebContactText = "Compartí mis datos de contacto.";
+export const withoutLegacyWebContact: Prisma.ChatMessageWhereInput = {
+  OR: [
+    { status: null },
+    { status: { not: "deleted" } },
+    { senderType: { not: "CUSTOMER" } },
+    { content: { not: legacyWebContactText } },
+    { id: { not: { startsWith: "shop:" } } },
+  ],
+};
 
 // The session UUID is a bearer secret for history. Never put it in a contact,
 // the display code, message metadata, API links or the searchable inbox.
@@ -36,6 +49,7 @@ const product = z.object({
 });
 
 export function inboxMessages(row: Turn, conversationId: string): Prisma.ChatMessageCreateManyInput[] {
+  if (!row.userMessage && !row.finalReply) return [];
   const createdAt = row.createdAt;
   const key = "shop:" + row.id;
   const photo = /^photo-[a-f0-9]{64}$/.test(row.id);
@@ -89,9 +103,9 @@ export async function syncWebTurn(
     create: { id: conversationId, channel, contactId: contact.id, createdAt, lastMessageAt: createdAt, updatedAt: createdAt },
     update: {},
   });
-  const inserted = await tx.chatMessage.createMany({
-    data: inboxMessages(row, conversationId), skipDuplicates: true,
-  });
+  const messages = inboxMessages(row, conversationId);
+  if (!messages.length) return 0;
+  const inserted = await tx.chatMessage.createMany({ data: messages, skipDuplicates: true });
   if (inserted.count) {
     // Ignore historical imports and generated notices (calls, shared contact details, etc.).
     if (!options.historical && options.customerText) {

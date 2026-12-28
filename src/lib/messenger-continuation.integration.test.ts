@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { POST as continueMessenger } from "../app/api/shop-assistant/messenger/route";
 import { GET as readHistory } from "../app/api/shop-assistant/history/route";
+import { POST as saveContact } from "../app/api/shop-assistant/contact/route";
 import { greetingInquiry } from "./messenger-inquiry";
 import { prisma } from "./prisma";
 import { createShopAssistantLog } from "./shop-assistant-log";
@@ -10,12 +11,19 @@ import { catalogPhotoUrls } from "./telegram-product-image";
 import { readWebAgents } from "./web-chat";
 import { webChatSale } from "./web-chat-sales";
 import { webIdentity } from "./web-inbox";
+import { messengerVisitIntent, sendMessengerWelcome } from "./web-messenger-entry";
 
 const url = new URL(process.env.DATABASE_URL || "file:///unset");
 const isolated = url.hostname === "127.0.0.1" && url.searchParams.get("schema") === "messenger_test";
 
 test("Messenger continúa la consulta una sola vez y el chat muestra la foto del producto", { skip: !isolated }, async t => {
-  t.after(async () => { await prisma.$disconnect(); });
+  const previous = process.env.SUPER_BOT_LIVE_AI_ENABLED;
+  process.env.SUPER_BOT_LIVE_AI_ENABLED = "false";
+  t.after(async () => {
+    if (previous === undefined) delete process.env.SUPER_BOT_LIVE_AI_ENABLED;
+    else process.env.SUPER_BOT_LIVE_AI_ENABLED = previous;
+    await prisma.$disconnect();
+  });
   t.mock.method(globalThis, "fetch", async () => { throw Error("Sin red en las pruebas"); });
   const since = new Date(Date.now() - 60000);
   await prisma.astraDeliveryChannel.upsert({
@@ -32,33 +40,59 @@ test("Messenger continúa la consulta una sola vez y el chat muestra la foto del
   });
   const question = "Precio de " + code;
 
-  for (const scenario of ["con nombre de Messenger", "sin nombre", "sin contexto", "Astra en pausa"]) await t.test(scenario, async () => {
+  for (const scenario of ["con nombre de Messenger", "sin nombre", "sin contexto", "pregunta escrita", "Astra en pausa"]) await t.test(scenario, async () => {
     const sessionId = randomUUID(), token = randomUUID();
     const { conversationId } = webIdentity(sessionId, "");
     const paused = scenario === "Astra en pausa";
-    if (paused) await createShopAssistantLog({ sessionId, userMessage: "Compartí mis datos de contacto." }, { name: "Lucía", phone: null });
-    if (paused) await prisma.conversation.update({ where: { id: conversationId }, data: { botEnabled: false } });
-    const hasContext = scenario !== "sin contexto";
+    const hasContext = scenario !== "sin contexto" && scenario !== "pregunta escrita";
     const firstName = paused ? "Ana" : scenario === "sin nombre" ? undefined : "Lucía";
     await prisma.astraCheckout.create({ data: {
       id: token, channel: "MESSENGER", conversationId: "qa-messenger", messageId: token, kind: "messenger-link",
       payload: { question: hasContext ? question : greetingInquiry, ...(firstName ? {firstName} : {}) }, status: "accepted",
     } });
+    const save = () => saveContact(new Request("http://localhost/api/shop-assistant/contact", {
+      method: "POST", headers: { origin: "http://localhost", host: "localhost", "content-type": "application/json" },
+      body: JSON.stringify({ sessionId, messengerToken: token, contact: { name: "Lucía" } }),
+    }));
+    if (paused) {
+      const contactResponse = await save();
+      assert.equal(contactResponse.status, 200);
+      assert.equal((await contactResponse.json()).userMessage, "");
+      await prisma.conversation.update({ where: { id: conversationId }, data: { botEnabled: false } });
+    }
     const open = () => continueMessenger(new Request("http://localhost/api/shop-assistant/messenger", {
       method: "POST", body: JSON.stringify({ token, sessionId }),
     }));
     if (!firstName) {
       assert.equal((await open()).status,409);
-      await createShopAssistantLog({ sessionId, userMessage: "Compartí mis datos de contacto." }, { name: "Lucía", phone: null });
+      const contactResponse = await save();
+      assert.equal(contactResponse.status, 200);
+      assert.equal((await contactResponse.json()).userMessage, "");
     }
     assert.deepEqual((await Promise.all([open(), open()])).map(response => response.status), [204, 204]);
     assert.equal(await prisma.shopAssistantLog.count({where:{sessionId,intent:"web-contact"}}),1);
     const history = await readHistory(new Request("http://localhost/api/shop-assistant/history?sessionId="+sessionId));
-    assert.equal((await history.json()).firstName,"Lucía");
+    const historyData = await history.json();
+    assert.equal(historyData.firstName, "Lucía");
+    assert.equal(historyData.messengerOrigin, true);
+    assert.deepEqual(historyData.messages.map((m: { text: string }) => m.text), hasContext ? [question] : []);
     const imported = await prisma.shopAssistantLog.findMany({ where: { sessionId, id: { startsWith: "messenger-" } } });
     assert.deepEqual(imported.map(row => [row.userMessage, row.intent, row.finalReply]),
-      hasContext ? [[question, paused ? "web-human" : "web-astra", null]] : []);
-    if (!hasContext) await createShopAssistantLog({ sessionId, userMessage: question });
+      hasContext ? [[question, paused ? "web-human" : "web-astra", null]] : [["", messengerVisitIntent, null]]);
+    if (scenario === "pregunta escrita") await createShopAssistantLog({ sessionId, userMessage: question });
+
+    process.env.SUPER_BOT_LIVE_AI_ENABLED = "true";
+    try {
+      const welcomed = await Promise.all([sendMessengerWelcome(sessionId), sendMessengerWelcome(sessionId)]);
+      assert.equal(welcomed.filter(Boolean).length, scenario === "sin contexto" ? 1 : 0);
+      const welcome = await readWebAgents(sessionId);
+      if (scenario === "sin contexto")
+        assert.match(welcome[0].text, /¡Hola, Lucía!.*Importaciones Super 🦁/u);
+      else assert.deepEqual(welcome, []);
+    } finally {
+      process.env.SUPER_BOT_LIVE_AI_ENABLED = "false";
+    }
+    if (scenario === "sin contexto") await createShopAssistantLog({ sessionId, userMessage: question });
 
     const message = await prisma.chatMessage.findFirstOrThrow({ where: { conversationId, content: question } });
     assert.equal(await webChatSale(conversationId, message.id, message.createdAt), !paused);

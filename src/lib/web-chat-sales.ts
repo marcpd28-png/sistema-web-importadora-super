@@ -6,7 +6,7 @@ import { turnTrace } from "./astra-turn-trace";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { lockWebChat, notifyWebChat } from "./web-chat";
-import { webIdentity } from "./web-inbox";
+import { webIdentity, withoutLegacyWebContact } from "./web-inbox";
 import { WebOrderConflict } from "./web-order-service";
 import { storedWebOrder } from "./web-order";
 import { issuePaymentSheet,sheetPrefix } from "./astra-payment-sheet";
@@ -64,7 +64,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     if(!policy?.enabled || !policy.interpretNames || !policy.history)return false;
     const log=await tx.shopAssistantLog.findUnique({where:{id:messageId.slice(5,-2)},select:{sessionId:true,intent:true,userMessage:true}});
     if(!log?.sessionId || log.intent!=="web-astra" || webIdentity(log.sessionId,"").conversationId!==conversationId)return false;
-    const messages=await tx.chatMessage.findMany({where:{conversationId},orderBy:[{createdAt:"desc"},{id:"desc"}],
+    const messages=await tx.chatMessage.findMany({where:{conversationId,...withoutLegacyWebContact},orderBy:[{createdAt:"desc"},{id:"desc"}],
       take:policy.history+1,select:{id:true,createdAt:true,direction:true,senderType:true,status:true,content:true,messageType:true,metadata:true}});
     const [last,...history]=messages;
     if(!last || last.id!==messageId || last.senderType!=="CUSTOMER" || last.direction!=="INBOUND" ||

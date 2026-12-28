@@ -1,4 +1,5 @@
 import { notifyWebChat, requireWebSession, sendWebMessage } from "./web-chat";
+import { legacyWebContactText, withoutLegacyWebContact } from "./web-inbox";
 import {inboxSignals,salesPage} from "./desk-priority";
 import { quotedOrder,storedWebOrder } from "./web-order";
 import { z } from "zod";
@@ -402,6 +403,8 @@ export async function getConversations(
     CROSS JOIN LATERAL (
       SELECT id, "conversationId", content, direction, "messageType", "senderType", "createdAt"
       FROM "ChatMessage" WHERE "conversationId" = c.id
+        AND NOT (status IS NOT DISTINCT FROM 'deleted' AND "senderType" = 'CUSTOMER'
+          AND starts_with(id, 'shop:') AND content = ${legacyWebContactText})
       ORDER BY "createdAt" DESC, id DESC LIMIT 1
     ) m
     WHERE c.id IN (${Prisma.join(conversations.map(row => row.id))})
@@ -722,7 +725,7 @@ export async function getConversationMessages(input: GetConversationMessagesInpu
     after,
     limit,
   } = parsed;
-  const baseWhere: Prisma.ChatMessageWhereInput = { conversationId };
+  const baseWhere: Prisma.ChatMessageWhereInput = { conversationId, ...withoutLegacyWebContact };
   const dateRange = buildMessageDateRange({ date, dateFrom, dateTo, from, to });
 
   if (q) {

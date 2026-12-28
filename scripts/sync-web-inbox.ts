@@ -17,7 +17,7 @@ async function sync() {
       rows++;
       if (!row.sessionId) unlinked++;
       sessions.add(webIdentity(row.sessionId, row.id).conversationId);
-      messages += row.finalReply ? 2 : 1;
+      if (row.userMessage || row.finalReply) messages += row.finalReply ? 2 : 1;
       if (apply) inserted += await prisma.$transaction(tx => syncWebTurn(tx, row, { historical: true }));
     }
     cursor = batch[batch.length - 1].id;

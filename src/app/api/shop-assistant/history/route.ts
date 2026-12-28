@@ -65,7 +65,7 @@ export async function GET(request: Request) {
     turns: moreTurns ? edge(rows[rows.length - 1]) : null,
   })) : null;
 
-  const turns = rows.reverse().flatMap((row) => [
+  const turns = rows.reverse().flatMap((row) => !row.userMessage && !row.finalReply ? [] : [
       { id: `${row.id}:user`, role: "user", text: row.userMessage, createdAt: row.createdAt,
         ...(row.intent === "web-order" ? { webOrder: storedWebOrder(row.replyPayload) } : {}),
         ...(row.intent === "web-voice" ? { voiceId: row.id } : {}),
@@ -85,7 +85,7 @@ export async function GET(request: Request) {
     await prisma.shopAssistantLog.findFirst({
       where: { sessionId, intent: "web-contact" }, select: { id: true },
     }));
-  const needsMessengerContact = !cursor && !hasContact && (
+  const messengerOrigin = !cursor && (
     rows.some(row => row.id.startsWith("messenger-")) || Boolean(moreTurns &&
       await prisma.shopAssistantLog.findFirst({
         where: { sessionId, id: { startsWith: "messenger-" } }, select: { id: true },
@@ -97,7 +97,8 @@ export async function GET(request: Request) {
       })
     : null;
   const firstName = contact ? webFirstName(contact.name, code) : undefined;
-  return Response.json({ chatCode: code, mode, messages, older, firstName, hasContact, needsMessengerContact }, { headers });
+  return Response.json({ chatCode: code, mode, messages, older, firstName, hasContact,
+    messengerOrigin, needsMessengerContact: messengerOrigin && !hasContact }, { headers });
 }
 
 const readSchema = z.object({ ids: z.array(z.string().min(1).max(180)).min(1).max(20) }).strict();
