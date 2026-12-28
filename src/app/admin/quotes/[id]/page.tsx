@@ -66,6 +66,14 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
+function getErpPdfUrl(externalId: string | null) {
+  if (!externalId) return null;
+  const apiUrl = process.env.FACTURADOR_API_URL?.trim();
+  if (!apiUrl) return null;
+  const domain = apiUrl.replace(/\/api\/v1\/?$/, "").replace(/\/api\/?$/, "");
+  return `${domain}/print/quotation/${encodeURIComponent(externalId)}/a4`;
+}
+
 function getTimeline(quote: AdminQuoteDetailView): AdminQuoteStatusStepView[] {
   if (quote.statusSteps.length) {
     return quote.statusSteps;
@@ -114,7 +122,9 @@ export default async function AdminQuoteDetailPage({ params }: AdminQuoteDetailP
   const host = headersList.get("host") || "localhost:3000";
   const protocol = headersList.get("x-forwarded-proto") || "http";
   const baseUrl = `${protocol}://${host}`;
-  const pdfLink = quote.pdfUrl ? `${baseUrl}${quote.pdfUrl}` : "";
+  const erpPdfUrl = getErpPdfUrl(quote.erpExternalId);
+  const pdfHref = quote.pdfUrl ?? erpPdfUrl;
+  const pdfLink = quote.pdfUrl ? `${baseUrl}${quote.pdfUrl}` : (erpPdfUrl ?? "");
 
   const customerWhatsappHref = buildWhatsappHrefFromPhone(
     quote.customerPhone,
@@ -130,10 +140,10 @@ export default async function AdminQuoteDetailPage({ params }: AdminQuoteDetailP
           <ArrowLeft size={16} />
           Volver
         </Link>
-        {quote.pdfUrl ? (
+        {pdfHref ? (
           <a
             className="button button-secondary"
-            href={quote.pdfUrl}
+            href={pdfHref}
             target="_blank"
             rel="noreferrer"
             style={{ display: "flex", alignItems: "center", gap: "8px" }}
