@@ -24,14 +24,17 @@ export function galleryGroups(messages: readonly {
   return {groups,hidden};
 }
 
-// Keep the complete answer in Astra's conversation memory. Deliver the product
-// card itself to the customer, independent of how the catalog text was phrased.
+// Hide redundant gallery captions while preserving instructions and older
+// availability notices that were stored with the photo-only flag.
 export function webCatalogMessages<T extends {
   id: string; text: string; catalogPhoto?: string; agent?: boolean; proposal?: unknown; photoOnly?: boolean;
 }>(messages: T[]): T[] {
   const { groups } = galleryGroups(messages);
   return messages.map(message => {
-    if (!message.proposal && (message.photoOnly || groups.has(message.id))) return { ...message, text: "" };
+    if (!message.proposal && (message.photoOnly ?? groups.has(message.id))) {
+      const notice = /^(?:No tengo (?:stock|disponibilidad) confirmad[oa] de [^.!?\r\n]{1,80}|[^.!?\r\n]{1,80} est[áa] agotad[oa])\.(?: Estas son alternativas de compañía\.)?/i.exec(message.text)?.[0];
+      return notice ? { ...message, photoOnly: false, text: notice } : { ...message, text: "" };
+    }
     if (message.id.startsWith("astra-") && message.catalogPhoto && catalogPhotoCode(message.catalogPhoto) === message.text) {
       return { ...message, text: "" };
     }

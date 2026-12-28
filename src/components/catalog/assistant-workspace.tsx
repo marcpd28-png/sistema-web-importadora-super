@@ -42,6 +42,7 @@ import styles from "./assistant-workspace.module.css";
 
 type ChatMessage = ShopAssistantReply & {
   advisorPhotoOnly?: boolean;
+  photoOnly?: boolean;
   webFile?:{url:string;type:string};webQuote?:string;
   id: string;
   role: "user" | "assistant";
@@ -984,7 +985,7 @@ function photoPresentation(messages:readonly ChatMessage[]){
       const codes = [...photos.keys()];
       const moreModels = /\b(?:m[aá]s|otr[oa]s)\s+(?:modelos|opciones|productos)\b|\bqu[eé] otros\b/i.test(raw);
       endings.set([...photos.values()].at(-1)!, { codes, complete: !!m.galleryFilter || !filter, filter, moreModels });
-      labels.set(m.id, "");
+      if (m.photoOnly !== false) labels.set(m.id, "");
       continue;
     }
     if(!raw)continue;

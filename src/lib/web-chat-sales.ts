@@ -25,7 +25,7 @@ import { recentCompanion } from "./astra-catalog-context";
 import { provinceQuestion } from "./astra-brief-offer";
 import {colorReply} from "./astra-quote-context";
 import {fanPower,quoteOnly,shortPriceQuestion,webQuoteRequest} from "./web-quote-request";
-import { gallerySelection } from "./web-catalog";
+import { galleryIntro, gallerySelection } from "./web-catalog";
 import { correctedCatalogSearch } from "./astra-sales-resolution";
 import { salesPhotos, verifiedPhotos, relatedModelPhotos, scopedGallery } from "./astra-sales-photos";
 import { catalogPhotoCode } from "./telegram-product-image";
@@ -293,7 +293,8 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     if(!answer || (answer.text.includes("/catalogo") && policy.catalog==="advisor"))return false;
     // Naming a category alone is never an order or a checkout confirmation.
     if(openingCategory && !scoped && (!["ask","select"].includes(answer.kind) || answer.cart.webOrder))return false;
-    const clarification = (destination && answer.kind==="notice") || ((request?.clarification || request?.watts || tattoo || standaloneColor) && answer.kind==="ask");
+    const clarification = (destination && answer.kind==="notice") ||
+      ((request?.clarification || request?.watts || tattoo || standaloneColor || answer.cart.unavailableRobot) && answer.kind==="ask");
     if(!specReply && !clarification && !prior && !answer.cart.choices?.length && !answer.cart.webOrder && !answer.cart.technicalChoice &&
         !["technical","carton"].includes(answer.kind))return false;
     if(answer.kind==="summary" && cart.technicalChoice && !cart.webOrder)return false;
@@ -334,7 +335,10 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       const photos=specReply ? [] : gallery.length && answer===recommendation ? gallery : policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
       const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
       const scope = answer === recommendation && galleryFilter && !correctedCatalog ? { galleryFilter } : {};
-      await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal,photos.length > 0 && !proposal,scope.galleryFilter);
+      const photoOnly = photos.length && !proposal
+        ? answer.text === "Fotos del catálogo" || galleryIntro(request?.query ?? raw, answer.text, photos.map(photo => photo.code))
+        : undefined;
+      await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal,photoOnly,scope.galleryFilter);
       for(const [index,photo] of photos.entries()){
         const key=outgoingId+"-photo-"+index;
         await tx.chatMessage.create({data:{id:key,externalMessageId:key,conversationId,createdAt,
@@ -365,7 +369,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
 }
 
 async function sendText(tx:Prisma.TransactionClient,conversationId:string,id:string,content:string,createdAt:Date,
-  proposal?: ReturnType<typeof storedWebOrder>, photoOnly = false, galleryFilter?: string){
+  proposal?: ReturnType<typeof storedWebOrder>, photoOnly?: boolean, galleryFilter?: string){
   await tx.chatMessage.create({data:{conversationId,id,externalMessageId:id,content,createdAt,messageType:"TEXT",
-    direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true,...(proposal ? {proposal} : {}),...(photoOnly ? {photoOnly:true} : {}),...(galleryFilter ? {galleryFilter} : {})}}});
+    direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true,...(proposal ? {proposal} : {}),...(photoOnly !== undefined ? {photoOnly} : {}),...(galleryFilter ? {galleryFilter} : {})}}});
 }

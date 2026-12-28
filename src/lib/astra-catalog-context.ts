@@ -35,8 +35,9 @@ export function companionRequest(message: string) {
 // and questions about features in the normal conversation resolver.
 export function companionShopping(raw: string) {
   const q = priceRequest(raw);
-  const subject = q.replace(/^(?:(?:hola|quiero|quisiera|busco|tienen|deseo|ver|cotizar|cuanto cuesta|cuanto esta|precio|precios|de|del|sus|los|un|el) )+/, "")
-    .replace(/ (?:por favor|porfa|precio|precios)$/, "");
+  const subject = q.replace(/^(?:(?:hola|quiero|quisiera|busco|tiene[ns]?|hay|quedan?|cuentan con|disponibilidad|stock|deseo|ver|cotizar|cuanto cuesta|cuanto esta|precio|precios|de|del|sus|los|un|el) )+/, "")
+    .replace(/ (?:por favor|porfa)$/, "")
+    .replace(/ (?:precio|precios|en stock|disponibles?)$/, "");
   if (/^(?:robots?(?: (?:mascotas?|de compania|interactivos?|inteligentes?))?|mascotas? roboticas?)(?: con (?:ia|inteligencia artificial))?$/.test(subject))
     return { model: "", ai: subject.includes(" con ") };
   const name = subject.replace(/^(?:mini )?robot(?: mascota| inteligente| de compania)? /,"");

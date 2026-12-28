@@ -461,7 +461,7 @@ export async function planCart(
           availablePrice(p)+
           "\n¿Te interesa este modelo?",{choices:[p.code],compare:false,unavailableRobot});
       }
-      if (model) return result("ask",intro+(askFirst && available.length ? " ¿Quieres ver modelos similares?" : " ¿Qué función necesitas para buscar una alternativa?"),{});
+      if (model) return result("ask",intro+(askFirst && available.length ? " ¿Quieres ver modelos similares?" : " ¿Qué función necesitas para buscar una alternativa?"),{unavailableRobot});
     }
   }
   if(active && !last.box && /^(?:y )?es la mejor(?: que hay)?(?: en su genero)?$/.test(original))

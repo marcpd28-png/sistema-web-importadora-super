@@ -492,6 +492,41 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
   t.mock.method(globalThis,"fetch",async()=>{throw Error("Sin red en las pruebas")});
   await prisma.storeSettings.upsert({where:{id:1},create:{id:1,botMasterSwitch:true},update:{botMasterSwitch:true}});
   t.after(async()=>{await prisma.$disconnect()});
+  await t.test("En el chat web el aviso del EMO Go Home se conserva con o sin fotos", async t => {
+    const testId = randomUUID().slice(0, 8);
+    const models = ["EMO1", "Looi", "EMO Go Home"].map((model, index) => ({
+      code: `QAEM${index}-${testId}`, slug: `qa-emo-${index}-${testId}`, name: `Mini robot inteligente ${model}`,
+      category: "Robots de compañía", unitPrice: 290 + index, isVisible: true, stockUnits: 4,
+      imageUrl: `/uploads/products/qa-robot-${index}.webp`, localImageUrl: `/uploads/products/qa-robot-${index}.webp`,
+    }));
+    const codes = models.map(model => model.code);
+    await prisma.product.createMany({ data: models.slice(0, 2) });
+    t.after(async () => { await prisma.product.deleteMany({where:{code:{in:codes}}}); });
+    async function ask(userMessage: string, sessionId = randomUUID()) {
+      const conversationId = webIdentity(sessionId, "").conversationId;
+      await createShopAssistantLog({sessionId, userMessage});
+      const message = await prisma.chatMessage.findFirstOrThrow({where:{conversationId, direction:"INBOUND"}, orderBy:{createdAt:"desc"}});
+      assert.ok(await webChatSale(conversationId, message.id, message.createdAt));
+      return (await readWebAgents(sessionId)).filter(reply => +new Date(reply.createdAt) >= +message.createdAt);
+    }
+    const sessionId = randomUUID();
+    const withPhotos = await ask("El emo go home", sessionId);
+    const warning = withPhotos.find(reply => !reply.catalogPhoto);
+    assert.match(warning?.text ?? "", /^No tengo stock confirmado de EMO Go Home\. Estas son alternativas/);
+    assert.equal(warning?.photoOnly, false);
+    assert.equal(withPhotos.filter(reply => reply.catalogPhoto).length, 2);
+    const prices = await ask("Me indica el precio", sessionId);
+    assert.match(prices.findLast(reply => !reply.catalogPhoto)?.text ?? "", /EMO1.*290\.00/);
+    await prisma.product.updateMany({where:{code:{in:codes}},data:{stockUnits:0}});
+    const withoutAlternatives = await ask("¿Tienen stock del EMO Go Home?");
+    assert.match(withoutAlternatives[0]?.text ?? "", /^No tengo stock confirmado de EMO Go Home\./);
+    await prisma.product.create({data:{...models[2], stockUnits:0}});
+    assert.match((await ask("Stock del EMO Go Home"))[0]?.text ?? "", /^EMO Go Home está agotado\./);
+    await prisma.product.update({where:{code:codes[2]},data:{stockUnits:4}});
+    const available = (await ask("Precio del EMO Go Home")).find(reply => !reply.catalogPhoto);
+    assert.match(available?.text ?? "", /EMO Go Home.*292\.00/);
+    assert.doesNotMatch(available!.text, /No tengo stock|agotado/);
+  });
   await t.test("Corrige el enlace cuando la galería no reconoce la errata", async t => {
     const code = "QA-PARLANTE-" + randomUUID().slice(0, 8);
     const imageUrl = "/uploads/products/parlante-grande-prueba.webp";

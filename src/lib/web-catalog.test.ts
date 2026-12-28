@@ -81,6 +81,16 @@ test("Chat Web entrega la ficha de Astra sin título, precio o código, incluso 
   assert.deepEqual(webCatalogMessages([separatePage]), [{...separatePage, text:""}]);
   assert.deepEqual(webCatalogMessages([offer, wholesale]), [offer, wholesale]);
 });
+
+test("Chat Web conserva respuestas con texto y recupera avisos de stock de galerías anteriores", () => {
+  const id = "astra-web-" + "a".repeat(64);
+  const notice = "No tengo stock confirmado de EMO Go Home. Estas son alternativas de compañía.";
+  const offer = { id, agent: true, text: notice + "\n1. Robot EMO1 (QAEM0) · S/ 290.00", photoOnly: true };
+  const photo = { id: id + "-photo-0", agent: true, text: "QAEM0", catalogPhoto: "/api/telegram/product-image/QAEM0" };
+  const explicit = { ...offer, photoOnly: false };
+  assert.deepEqual(webCatalogMessages([explicit, photo])[0], explicit);
+  assert.deepEqual(webCatalogMessages([offer])[0], { ...offer, photoOnly: false, text: notice });
+});
 import { matchesFilter, webBrowseFilter } from "./astra-catalog-search";
 
 test("Galería para consultas sin pedido, conserva el orden y admite cinco modelos",()=>{
