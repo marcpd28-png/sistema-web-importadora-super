@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import Link from "next/link";
 import { Bell, House, MessagesSquare, QrCode, X } from "lucide-react";
 import { SalesReport } from "./SalesReport";
-import { CrmDesk } from "./CrmDesk";
+import { CrmDesk, type CrmDeskActions } from "./CrmDesk";
 import { buyingIntent } from "@/lib/advisor-quote";
 import { useAdminMobile } from "@/components/admin/use-admin-mobile";
 import { advisorMobileDayHref } from "@/lib/advisor-navigation";
@@ -30,6 +30,8 @@ type Chat = {
   send: (text: string, media?: string, type?: string) => Promise<void>;
 };
 type Mode = "template" | "payment" | "reminder";
+export type AdvisorChatTool = Mode | "records";
+export type AdvisorChatTools = { open: (tool: AdvisorChatTool) => void };
 const titles = {
   template: "Respuestas rápidas",
   payment: "QR y cuentas",
@@ -68,14 +70,19 @@ export function AdvisorTools({
   admin = false,
   day = false,
   reminderOnly = false,
+  toolsOnly = false,
+  ref,
 }: {
   chat?: Chat;
   admin?: boolean;
   day?: boolean;
   reminderOnly?: boolean;
+  toolsOnly?: boolean;
+  ref?: Ref<AdvisorChatTools>;
 }) {
   const mobile = useAdminMobile();
   const dialog = useRef<HTMLDialogElement>(null);
+  const records = useRef<CrmDeskActions>(null);
   const [mode, setMode] = useState<Mode>("template");
   const [items, setItems] = useState<Entry[]>([]);
   const [due, setDue] = useState(0);
@@ -149,6 +156,12 @@ export function AdvisorTools({
     dialog.current?.showModal();
     if (next !== "payment") void run(() => load(next));
   }
+  useImperativeHandle(ref, () => ({
+    open: tool => {
+      if (tool === "records") records.current?.open();
+      else open(tool);
+    },
+  }));
   async function save(data: object) {
     await api(data);
     setId("");
@@ -213,8 +226,8 @@ export function AdvisorTools({
     if (!body.trim()) setBody(intent==="Revisar abono"?"Revisar abono en la aplicación bancaria":"Retomar la cotización");
   }
   return (
-    <div className={chat ? s.bar : s.board} data-advisor-chat={chat?.advisor} data-inbox-tools={!chat && !day || undefined}>
-      {chat ? (
+    <div className={toolsOnly ? s.dialogHost : chat ? s.bar : s.board} data-advisor-chat={chat?.advisor} data-inbox-tools={!chat && !day || undefined}>
+      {toolsOnly && chat ? <CrmDesk ref={records} hideTrigger chat={{channel:chat.channel,conversationId:chat.conversationId}} /> : chat ? (
         <>
           {intent && (chat.advisor && intent==="Intención de compra" ?
             <button type="button" className={s.suggest} disabled={chat.disabled} onClick={()=>prepare(shortcuts[0])}>Preparar cierre</button> :

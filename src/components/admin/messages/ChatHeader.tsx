@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { Conversation } from "@/types/messages";
 import { ConversationStatus } from "./ConversationStatus";
-import { ArrowLeft, ArrowRightLeft, CheckCircle, MoreHorizontal, PlayCircle, StopCircle, UserPlus, X } from "lucide-react";
-import { useMobileInbox } from "./mobile-inbox-context";
+import { ArrowLeft, ArrowRightLeft, CheckCircle, PlayCircle, StopCircle, UserPlus } from "lucide-react";
+import { MobileChatTools, type MobileChatToolActions } from "./MobileChatTools";
 import { DynamicAvatar } from "./ConversationItem";
 import { AdvisorDial } from "@/components/web-call";
 import { TagButton } from "./InboxBotActions";
@@ -36,6 +36,7 @@ interface Props {
   onBack: () => void;
   onTransferConversation: (advisorId: string) => void;
   viewer: AssignmentViewer;
+  mobileTools?: MobileChatToolActions;
 }
 
 export function ChatHeader({
@@ -51,9 +52,8 @@ export function ChatHeader({
   onBack,
   onTransferConversation,
   viewer,
+  mobileTools,
 }: Props) {
-  const mobileInbox = useMobileInbox();
-  const options = useRef<HTMLDialogElement>(null);
   const { contact, botEnabled, assignedUser } = conversation;
   const pending = localReplyWait(conversation.replyPendingSince);
   const overdue = isReplyOverdue(pending, now);
@@ -163,21 +163,7 @@ export function ChatHeader({
         </div>
       </div>
 
-      {mobileInbox ? <>
-        <button className="icon-btn mobile-chat-options" type="button" aria-label="Opciones del chat"
-          aria-haspopup="dialog" onClick={() => options.current?.showModal()}>
-          <MoreHorizontal size={21} aria-hidden="true" />
-        </button>
-        <dialog ref={options} className="mobile-chat-options-dialog" aria-label="Opciones del chat">
-          <div className="mobile-inbox-dialog-heading">
-            <h2>Opciones del chat</h2>
-            <button className="mobile-inbox-icon" type="button" aria-label="Cerrar opciones" onClick={() => options.current?.close()}>
-              <X size={20} aria-hidden="true" />
-            </button>
-          </div>
-          {controls}
-        </dialog>
-      </> : controls}
+      {mobileTools ? <MobileChatTools {...mobileTools}>{controls}</MobileChatTools> : controls}
     </div>
   );
 }

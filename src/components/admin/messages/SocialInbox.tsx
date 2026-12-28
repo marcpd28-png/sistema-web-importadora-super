@@ -22,7 +22,9 @@ import {socialControl} from "@/app/admin/mensajes/social-control";
 import {SalesBadge,ChatBrief} from "./SalesBrief";
 import {salesCue,type SalesBrief} from "@/lib/sales-brief";
 import {DeskControl} from "./DeskControls";
-import {AdvisorTools} from "./AdvisorTools";
+import { AdvisorTools, type AdvisorChatTools } from "./AdvisorTools";
+import { MobileCategoryCatalog, MobileChatTools } from "./MobileChatTools";
+import { useAdminMobile } from "@/components/admin/use-admin-mobile";
 import { DynamicAvatar } from "./ConversationItem";
 import { DocumentAttachment } from "./DocumentAttachment";
 import { isReplyOverdue, type ReplyCounts, type ReplyWait } from "@/lib/inbox-wait";
@@ -91,6 +93,10 @@ export function SocialInbox({
   initialChat?: Conversation;
 }) {
   const mobileInbox = useMobileInbox();
+  const compactChat = useAdminMobile();
+  const tools = useRef<AdvisorChatTools>(null);
+  const [categoryChat, setCategoryChat] = useState<string>();
+  const [suggestionChat, setSuggestionChat] = useState<string>();
   const [inboxReads] = useState(createInboxSingleFlight);
   const [drafts] = useState(() => {
     let storage: Storage | undefined;
@@ -629,17 +635,43 @@ export function SocialInbox({
     setSelected(null);
     setMessages([]);
   }
+  const socialBusy = !configured || sending || uploading || uncertain || reactivatingBot;
+  const suggestionOpen = Boolean(selected && suggestionChat === selected.id);
+  const draftTarget = selected && channel === "messenger" && !messageLoading &&
+    lastTurn?.messageType === "incoming" && !lastTurn.deletedAt ? {
+      channel: "MESSENGER" as const, conversationId: selected.id, messageId: lastTurn.id, advisor: !canManageBot,
+    } : undefined;
+  const catalogBlocked = !manual || socialBusy || messageLoading;
+  const catalogReason = !configured ? "El canal está desconectado. Puedes copiar el enlace."
+    : !manual ? "Toma el chat para enviar el catálogo." : "Espera a que termine la operación del chat.";
+  const sendFromTools = async (text: string, media?: string) => {
+    if (!selected || selectedId.current !== selected.id || sendLock.current) throw Error("Revisa el chat activo.");
+    await send(text, media);
+  };
   const customerPanel=channel==="messenger"&&selected&&activeRow&&(
     <MessengerCustomerPanel key={selected.id} chat={activeRow}>
       <AdvisorCatalog key={selected.id} customer={selected.name} chat={{channel:"MESSENGER",conversationId:selected.id}}
-        disabled={!manual || !configured || sending || uploading || uncertain || reactivatingBot || messageLoading} upload={upload}
-        blockedReason={!configured ? "El canal está desconectado. Puedes copiar el enlace."
-          : !manual ? "Toma el chat para enviar el catálogo." : "Espera a que termine la operación del chat."}
-        send={async(text,media)=>{
-          if(selectedId.current!==selected.id||sendLock.current)throw Error("Comprueba la conversación activa.");
-          await send(text,media);
-        }}/>
+        disabled={catalogBlocked} upload={upload}
+        blockedReason={catalogReason} send={sendFromTools} />
     </MessengerCustomerPanel>
+  );
+  const brief = selected && !canManageBot && channel === "messenger" &&
+    <ChatBrief key={selected.id} brief={activeRow?.brief}
+      turns={messages.slice(-35).filter(m => !m.deletedAt && !m.sendError && !m.systemEvent)
+        .map(m => ({ text: m.text || "", incoming: m.messageType === "incoming",
+          kind: !m.text?.trim() && m.attachments?.[0] ? socialAttachmentKind(m.attachments[0]) : "TEXT" }))} />;
+  const saleTools = selected && manual && channel === "messenger" && <>
+    {!canManageBot && <ChatPaymentReview key={"payment-" + selected.id} channel="MESSENGER"
+      conversationId={selected.id} lastId={messages.at(-1)?.id} />}
+    <QuoteTask key={"quote-" + selected.id} channel="MESSENGER" conversationId={selected.id} />
+  </>;
+  const adminActions = selected && canManageBot && (
+    <div className="chat-header-actions">
+      <TagButton key={selected.id} target={{channel,conversationId:selected.id}} />
+      <Link prefetch={false} className="btn btn-outline" aria-label="Correcciones" href={`/admin/mensajes/correcciones?channel=${channel}&conversationId=${encodeURIComponent(selected.id)}`}>
+        <MessageSquareText size={16} aria-hidden="true" />Correcciones
+      </Link>
+    </div>
   );
   return <div className={`messages-inbox-page ${styles.mobileInbox} ${wait.scope} ${selected ? styles.chatOpen : ""}`} data-chat-open={Boolean(selected) || undefined}>
     <header className="messages-page-header"><div><p className="eyebrow">Centro de Mensajes</p><h1>{title}</h1></div>
@@ -733,7 +765,7 @@ export function SocialInbox({
           {cursor && <button className="messages-load-older" onClick={() => void loadMore()}>Ver más conversaciones</button>}
         </div>
       </aside>
-      <section className="messages-main" aria-label="Mensajes">
+      <section className="messages-main" aria-label="Mensajes" data-compact-chat={compactChat && Boolean(selected) || undefined}>
         {!selected ? <div className="empty-state"><MessageCircle size={64} /><h2>Centro de Mensajes</h2><p>Selecciona una conversación de {title} para responder.</p></div> : <>
           <div className="chat-header">
             <button className="icon-btn chat-header-back" aria-label="Volver a conversaciones"
@@ -757,19 +789,23 @@ export function SocialInbox({
                 </div>
               </div>
             </div>
-            {narrow&&customerPanel&&<button type="button" className="btn btn-outline" onClick={()=>drawer.current?.showModal()} aria-haspopup="dialog">Productos y notas</button>}
-            {canManageBot && <div className="chat-header-actions">
-              <TagButton key={selected.id} target={{channel,conversationId:selected.id}}/>
-              <Link prefetch={false} className="btn btn-outline" aria-label="Correcciones" href={`/admin/mensajes/correcciones?channel=${channel}&conversationId=${encodeURIComponent(selected.id)}`}>
-                <MessageSquareText size={16} aria-hidden="true" />Correcciones
-              </Link>
-            </div>}
+            {compactChat ? (customerPanel || manual || adminActions) && <MobileChatTools
+              onCategories={customerPanel ? () => setCategoryChat(selected.id) : undefined}
+              onProducts={customerPanel ? () => drawer.current?.showModal() : undefined}
+              onAdvisorTool={channel === "messenger" && manual ? tool => tools.current?.open(tool) : undefined}
+              onSuggestion={manual && draftTarget ? () => setSuggestionChat(suggestionOpen ? undefined : selected.id) : undefined}
+              suggestionOpen={suggestionOpen}
+              onReturn={manual ? () => void changeControl(true) : undefined}
+              busy={socialBusy}
+              extra={<>{saleTools}{brief}</>}>
+              {adminActions}
+            </MobileChatTools> : <>
+              {narrow && customerPanel && <button type="button" className="btn btn-outline" onClick={() => drawer.current?.showModal()} aria-haspopup="dialog">Productos y notas</button>}
+              {adminActions}
+            </>}
           </div>
-          {!canManageBot&&channel==="messenger"&&<ChatBrief key={selected.id} brief={activeRow?.brief}
-            turns={messages.slice(-35).filter(m=>!m.deletedAt&&!m.sendError&&!m.systemEvent)
-              .map(m=>({text:m.text||"",incoming:m.messageType==="incoming",
-                kind:!m.text?.trim()&&m.attachments?.[0]?socialAttachmentKind(m.attachments[0]):"TEXT"}))}/>}
-          <ChatTimeline key={`history:${selected.id}`} ref={timeline} live rows={messages}
+          {!compactChat && brief}
+          <ChatTimeline key={`history:${selected.id}`} ref={timeline} live rows={messages} followResize={compactChat}
             empty={messageLoading && <p>Cargando mensajes…</p>}
             loadingOlder={olderRequest === selected.id}
             onOlder={messageCursor ? () => {
@@ -786,31 +822,32 @@ export function SocialInbox({
           <div className="chat-count">{messages.length} mensajes cargados
             {messages.length > HISTORY_WINDOW_SIZE && <button className="messages-latest" type="button" onClick={() => timeline.current?.showLatest()}>Ir al último</button>} · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
           {controlError?.id===selected.id && <p role="alert" className="desk-error">{controlError.message}</p>}
-          <div className="desk-line">
+          {(!compactChat || !manual) && <div className="desk-line">
             <DeskControl manual={manual} automatic={selected.botEnabled}
               owner={!selected.botEnabled&&owned?.id===selected.id&&owned.other?"otra persona":undefined}
-              busy={!configured||sending||uploading||uncertain||reactivatingBot}
+              busy={socialBusy}
               onTake={()=>void changeControl(false)} onReturn={()=>void changeControl(true)}/>
-          </div>
+          </div>}
           {uncertain && <p className={styles.notice}>Comprueba el envío antes de repetirlo. <button className="btn btn-outline" onClick={async () => { try { await loadMessages(selected.id); setUncertain(false); setError(""); } catch (e) { setError((e as Error).message); } }}>Revisar conversación</button></p>}
           {manual&&<>
-          {channel==="messenger" && !canManageBot && <ChatPaymentReview key={"payment-"+selected.id} channel="MESSENGER"
-            conversationId={selected.id} lastId={messages.at(-1)?.id}/>}
-          {channel==="messenger" && <QuoteTask key={"quote-"+selected.id} channel="MESSENGER" conversationId={selected.id}/>}
-          {channel==="messenger"&&<AdvisorTools key={"tools-"+selected.id} chat={{channel:"MESSENGER",conversationId:selected.id,customer:selected.name,
+          {!compactChat && saleTools}
+          {channel==="messenger"&&<AdvisorTools ref={tools} toolsOnly={compactChat} key={"tools-"+selected.id} chat={{channel:"MESSENGER",conversationId:selected.id,customer:selected.name,
             incoming:canManageBot ? messages.findLast(m=>m.messageType==="incoming"&&!m.deletedAt)?.text||"" :
               lastTurn?.messageType==="incoming"&&!lastTurn.deletedAt ? lastTurn.text||"" : "",
             advisor:!canManageBot,disabled:sending||uploading||uncertain||reactivatingBot||messageLoading,upload,
-            send:async(text,media)=>{if(selectedId.current!==selected.id||sendLock.current)throw Error("Revisa el chat activo.");await send(text,media)}}}/>}
+            send:sendFromTools}}/>}
           <MessageInput key={`composer:${selected.id}`}
-            astraDraft={channel === "messenger" && !messageLoading && lastTurn?.messageType === "incoming"
-              && !lastTurn.deletedAt
-              ? { channel: "MESSENGER", conversationId: selected.id, messageId: lastTurn.id, advisor: !canManageBot } : undefined}
+            astraDraft={draftTarget}
+            showAstraSuggestion={!compactChat || suggestionOpen}
             initialDraft={drafts.get(`${channel}:${selected.id}`).text} initialAttachment={drafts.get(`${channel}:${selected.id}`).attachment} onDraftChange={text => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), text })} onAttachmentChange={attachment => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), attachment })} disabled={sending || uploading || uncertain || reactivatingBot} onSendMessage={send} onUploadFile={upload} onDraftActivity={canManageBot ? handleDraftActivity : undefined} releaseDraftOnSend={channel !== "tiktok"} maxFileSizeMB={5} maxLength={1000} attachmentsEnabled={channel === "messenger"} accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" />
-          <div className={styles.help}>{channel==="messenger"?"Adjunta imágenes, PDF, documentos, videos o audio (hasta 5 MB).":"Devuelve el chat a Superbot al terminar."}</div>
+          {!compactChat && <div className={styles.help}>{channel==="messenger"?"Adjunta imágenes, PDF, documentos, videos o audio (hasta 5 MB).":"Devuelve el chat a Superbot al terminar."}</div>}
           </>}
         </>}
       </section>
+      {compactChat && categoryChat && categoryChat === selected?.id && customerPanel && (
+        <MobileCategoryCatalog key={"categories:" + categoryChat} disabled={catalogBlocked} blockedReason={catalogReason}
+          onClose={() => setCategoryChat(undefined)} send={sendFromTools} />
+      )}
       {customerPanel&&(narrow?
         <dialog key={selected?.id} ref={drawer} className={styles.customerDrawer} aria-label="Productos y notas">
           <button className="btn btn-outline" type="button" onClick={()=>drawer.current?.close()}>Volver al chat</button>

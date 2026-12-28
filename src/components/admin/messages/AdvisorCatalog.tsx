@@ -82,7 +82,8 @@ async function imageFile(url: string, signal: AbortSignal) {
   return new File([jpg], "producto.jpg", { type: "image/jpeg" });
 }
 
-function ShareCategoryCatalog({ disabled, blockedReason, send }: Pick<Props, "disabled" | "blockedReason" | "send">) {
+export function ShareCategoryCatalog({ disabled, blockedReason, send, expanded = false }:
+  Pick<Props, "disabled" | "blockedReason" | "send"> & { expanded?: boolean }) {
   const [categories, setCategories] = useState<{ name: string; count: number }[]>();
   const [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState("");
@@ -134,7 +135,7 @@ function ShareCategoryCatalog({ disabled, blockedReason, send }: Pick<Props, "di
       setBusy(false);
     }
   }
-  return <details className={styles.categoryShare} onToggle={event => {
+  return <details className={styles.categoryShare} open={expanded || undefined} data-direct-categories={expanded || undefined} onToggle={event => {
     if (event.currentTarget.open && !categories) void load();
   }}>
     <summary>

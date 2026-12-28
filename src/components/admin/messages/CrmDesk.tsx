@@ -1,6 +1,6 @@
 "use client";
 
-import {useEffect,useRef,useState} from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import Link from "next/link";
 import {ArrowUpRight,ChevronDown,ClipboardList,RefreshCw,Search,UserRound,X} from "lucide-react";
 import {crmData,crmNote,crmSave} from "@/app/admin/mensajes/crm-actions";
@@ -21,7 +21,10 @@ function textFor(row:Row){
     [row.name,row.phone,row.destination,...row.items.map(i=>i.name+" "+i.code)].join(" ")].join(" ");
 }
 
-export function CrmDesk({chat,admin=false}:{chat?:Chat;admin?:boolean}){
+export type CrmDeskActions = { open: () => void };
+export function CrmDesk({chat,admin=false,hideTrigger=false,ref}:{
+  chat?: Chat; admin?: boolean; hideTrigger?: boolean; ref?: Ref<CrmDeskActions>;
+}){
   const modal=useRef<HTMLDialogElement>(null);
   const [data,setData]=useState<Data>();
   const [stage,setStage]=useState("all");
@@ -50,6 +53,7 @@ export function CrmDesk({chat,admin=false}:{chat?:Chat;admin?:boolean}){
     setSearch("");setChannel("");setOwner("");setStage(chat?"chat":"all");setData(undefined);setEditing("");
     modal.current?.showModal();void load();
   };
+  useImperativeHandle(ref, () => ({ open }));
   async function save(row:Row,form:FormData){
     if(busy)return;
     const base={id:row.id,channel:row.channel,conversationId:row.conversationId};
@@ -64,8 +68,8 @@ export function CrmDesk({chat,admin=false}:{chat?:Chat;admin?:boolean}){
   }
   const close=()=>modal.current?.close();
   return <>
-    <button className={s.trigger} type="button" onClick={open}>{chat?<UserRound size={16}/>:<ClipboardList size={16}/>}
-      {chat?"Ficha":admin?"Gestión comercial":"Por atender"}</button>
+    {!hideTrigger && <button className={s.trigger} type="button" onClick={open}>{chat?<UserRound size={16}/>:<ClipboardList size={16}/>}
+      {chat?"Ficha":admin?"Gestión comercial":"Por atender"}</button>}
     <dialog ref={modal} className={s.desk} aria-label={chat?"Ficha del chat":"Gestión comercial"} onClose={()=>{sequence.current++;setBusy(false);setData(undefined);}}>
       <header>
         <div><small>{chat?channelNames[chat.channel]:admin?"Equipo comercial":"Mi bandeja"}</small>

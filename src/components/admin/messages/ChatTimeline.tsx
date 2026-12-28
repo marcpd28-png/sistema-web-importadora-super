@@ -11,6 +11,7 @@ type Props<T> = {
   loadingOlder?: boolean;
   empty?: ReactNode;
   live?: boolean;
+  followResize?: boolean;
 };
 type State = { focus: string | null };
 type Snapshot = { row: Element; top: number } | "tail" | null;
@@ -20,9 +21,27 @@ type Snapshot = { row: Element; top: number } | "tail" | null;
 export class ChatTimeline<T extends { id: string }> extends Component<Props<T>, State, Snapshot> {
   state: State = { focus: null };
   private panel = createRef<HTMLDivElement>();
+  private resize?: ResizeObserver;
+  private pinnedToEnd = true;
 
   componentDidMount() {
     this.scrollToEnd();
+    this.observeResize();
+  }
+
+  componentWillUnmount() {
+    this.resize?.disconnect();
+  }
+
+  private observeResize() {
+    this.resize?.disconnect();
+    const el = this.panel.current;
+    if (!el || !this.props.followResize || typeof ResizeObserver === "undefined") return;
+    this.pinnedToEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+    this.resize = new ResizeObserver(() => {
+      if (el.clientHeight && this.pinnedToEnd && !this.state.focus) this.scrollToEnd();
+    });
+    this.resize.observe(el);
   }
 
   getSnapshotBeforeUpdate(previous: Props<T>, state: State): Snapshot {
@@ -40,7 +59,8 @@ export class ChatTimeline<T extends { id: string }> extends Component<Props<T>, 
     return null;
   }
 
-  componentDidUpdate(_previous: Props<T>, _state: State, snapshot?: Snapshot) {
+  componentDidUpdate(previous: Props<T>, _state: State, snapshot?: Snapshot) {
+    if (previous.followResize !== this.props.followResize) this.observeResize();
     const el = this.panel.current;
     if (snapshot === "tail") this.scrollToEnd();
     else if (el && snapshot && snapshot.row.parentNode === el) {
@@ -56,7 +76,10 @@ export class ChatTimeline<T extends { id: string }> extends Component<Props<T>, 
     if (el) el.scrollTop = el.scrollHeight;
   };
 
-  showLatest = () => this.setState({ focus: null }, this.scrollToEnd);
+  showLatest = () => {
+    this.pinnedToEnd = true;
+    this.setState({ focus: null }, this.scrollToEnd);
+  };
 
   private earlier = () => {
     const { rows, onOlder, loadingOlder } = this.props;
@@ -77,6 +100,7 @@ export class ChatTimeline<T extends { id: string }> extends Component<Props<T>, 
     const { rows, autoOlder, loadingOlder, onOlder } = this.props;
     const { start, end } = historyWindow(rows, this.state.focus);
     const remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
+    this.pinnedToEnd = remaining < 60 && end === rows.length && !this.state.focus;
     if (el.scrollTop < 120 && (start || (autoOlder && onOlder && !loadingOlder))) this.earlier();
     else if (remaining < 100 && (end < rows.length || this.state.focus)) this.later();
   };

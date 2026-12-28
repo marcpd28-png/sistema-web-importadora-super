@@ -13,6 +13,7 @@ import type { DraftTarget } from "@/lib/astra-review";
 interface Props {
   webTools?: { incoming: string };
   astraDraft?: DraftTarget & { advisor?: boolean };
+  showAstraSuggestion?: boolean;
   initialDraft?: string;
   onDraftChange?: (text: string) => void;
   initialAttachment?: File | null;
@@ -37,7 +38,7 @@ interface Props {
 
 type QueuedAttachment = { file: File; previewUrl: string | null };
 
-export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftChange, initialAttachment = null, onAttachmentChange, onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
+export function MessageInput({ webTools, astraDraft, showAstraSuggestion = true, initialDraft = "", onDraftChange, initialAttachment = null, onAttachmentChange, onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const draftActivityRef = useRef(onDraftActivity);
   useEffect(() => { if (replyTo) textareaRef.current?.focus(); }, [replyTo]);
@@ -376,7 +377,7 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
           clearProposalMedia(); setProposal(turn ? {turn} : undefined); textareaRef.current?.focus();
         }}>Revisé el texto</button>}
       </div>}
-      {astraDraft && turn && astraDraft.messageId !== blockedTurn && !disabled && !isUploading && !isRecording
+      {showAstraSuggestion && astraDraft && turn && astraDraft.messageId !== blockedTurn && !disabled && !isUploading && !isRecording
         && (!replyTo || replyTo.id === astraDraft.messageId) && (
         <AstraDraft key={[astraDraft.channel, astraDraft.conversationId, astraDraft.messageId].join(":")} {...astraDraft}
           composing={composing} onSend={sendSuggestion} onReview={composing ? undefined : setModels} onUse={(text, photo) => {

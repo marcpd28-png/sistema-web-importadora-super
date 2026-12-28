@@ -16,7 +16,9 @@ import type { ReplyCounts } from "@/lib/inbox-wait";
 import wait from "./ReplyWait.module.css";
 import { CustomerPanel } from "./CustomerPanel";
 import {AdvisorCatalog} from "./AdvisorCatalog";
-import {AdvisorTools} from "./AdvisorTools";
+import { AdvisorTools, type AdvisorChatTools } from "./AdvisorTools";
+import { MobileCategoryCatalog } from "./MobileChatTools";
+import { useAdminMobile } from "@/components/admin/use-admin-mobile";
 import { MessageBubble } from "./MessageBubble";
 import { WebQuoteEditor } from "./WebQuoteEditor";
 import { AstraDraft } from "./AstraDraft";
@@ -247,6 +249,10 @@ export function MessagesWorkspace({
   advisorTargets: AdvisorTarget[];
 }) {
   const mobileInbox = useMobileInbox();
+  const compactChat = useAdminMobile();
+  const tools = useRef<AdvisorChatTools>(null);
+  const [categoryChat, setCategoryChat] = useState<string>();
+  const [suggestionChat, setSuggestionChat] = useState<string>();
   const clockNow = useReplyClock(CONVERSATION_POLL_MS);
   const [filters, setFilters] = useState<ConversationFilters>({ ...DEFAULT_FILTERS, channel: initialChannel, search: initialSearch });
   const debouncedFilters = useDebouncedValue(filters, 350);
@@ -883,16 +889,45 @@ export function MessagesWorkspace({
     if(!activeConversation||openId.current!==activeConversation.id||assignmentBusy||whatsappExpired||historyOnly)throw Error("Revisa la conversación activa.");
     await handleSendMessage(content,media,type,null);
   };
-  const products = activeConversation && (whatsapp||webChat) && !readOnly && (
+  const commercialChannel = webChat || whatsapp;
+  const catalogBlocked = historyOnly || assignmentBusy || whatsappExpired;
+  const catalogReason = whatsappExpired ? "La ventana de WhatsApp venció. Puedes copiar el enlace."
+    : assignmentBusy ? "Actualizando la atención del chat." : "Toma el chat para enviar el catálogo.";
+  const products = activeConversation && commercialChannel && !readOnly && (
     <AdvisorCatalog key={activeConversation.id} customer={activeConversation.contact.name}
       chat={{channel:webChat?"WEB":"WHATSAPP", conversationId:activeConversation.id}}
       web={webChat}
-      blockedReason={whatsappExpired ? "La ventana de WhatsApp venció. Puedes copiar el enlace."
-        : assignmentBusy ? "Actualizando la atención del chat." : "Toma el chat para enviar el catálogo."}
-      disabled={historyOnly || assignmentBusy || whatsappExpired} uploadEndpoint={uploadEndpoint}
+      blockedReason={catalogReason} disabled={catalogBlocked} uploadEndpoint={uploadEndpoint}
       send={advisorSend} />
   );
   const panel=activeConversation && <CustomerPanel key={activeConversation.id} conversation={activeConversation} messages={webChat ? activeMessages : undefined}>{products}</CustomerPanel>;
+  const showAdvisorTools = !historyOnly && commercialChannel;
+  const suggestionOpen = Boolean(activeConversation && suggestionChat === activeConversation.id);
+  const incomingTurn = activeConversation && lastTurn?.conversationId === activeConversation.id &&
+    lastTurn.direction === "INBOUND" && lastTurn.senderType === "CUSTOMER" && lastTurn.status !== "deleted" ? lastTurn : undefined;
+  const draftTarget = activeConversation && commercialChannel && incomingTurn && !whatsappExpired &&
+    (viewer.isMessagingOwner || activeConversation.assignedUserId === viewer.id) ? {
+      channel: whatsapp ? "WHATSAPP" as const : "WEB" as const,
+      conversationId: activeConversation.id, messageId: incomingTurn.id, advisor: !viewer.isMessagingOwner,
+    } : undefined;
+  const adminSuggestion = activeConversation && webChat && !webOwner && !readOnly && viewer.isMessagingOwner && incomingTurn &&
+    <AstraDraft key={incomingTurn.id} channel="WEB" conversationId={activeConversation.id} messageId={incomingTurn.id} />;
+  const openFinish = webOwner ? () => {
+    finishDialog.current?.querySelector("form")?.reset();
+    finishDialog.current?.showModal();
+  } : undefined;
+  const brief = activeConversation && !viewer.isMessagingOwner && (
+    <ChatBrief key={"brief-" + activeConversation.id} brief={activeConversation.brief}
+      turns={activeMessages.slice(-35).filter(m => m.conversationId === activeConversation.id && m.status !== "deleted" && m.status !== "failed")
+        .map(m => ({ text: m.content, kind: m.messageType, incoming: m.senderType === "CUSTOMER" }))} />
+  );
+  const saleTools = activeConversation && showAdvisorTools && <>
+    {!viewer.isMessagingOwner && (webOwner || (whatsapp && activeConversation.assignedUserId === viewer.id)) &&
+      <ChatPaymentReview channel={whatsapp ? "WHATSAPP" : "WEB"} key={"payment-" + activeConversation.id}
+        conversationId={activeConversation.id} lastId={activeMessages.at(-1)?.id} />}
+    {!readOnly && <QuoteTask key={"quote-" + activeConversation.id} channel={whatsapp ? "WHATSAPP" : "WEB"}
+      conversationId={activeConversation.id} />}
+  </>;
   return (
     <div className={`messages-workspace ${wait.scope} ${activeConversation ? "chat-open" : ""}`}>
       <dialog ref={finishDialog} aria-label="Finalizar atención" onCancel={event => { if (assignmentBusy) event.preventDefault(); }}
@@ -965,7 +1000,7 @@ export function MessagesWorkspace({
 
       {activeConversation ? (
         <>
-          <div className="messages-main" data-inbox-channel={webChat ? "web" : undefined}>
+          <div className="messages-main" data-inbox-channel={webChat ? "web" : undefined} data-compact-chat={compactChat || undefined}>
             <ChatHeader
               advisorTargets={advisorTargets}
               assignmentBusy={assignmentBusy}
@@ -979,12 +1014,21 @@ export function MessagesWorkspace({
               onTransferConversation={handleTransferConversation}
               onToggleBot={handleToggleBot}
               viewer={viewer}
+              mobileTools={compactChat ? {
+                onCategories: products ? () => setCategoryChat(activeConversation.id) : undefined,
+                onProducts: commercialChannel && !readOnly ? () => drawer.current?.showModal() : undefined,
+                onAdvisorTool: showAdvisorTools ? tool => tools.current?.open(tool) : undefined,
+                onSuggestion: draftTarget && !historyOnly ? () => setSuggestionChat(suggestionOpen ? undefined : activeConversation.id) : undefined,
+                suggestionOpen,
+                onReturn: manual && !readOnly ? handleResume : undefined,
+                onFinish: readOnly ? undefined : openFinish,
+                busy: assignmentBusy,
+                extra: <>{saleTools}{brief}{adminSuggestion}</>,
+              } : undefined}
             />
 
-            {!viewer.isMessagingOwner && <ChatBrief key={"brief-"+activeConversation.id} brief={activeConversation.brief}
-              turns={activeMessages.slice(-35).filter(m=>m.conversationId===activeConversation.id&&m.status!=="deleted"&&m.status!=="failed")
-                .map(m=>({text:m.content,kind:m.messageType,incoming:m.senderType==="CUSTOMER"}))}/>}
-            <ChatTimeline key={`history:${activeConversation.id}`} ref={timeline} rows={visibleMessages}
+            {!compactChat && brief}
+            <ChatTimeline key={`history:${activeConversation.id}`} ref={timeline} rows={visibleMessages} followResize={compactChat}
               autoOlder loadingOlder={loadingOlderMessages}
               onOlder={messageHasMore && !loadingMessages ? handleLoadOlderMessages : undefined}
               empty={loadingMessages ? <div className="messages-list-loader">Cargando mensajes...</div>
@@ -1008,28 +1052,16 @@ export function MessagesWorkspace({
                 La ventana de WhatsApp está cerrada. Espera un nuevo mensaje del cliente para responder.
               </p>
             )}
-            {webChat && !webOwner && !readOnly && viewer.isMessagingOwner &&
-              lastTurn?.conversationId === activeConversation.id && lastTurn.direction === "INBOUND" &&
-              lastTurn.senderType === "CUSTOMER" && lastTurn.status !== "deleted" && (
-                <AstraDraft key={lastTurn.id} channel="WEB" conversationId={activeConversation.id} messageId={lastTurn.id} />
-              )}
+            {!compactChat && adminSuggestion}
             {controlError?.id===activeConversation.id && <p role="alert" className="desk-error">{controlError.message}</p>}
-            {(webChat||whatsapp) && !readOnly && <div className="desk-line">
-              {narrow&&<button className="btn btn-outline desk-open" type="button" onClick={()=>drawer.current?.showModal()} aria-haspopup="dialog">Productos y ficha</button>}
+            {commercialChannel && !readOnly && (!compactChat || !manual) && <div className="desk-line">
+              {narrow && !compactChat && <button className="btn btn-outline desk-open" type="button" onClick={() => drawer.current?.showModal()} aria-haspopup="dialog">Productos y ficha</button>}
               <DeskControl manual={manual} automatic={activeConversation.botEnabled}
-                owner={!manual?activeConversation.assignedUser?.name:undefined}
-                busy={assignmentBusy} onTake={handleTakeConversation} onReturn={handleResume}
-                onFinish={webOwner ? () => {
-                  finishDialog.current?.querySelector("form")?.reset();
-                  finishDialog.current?.showModal();
-                } : undefined}/>
+                owner={!manual ? activeConversation.assignedUser?.name : undefined}
+                busy={assignmentBusy} onTake={handleTakeConversation} onReturn={handleResume} onFinish={openFinish} />
             </div>}
-            {(webOwner || (whatsapp && activeConversation.assignedUserId===viewer.id)) && !historyOnly && !viewer.isMessagingOwner &&
-              <ChatPaymentReview channel={whatsapp?"WHATSAPP":"WEB"} key={"payment-"+activeConversation.id}
-              conversationId={activeConversation.id} lastId={activeMessages.at(-1)?.id}/>}
-            {!readOnly && !historyOnly && (whatsapp || webChat) && <QuoteTask key={"quote-"+activeConversation.id} channel={whatsapp?"WHATSAPP":"WEB"} conversationId={activeConversation.id}/>}
-
-            {!historyOnly&&(webChat||whatsapp)&&<AdvisorTools key={"tools-"+activeConversation.id} chat={{channel:webChat?"WEB":"WHATSAPP",conversationId:activeConversation.id,customer:activeConversation.contact.name,
+            {!compactChat && saleTools}
+            {showAdvisorTools && <AdvisorTools ref={tools} toolsOnly={compactChat} key={"tools-"+activeConversation.id} chat={{channel:webChat?"WEB":"WHATSAPP",conversationId:activeConversation.id,customer:activeConversation.contact.name,
               incoming:viewer.isMessagingOwner ? activeMessages.findLast(m=>m.conversationId===activeConversation.id&&m.senderType==="CUSTOMER"&&m.status!=="deleted")?.content||"" :
                 lastTurn?.conversationId===activeConversation.id && lastTurn.senderType==="CUSTOMER" && lastTurn.status!=="deleted" && lastTurn.direction==="INBOUND" ? lastTurn.content||"" : "",
               advisor:!viewer.isMessagingOwner,disabled:assignmentBusy||whatsappExpired,uploadEndpoint,send:advisorSend}}/>}
@@ -1040,11 +1072,8 @@ export function MessagesWorkspace({
                 key={"composer-"+activeId}
                 initialDraft={mobileInbox?.drafts.get(activeConversation.id).text}
                 onDraftChange={mobileInbox ? text => mobileInbox.drafts.set(activeConversation.id, { text, attachment: null }) : undefined}
-                astraDraft={(whatsapp || webChat) && !whatsappExpired && lastTurn?.conversationId === activeConversation.id
-                  && lastTurn.direction === "INBOUND" && lastTurn.senderType === "CUSTOMER"
-                  && lastTurn.status !== "deleted"
-                  && (viewer.isMessagingOwner || activeConversation.assignedUserId === viewer.id)
-                  ? { channel: whatsapp ? "WHATSAPP" : "WEB", conversationId: activeConversation.id, messageId: lastTurn.id, advisor: !viewer.isMessagingOwner } : undefined}
+                astraDraft={draftTarget}
+                showAstraSuggestion={!compactChat || suggestionOpen}
                 webTools={canReplyOnWeb ? {
                   incoming: lastTurn?.direction === "INBOUND" && lastTurn.senderType === "CUSTOMER" &&
                     lastTurn.status !== "deleted" && lastTurn.conversationId === activeConversation.id ? lastTurn.content : "",
@@ -1067,6 +1096,10 @@ export function MessagesWorkspace({
               onClose={() => setQuoteReceipt(undefined)} send={advisorSend} />
           )}
 
+          {compactChat && categoryChat === activeConversation.id && products && (
+            <MobileCategoryCatalog key={"categories:" + categoryChat} disabled={catalogBlocked} blockedReason={catalogReason}
+              onClose={() => setCategoryChat(undefined)} send={advisorSend} />
+          )}
           {narrow?<dialog ref={drawer} key={activeConversation.id} className="desk-drawer" aria-label="Productos, venta y cliente">
             <button className="btn btn-outline" type="button" onClick={()=>drawer.current?.close()}>Volver al chat</button>
             {panel}

@@ -18,7 +18,7 @@
 .photos,
 .search,
 .open,
-.panel button {
+:is(.panel, .categoryShare) button {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -30,7 +30,7 @@
 .head strong {
   font-size: 15px;
 }
-.panel small {
+:is(.panel, .categoryShare) small {
   font-size: 12px;
   color: #536284;
 }
@@ -55,7 +55,7 @@
   outline: none;
   font: inherit;
 }
-.panel button,
+:is(.panel, .categoryShare) button,
 .open {
   justify-content: center;
   border: 1px solid #d0d9f6;
@@ -70,19 +70,19 @@
   margin: 4px 10px;
   align-self: flex-start;
 }
-.panel button:hover,
+:is(.panel, .categoryShare) button:hover,
 .open:hover {
   background: #eef0ff;
   border-color: #5358ed;
 }
-.panel button:disabled,
+:is(.panel, .categoryShare) button:disabled,
 .open:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.panel .primary,
+:is(.panel, .categoryShare) .primary,
 .panel .head button[aria-pressed="true"],
-.panel .primary:hover {
+:is(.panel, .categoryShare) .primary:hover {
   background: #2926d3;
   color: white;
   padding-inline: 16px;
@@ -224,6 +224,12 @@
 .categoryShare[open] .categoryChevron { transform: rotate(180deg); }
 .categoryCount { border-radius: 30px; padding: 2px 6px; background: #eae9ff; }
 .categoryBody { display: grid; gap: 8px; padding: 0 9px 9px; }
+.categoryShare[data-direct-categories] { border: 0; }
+.categoryShare[data-direct-categories] .categoryBody { padding: 0; font-size: .84rem; }
+.categoryShare[data-direct-categories] :is(.primary, .categoryExtras button, .categorySelected button) { min-height: 44px; }
+.categoryShare[data-direct-categories] .categoryChoice { min-height: 48px; }
+.categoryShare[data-direct-categories] input { min-height: 44px; font-size: 16px; }
+.categoryShare[data-direct-categories] .categoryExtras a { display: inline-flex; align-items: center; min-height: 44px; }
 .categoryChoices { display: grid; max-height: 190px; overflow: auto; gap: 4px; padding: 2px; }
 .categoryShare .categoryChoice {
   width: 100%; min-width: 0; min-height: 46px; justify-content: flex-start;

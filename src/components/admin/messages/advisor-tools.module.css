@@ -177,3 +177,5 @@
     font-size: 11px;
   }
 }
+
+.dialogHost { display: contents; }
