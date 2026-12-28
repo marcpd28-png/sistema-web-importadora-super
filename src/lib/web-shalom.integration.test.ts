@@ -1,3 +1,4 @@
+import { testWebContact } from "./web-contact.fixture";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -5,6 +6,7 @@ import { prisma } from "./prisma";
 import { webIdentity } from "./web-inbox";
 import { createShopAssistantLog } from "./shop-assistant-log";
 import { webChatSale } from "./web-chat-sales";
+import { catalogPhotoCode } from "./telegram-product-image";
 import { readWebAgents } from "./web-chat";
 import { webOrderInput, storedWebOrder, webOrderText } from "./web-order";
 import { submitWebOrder, verifyOrder } from "./web-order-service";
@@ -68,21 +70,22 @@ test("Shalom valida el catálogo y la agencia, conserva el resumen del chat y ev
   const lookup = t.mock.method(globalThis,"fetch",async () => { throw Error("No se requiere un servicio local"); });
   await t.test("Una categoría sin código ni verbo ofrece modelos sin iniciar un pedido", async () => {
     const sessionId = sessions[2], conversationId = conversations[2];
-    await createShopAssistantLog({sessionId,userMessage:"Compartí mis datos de contacto."},{name:"Demo",phone:null});
+    await createShopAssistantLog({sessionId,userMessage:"Compartí mis datos de contacto."},testWebContact(sessionId));
     await createShopAssistantLog({sessionId,userMessage:"parlantes"});
     const message = await prisma.chatMessage.findFirstOrThrow({where:{conversationId,content:"parlantes"}});
     const {reviewThread}=await import("./astra-review");
     const history=await reviewThread({channel:"WEB",conversationId,messageId:message.id},12);
-    assert.deepEqual(history?.map(m=>m.content),["parlantes"]);
+    assert.deepEqual(history?.map(m=>m.content),["parlantes", "¡Hola, Demo! ¡Bienvenido a Importaciones Super 🦁! ¿Qué producto estás buscando?"]);
     assert.equal(await prisma.chatMessage.count({where:{conversationId}}),2);
     assert.ok(await webChatSale(conversationId,message.id,message.createdAt));
     const replies = await readWebAgents(sessionId);
-    assert.ok(replies.some(m => codes.every(code => m.text.includes(code))));
+    // The storefront renders model codes on the gallery cards instead of repeating them in a caption.
+    assert.deepEqual(replies.flatMap(m => catalogPhotoCode(m.catalogPhoto) ?? []).sort(), [...codes].sort());
     assert.ok(replies.every(m => !m.proposal));
     assert.equal(await prisma.astraSale.count({where:{conversationId}}),0);
   });
   await createShopAssistantLog({sessionId:sessions[0],userMessage:"Compartí mis datos de contacto."},
-    {name:"Demo",phone:null});
+    testWebContact(sessions[0]));
   const cart = webOrderInput.parse({...draft,items:[line,{...line,code:codes[1],priceCents:4500,quantity:1}],totalCents:16200});
   await assert.rejects(submitWebOrder({...cart,shalom:{...shalom,agency:"No existe"}}),/agencia/);
   await assert.rejects(submitWebOrder({...cart,shalom:{...shalom,agency:"AV PARRA 379"}}),/agencia/);
@@ -109,7 +112,7 @@ test("Shalom valida el catálogo y la agencia, conserva el resumen del chat y ev
   assert.equal(saved.astraSale?.handoff,null);
   assert.equal(saved.astraSale?.confirmedAt,null);
   const sessionId = sessions[1], conversationId = conversations[1];
-  await createShopAssistantLog({sessionId,userMessage:"Compartí mis datos de contacto."},{name:"Demo",phone:null});
+  await createShopAssistantLog({sessionId,userMessage:"Compartí mis datos de contacto."},testWebContact(sessionId));
   await createShopAssistantLog({sessionId,userMessage:"Quiero 3 "+line.code});
   const message = await prisma.chatMessage.findFirstOrThrow({where:{conversationId,content:"Quiero 3 "+line.code}});
   assert.ok(await webChatSale(conversationId,message.id,message.createdAt));

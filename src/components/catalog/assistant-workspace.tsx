@@ -6,7 +6,7 @@ import { storeMessageReply, type MessageReply } from "@/lib/message-reply";
 import Link from "next/link";
 import Image from "next/image";
 import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
-import { Fragment, createContext, useCallback, useContext, useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
+import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
   EllipsisVertical, Globe2, Headset, ImagePlus, MapPin, MessageCircleMore, Minus, Motorbike, Music2, Package, Plus, RotateCcw, SendHorizontal,
@@ -31,7 +31,8 @@ import { useWebChat } from "./use-web-chat";
 import { CustomerCalls, CustomerIncomingCall } from "@/components/web-call";
 import { ChatAlertSettings, notificationSession, useChatAlerts } from "./call-alerts";
 import { webSession } from "@/lib/web-assistant-session";
-import { readStoreVisitorProfile, saveStoreVisitorProfile } from "@/lib/store-visitor-profile";
+import { webContactSchema, contactHint } from "@/lib/web-contact";
+import { readStoreVisitorProfile, saveStoreVisitorProfile, type StoreVisitorProfile } from "@/lib/store-visitor-profile";
 import { catalogPhotoCode } from "@/lib/telegram-product-image";
 import { galleryGroups, galleryIntro, gallerySelectionLabel } from "@/lib/web-catalog";
 import { webPreviewSize, webBrowseFilter } from "@/lib/astra-catalog-search";
@@ -69,7 +70,7 @@ const deliveryOptions = [
   { mode: "pickup", label: "Recojo en nuestra tienda", Icon: Store },
 ] as const;
 const pickupMode = (mode: string) => mode === "pickup" || mode === "courier";
-type Overlay = "linkPhone" | "recoverPhone" | "customerTools" | "catalog" | "order" | "cartShalom" | "proposalShalom" | CheckoutMode | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
+type Overlay = "customerTools" | "catalog" | "order" | "cartShalom" | "proposalShalom" | CheckoutMode | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
 const quickPrompts = [
   [shippingPaymentMenu.label, Truck],
@@ -1253,104 +1254,6 @@ function CustomerTools({session,initial,close,ask,basket,photos}:{
   </Modal>;
 }
 
-function PhoneHistory({ sessionId, linking, existing, close }: {
-  sessionId: string; linking: boolean; existing: boolean; close: () => void;
-}) {
-  const [number, setNumber] = useState(() => readStoreVisitorProfile()?.phone || "");
-  const [request, setRequest] = useState<{browser: string; url: string}>();
-  const [waiting, setWaiting] = useState(false);
-  const [linked, setLinked] = useState(false);
-  const [notice, setNotice] = useState("");
-  const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
-  const autoCheck = useEffectEvent(() => { if (!linked) void submit(true); });
-  useEffect(() => {
-    if (!request || linked) return;
-    const check = () => { if (!document.hidden) autoCheck(); };
-    const timer = window.setInterval(check, 7500);
-    const expiry = window.setTimeout(() => {
-      window.clearInterval(timer);
-      setRequest(undefined);
-      setNotice("La verificación venció. Puedes volver a solicitarla.");
-    }, 300000);
-    window.addEventListener("focus",check);
-    document.addEventListener("visibilitychange",check);
-    return () => {
-      window.clearInterval(timer);
-      window.clearTimeout(expiry);
-      window.removeEventListener("focus",check);
-      document.removeEventListener("visibilitychange",check);
-    };
-  }, [request, linked]);
-
-  async function submit(automatic = false) {
-    if (pending.current || !sessionId) return;
-    if (!request && !linking && existing &&
-      !window.confirm("Al recuperar tu chat, este navegador dejará de abrir la conversación actual. ¿Continuar?")) return;
-    const controller = new AbortController();
-    pending.current = controller;
-    if (!automatic || !request) setWaiting(true);
-    if (!automatic) setNotice("");
-    const timeout = window.setTimeout(() => controller.abort(), 15000);
-    try {
-      const response = await fetch("/api/shop-assistant/history", {
-        method: "POST", cache: "no-store", signal: controller.signal,
-        headers: { "Content-Type": "application/json", "x-web-session": sessionId },
-        body: JSON.stringify(request ? { action: "check", browser: request.browser } :
-          { action: linking ? "link" : "recover", phone: number }),
-      });
-      const data = await response.json();
-      if (controller.signal.aborted) return;
-      if (!response.ok) {
-        if ([404, 409, 410].includes(response.status)) setRequest(undefined);
-        setNotice(data.error || "No se pudo verificar tu número.");
-      } else if (data.pending) {
-        if (!automatic) setNotice("Aún no recibimos la confirmación. Envía el mensaje sin editar desde el número indicado y vuelve a comprobar.");
-      } else if (data.linked && linking) {
-        setLinked(true);
-      } else if (request && !linking && typeof data.sessionId === "string") {
-        webSession(() => data.sessionId, null, true);
-        if (webSession(newId, null) !== data.sessionId) {
-          setRequest(undefined);
-          setNotice("Activa el almacenamiento del navegador para recuperar tu chat.");
-          return;
-        }
-        if (window.location.hash === STORE_ORDER_HASH) window.location.reload();
-        else window.location.replace("/asistente");
-      } else if (!request && data.browser && data.url?.startsWith("https://wa.me/")) {
-        setRequest({ browser: data.browser, url: data.url });
-      } else throw new Error("recovery");
-    } catch {
-      if (!automatic || !request) setNotice("No se pudo conectar. Revisa tu conexión y vuelve a intentarlo.");
-    } finally {
-      window.clearTimeout(timeout);
-      pending.current = null;
-      setWaiting(false);
-    }
-  }
-
-  return <form className={styles.contactForm} onSubmit={event => { event.preventDefault(); void submit(); }}>
-    <h2><MessageCircleMore size={21}/>{linking ? "Vincular mi WhatsApp" : "Recuperar mi chat"}</h2>
-    {linked ? <p role="status">Listo. En otro navegador elige «Recuperar mi chat» y confirma con este WhatsApp. La vinculación dura 90 días y se renueva al verificar.</p> : <>
-      {request ? <>
-        {!linking && <p>Después de confirmar en WhatsApp, regresa aquí para abrir tu historial.</p>}
-        <a style={{...visualButton, textDecoration:"none"}} href={request.url} target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>
-      </> : <>
-        <p>{linking ? "Usa el número guardado en tus datos para recuperar este chat en otro navegador durante 90 días." :
-          "Usa el WhatsApp que vinculaste a tu chat. Si aún no lo vinculaste, abre el chat original y elige «Vincular mi WhatsApp» en Más opciones."}</p>
-        <label>Número de WhatsApp
-          <input type="tel" autoComplete="tel" required maxLength={30} placeholder="Ej. 987 654 321"
-            value={number} onChange={event => setNumber(event.target.value)} />
-        </label>
-      </>}
-      {notice && <p role="alert">{notice}</p>}
-      <button type="submit" disabled={waiting}>{waiting ? "Verificando…" : request ? "Comprobar ahora" : "Verificar por WhatsApp"}</button>
-      {request && <button type="button" disabled={waiting} onClick={() => {setRequest(undefined);setNotice("");}}>Volver a empezar</button>}
-    </>}
-    <button type="button" disabled={waiting} onClick={close}>{linked ? "Volver al chat" : "Cancelar"}</button>
-  </form>;
-}
-
 async function readHistory(id: string, signal: AbortSignal, before?: string) {
   const response = await fetch("/api/shop-assistant/history", {
     headers: { "x-web-session": id, ...(before ? { "x-history-before": before } : {}) },
@@ -1369,6 +1272,19 @@ async function readHistory(id: string, signal: AbortSignal, before?: string) {
     hasContact: payload.hasContact === true,
     messengerOrigin: payload.messengerOrigin === true,
   };
+}
+
+async function registerContact(sessionId: string, contact: StoreVisitorProfile, signal: AbortSignal, remember: boolean) {
+  const response = await fetch("/api/shop-assistant/contact", {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal,
+    body: JSON.stringify({ sessionId, contact, remember }),
+  });
+  const result = await response.json();
+  if (!response.ok) return { error: result.error || "Revisa tus datos de contacto." };
+  if (signal.aborted) throw signal.reason;
+  const id = remember && result.resumedSession
+    ? webSession(() => result.resumedSession, null, true) : sessionId;
+  return { id };
 }
 
 function webQuoteText(message?: ChatMessage) {
@@ -1392,7 +1308,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const alerts = useChatAlerts(sessionId);
   const [attempt, setAttempt] = useState(0);
   const [restoreError, setRestoreError] = useState(false);
-  const [messengerTransfer, setMessengerTransfer] = useState<{ token: string; failed: boolean; needsContact?: boolean } | null>(null);
+  const [messengerTransfer, setMessengerTransfer] = useState<{ token: string; failed: boolean } | null>(null);
   const [expiredMessenger, setExpiredMessenger] = useState(false);
   useEffect(() => {
     const openLink = () => {
@@ -1402,6 +1318,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     return () => window.removeEventListener("hashchange", openLink);
   }, []);
   const restoreId = useRef<string | null>(null);
+  const privateLink = useRef(false);
+  const [personalBrowser, setPersonalBrowser] = useState(false);
   const [older, setOlder] = useState<string | null>(null);
   const [paging, setPaging] = useState<"idle" | "loading" | "failed">("idle");
   const pageRequest = useRef<AbortController | null>(null);
@@ -1409,7 +1327,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [firstName, setFirstName] = useState("");
   const [hasContact, setHasContact] = useState(false);
   // Keep contact events for inbox and polling, never for the conversation bubbles.
-  const { timeline: events, label, incoming, refresh } = useWebChat(sessionId, messages, true, hasContact);
+  const { timeline: events, label, incoming, refresh } = useWebChat(sessionId, messages, hasContact, setHasContact);
   const timeline = useMemo(() => visibleWebMessages(events), [events]);
   const {labels:captions,endings,hidden}=photoPresentation(timeline);
   const webPick=useRef<HTMLInputElement>(null);
@@ -1434,13 +1352,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [requestedOverlay, setOverlay] = useState<Overlay | null>(initialCatalog ? "catalog" : null);
   const [messengerOrigin, setMessengerOrigin] = useState(false);
   const messengerToken = messengerTransfer?.token;
-  const showWelcome = Boolean(sessionId && !hasContact &&
-    (messengerTransfer ? messengerTransfer.needsContact : !messages.length || (!initialCatalog && messengerOrigin)));
-  const transferringMessenger = Boolean(sessionId && messengerToken && !messengerTransfer?.failed &&
-    (!messengerTransfer?.needsContact || hasContact));
-  const phoneDialog = requestedOverlay === "linkPhone" || requestedOverlay === "recoverPhone";
-  const overlay = restoreError ? null : phoneDialog ? requestedOverlay : showWelcome ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
-  const profile = overlay === "contact" ? readStoreVisitorProfile() : null;
+  const showWelcome = Boolean(sessionId && !hasContact);
+  const transferringMessenger = Boolean(sessionId && hasContact && messengerToken && !messengerTransfer?.failed);
+  const overlay = restoreError || !sessionId ? null : showWelcome ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
+  const profile = overlay === "contact" && personalBrowser ? readStoreVisitorProfile() : null;
   const [brandPosterOpen, setBrandPosterOpen] = useState(false);
   const [lastReadAgent, setLastReadAgent] = useState<string>();
   const lastAgent = timeline.findLast(item => item.agent)?.id;
@@ -1506,7 +1421,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       if (history.signal.aborted) return;
       const fromUrl = new URLSearchParams(window.location.search).get("s");
       // Keep the same capability for retries, including single-use notification links.
-      const id = restoreId.current ?? webSession(newId, fromUrl || notificationSession());
+      const link = fromUrl || (!restoreId.current && notificationSession());
+      if (link) privateLink.current = true;
+      let id = restoreId.current ?? webSession(newId, link || null);
       restoreId.current = id;
       const source = /^#astra=([a-f0-9]{48})$/.exec(window.location.hash);
       if (initialCatalog && source && !fromUrl) {
@@ -1518,8 +1435,22 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       const messenger = !fromUrl && !initialCatalog && /^#messenger=([a-f0-9-]{36})$/i.exec(window.location.hash);
       const timeout = window.setTimeout(() => history.abort(), 15000);
       try {
-        const result = await readHistory(id, history.signal);
+        let result = await readHistory(id, history.signal);
         if (history.signal.aborted) return;
+        // A valid store registration is sufficient. Never attach a visitor's details
+        // to a private link or silently claim an older, unidentified history.
+        const visitor = !privateLink.current && !result.hasContact && !result.messages.length && !result.older
+          ? readStoreVisitorProfile() : null;
+        if (visitor) {
+          const saved = await registerContact(id, visitor, history.signal, true);
+          if (history.signal.aborted) return;
+          if (saved.id) {
+            restoreId.current = id = saved.id;
+            result = await readHistory(id, history.signal);
+            if (history.signal.aborted) return;
+          } else setContactError(saved.error);
+        }
+        setPersonalBrowser(!privateLink.current);
         restored = result.messages;
         if (messenger && window.location.hash === messenger[0]) {
           setMessengerTransfer({ token: messenger[1], failed: false });
@@ -1560,7 +1491,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   }, [initialCatalog, attempt]);
 
   useEffect(() => {
-    // Messenger can supply the name. If it did not, wait for the web contact form.
+    // Import the original question only after this session has saved both contact fields.
     if (!sessionId || !messengerToken || !transferringMessenger) return;
     const request = new AbortController();
     let disposed = false;
@@ -1581,7 +1512,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           setMessengerOrigin(result.messengerOrigin);
           refresh();
         } else if (response.status === 409) {
-          if (!disposed) setMessengerTransfer({ token:messengerToken, failed:false, needsContact:true });
+          if (!disposed) setHasContact(false);
           return;
         } else if (response.status === 410 || response.status === 400) {
           if (disposed) return;
@@ -1606,16 +1537,12 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     };
   }, [sessionId, messengerToken, transferringMessenger, refresh]);
 
-  // Keep the destination through the contact and optional phone recovery dialogs.
+  // Preserve the order destination while collecting the required contact details.
   useEffect(() => {
     if (sessionId && overlay === "order" && window.location.hash === STORE_ORDER_HASH) {
       window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
     }
   }, [sessionId, overlay]);
-
-  function closePhoneDialog() {
-    setOverlay(window.location.hash === STORE_ORDER_HASH && useCartStore.getState().items.length ? "order" : null);
-  }
 
   async function loadEarlier() {
     if (!sessionId || !older || pageRequest.current) return;
@@ -1705,7 +1632,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     district: district?.name, area: district?.area, agency, recipient, phone,
   }).data : undefined;
   const grandTotal = money(totalCents / 100, currencySymbol);
-  const busy = loading || sendingVoice || sendingOrder || transferringMessenger || !sessionId;
+  const savingOrRestoring = loading || sendingVoice || sendingOrder || transferringMessenger || !sessionId;
+  const busy = savingOrRestoring || !hasContact;
   const incomplete = (usingShalom && !shipping) || (usingLima && !lima);
   const reviewFreight = mode === "delivery" || (usingLima && localDistrict?.price === null);
   const totalLabel = reviewFreight || (usingLima && !localDistrict) ? "Subtotal" :
@@ -1755,6 +1683,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
 
   function openTools(which:ToolTab){setToolTab(which);setOverlay("customerTools");}
   async function send(text: string, fromTools=false, productQuestionCode?:string, galleryCodes?:string[], quote?: MessageReply) {
+    if (!hasContact) return;
     const message = text.trim();
     if(!quote && !fromTools && !label && !direct && !chatReceipt && !busy && !proposal){
       const q=message.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[¿?¡!.]/g,"").trim();
@@ -1814,7 +1743,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   }
 
   const sendVoice: SendVoice = async (file, requestId) => {
-    if (!sessionId || active.current) throw new Error("Espera a que termine el envío anterior.");
+    if (!sessionId || !hasContact || active.current) throw new Error("Espera a que termine el envío anterior.");
     const controller = new AbortController();
     active.current = controller;
     setSendingVoice(true);
@@ -1857,7 +1786,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   }
 
   async function sendOrder() {
-    if (!sessionId || !selectedLines.length || active.current || (directMode && !direct) || incomplete) return;
+    if (!sessionId || !hasContact || !selectedLines.length || active.current || (directMode && !direct) || incomplete) return;
     if(carton) {
       const detail=items.map(i=>i.quantity+(i.mode==="box"?" cajones de ":" unidades de ")+i.code).join(", ");
       return send("Quiero cotizar por cajón. "+detail+". "+(delivery==="courier"?"Enviar mi propio motorizado":delivery==="pickup"?"Recojo en nuestra tienda":"Envío")+(note ? ". "+note : ""));
@@ -1941,35 +1870,41 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   async function saveContact(form: HTMLFormElement) {
     if (!sessionId || active.current) return;
     const values = new FormData(form);
-    const contact = {
+    const parsed = webContactSchema.safeParse({
       name: String(values.get("name") ?? ""),
       phone: String(values.get("phone") ?? ""),
       location: String(values.get("location") ?? ""),
-    };
+    });
+    if (!parsed.success) {
+      setContactError(contactHint);
+      return;
+    }
+    const contact = { ...parsed.data, location: parsed.data.location ?? "" };
     const controller = new AbortController();
     active.current = controller;
     setContactError("");
     setLoading(true);
     try {
-      const response = await fetch("/api/shop-assistant/contact", {
-        method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
-        body: JSON.stringify({ sessionId, contact, messengerToken }),
-      });
-      const result = await response.json();
+      const result = await registerContact(sessionId, contact, controller.signal, !privateLink.current);
       if (controller.signal.aborted) return;
-      if (!response.ok) {
-        setContactError(result.error || "Revisa tus datos.");
+      if (!result.id) {
+        setContactError(result.error);
         return;
       }
-      const createdAt = result.createdAt || new Date().toISOString();
-      saveStoreVisitorProfile(contact);
+      if (!privateLink.current) saveStoreVisitorProfile(contact);
+      if (result.id !== sessionId) {
+        restoreId.current = result.id;
+        setMessages([]);
+        setSessionId(null);
+        setHasContact(false);
+        setReplyTo(undefined);
+        setOverlay(requestedOverlay === "contact" ? null : requestedOverlay);
+        setAttempt(value => value + 1);
+        return;
+      }
       setHasContact(true);
       setFirstName(webFirstName(contact.name));
-      if (result.userMessage) setMessages(current => [...current,
-        { id: newId(), role: "user", createdAt, text: result.userMessage, meta: { intent: "web-contact" } },
-        ...(result.text ? [{ id: newId(), role: "assistant" as const, createdAt, text: result.text, meta: { intent: "web-contact" } }] : []),
-      ]);
-      setOverlay(null);
+      if (requestedOverlay === "contact") setOverlay(null);
     } catch {
       if (!controller.signal.aborted) setContactError("No pudimos guardar los datos. Revisa tu conexión.");
     } finally {
@@ -2079,11 +2014,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     </section>
   );
 
-  const contactButton = (
-    <button className={styles.contactButton} type="button" onClick={showContact} disabled={busy}>
-      <UserRound size={17} /> {hasContact ? "Actualizar mis datos" : "Compartir mis datos"} <small>Opcional</small>
-    </button>
-  );
   function closeOverlay() { if (!showWelcome && !sendingOrder && !alerts.busy && (overlay !== "contact" || !loading)) setOverlay(null); }
 
   return (
@@ -2139,8 +2069,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           </div>}
           {startedAt && !showWelcome && <>
             <div className={styles.day}>{dayLabel(new Date(older ? timeline[0]?.createdAt || startedAt : welcomeAt))}</div>
-            {!messengerToken && !messengerOrigin && !older && <Bubble message={{ id: "welcome", role: "assistant", createdAt: welcomeAt, text: webWelcome(firstName) }} />}
-            {promptButtons(publicPrompts)}
+            {!messengerToken && !messengerOrigin && !older && !timeline.length &&
+              <Bubble message={{ id: "welcome", role: "assistant", createdAt: welcomeAt, text: webWelcome(firstName) }} />}
+            {!timeline[0]?.id.startsWith("astra-web-welcome-") && promptButtons(publicPrompts)}
           </>}
           {transferringMessenger && <p role="status">Recuperando tu consulta de Messenger…</p>}
           {messengerTransfer?.failed && <p role="status">Puedes contarnos aquí qué producto buscas. <button type="button"
@@ -2154,6 +2085,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
               {captions.get(message.id)===""&&!message.catalogPhoto?<span data-message-id={message.id} aria-hidden="true" style={{height:1,width:1}}/>:
                 <Bubble message={captions.has(message.id)?{...message,text:captions.get(message.id)!}:message} sessionId={sessionId}
                   busy={busy} onReply={setReplyTo} onPreview={setOverlay} latest={i===timeline.length-1}/>}
+              {i === 0 && message.id.startsWith("astra-web-welcome-") && promptButtons(publicPrompts)}
               {message.agent&&requestLink.test(message.text)&&<FreightRequest send={send} busy={busy}/>} 
               {message.role === "assistant" && message.quickActions?.some(action => action.href.startsWith("https://")) && (
                 <div className={styles.prompts}>
@@ -2173,11 +2105,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
               ) : null}
               {endings.has(message.id)&&<CategoryEndButton group={endings.get(message.id)!} open={showCategory} busy={busy} preview={setOverlay}/>}
               {messageMenus(message)}
-              {"webOrder" in message && message.webOrder && !hasContact && contactButton}
-              {(message.meta?.intent === "web-advisor" || message.meta?.intent === "human-assistance") && !hasContact && contactButton}
             </Fragment>
           ))}
-          {busy && !sendingVoice && !sendingOrder && !transferringMessenger && !label && <div className={styles.thinking} role="status" aria-label={loading ? "Enviando mensaje" : "Cargando conversación"}><i /><i /><i /></div>}
+          {savingOrRestoring && !sendingVoice && !sendingOrder && !transferringMessenger && !label && <div className={styles.thinking} role="status" aria-label={loading ? "Enviando mensaje" : "Cargando conversación"}><i /><i /><i /></div>}
         </div>
 
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>
@@ -2195,7 +2125,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       <aside className={styles.sidebar}>{overlay !== "order" && !directMode && order}</aside>
 
       <AssistantCatalog initialFilter={gallery?.filter} initialCodes={gallery?.filter || !gallery?.codes.length ? undefined : gallery.codes} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
-        resumeChat={initialCatalog && !gallery && messages.length > 0}
+        resumeChat={initialCatalog && !gallery && timeline.length > 0}
         chatBusy={busy || !!incoming || calling}
         consult={gallery ? codes => {
           if (busy || active.current || incoming || calling) return;
@@ -2220,25 +2150,20 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       {overlay === "alerts" && <Modal title="Notificaciones" variant="sheet" close={closeOverlay}>
         <ChatAlertSettings alerts={alerts} close={closeOverlay} />
       </Modal>}
-      {(overlay === "linkPhone" || overlay === "recoverPhone") && sessionId && <Modal
-        title={overlay === "linkPhone" ? "Vincular mi WhatsApp" : "Recuperar mi chat"}
-        variant="sheet" close={closePhoneDialog}>
-        <PhoneHistory key={overlay} sessionId={sessionId} existing={messages.length > 0} linking={overlay === "linkPhone"} close={closePhoneDialog} />
-      </Modal>}
       {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay} dismissible={!showWelcome}>
-        <h2><UserRound size={22} /> {showWelcome ? "¿Cómo te llamamos?" : "Mis datos de contacto"}</h2>
+        <h2><UserRound size={22} /> {showWelcome ? "Tus datos para iniciar el chat" : "Mis datos de contacto"}</h2>
         <form className={styles.contactForm} onSubmit={event => { event.preventDefault(); void saveContact(event.currentTarget); }}>
-          <label>Nombre o apodo
+          <label>Nombre (obligatorio)
             <input name="name" autoComplete="given-name" required minLength={2} maxLength={100} placeholder="Tu nombre" defaultValue={profile?.name} />
           </label>
-          <label>Celular o WhatsApp (opcional)
-            <input name="phone" type="tel" autoComplete="tel" maxLength={30} placeholder="Ej. 987 654 321" defaultValue={profile?.phone} />
+          <label>Celular o WhatsApp (obligatorio)
+            <input name="phone" required type="tel" autoComplete="tel" maxLength={30} placeholder="Ej. 987 654 321" defaultValue={profile?.phone} />
           </label>
           <label>Distrito o provincia (opcional)
             <input name="location" autoComplete="address-level2" maxLength={100} placeholder="Ej. Los Olivos o Arequipa" defaultValue={profile?.location} />
           </label>
           {contactError && <p role="alert">{contactError}</p>}
-          <button type="submit" disabled={busy}>{loading ? "Guardando…" : showWelcome ? "Continuar" : "Actualizar mis datos"}</button>
+          <button type="submit" disabled={savingOrRestoring}>{loading ? "Guardando…" : showWelcome ? "Continuar" : "Actualizar mis datos"}</button>
           {!showWelcome && <button type="button" disabled={busy} onClick={closeOverlay}>Volver al chat</button>}
         </form>
       </Modal>}

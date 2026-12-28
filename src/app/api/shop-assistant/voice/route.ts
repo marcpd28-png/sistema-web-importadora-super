@@ -1,3 +1,4 @@
+import { WebContactRequired } from "@/lib/web-inbox";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { createSuperBotRateLimiter, superBotRateLimitClientKey } from "@/lib/super-bot-security";
@@ -62,7 +63,8 @@ export async function POST(request: Request) {
     const mp3 = await convertRecordedAudio(bytes, "mp3", container).catch(() => null);
     if (!mp3 || mp3.length < 512) return error("No se pudo leer la nota. Vuelve a grabarla.", 400);
     return Response.json(await saveVoice(session.data, key.data, mp3), { headers });
-  } catch {
+  } catch (cause) {
+    if (cause instanceof WebContactRequired) return error(cause.message, cause.statusCode);
     return error("No se pudo enviar la nota de voz. Inténtalo de nuevo.", 503);
   } finally {
     processing--;

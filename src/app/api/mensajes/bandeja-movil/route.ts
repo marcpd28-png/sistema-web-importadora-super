@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getMessageCenterSession } from "@/lib/auth";
+import { webDisplayName } from "@/lib/web-contact";
 import type { MobileChannelPage } from "@/lib/mobile-inbox";
 import { getConversations, UNASSIGNED_ADVISOR_FILTER } from "@/lib/messages-service";
 import { listAdvisorQueue } from "@/lib/social-advisor-queue";
@@ -48,7 +49,8 @@ export async function GET(request: NextRequest) {
       const counts = result.replyCounts;
       data = {
         rows: result.items.map(chat => ({
-          id: chat.id, channel, name: chat.contact.name,
+          id: chat.id, channel, name: channel === "web" ? webDisplayName(chat.contact.name) : chat.contact.name,
+          phone: channel === "web" ? chat.webInboxPhone ?? undefined : undefined,
           preview: chat.lastMessage?.content?.trim().slice(0, 180) ||
             (chat.lastMessage && chat.lastMessage.messageType !== "TEXT" ? "Archivo adjunto" : ""),
           assignee: chat.assignedUserId === session.userId ? "Yo" : chat.assignedUser?.name ?? null,

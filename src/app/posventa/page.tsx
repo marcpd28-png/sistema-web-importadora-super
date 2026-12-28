@@ -1,11 +1,13 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { readStoreVisitorProfile } from "@/lib/store-visitor-profile";
 import { webSession } from "@/lib/web-assistant-session";
 import s from "./page.module.css";
 const endpoint = "/api/shop-assistant/after-sales";
 type Case = { number: string; status: string; verified?: boolean; next?: string };
 export default function AfterSalesPage() {
+  const [hasContact, setHasContact] = useState(false);
   const [session, setSession] = useState("");
   const [last, setLast] = useState<Case | null>(null);
   const [sent, setSent] = useState(false);
@@ -18,6 +20,7 @@ export default function AfterSalesPage() {
     fetch(endpoint, { headers: { "x-web-session": id }, cache: "no-store", signal: ctrl.signal })
       .then((res) => res.json())
       .then((data) => {
+        if (!ctrl.signal.aborted) setHasContact(data.hasContact === true);
         if (!ctrl.signal.aborted && data.last) setLast((v) => v ?? data.last);
       })
       .catch(() => {})
@@ -56,15 +59,32 @@ export default function AfterSalesPage() {
               onSubmit={async (event) => {
                 event.preventDefault();
                 if (!session || busy) return;
-                const data = Object.fromEntries(new FormData(event.currentTarget));
+                const { name, phone, ...data } = Object.fromEntries(new FormData(event.currentTarget));
                 request.current ||= crypto.randomUUID();
                 setBusy(true);
                 setError("");
                 try {
+                  let sessionId = session;
+                  if (!hasContact) {
+                    const saved = await fetch("/api/shop-assistant/contact", {
+                      method: "POST", headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ sessionId, contact: { name, phone }, remember: true }),
+                    });
+                    if (!saved.ok) {
+                      setError((await saved.json()).error || "Revisa tus datos de contacto.");
+                      return;
+                    }
+                    const { resumedSession } = await saved.json();
+                    if (resumedSession) {
+                      sessionId = webSession(() => resumedSession, null, true);
+                      setSession(sessionId);
+                    }
+                    setHasContact(true);
+                  }
                   const response = await fetch(endpoint, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ ...data, source: new URLSearchParams(location.search).get("origen") || "web", sessionId: session, requestId: request.current }),
+                    body: JSON.stringify({ ...data, source: new URLSearchParams(location.search).get("origen") || "web", sessionId, requestId: request.current }),
                   });
                   const value = await response.json();
                   if (!response.ok || !value.number) {
@@ -80,6 +100,14 @@ export default function AfterSalesPage() {
                 }
               }}
             >
+              {session && !hasContact && <>
+                <label>Nombre (obligatorio)
+                  <input name="name" required minLength={2} maxLength={100} autoComplete="name" defaultValue={readStoreVisitorProfile()?.name} />
+                </label>
+                <label>Celular o WhatsApp (obligatorio)
+                  <input name="phone" type="tel" required maxLength={30} autoComplete="tel" defaultValue={readStoreVisitorProfile()?.phone} />
+                </label>
+              </>}
               <label>
                 Producto o código
                 <input name="product" required minLength={2} maxLength={96} />

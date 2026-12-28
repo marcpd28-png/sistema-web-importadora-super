@@ -1,3 +1,4 @@
+import { webDisplayName } from "@/lib/web-contact";
 import type { Conversation } from "@/types/messages";
 import {SalesBadge} from "./SalesBrief";
 import {parseCase} from "@/lib/after-sales-card";
@@ -114,9 +115,7 @@ export function ConversationItem({ conversation, isActive, now, isSelected = fal
   const ownerLabel = botEnabled ? "Superbot" : conversation.assignedUser?.name || "Sin asignar";
   const pending = localReplyWait(conversation.replyPendingSince);
   const overdue = isReplyOverdue(pending, now);
-  const webCode = channel === "WEB" ? contact.name.match(/WEB-[A-F0-9]{10}$/)?.[0] : undefined;
-  const displayName = webCode && contact.name === "Visitante " + webCode
-    ? "Visitante web" : contact.name.replace(/ · WEB-[A-F0-9]{10}$/, "");
+  const displayName = channel === "WEB" ? webDisplayName(contact.name) : contact.name;
 
   return (
     <div className={`conversation-item ${wait.replyRow} ${isActive ? "active" : ""} ${isSelected ? "selected" : ""}`}
@@ -125,7 +124,7 @@ export function ConversationItem({ conversation, isActive, now, isSelected = fal
       {selectionMode ? (
         <label className="conversation-select">
           <input
-            aria-label={`Seleccionar conversación con ${contact.name}`}
+            aria-label={`Seleccionar conversación con ${displayName}`}
             checked={isSelected}
             onChange={onToggleSelected}
             type="checkbox"
@@ -136,7 +135,7 @@ export function ConversationItem({ conversation, isActive, now, isSelected = fal
       <div className="conversation-avatar">
         {contact.avatar ? (
           /* eslint-disable-next-line @next/next/no-img-element */
-          <img alt={contact.name} className="conversation-avatar-img" src={contact.avatar} />
+          <img alt={displayName} className="conversation-avatar-img" src={contact.avatar} />
         ) : (
             <DynamicAvatar name={displayName} />
         )}
@@ -147,13 +146,13 @@ export function ConversationItem({ conversation, isActive, now, isSelected = fal
 
       <div className="conversation-info">
         <div className="conversation-header">
-          <span className="conversation-name" title={contact.name}>
+          <span className="conversation-name" title={displayName}>
             {displayName}
           </span>
           <span className="conversation-time">{formatConversationTime(lastMessageAt)}</span>
         </div>
 
-        <div className="conversation-phone">{channel === "WEB" ? (webCode || "Chat Web") + " · " : channel === "WHATSAPP" ? "WhatsApp · " : ""}{contact.phone || contact.phoneNormalized || "Sin teléfono"}</div>
+        <div className="conversation-phone">{channel === "WHATSAPP" ? "WhatsApp · " : ""}{contact.phone || contact.phoneNormalized || (channel === "WEB" ? "Datos pendientes" : "Sin teléfono")}</div>
 
         <div className="conversation-preview">
           <span className="conversation-last-msg">{getPreview(conversation)}</span>

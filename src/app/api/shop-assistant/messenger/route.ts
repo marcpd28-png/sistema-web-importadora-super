@@ -3,9 +3,9 @@ import { after } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { receiptKey } from "@/lib/astra-collection";
-import { attachmentInquiry, greetingInquiry, messengerFirstName } from "@/lib/messenger-inquiry";
+import { attachmentInquiry, greetingInquiry } from "@/lib/messenger-inquiry";
 import { createShopAssistantLog } from "@/lib/shop-assistant-log";
-import { socialConversation } from "@/lib/social-inbox";
+import { activeWebContact } from "@/lib/web-inbox";
 import { readMessengerLink, messengerVisitIntent, sendMessengerWelcome } from "@/lib/web-messenger-entry";
 
 const input=z.object({token:z.string().uuid(),sessionId:z.string().uuid()}).strict();
@@ -22,20 +22,7 @@ export async function POST(request:Request) {
     if (!link) return status(410);
     const { question } = link;
     const id = "messenger-" + receiptKey(token, sessionId);
-    const contact = await prisma.shopAssistantLog.findFirst({
-      where:{sessionId,intent:"web-contact"},select:{id:true},
-    });
-    if (!contact) {
-      let firstName = messengerFirstName({firstName:link.firstName});
-      if (!firstName) {
-        const source = await socialConversation(link.conversationId,"messenger",AbortSignal.timeout(3000)).catch(() => null);
-        firstName = messengerFirstName(source?.conversation.contact);
-      }
-      if (!firstName) return status(409);
-      await createShopAssistantLog({
-        sessionId, userMessage: "", messengerImportId: "contact-" + id,
-      },{name:firstName,phone:null});
-    }
+    if (!await activeWebContact(prisma, sessionId)) return status(409);
     if ([greetingInquiry, attachmentInquiry].includes(question)) {
       await prisma.shopAssistantLog.createMany({
         data: [{ id, sessionId, userMessage: "", intent: messengerVisitIntent }], skipDuplicates: true,

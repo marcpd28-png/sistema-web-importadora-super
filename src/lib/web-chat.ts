@@ -26,7 +26,7 @@ import { z } from "zod";
 import { prisma } from "./prisma";
 import { sheetPrefix } from "./astra-payment-sheet";
 import { storedWebOrder } from "./web-order";
-import { webIdentity, webContactLogId } from "./web-inbox";
+import { activeWebContact, webIdentity, webContactLogId } from "./web-inbox";
 import { quoteDocumentId } from "./quote-document";
 import { deskPrefix, documentFields, quoteForChat } from "./erp-quote-document";
 import { ConversationAssignmentError } from "./conversation-assignment";
@@ -61,7 +61,7 @@ export function notifyWebChat(id: string) {
 
 export async function webChatState(sessionId: string) {
   return prisma.conversation.findUnique({
-    where: { id: webIdentity(sessionId, "").conversationId },
+    where: { id: webIdentity(sessionId, "").conversationId, AND: [{ webInboxPhone: { not: null } }] },
     select: { botEnabled: true, assignedUserId: true, status: true },
   });
 }
@@ -179,7 +179,7 @@ export async function requireWebSession(id: string, db: Prisma.TransactionClient
     where: { id: first ? first.id.split(":")[1] : webContactLogId(id) }, select: { sessionId: true },
   });
   const token = z.string().uuid().safeParse(log?.sessionId);
-  if (!token.success || webIdentity(token.data, "").conversationId !== id) {
+  if (!token.success || webIdentity(token.data, "").conversationId !== id || !await activeWebContact(db, token.data)) {
     throw new ConversationAssignmentError("Este historial no tiene una sesión web que pueda recibir mensajes.", 409);
   }
 }

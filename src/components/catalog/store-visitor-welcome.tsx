@@ -9,6 +9,7 @@ import {
   saveStoreVisitorProfile,
   type StoreVisitorProfile,
 } from "@/lib/store-visitor-profile";
+import { webContactSchema, contactHint } from "@/lib/web-contact";
 import styles from "./store-visitor-welcome.module.css";
 
 const PROFILED_STORE_PATHS = ["/", "/categoria/", "/producto/", "/p/", "/qr"];
@@ -41,6 +42,7 @@ function shouldShowOnPath(pathname: string | null) {
 
 export function StoreVisitorWelcome() {
   const pathname = usePathname();
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const firstInputRef = useRef<HTMLInputElement>(null);
   const profileSnapshot = useSyncExternalStore(subscribeToProfile, getProfileSnapshot, () => SERVER_PROFILE_SNAPSHOT);
   const storedProfile = profileSnapshot === SERVER_PROFILE_SNAPSHOT ? null : readStoreVisitorProfile();
@@ -56,10 +58,11 @@ export function StoreVisitorWelcome() {
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const focusTimer = window.setTimeout(() => firstInputRef.current?.focus(), 80);
+    const dialog = dialogRef.current!;
+    dialog.showModal();
 
     return () => {
-      window.clearTimeout(focusTimer);
+      dialog.close();
       document.body.style.overflow = previousOverflow;
     };
   }, [open]);
@@ -68,26 +71,21 @@ export function StoreVisitorWelcome() {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const normalizedName = name.trim();
-    if (normalizedName.length < 2) {
-      setError("Escribe tu nombre o un apodo para continuar.");
-      firstInputRef.current?.focus();
+    const result = webContactSchema.safeParse({ name, phone, location });
+    if (!result.success) {
+      setError(contactHint);
+      if (result.error.issues[0]?.path[0] === "name") firstInputRef.current?.focus();
       return;
     }
-
-    const profile: StoreVisitorProfile = {
-      name: normalizedName,
-      phone: phone.trim(),
-      location: location.trim(),
-    };
+    const profile = { ...result.data, location: result.data.location ?? "" };
     setTemporaryProfile(profile);
     saveStoreVisitorProfile(profile);
     setError("");
   }
 
   return (
-    <div className={styles.backdrop} role="presentation">
-      <section aria-describedby="store-visitor-copy" aria-labelledby="store-visitor-title" aria-modal="true" className={styles.dialog} role="dialog">
+    <dialog ref={dialogRef} className={styles.dialog} onCancel={event => event.preventDefault()}
+      aria-describedby="store-visitor-copy" aria-labelledby="store-visitor-title">
         <header className={styles.header}>
           <p className={styles.eyebrow}>Bienvenido al catálogo</p>
           <h2 className={styles.title} id="store-visitor-title">¿Cómo te llamamos?</h2>
@@ -95,22 +93,21 @@ export function StoreVisitorWelcome() {
         </header>
         <form className={styles.form} onSubmit={submit}>
           <label className={styles.field}>
-            Nombre o apodo <span aria-hidden="true">*</span>
-            <input ref={firstInputRef} autoComplete="name" className={styles.input} maxLength={100} onChange={(event) => { setName(event.target.value); setError(""); }} placeholder="Ej. Juan o Juancito" required value={name} />
+            <span>Nombre (obligatorio)</span>
+            <input ref={firstInputRef} minLength={2} autoComplete="name" className={styles.input} maxLength={100} onChange={(event) => { setName(event.target.value); setError(""); }} placeholder="Ej. Juan o Juancito" required value={name} />
           </label>
           <label className={styles.field}>
-            Número de contacto <span className={styles.hint}>Opcional</span>
-            <input autoComplete="tel" className={styles.input} inputMode="tel" maxLength={30} onChange={(event) => setPhone(event.target.value)} placeholder="Ej. 987 654 321" type="tel" value={phone} />
+            <span>Celular o WhatsApp (obligatorio)</span>
+            <input required autoComplete="tel" className={styles.input} inputMode="tel" maxLength={30} onChange={(event) => { setPhone(event.target.value); setError(""); }} placeholder="Ej. 987 654 321" type="tel" value={phone} />
           </label>
           <label className={styles.field}>
-            Distrito o provincia <span className={styles.hint}>Opcional</span>
+            <span>Distrito o provincia <span className={styles.hint}>(opcional)</span></span>
             <input autoComplete="address-level2" className={styles.input} maxLength={100} onChange={(event) => setLocation(event.target.value)} placeholder="Ej. Los Olivos o Arequipa" value={location} />
           </label>
           {error ? <p className={styles.error} role="alert">{error}</p> : null}
           <button className={styles.submit} type="submit">Continuar al catálogo</button>
           <p className={styles.privacy}>Guardaremos estos datos en este navegador para facilitar tu próxima visita.</p>
         </form>
-      </section>
-    </div>
+    </dialog>
   );
 }

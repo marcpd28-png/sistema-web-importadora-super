@@ -1,3 +1,4 @@
+import { testWebContact } from "./web-contact.fixture";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -64,7 +65,7 @@ test("50 distritos, venta con flete, cuatro derivaciones sin cobro y recojo con 
   }
   assert.deepEqual(counts,{1000:23,1200:7,1500:16,pending:4});
   for (const sessionId of sessions) await createShopAssistantLog({sessionId,userMessage:"Compartí mis datos de contacto."},
-    {name:"Demo",phone:null});
+    testWebContact(sessionId));
   const input = webOrderInput.parse({...draft,sessionId:sessions[0]});
   await assert.rejects(submitWebOrder({...input,totalCents:20100}),/total/);
   const {message:{webOrder:paidFreight}} = await submitWebOrder(input);

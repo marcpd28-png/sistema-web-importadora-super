@@ -122,6 +122,7 @@ function buildConversationParams(filters: ConversationFilters, page: number, inc
   appendParam(params, "status", filters.status || undefined);
   appendParam(params, "unreadOnly", filters.unreadOnly);
   appendParam(params, "unanswered", filters.unanswered);
+  appendParam(params, "webArchive", !!filters.webArchive);
   appendParam(params, "assignedUserId", filters.assignedUserId);
   if (!includeTotal) params.set("includeTotal", "false");
 
@@ -233,7 +234,7 @@ export function MessagesWorkspace({
   initialSearch = "", initialId,
   canManageBot = true,
   conversationApiBase = "/api/admin/conversations",
-  readOnly = false,
+  readOnly: channelReadOnly = false,
   uploadEndpoint,
   viewer,
   advisorTargets,
@@ -256,6 +257,7 @@ export function MessagesWorkspace({
   const clockNow = useReplyClock(CONVERSATION_POLL_MS);
   const [filters, setFilters] = useState<ConversationFilters>({ ...DEFAULT_FILTERS, channel: initialChannel, search: initialSearch });
   const debouncedFilters = useDebouncedValue(filters, 350);
+  const readOnly = channelReadOnly || !!filters.webArchive || !!debouncedFilters.webArchive;
   const messageFilters = useMemo(
     () => ({
       ...DEFAULT_FILTERS,
@@ -976,7 +978,7 @@ export function MessagesWorkspace({
         showWebFilter={!initialChannel}
         activeId={activeId}
         advisorTargets={advisorTargets}
-        canBulkTransfer={viewer.isMessagingOwner || !readOnly}
+        canBulkTransfer={!filters.webArchive && (viewer.isMessagingOwner || !readOnly)}
         canViewAdvisorInbox={viewer.isMessagingOwner}
         conversations={viewer.isMessagingOwner||filters.unanswered?conversations:[...conversations].sort((a,b)=>{
           const rank=(row:Conversation)=>salesCue(row.brief,row.lastMessage?.direction==="INBOUND"?row.lastMessage.content:"")?.rank??9;

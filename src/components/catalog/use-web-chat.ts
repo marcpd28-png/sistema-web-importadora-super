@@ -5,18 +5,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ShopAssistantReply } from "@/lib/shop-assistant-types";
 
 type AgentMessage = ShopAssistantReply & { status?: never; id: string; text: string; role: "assistant"; agent: true; createdAt: string };
-type Snapshot = { sessionId: string; mode: "bot" | "waiting" | "advisor"; messages: AgentMessage[];
+type Snapshot = { sessionId: string; hasContact?: boolean; mode: "bot" | "waiting" | "advisor"; messages: AgentMessage[];
   incoming?: { id: string; video: boolean; name: string } };
 
 // Stream frames are wakeups only. The snapshot also recovers missed messages
 // after reconnect, browser sleep or a deployment to another server process.
 export function useWebChat<T extends { id: string; createdAt?: string }>(
-  sessionId: string | null, messages: T[], open = true, hasContact = false,
+  sessionId: string | null, messages: T[], open = true, onContactMissing?: (active: false) => void,
 ) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const syncNow = useRef<(() => Promise<void>) | null>(null);
   const refresh = useCallback(() => { void syncNow.current?.(); }, []);
-  const enabled = open && (messages.length > 0 || hasContact);
+  const enabled = open && (messages.length > 0 || !!onContactMissing);
   useEffect(() => {
     if (!sessionId || !enabled) return;
     const headers = { "x-web-session": sessionId };
@@ -43,6 +43,11 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
         if (!response.ok) return;
         const data: Snapshot = await response.json();
         if (signal.aborted || !Array.isArray(data.messages)) return;
+        // An archived session must complete the contact form before it can send again.
+        if (data.hasContact === false && onContactMissing) {
+          onContactMissing(false);
+          return;
+        }
         lastSync = Date.now();
         human = data.mode !== "bot";
         setSnapshot(previous => {
@@ -108,7 +113,7 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", resume);
     };
-  }, [sessionId, enabled]);
+  }, [sessionId, enabled, onContactMissing]);
 
   const current = snapshot?.sessionId === sessionId ? snapshot : undefined;
   const timeline = useMemo(() => {

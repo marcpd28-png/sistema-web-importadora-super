@@ -254,6 +254,11 @@ jobs:
             test "$(active_release)" = "$previous"
           fi
 
+          if [[ ! -f "$previous/prisma/migrations/20261228192500_web_inbox_phone/migration.sql" ]]; then
+            node --env-file=.env scripts/prepare-corrections-release.mjs "$release_root/.backups" --before-web-inbox
+            test "$(active_release)" = "$previous"
+          fi
+
           start_release() {
             if [[ -f "$1/scripts/deploy-erp-worker.sh" ]]; then
               ERP_SYNC_EXTERNAL=1 pm2 start /usr/bin/npm --name importadora --cwd "$1" -- start
@@ -293,6 +298,26 @@ jobs:
           test "$(curl -s --max-time 10 -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/asesor/sugerencias)" = 403
           test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/admin/mensajes/correcciones)" = 307
           echo "Corrections routes and active release verified."
+          node --env-file=.env --input-type=module <<'INBOX'
+          import { PrismaClient } from "@prisma/client";
+          const db = new PrismaClient({ log: [] });
+          try {
+            const [stats] = await db.$queryRaw`
+              SELECT count(c."webInboxPhone")::int AS active,
+                (count(*) - count(c."webInboxPhone"))::int AS archived,
+                (count(c."webInboxPhone") - count(DISTINCT c."webInboxPhone"))::int AS duplicates,
+                count(*) FILTER (WHERE c."webInboxPhone" IS NOT NULL AND
+                  (c."webInboxPhone" IS DISTINCT FROM p.phone OR length(trim(p.name)) < 2))::int AS incomplete
+              FROM "Conversation" c JOIN "ChatContact" p ON p.id = c."contactId" WHERE c.channel = 'WEB'`;
+            console.log("Web inbox verified", stats);
+            if (stats.duplicates || stats.incomplete) process.exitCode = 1;
+          } catch {
+            console.error("Web inbox verification failed.");
+            process.exitCode = 1;
+          } finally {
+            await db.$disconnect();
+          }
+          INBOX
           test -f scripts/receipt-page.mjs
           node --input-type=module -e 'import("pdfjs-dist/legacy/build/pdf.mjs").then(()=>import("@napi-rs/canvas")).then(()=>console.log("Receipt reader PDF available")).catch(()=>console.log("Receipt reader PDF unavailable"))'
           if tesseract --list-langs 2>/dev/null | grep -qx spa; then echo "Receipt reader Spanish available"; fi

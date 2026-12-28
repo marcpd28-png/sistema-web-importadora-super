@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { activeWebContact, WebContactRequired } from "@/lib/web-inbox";
 import { getSession } from "@/lib/auth";
 import { afterSalesInput, caseStatus, openAfterSales } from "@/lib/astra-after-sales";
 import { createSuperBotRateLimiter, superBotRateLimitClientKey } from "@/lib/super-bot-security";
@@ -8,7 +10,8 @@ const respond = (data: unknown, status = 200) =>
 export async function GET(req: Request) {
   const session = z.string().uuid().safeParse(req.headers.get("x-web-session"));
   if (!session.success) return respond({}, 400);
-  return respond({ last: await caseStatus(session.data) });
+  const [last, contact] = await Promise.all([caseStatus(session.data), activeWebContact(prisma, session.data)]);
+  return respond({ last, hasContact: !!contact });
 }
 export async function POST(req: Request) {
   const origin = URL.parse(req.headers.get("origin") || "");
@@ -30,7 +33,8 @@ export async function POST(req: Request) {
     const user = await getSession();
     const result = await openAfterSales(parsed.data, user?.userId);
     return result ? respond(result) : respond({ error: "Ese envío ya se procesó. Revisa el chat." }, 409);
-  } catch {
+  } catch (error) {
+    if (error instanceof WebContactRequired) return respond({ error: error.message }, error.statusCode);
     return respond({}, 503);
   }
 }

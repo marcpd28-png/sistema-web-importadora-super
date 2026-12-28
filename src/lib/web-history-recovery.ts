@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "./prisma";
-import { webContactSchema, webIdentity } from "./web-inbox";
+import { activeWebContact, webContactSchema, webIdentity } from "./web-inbox";
 import { phone, type YCloudEvent } from "./ycloud-events";
 import { createSuperBotRateLimiter, superBotRateLimitClientKey } from "./super-bot-security";
 
@@ -75,11 +75,9 @@ async function finishHistory(tx: import("@prisma/client").Prisma.TransactionClie
   const logId = check.logId ?? binding!.logId;
   const log = await tx.shopAssistantLog.findUnique({ where: { id: logId }, select: { sessionId: true, intent: true } });
   if (!log?.sessionId || log.intent !== "web-contact") return missing();
-  const { conversationId, externalId } = webIdentity(log.sessionId, "");
+  const { conversationId } = webIdentity(log.sessionId, "");
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${conversationId}, 0))`;
-  const contact = await tx.chatContact.findUnique({
-    where: { channel_externalId: { channel: "WEB", externalId } }, select: { phone: true },
-  });
+  const contact = await activeWebContact(tx, log.sessionId);
   if (!contact?.phone || phoneKey(contact.phone) !== phoneHash) return missing();
   if (check.logId) {
     if (binding && binding.conversationId !== conversationId && +binding.verifiedAt >= +now - 90 * 86400000) {
@@ -87,7 +85,7 @@ async function finishHistory(tx: import("@prisma/client").Prisma.TransactionClie
         where: { id: binding.conversationId }, select: { contact: { select: { phone: true } } },
       });
       if (previous?.contact.phone === contact.phone) {
-        return fail("Ya tienes otro chat vinculado. Usa «Recuperar mi chat» para abrirlo.", 409);
+        return fail("Continúa en el navegador donde iniciaste el chat.", 409);
       }
     }
     await tx.webHistoryBinding.deleteMany({ where: { conversationId, phoneHash: { not: phoneHash } } });
@@ -122,10 +120,7 @@ export async function historyRecovery(request: Request) {
     if (link) {
       const session = z.string().uuid().safeParse(request.headers.get("x-web-session"));
       if (!session.success) return fail("Abre tu chat original.", 403);
-      const { externalId } = webIdentity(session.data, "");
-      const contact = await prisma.chatContact.findUnique({
-        where: { channel_externalId: { channel: "WEB", externalId } }, select: { phone: true },
-      });
+      const contact = await activeWebContact(prisma, session.data);
       const log = await prisma.shopAssistantLog.findFirst({
         where: { sessionId: session.data, intent: "web-contact" }, select: { id: true },
       });

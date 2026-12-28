@@ -1,3 +1,4 @@
+import { registerTestContact } from "./web-contact.fixture";
 import assert from "node:assert/strict";
 import { createECDH, randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, writeFile, unlink, rmdir } from "node:fs/promises";
@@ -65,6 +66,7 @@ test("Web Push vincula cada dispositivo a un chat, cifra avisos y elimina suscri
   assert.equal((await devices())[0].conversationId, chat);
   await prisma.user.create({ data: { id: agent, role: "ASESOR", name: "Test", email: agent + "@example.invalid", passwordHash: "disabled" } });
   const { createShopAssistantLog } = await import("./shop-assistant-log");
+  await registerTestContact(session);
   await createShopAssistantLog({ sessionId: session, userMessage: "Asesor", finalReply: "En cola", intent: "web-advisor" });
   await claimConversation(chat, agent);
   // A pre-upgrade registration still receives calls only.

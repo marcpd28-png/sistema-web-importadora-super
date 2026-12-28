@@ -1,3 +1,4 @@
+import { webDisplayName } from "@/lib/web-contact";
 import { DeskTabs } from "./DeskControls";
 import { useMemo } from "react";
 import { CrmDesk, PrivateNote } from "./CrmDesk";
@@ -18,7 +19,7 @@ export function CustomerInfo({contact,channel,status,assignedUser}:{
 
         <div className="info-row">
           <span className="info-label">Cliente:</span>
-          <span className="info-value">{contact.name}</span>
+          <span className="info-value">{channel === "WEB" ? webDisplayName(contact.name) : contact.name}</span>
         </div>
         <div className="info-row">
           <span className="info-label">Teléfono:</span>
@@ -74,7 +75,7 @@ export function CustomerPanel({ conversation, messages, children }: Props) {
     <div className="messages-customer-panel">
       <DeskTabs products={children} customer={<>
       <CustomerInfo contact={contact} channel={channel} status={status} assignedUser={assignedUser}/>
-      <CustomerEditor key={conversation.id} conversationId={conversation.id} name={contact.name} tags={contact.tags} />
+      <CustomerEditor key={conversation.id} conversationId={conversation.id} name={channel === "WEB" ? webDisplayName(contact.name) : contact.name} tags={contact.tags} />
       {productContext && (
         <div className="panel-section">
           <h4 className="panel-section-title">Producto Consultado</h4>

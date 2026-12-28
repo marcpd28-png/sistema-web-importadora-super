@@ -12,17 +12,20 @@ test("la referencia pública identifica el chat sin revelar el enlace de acceso"
   assert.notEqual(webIdentity(null, "a").conversationId, webIdentity(null, "b").conversationId);
 });
 
-test("el visitante puede dar solo un nombre o un celular válido sin vincular sesiones", () => {
+test("el chat exige nombre y celular y unifica formatos de un mismo número", () => {
   const name = "María Pérez";
-  assert.equal(webContactSchema.parse({ name }).phone, null);
+  assert.ok(!webContactSchema.safeParse({ name }).success);
   for (const phone of ["987 654 321", "+51 (987) 654-321", "51987654321"]) {
     assert.equal(webContactSchema.parse({ name, phone }).phone, "+51987654321");
   }
   assert.equal(webContactSchema.parse({ name, phone: "+1 202 555 0100" }).phone, "+12025550100");
-  for (const phone of ["0", "hola", "+51 555", "123456789", "9".repeat(32)]) {
+  for (const phone of ["", " ", null, "0", "hola", "+51 555", "123456789", "9".repeat(32)]) {
     assert.ok(!webContactSchema.safeParse({ name, phone }).success);
   }
-  assert.ok(!webContactSchema.safeParse({ name, verified: true }).success);
+  for (const invalid of ["", " ", "123", "Chat Web", "Chat", "Visitante web", "WEB-123456789A", "Sin nombre", "<script>"]) {
+    assert.ok(!webContactSchema.safeParse({ name: invalid, phone: "912345678" }).success);
+  }
+  assert.ok(!webContactSchema.safeParse({ name, phone: "912345678", verified: true }).success);
   assert.ok(!webContactSchema.safeParse({ name: "<script>" }).success);
 });
 
@@ -34,6 +37,7 @@ test("reimportar mantiene los IDs, el orden y los precios mostrados sin exponer 
       { code: "A2", name: "Otro", imageUrl: "https://otro.example/imagen" },
     ] },
   };
+  assert.deepEqual(inboxMessages({ ...row, intent: "web-contact", userMessage: "Compartí mis datos de contacto." }, "chat"), []);
   const result = inboxMessages(row, "chat");
   assert.deepEqual(result.map(m => m.senderType), ["CUSTOMER", "BOT"]);
   assert.deepEqual(result, inboxMessages(row, "chat"));

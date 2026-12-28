@@ -1,3 +1,4 @@
+import { registerTestContact } from "./web-contact.fixture";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -56,6 +57,8 @@ test("el pedido web se valida, se envía una sola vez y conserva su precio y ase
   assert.equal((await send({ ...draft, items: [{ ...draft.items[0], priceCents: 100 }], totalCents: 1300 })).status, 409);
   assert.equal((await send({ ...draft, items: [{ ...draft.items[0], quantity: 10 }], totalCents: 39000 })).status, 409);
   assert.equal(await prisma.conversation.count({ where: { id: conversationId } }), 0);
+  assert.equal((await send(draft)).status, 409);
+  await registerTestContact(sessionId);
   const [first, retry] = await Promise.all([send(draft), send(draft)]);
   assert.equal(first.status, 200);
   const body = await first.json();
@@ -124,6 +127,7 @@ test("Astra recibe el carrito una sola vez, recuerda unidades, precio mayorista 
       method: "POST", headers: { origin: "https://store.test", host: "store.test", "content-type": "application/json" },
       body: JSON.stringify(cart),
     }));
+    await registerTestContact(sessionId);
     const res = await send();
     const order = await res.json();
     assert.equal(res.status, 200, order.error);

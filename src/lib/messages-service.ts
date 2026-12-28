@@ -1,5 +1,6 @@
 import { notifyWebChat, requireWebSession, sendWebMessage } from "./web-chat";
-import { legacyWebContactText, withoutLegacyWebContact } from "./web-inbox";
+import { webDisplayName, webName } from "./web-contact";
+import { activeCustomerChats, legacyWebContactText, withoutLegacyWebContact } from "./web-inbox";
 import {inboxSignals,salesPage} from "./desk-priority";
 import { quotedOrder,storedWebOrder } from "./web-order";
 import { z } from "zod";
@@ -66,6 +67,7 @@ export const getConversationsSchema = z.object({
   status: z.nativeEnum(ConversationState).optional(),
   channel: z.nativeEnum(Channel).optional(),
   includeSimulated: optionalBoolean,
+  webArchive: optionalBoolean,
   unreadOnly: optionalBoolean,
   unanswered: optionalBoolean,
   openConversationId: z.string().trim().min(1).max(191).optional(),
@@ -266,6 +268,14 @@ export async function getConversations(
 
   const where: Prisma.ConversationWhereInput = {};
   const and: Prisma.ConversationWhereInput[] = [{ channel: { not: "TELEGRAM" } }];
+
+  if (input.webArchive && channel === "WEB" && !scope.advisorId) {
+    and.push({ webInboxPhone: null });
+  } else if (includeSimulated) {
+    and.push({ OR: [activeCustomerChats, { contact: { is: { externalId: { startsWith: "SIMULATOR:" } } } }] });
+  } else {
+    and.push(activeCustomerChats);
+  }
 
   if (!includeSimulated) {
     and.push({
@@ -896,10 +906,16 @@ export async function updateConversation(id: string, input: UpdateConversationIn
     : { ...conversationChanges, ...((conversationChanges.assignedUserId || (conversationChanges.status && conversationChanges.status !== "AUTOMATICO")) ? { botEnabled: false } : {}) };
 
   if (contactName !== undefined || tags !== undefined) {
+    let name = contactName;
+    if (existing.channel === "WEB" && contactName !== undefined) {
+      const clean = webName.safeParse(webDisplayName(contactName));
+      if (!clean.success) throw new ConversationAssignmentError("Ingresa el nombre del cliente.", 409);
+      name = clean.data + " · WEB-" + id.slice(4, 14).toUpperCase();
+    }
     await prisma.chatContact.update({
       where: { id: existing.contactId },
       data: {
-        ...(contactName !== undefined ? { name: contactName } : {}),
+        ...(name !== undefined ? { name } : {}),
         ...(tags !== undefined ? { tags } : {}),
       },
     });
@@ -923,6 +939,7 @@ export async function processIncomingMessage(input: IncomingMessageInput) {
   if (parsed.channel === "WHATSAPP") throw new Error("WhatsApp requiere un evento firmado de YCloud.");
   const timestamp = new Date(parsed.timestamp);
   const isSimulator = parsed.externalContactId.startsWith("SIMULATOR:");
+  if (parsed.channel === "WEB" && !isSimulator) throw new Error("Usa la sesión de la tienda para el chat web.");
   const normalizedPhone = normalizeMessagePhone(parsed.phone ?? (isSimulator ? "" : parsed.externalContactId));
   const phone = parsed.phone?.trim() || (isSimulator ? null : normalizedPhone) || null;
 

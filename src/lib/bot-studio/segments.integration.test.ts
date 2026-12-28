@@ -1,3 +1,4 @@
+import { registerTestContact } from "../web-contact.fixture";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -32,6 +33,7 @@ test("cuatro bandejas, varias etiquetas, exclusiones, reintentos y retiro manual
     if (token === undefined) delete process.env.SOCIAL_INBOX_API_TOKEN;
     else process.env.SOCIAL_INBOX_API_TOKEN = token;
     await prisma.botSegment.deleteMany({ where: { name: { startsWith: id } } });
+    await prisma.shopAssistantLog.deleteMany({ where: { sessionId } });
     await prisma.chatContact.deleteMany({ where: { externalId: { in: [web.externalId, customer] } } });
     await prisma.botSegmentCursor.deleteMany({ where: { channel: { in: ["tiktok", "messenger"] } } });
     await prisma.botSegmentCursor.createMany({ data: previous, skipDuplicates: true });
@@ -54,6 +56,7 @@ test("cuatro bandejas, varias etiquetas, exclusiones, reintentos y retiro manual
     type: "whatsapp.inbound_message.received",
     whatsappInboundMessage: { id: eventId, fromUserId: customer, to: business, type: "text", text: { body: message } },
   }, business)!;
+  await registerTestContact(sessionId);
   await webTurn(true);
   await saveYCloudEvent(whatsapp(id + "-archive"), true);
   await saveYCloudEvent({ ...whatsapp(id + "-receipt"), inbound: false });

@@ -1,12 +1,20 @@
 import { createHash } from "node:crypto";
 import type { Prisma, ShopAssistantLog } from "@prisma/client";
 import { z } from "zod";
+import { MessageTransportError } from "./message-transport-error";
+import { webContactSchema, webDisplayName, type WebContact } from "./web-contact";
 import { storedWebOrder } from "./web-order";
 import { readMessageReply } from "./message-reply";
 import { classifyTurn } from "./bot-studio/segments";
 
+export { webContactSchema, type WebContact } from "./web-contact";
+
 type Turn = Pick<ShopAssistantLog, "id" | "sessionId" | "createdAt" | "userMessage" | "finalReply" | "replyPayload">
   & Partial<Pick<ShopAssistantLog, "intent">>;
+
+export const activeCustomerChats: Prisma.ConversationWhereInput = {
+  OR: [{ channel: { not: "WEB" } }, { webInboxPhone: { not: null } }],
+};
 
 export const webContactLogId = (conversationId: string) => "contact-" + conversationId;
 export const legacyWebContactText = "Compartí mis datos de contacto.";
@@ -32,14 +40,28 @@ export function webIdentity(sessionId: string | null, logId: string) {
   };
 }
 
-export const webContactSchema = z.object({
-  name: z.string().trim().min(2).max(100).regex(/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} ._'’-]*$/u),
-  phone: z.string().trim().max(30).default("").transform(value => value.replace(/[ ()-]/g, ""))
-    .refine(value => !value || /^(?:(?:\+?51)?9\d{8}|\+(?!51)[1-9]\d{7,14})$/.test(value))
-    .transform(value => !value ? null : value.startsWith("+") ? value : "+" + (value.length === 9 ? "51" : "") + value),
-  location: z.string().trim().max(100).optional(),
-}).strict();
-export type WebContact = z.infer<typeof webContactSchema>;
+export class WebContactRequired extends MessageTransportError {
+  constructor() { super("Completa tu nombre y celular para continuar.", 409); }
+}
+
+export class WebPhoneConflict extends MessageTransportError {
+  constructor() {
+    super("Este número ya tiene una conversación. Usa el navegador donde iniciaste el chat o revisa el número ingresado.", 409);
+  }
+}
+
+// A contact event alone is insufficient: old Messenger imports could contain just a name.
+export async function activeWebContact(db: Prisma.TransactionClient, sessionId: string) {
+  const { conversationId, externalId } = webIdentity(sessionId, "");
+  const chat = await db.conversation.findUnique({
+    where: { id: conversationId, channel: "WEB",
+      contact: { is: { channel: "WEB", externalId } } },
+    select: { webInboxPhone: true, contact: { select: { name: true, phone: true } } },
+  });
+  if (!chat || !chat.webInboxPhone || chat.contact.phone !== chat.webInboxPhone) return null;
+  const parsed = webContactSchema.safeParse({ name: webDisplayName(chat.contact.name), phone: chat.contact.phone });
+  return parsed.success ? parsed.data : null;
+}
 
 const product = z.object({
   code: z.string().max(64), name: z.string().max(500),
@@ -50,7 +72,7 @@ const product = z.object({
 });
 
 export function inboxMessages(row: Turn, conversationId: string): Prisma.ChatMessageCreateManyInput[] {
-  if (!row.userMessage && !row.finalReply) return [];
+  if (row.intent === "web-contact" || (!row.userMessage && !row.finalReply)) return [];
   const createdAt = row.createdAt;
   const key = "shop:" + row.id;
   const photo = /^photo-[a-f0-9]{64}$/.test(row.id);
@@ -85,26 +107,38 @@ export async function syncWebTurn(
   options: { historical?: boolean; contact?: WebContact; customerText?: string } = {},
 ) {
   const { code, externalId, conversationId } = webIdentity(row.sessionId, row.id);
-  const details = options.contact;
-  const identity = details ? {
-    name: details.name + " · " + code,
-    phone: details.phone, phoneNormalized: details.phone?.slice(1) ?? null,
-    ...(details.location !== undefined ? { location: details.location || null } : {}),
-  } : {};
   const channel = "WEB" as const;
   const createdAt = row.createdAt;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${conversationId}, 0))`;
-  const contact = await tx.chatContact.upsert({
-    where: { channel_externalId: { channel, externalId } },
-    create: { channel, externalId, name: "Visitante " + code, createdAt, updatedAt: createdAt, ...identity },
-    update: options.historical ? {} : { ...identity, updatedAt: createdAt },
-    select: { id: true },
-  });
-  await tx.conversation.upsert({
-    where: { id: conversationId },
-    create: { id: conversationId, channel, contactId: contact.id, createdAt, lastMessageAt: createdAt, updatedAt: createdAt },
-    update: {},
-  });
+  if (options.historical) {
+    // Replays may add messages to existing histories but must never create anonymous chats.
+    if (!await tx.conversation.findUnique({ where: { id: conversationId, channel }, select: { id: true } })) return 0;
+  } else if (options.contact && row.sessionId) {
+    const details = webContactSchema.parse(options.contact);
+    const phone = details.phone;
+    // Serialize different sessions competing for the same number. Never disclose
+    // the other session, even if the supplied name also matches.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"web-phone:" + phone}, 0))`;
+    const owner = await tx.conversation.findUnique({ where: { webInboxPhone: phone }, select: { id: true } });
+    if (owner && owner.id !== conversationId) throw new WebPhoneConflict();
+    const identity = {
+      name: details.name + " · " + code, phone, phoneNormalized: phone.slice(1),
+      ...(details.location !== undefined ? { location: details.location || null } : {}),
+    };
+    const contact = await tx.chatContact.upsert({
+      where: { channel_externalId: { channel, externalId } },
+      create: { channel, externalId, createdAt, ...identity }, update: identity, select: { id: true },
+    });
+    await tx.conversation.upsert({
+      where: { id: conversationId },
+      create: { id: conversationId, channel, contactId: contact.id, createdAt, lastMessageAt: createdAt, webInboxPhone: phone },
+      update: { webInboxPhone: phone },
+    });
+    // A previous verified number cannot remain linked after a change of contact.
+    if (!owner) await tx.webHistoryBinding.deleteMany({ where: { conversationId } });
+  } else if (!row.sessionId || !await activeWebContact(tx, row.sessionId)) {
+    throw new WebContactRequired();
+  }
   const messages = inboxMessages(row, conversationId);
   if (!messages.length) return 0;
   const inserted = await tx.chatMessage.createMany({ data: messages, skipDuplicates: true });

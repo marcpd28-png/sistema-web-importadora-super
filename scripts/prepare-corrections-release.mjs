@@ -36,7 +36,8 @@ function backup(directory, major) {
 
   process.umask(0o077);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const file = join(directory, "before-corrections-" + Date.now() + ".dump");
+  const prefixName = process.argv[3] === "--before-web-inbox" ? "before-web-inbox-" : "before-corrections-";
+  const file = join(directory, prefixName + Date.now() + ".dump");
   function run(args, mode) {
     const fd = openSync(file, mode, 0o600);
     try {
@@ -115,7 +116,18 @@ async function prepare() {
 }
 
 try {
-  await prepare();
+  if (process.argv[3] === "--before-web-inbox") {
+    // The new server runs migrate deploy at startup, after the old writer stops.
+    const [info] = await db.$queryRaw`SELECT current_setting('server_version_num')::int / 10000 AS major,
+      to_regclass('"WebHistoryBinding"') IS NOT NULL AND EXISTS (
+        SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema()
+        AND table_name = 'Conversation' AND column_name = 'replyPendingSince'
+      ) AS ready`;
+    requireCheck(info.ready, "Web inbox prerequisites missing. No migration started.");
+    backup(process.argv[2], info.major);
+  } else {
+    await prepare();
+  }
 } catch (error) {
   // Never send connection details or query contents to public Actions logs.
   console.error(error instanceof ReleaseError ? error.message : "Database preflight failed.");

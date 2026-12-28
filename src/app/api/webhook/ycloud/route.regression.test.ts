@@ -44,8 +44,9 @@ if (process.env.WEB_HISTORY_TEST === "1") test("recuperación privada con WhatsA
   const store = process.env.YCLOUD_WHATSAPP_FROM = "+15550001111";
   const phone = "+51900000001", other = "+51900000002";
   const original = crypto.randomUUID(), guest = crypto.randomUUID();
-  const { externalId } = webIdentity(original, "");
-  const contact = await prisma.chatContact.create({ data: { externalId, channel: "WEB", name: "Test", phone } });
+  const { externalId, conversationId } = webIdentity(original, "");
+  const contact = await prisma.chatContact.create({ data: { externalId, channel: "WEB", name: "Test", phone,
+    conversations: { create: { id: conversationId, channel: "WEB", webInboxPhone: phone } } } });
   await prisma.shopAssistantLog.create({ data: { sessionId: original, intent: "web-contact", userMessage: "test" } });
   const send = (data: object, session = guest, origin = "https://example.invalid") =>
     requestHistory(new Request("https://example.invalid/api/shop-assistant/history", {

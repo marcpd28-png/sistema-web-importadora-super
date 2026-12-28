@@ -241,7 +241,7 @@ export function MobileInbox({ active, base, onOpen }: {
             <span className="mobile-inbox-chat-copy">
               <strong>{row.name || mobileChannels[row.channel]}</strong>
               <span>{row.preview || "Conversación"}</span>
-              <small>{mobileChannels[row.channel]} · {row.assignee ?? "Sin asignar"}</small>
+              <small>{row.phone || mobileChannels[row.channel]} · {row.assignee ?? "Sin asignar"}</small>
             </span>
             {wait && <span className="mobile-inbox-wait" aria-label={"En espera " + wait}
               data-overdue={now - (row.pendingSince ?? now) >= 86400000 || undefined}>{wait}</span>}

@@ -1,3 +1,4 @@
+import { registerTestContact } from "./web-contact.fixture";
 import assert from "node:assert/strict";
 import test from "node:test";
 import sharp from "sharp";
@@ -222,6 +223,7 @@ test(
     assert.equal(await prisma.astraDispatch.count({ where: { state: "unknown" } }), 1);
     for(const [message,keep] of [["Robot mascota con IA",true],["Quiero hablar con una asesora",false]] as const){
       const sessionId=randomUUID(),id=webIdentity(sessionId,"").conversationId;
+      await registerTestContact(sessionId);
       await createShopAssistantLog({sessionId,userMessage:message});
       const [latest]=(await reviewThread({channel:"WEB",conversationId:id,messageId:""},6))!;
       await prisma.chatMessage.update({where:{id:latest.id},data:{createdAt:receivedAt}});
@@ -235,6 +237,7 @@ test(
     for (const takeover of [false, true]) {
       const sessionId = randomUUID(),
         id = webIdentity(sessionId, "").conversationId;
+      await registerTestContact(sessionId);
       await createShopAssistantLog({ sessionId, userMessage: "Catálogo" });
       const [latest] = (await reviewThread({ channel: "WEB", conversationId: id, messageId: "" }, 6))!;
       await prisma.chatMessage.update({ where: { id: latest.id }, data: { createdAt: receivedAt } });
@@ -265,6 +268,7 @@ test(
     const session = randomUUID(),
       key = randomUUID(),
       conversationId = webIdentity(session, "").conversationId;
+    await registerTestContact(session);
     const png = await sharp({ create: { width: 240, height: 220, channels: 3, background: "blue" } })
       .png()
       .toBuffer();
@@ -512,6 +516,7 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
     t.after(async () => { await prisma.product.deleteMany({where:{code:{in:products.map(p=>p.code)}}}); });
     const sessionId = randomUUID();
     const conversationId = webIdentity(sessionId, "").conversationId;
+    await registerTestContact(sessionId);
     async function ask(userMessage: string, galleryCodes?: string[]) {
       if (galleryCodes) {
         const accepted = await askWeb(new Request("https://example.invalid/api/shop-assistant", {method:"POST",
@@ -572,6 +577,7 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
   await t.test("Un segundo saludo en el mismo chat no repite la presentación de Superbot", async () => {
     const sessionId = randomUUID();
     const conversationId = webIdentity(sessionId, "").conversationId;
+    await registerTestContact(sessionId);
     for (let i = 0; i < 2; i++) {
       await createShopAssistantLog({sessionId, userMessage:"Hola"});
       const newest = { conversationId, direction:"INBOUND" as const };
@@ -602,6 +608,7 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
     t.after(async () => { await prisma.product.deleteMany({where:{code:{in:codes}}}); });
     async function ask(userMessage: string, sessionId = randomUUID()) {
       const conversationId = webIdentity(sessionId, "").conversationId;
+      await registerTestContact(sessionId);
       await createShopAssistantLog({sessionId, userMessage});
       const message = await prisma.chatMessage.findFirstOrThrow({where:{conversationId, direction:"INBOUND"}, orderBy:{createdAt:"desc"}});
       assert.ok(await webChatSale(conversationId, message.id, message.createdAt));
@@ -632,6 +639,7 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
       category:"Parlantes", isVisible:true, stockUnits:3, unitPrice:99, imageUrl, localImageUrl:imageUrl}});
     t.after(async () => { await prisma.product.delete({where:{id:product.id}}); });
     const sessionId = randomUUID(), conversationId = webIdentity(sessionId, "").conversationId;
+    await registerTestContact(sessionId);
     await createShopAssistantLog({sessionId, userMessage:"parlantes geandes"});
     const message = await prisma.chatMessage.findFirstOrThrow({where:{conversationId}});
     const deliver = () => webChatSale(conversationId, message.id, message.createdAt);
@@ -642,6 +650,7 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
   });
   await t.test("Pregunta escrita, sin conexión a OpenAI, reintento concurrente", async()=>{
     const sessionId=randomUUID(), conversationId=webIdentity(sessionId,"").conversationId;
+    await registerTestContact(sessionId);
     await createShopAssistantLog({sessionId,userMessage:"Buenos días precio de la maquina dispensador de hielo"});
     const message=await prisma.chatMessage.findFirstOrThrow({where:{conversationId}});
     const deliver=()=>webChatSale(conversationId,message.id,message.createdAt);
@@ -654,6 +663,7 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
   for (const mode of ["precio","dos fotos","comprobante","asesor","nuevo mensaje","foto eliminada","pago","pausa"]) {
     await t.test(mode, async()=>{
       const sessionId=randomUUID(), conversationId=webIdentity(sessionId,"").conversationId;
+      await registerTestContact(sessionId);
       const multiple=mode==="dos fotos";
       const texts=multiple ? ["Buenos días","Tienes los días probuctos"] :
         ["Precio","Del dispensador de hielo","Buenos días","Deseo el precio"];

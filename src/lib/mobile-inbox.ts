@@ -14,6 +14,7 @@ export type MobileChatRow = {
   id: string;
   channel: MobileChannel;
   name: string;
+  phone?: string;
   preview: string;
   assignee: string | null;
   pendingSince: number | null;

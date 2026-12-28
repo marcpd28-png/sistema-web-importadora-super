@@ -1,3 +1,4 @@
+import { WebContactRequired } from "@/lib/web-inbox";
 import { z } from "zod";
 import { chatOrderCode } from "@/lib/chat-order-code";
 import { createSuperBotRateLimiter, superBotRateLimitClientKey } from "@/lib/super-bot-security";
@@ -50,6 +51,7 @@ export async function POST(request: Request) {
     const saved = await saveWebAttachment(session.data, key.data, Buffer.from(jpg.split(",")[1], "base64"), true, payment?.data);
     return Response.json(saved, { headers: { "Cache-Control": "private, no-store" } });
   } catch (cause) {
+    if (cause instanceof WebContactRequired) return error(cause.message, cause.statusCode);
     if (cause instanceof WebPaymentProofError) return error(cause.message, 409);
     return error("No se pudo guardar la imagen. Inténtalo nuevamente.", 503);
   } finally {

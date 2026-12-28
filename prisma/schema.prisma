@@ -1182,6 +1182,8 @@ model Conversation {
   telegramChatId       String?                 @db.VarChar(32)
   telegramLastInboundAt DateTime?
   telegramRevision     Int                     @default(0)
+  /// Solo una conversación web activa por número E.164. Los historiales se conservan aparte.
+  webInboxPhone        String?                 @unique @db.VarChar(16)
   messages             ChatMessage[]
   salesState           ConversationSalesState?
   webCalls             WebCallAttempt[]

@@ -1,3 +1,4 @@
+import { activeCustomerChats } from "@/lib/web-inbox";
 import { getMessageCenterSession } from "@/lib/auth";
 import { advisorConversationScope } from "@/lib/conversation-assignment";
 import { prisma } from "@/lib/prisma";
@@ -13,6 +14,7 @@ export async function GET() {
         ...(session.role === "ASESOR" ? advisorConversationScope(session.userId) : {}),
         channel: { not: "TELEGRAM" },
         unreadCount: { gt: 0 },
+        AND: [activeCustomerChats],
         NOT: { contact: { is: { externalId: { startsWith: "SIMULATOR:" } } } },
       },
       _sum: { unreadCount: true },

@@ -1,0 +1,131 @@
+import { randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { POST as save } from "../app/api/shop-assistant/contact/route";
+import { GET as history } from "../app/api/shop-assistant/history/route";
+import { POST as ask } from "../app/api/shop-assistant/route";
+import { getConversations, updateConversation } from "./messages-service";
+import { prisma } from "./prisma";
+import { requireWebSession } from "./web-chat";
+import { webIdentity } from "./web-inbox";
+import { testWebContact } from "./web-contact.fixture";
+
+const db = new URL(process.env.DATABASE_URL || "http://invalid");
+const local = process.env.WEB_CHAT_TEST === "1" && ["localhost", "127.0.0.1"].includes(db.hostname);
+const origin = "http://localhost";
+const post = (body: unknown) => new Request(origin, {
+  method: "POST", headers: { origin, host: "localhost", "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+const read = async (sessionId: string) => (await history(new Request(origin, { headers: { "x-web-session": sessionId } }))).json();
+
+test("un número admite una sola sesión activa, sin revelar la sesión ni confundir homónimos", { skip: !local }, async t => {
+  const sessions = [randomUUID(), randomUUID(), randomUUID()];
+  const name = "Prueba " + randomUUID().slice(0, 8);
+  const { phone } = testWebContact(sessions[0]);
+  const keys = sessions.map(id => webIdentity(id, ""));
+  const ids = keys.map(k => k.conversationId);
+  const query = { channel: "WEB" as const, search: name, includeTotal: true, page: 1, limit: 10 };
+  const submit = (i: number, number = phone) => save(post({ sessionId: sessions[i], contact: { name, phone: number } }));
+  t.after(async () => {
+    await prisma.chatContact.deleteMany({ where: { externalId: { in: keys.map(k => k.externalId) } } });
+    await prisma.shopAssistantLog.deleteMany({ where: { sessionId: { in: sessions } } });
+    await prisma.$disconnect();
+  });
+
+  assert.equal((await save(post({ sessionId: sessions[0], contact: { name } }))).status, 400);
+  for (const message of ["Hola", "Envíos y pagos"]) {
+    assert.equal((await ask(post({ message, context: { sessionId: sessions[0] }, presentation: "web-carousel" }))).status, 409);
+  }
+  assert.equal(await prisma.shopAssistantLog.count({ where: { sessionId: sessions[0] } }), 0);
+  const first = await Promise.all([submit(0, phone.slice(3)), submit(1, phone.slice(1))]);
+  assert.deepEqual(first.map(r => r.status).sort(), [200, 409]);
+  const owner = first.findIndex(r => r.ok), other = 1 - owner;
+  assert.deepEqual(Object.keys(await first[other].json()), ["error"]);
+  assert.equal((await read(sessions[other])).hasContact, false);
+  assert.equal((await read(sessions[owner])).hasContact, true);
+  assert.equal((await getConversations(query)).total, 1);
+  const welcome = "¡Hola, Prueba! ¡Bienvenido a Importaciones Super 🦁! ¿Qué producto estás buscando?";
+  for (const response of await Promise.all([submit(owner), submit(owner)])) assert.ok(response.ok);
+  assert.equal(await prisma.shopAssistantLog.count({ where: { sessionId: { in: sessions }, intent: "web-contact" } }), 1);
+  assert.deepEqual((await read(sessions[owner])).messages.map((m: { text: string }) => m.text), [welcome]);
+  assert.equal((await getConversations(query)).items[0].lastMessage?.content, welcome);
+  assert.equal(await prisma.chatMessage.count({ where: { conversationId: ids[owner], direction: "INBOUND" } }), 0);
+  assert.equal((await ask(post({ message: "Consulta privada", context: { sessionId: sessions[owner] } }))).status, 200);
+  assert.deepEqual((await read(sessions[other])).messages, []);
+  assert.equal((await submit(other, testWebContact(sessions[1]).phone)).status, 200);
+  assert.equal((await submit(other)).status, 409);
+  assert.equal((await getConversations(query)).total, 2);
+  await assert.rejects(updateConversation(ids[owner], { contactName: "Chat Web" }), /nombre/);
+
+  // A previous Messenger contact event with no phone cannot bypass the new form.
+  await prisma.conversation.create({ data: { id: ids[2], channel: "WEB", contact: {
+    create: { channel: "WEB", externalId: keys[2].externalId, name: name + " · " + keys[2].code },
+  } } });
+  await prisma.shopAssistantLog.create({ data: { sessionId: sessions[2], userMessage: "Compartí mis datos de contacto.", intent: "web-contact" } });
+  assert.equal((await read(sessions[2])).hasContact, false);
+  assert.deepEqual((await read(sessions[2])).messages, []);
+  await assert.rejects(requireWebSession(ids[2]), /sesión web/);
+  assert.equal((await getConversations(query)).total, 2);
+  assert.equal((await getConversations({ ...query, webArchive: true })).total, 1);
+  assert.equal((await submit(2, testWebContact(sessions[2]).phone)).status, 200);
+  assert.equal((await read(sessions[2])).hasContact, true);
+  await requireWebSession(ids[2]);
+  assert.equal((await getConversations(query)).total, 3);
+  assert.equal((await getConversations({ ...query, webArchive: true })).total, 0);
+});
+
+test("el mismo navegador recupera fotos y cotizaciones antiguas al registrarse de nuevo", { skip: !local }, async t => {
+  const id = randomUUID(), next = randomUUID();
+  const contact = testWebContact(id);
+  const { conversationId, externalId } = webIdentity(id, "");
+  t.after(async () => {
+    await prisma.chatContact.deleteMany({ where: { externalId } });
+    await prisma.shopAssistantLog.deleteMany({ where: { sessionId: id } });
+    await prisma.$disconnect();
+  });
+  const first = await save(post({ sessionId: id, contact, remember: true }));
+  assert.equal(first.status, 200);
+  const cookie = first.headers.get("set-cookie")!;
+  assert.match(cookie, /HttpOnly/i);
+  assert.match(cookie, /SameSite=strict/i);
+  assert.ok(!cookie.includes(contact.phone));
+  const createdAt = new Date(Date.now() - 60_000);
+  const photo = "photo-" + "a".repeat(64);
+  await prisma.shopAssistantLog.create({ data: {
+    id: photo, sessionId: id, userMessage: "Foto de referencia", intent: "web-photo", createdAt,
+  } });
+  const outbound = { conversationId, senderType: "AGENT" as const, status: "read", direction: "OUTBOUND" as const };
+  await prisma.chatMessage.create({ data: {
+    ...outbound, messageType: "DOCUMENT", mediaUrl: "/api/admin/quotes/qa/document",
+    metadata: { quoteNumber: "COT-QA" }, content: "Cotización", createdAt,
+  } });
+  await prisma.chatMessage.createMany({ data: Array.from({ length: 85 }, (_, i) => ({
+    ...outbound, content: "Respuesta " + i,
+  })) });
+  await prisma.shopAssistantLog.createMany({ data: Array.from({ length: 85 }, (_, i) => ({
+    sessionId: id, userMessage: "Pregunta " + i,
+  })) });
+  const retry = () => post({ sessionId: next, contact: { ...contact, phone: contact.phone.slice(3) }, remember: true });
+  const stranger = await save(retry());
+  assert.equal(stranger.status, 409);
+  assert.ok(!(await stranger.text()).includes(id));
+  const resumed = retry();
+  resumed.headers.set("cookie", cookie.split(";")[0]);
+  const response = await save(resumed);
+  assert.equal(response.status, 200);
+  const { resumedSession } = await response.json();
+  assert.equal(resumedSession, id);
+  const recent = await read(resumedSession);
+  assert.ok(recent.older);
+  const past = await (await history(new Request(origin, { headers: {
+    "x-web-session": resumedSession, "x-history-before": recent.older,
+  } }))).json();
+  assert.equal(past.older, null);
+  const all = [...past.messages, ...recent.messages];
+  assert.equal(new Set(all.map(message => message.id)).size, 173);
+  assert.equal(all.length, 173);
+  assert.ok(past.messages.some((m: { photoId?: string }) => m.photoId === photo));
+  assert.ok(past.messages.some((m: { erpDocument?: string }) => m.erpDocument === "COT-QA"));
+  assert.equal(await prisma.shopAssistantLog.count({ where: { sessionId: next } }), 0);
+});

@@ -1,3 +1,4 @@
+import { registerTestContact } from "./web-contact.fixture";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
@@ -59,6 +60,7 @@ test("Pedidos del chat, validación independiente, reintentos, abonos y exclusi�
     const unit = qty >= 3 ? 4000 : 5000;
     const draft = { sessionId, requestId, delivery: "pickup" as const, note: "Ya pagué por Yape", referral,
       items: [{ code, quantity: qty, mode: "unit" as const, unitsPerBox: null, priceCents: unit }], totalCents: unit * qty };
+    await registerTestContact(sessionId);
     const [first, retry] = await Promise.all([submitWebOrder(draft), submitWebOrder(draft)]);
     assert.deepEqual(first, retry);
     const receipt = first.message.webOrder.number;

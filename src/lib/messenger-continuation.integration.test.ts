@@ -1,3 +1,4 @@
+import { testWebContact } from "./web-contact.fixture";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -52,7 +53,7 @@ test("Messenger continúa la consulta una sola vez y el chat muestra la foto del
     } });
     const save = () => saveContact(new Request("http://localhost/api/shop-assistant/contact", {
       method: "POST", headers: { origin: "http://localhost", host: "localhost", "content-type": "application/json" },
-      body: JSON.stringify({ sessionId, messengerToken: token, contact: { name: "Lucía" } }),
+      body: JSON.stringify({ sessionId, messengerToken: token, contact: { ...testWebContact(sessionId), name: "Lucía" } }),
     }));
     if (paused) {
       const contactResponse = await save();
@@ -63,8 +64,10 @@ test("Messenger continúa la consulta una sola vez y el chat muestra la foto del
     const open = () => continueMessenger(new Request("http://localhost/api/shop-assistant/messenger", {
       method: "POST", body: JSON.stringify({ token, sessionId }),
     }));
-    if (!firstName) {
+    if (!paused) {
       assert.equal((await open()).status,409);
+      assert.equal(await prisma.conversation.count({ where: { id: conversationId } }), 0);
+      assert.equal(await prisma.shopAssistantLog.count({ where: { sessionId } }), 0);
       const contactResponse = await save();
       assert.equal(contactResponse.status, 200);
       assert.equal((await contactResponse.json()).userMessage, "");
@@ -75,7 +78,8 @@ test("Messenger continúa la consulta una sola vez y el chat muestra la foto del
     const historyData = await history.json();
     assert.equal(historyData.firstName, "Lucía");
     assert.equal(historyData.messengerOrigin, true);
-    assert.deepEqual(historyData.messages.map((m: { text: string }) => m.text), hasContext ? [question] : []);
+    const greeting = "¡Hola, Lucía! ¡Bienvenido a Importaciones Super 🦁! ¿Qué producto estás buscando?";
+    assert.deepEqual(historyData.messages.map((m: { text: string }) => m.text), hasContext ? [greeting, question] : [greeting]);
     const imported = await prisma.shopAssistantLog.findMany({ where: { sessionId, id: { startsWith: "messenger-" } } });
     assert.deepEqual(imported.map(row => [row.userMessage, row.intent, row.finalReply]),
       hasContext ? [[question, paused ? "web-human" : "web-astra", null]] : [["", messengerVisitIntent, null]]);
@@ -84,11 +88,8 @@ test("Messenger continúa la consulta una sola vez y el chat muestra la foto del
     process.env.SUPER_BOT_LIVE_AI_ENABLED = "true";
     try {
       const welcomed = await Promise.all([sendMessengerWelcome(sessionId), sendMessengerWelcome(sessionId)]);
-      assert.equal(welcomed.filter(Boolean).length, scenario === "sin contexto" ? 1 : 0);
-      const welcome = await readWebAgents(sessionId);
-      if (scenario === "sin contexto")
-        assert.match(welcome[0].text, /¡Hola, Lucía!.*Importaciones Super 🦁/u);
-      else assert.deepEqual(welcome, []);
+      assert.equal(welcomed.filter(Boolean).length, 0);
+      assert.deepEqual((await readWebAgents(sessionId)).map(m => m.text), [greeting]);
     } finally {
       process.env.SUPER_BOT_LIVE_AI_ENABLED = "false";
     }
@@ -97,7 +98,7 @@ test("Messenger continúa la consulta una sola vez y el chat muestra la foto del
     const message = await prisma.chatMessage.findFirstOrThrow({ where: { conversationId, content: question } });
     assert.equal(await webChatSale(conversationId, message.id, message.createdAt), !paused);
     const replies = await readWebAgents(sessionId);
-    if (paused) assert.deepEqual(replies, []);
+    if (paused) assert.deepEqual(replies.map(m => m.text), [greeting]);
     else assert.ok(replies.some(reply => reply.catalogPhoto === catalogPhotoUrls(code, product)[0]));
     assert.equal(await prisma.astraSale.count({ where: { conversationId } }), 0);
   });

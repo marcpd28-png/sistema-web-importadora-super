@@ -1,3 +1,4 @@
+import { WebContactRequired } from "@/lib/web-inbox";
 import { webOrderInput } from "@/lib/web-order";
 import { submitWebOrder, WebOrderConflict } from "@/lib/web-order-service";
 import { after } from "next/server";
@@ -20,6 +21,7 @@ export async function POST(request: Request) {
     });
     return Response.json(result, { headers });
   } catch (error) {
+    if (error instanceof WebContactRequired) return Response.json({ error: error.message }, { status: error.statusCode, headers });
     if (error instanceof WebOrderConflict) return Response.json({ error: error.message }, { status: 409, headers });
     console.error("[WEB_ORDER_ERROR]", error instanceof Error ? error.name : "unknown");
     return Response.json({ error: "No pudimos confirmar el envío. Vuelve a intentarlo." }, { status: 503, headers });

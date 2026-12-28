@@ -1,3 +1,4 @@
+import { testWebContact } from "./web-contact.fixture";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
@@ -27,7 +28,7 @@ test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales"
   for(const id of ids)await db.user.create({data:{id,name:"Demo",role:"ASESOR",email:id+"@example.invalid",passwordHash:"disabled"}});
   for(const channel of ["WHATSAPP","WHATSAPP_VENTAS","WEB"])await db.astraDeliveryChannel.upsert({
     where:{channel},create:{channel,enabledFrom:new Date(0)},update:{enabledFrom:new Date(0)}});
-  await createShopAssistantLog({sessionId,userMessage:"Compartí mis datos de contacto."},{name:"Demo",phone:null});
+  await createShopAssistantLog({sessionId,userMessage:"Compartí mis datos de contacto."},testWebContact(sessionId));
   await createShopAssistantLog({sessionId,userMessage:"Hola",finalReply:""});
   await db.conversation.create({data:{id:wa,channel:"WHATSAPP",botEnabled:true,status:"REQUIERE_ASESOR",contact:{create:{externalId:"test-"+wa,name:"Demo",channel:"WHATSAPP"}}}});
   for (const id of [web,wa]){

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { webChatState, webMode, readWebAgents, olderThan } from "@/lib/web-chat";
 import { webFirstName } from "@/lib/web-assistant-shortcuts";
-import { webIdentity } from "@/lib/web-inbox";
+import { activeWebContact, webIdentity } from "@/lib/web-inbox";
 import { storedWebOrder } from "@/lib/web-order";
 import { readMessageReply } from "@/lib/message-reply";
 import { customerInvite } from "@/lib/web-calls";
@@ -45,7 +45,7 @@ export async function GET(request: Request) {
   const mode = webMode(state);
   if (live) {
     const incoming = state && !state.botEnabled ? customerInvite(parsed.data.sessionId, state.assignedUserId) : undefined;
-    return Response.json({ mode, messages: agents, incoming }, { headers });
+    return Response.json({ mode, messages: agents, incoming, hasContact: !!state }, { headers });
   }
 
   const rows = cursor?.turns === null ? [] : await prisma.shopAssistantLog.findMany({
@@ -66,39 +66,32 @@ export async function GET(request: Request) {
     turns: moreTurns ? edge(rows[rows.length - 1]) : null,
   })) : null;
 
-  const turns = rows.reverse().flatMap((row) => !row.userMessage && !row.finalReply ? [] : [
+  const turns = rows.reverse().flatMap((row) => row.intent === "web-contact" || (!row.userMessage && !row.finalReply) ? [] : [
       { id: `${row.id}:user`, role: "user", text: row.userMessage, createdAt: row.createdAt,
         replyTo: readMessageReply(row.replyPayload) ?? undefined,
         ...(row.intent === "web-order" ? { webOrder: storedWebOrder(row.replyPayload) } : {}),
         ...(row.intent === "web-voice" ? { voiceId: row.id } : {}),
         ...(row.intent === "web-photo" ? { photoId: row.id } : {}),
         ...(row.intent === "web-call" ? { meta: { intent: "web-call" } } : {}),
-        ...(row.intent === "web-contact" ? { meta: { intent: "web-contact" } } : {}) },
+      },
       row.finalReply
         ? { ...(row.replyPayload && typeof row.replyPayload === "object" && !Array.isArray(row.replyPayload) ? row.replyPayload : {}),
             id: `${row.id}:assistant`, role: "assistant", text: row.finalReply, createdAt: row.createdAt }
         : null,
     ].filter(item => item !== null));
   const messages = [...turns, ...agents].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-  const { code, externalId } = webIdentity(parsed.data.sessionId, "");
+  const { code } = webIdentity(parsed.data.sessionId, "");
   // The first page must restore the welcome state even if its events are on an older page.
   const sessionId = parsed.data.sessionId;
-  const hasContact = rows.some(row => row.intent === "web-contact") || Boolean(!cursor && moreTurns &&
-    await prisma.shopAssistantLog.findFirst({
-      where: { sessionId, intent: "web-contact" }, select: { id: true },
-    }));
+  const contact = await activeWebContact(prisma, sessionId);
+  const hasContact = Boolean(contact);
   const messengerOrigin = !cursor && (
     rows.some(row => row.id.startsWith("messenger-")) || Boolean(moreTurns &&
       await prisma.shopAssistantLog.findFirst({
         where: { sessionId, id: { startsWith: "messenger-" } }, select: { id: true },
       }))
   );
-  const contact = hasContact
-    ? await prisma.chatContact.findUnique({
-        where: { channel_externalId: { channel: "WEB", externalId } }, select: { name: true },
-      })
-    : null;
-  const firstName = contact ? webFirstName(contact.name, code) : undefined;
+  const firstName = contact ? webFirstName(contact.name) : undefined;
   return Response.json({ chatCode: code, mode, messages, older, firstName, hasContact,
     messengerOrigin, needsMessengerContact: messengerOrigin && !hasContact }, { headers });
 }

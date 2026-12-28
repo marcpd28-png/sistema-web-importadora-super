@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { createShopAssistantLog } from "@/lib/shop-assistant-log";
 import { MessageTransportError } from "@/lib/message-transport-error";
-import { webIdentity } from "@/lib/web-inbox";
+import { activeWebContact, webIdentity, WebContactRequired } from "@/lib/web-inbox";
 import { prisma } from "@/lib/prisma";
 import { isShippingPaymentMenu, shippingPaymentMenu } from "@/lib/web-assistant-shortcuts";
 import { gallerySelectionLabel, validGalleryCodes } from "@/lib/web-catalog";
@@ -27,6 +27,7 @@ export async function POST(request: Request) {
   const headers = { "Cache-Control": "private, no-store" };
   try {
     if (!input.data.replyToMessageId && !galleryCodes && input.data.presentation === "web-carousel" && isShippingPaymentMenu(input.data.message)) {
+      if (!await activeWebContact(prisma, session)) throw new WebContactRequired();
       const { text, intent } = shippingPaymentMenu;
       const meta = { intent };
       // A self-service menu turn belongs in the visitor's history. Queuing it as

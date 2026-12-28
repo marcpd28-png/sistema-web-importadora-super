@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { webDisplayName } from "@/lib/web-contact";
 import type { Conversation } from "@/types/messages";
 import { ConversationStatus } from "./ConversationStatus";
 import { ArrowLeft, ArrowRightLeft, CheckCircle, PlayCircle, StopCircle, UserPlus } from "lucide-react";
@@ -55,13 +56,14 @@ export function ChatHeader({
   mobileTools,
 }: Props) {
   const { contact, botEnabled, assignedUser } = conversation;
+  const displayName = conversation.channel === "WEB" ? webDisplayName(contact.name) : contact.name;
   const pending = localReplyWait(conversation.replyPendingSince);
   const overdue = isReplyOverdue(pending, now);
   const [targetSelection, setTargetSelection] = useState({ scope: "", advisorId: "" });
   const isCurrentAdvisor = assignedUser?.id === viewer.id;
   // A read-only channel only blocks sending customer messages. Messaging
   // owners still need to rebalance its assigned queue between advisors.
-  const canTransfer = viewer.isMessagingOwner || (!readOnly && isCurrentAdvisor);
+  const canTransfer = !(readOnly && conversation.channel === "WEB") && (viewer.isMessagingOwner || (!readOnly && isCurrentAdvisor));
   const transferScope = `${conversation.id}:${assignedUser?.id ?? "unassigned"}`;
   const targetId = targetSelection.scope === transferScope ? targetSelection.advisorId : "";
   const targets = useMemo(
@@ -111,7 +113,7 @@ export function ChatHeader({
 
     {!readOnly && conversation.channel === "WEB" && (
       <AdvisorDial key={conversation.id + ":" + conversation.assignedUserId}
-        chat={conversation.id} name={contact.name}
+        chat={conversation.id} name={displayName}
         disabled={assignmentBusy || botEnabled || conversation.assignedUserId !== viewer.id} />
     )}
     {!readOnly && conversation.channel !== "WEB" ? <div className="chat-header-actions">
@@ -146,16 +148,16 @@ export function ChatHeader({
         <div className="chat-header-avatar">
           {contact.avatar ? (
             /* eslint-disable-next-line @next/next/no-img-element */
-            <img alt={contact.name} src={contact.avatar} style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }} />
+            <img alt={displayName} src={contact.avatar} style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }} />
           ) : (
-            <DynamicAvatar name={contact.name} />
+            <DynamicAvatar name={displayName} />
           )}
         </div>
         <div className={wait.chatIdentity} data-overdue={overdue || undefined}>
-          <h3 className="chat-header-name" title={contact.name}>{contact.name}</h3>
+          <h3 className="chat-header-name" title={displayName}>{displayName}</h3>
           <div className="chat-header-meta">
             <span>{conversation.channel === "WEB"
-              ? "Chat Web · " + (contact.phone ? contact.phone + " (sin verificar)" : "Sin teléfono")
+              ? contact.phone || contact.phoneNormalized || "Datos pendientes"
               : "WhatsApp · " + (contact.phone || contact.phoneNormalized || "Sin teléfono")}</span>
             {pending.needsReply && <ReplyBadge overdue={overdue} />}
             <WaitTime chat={pending} now={now} />

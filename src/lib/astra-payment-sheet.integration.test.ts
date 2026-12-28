@@ -1,3 +1,4 @@
+import { registerTestContact } from "./web-contact.fixture";
 import {pendingQuote, completeQuote} from "./astra-quote";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -30,6 +31,9 @@ test("Envíos y pagos conserva el mensaje y el QR informativo sin iniciar un ped
   }));
   t.after(() => prisma.shopAssistantLog.deleteMany({ where: { sessionId } }));
   assert.equal((await read(sessionId)).status, 404);
+  t.after(() => prisma.chatContact.deleteMany({ where: { externalId: webIdentity(sessionId, "").externalId } }));
+  await registerTestContact(sessionId);
+  const initialState = await webChatState(sessionId);
   const response = await ask(new Request(origin, { method: "POST", headers, body: JSON.stringify({
     context: { sessionId }, message: shippingPaymentMenu.label, presentation: "web-carousel",
   }) }));
@@ -45,7 +49,7 @@ test("Envíos y pagos conserva el mensaje y el QR informativo sin iniciar un ped
   assert.equal(messages.length, 2);
   assert.equal(messages[1].text, reply.text);
   assert.equal(messages[1].meta.intent, reply.meta.intent);
-  assert.equal(await webChatState(sessionId), null);
+  assert.deepEqual(await webChatState(sessionId), initialState);
   assert.equal((await read(randomUUID())).status, 404);
   assert.equal((await read(sessionId, { origin: "https://other.test" })).status, 403);
   assert.equal((await read(sessionId, { "x-order-number": "P-0123456789" })).status, 404);
@@ -92,6 +96,7 @@ test("Solo la confirmación del cliente entrega una ficha privada y el aviso de 
   }));
   const active = async (id: string) => (await readWebAgents(id)).filter(m => m.paymentSheet);
   const cart = draft();
+  await registerTestContact(cart.sessionId);
   assert.equal((await submit({ ...cart, totalCents: 1 })).status, 409);
   assert.equal((await active(cart.sessionId)).length, 0);
   const [one, retry] = await Promise.all([submit(cart), submit(cart)]);
@@ -126,6 +131,7 @@ test("Solo la confirmación del cliente entrega una ficha privada y el aviso de 
   assert.equal((await read(cart.sessionId, number)).status, 404);
   assert.equal(await prisma.order.count({ where: { ...reviewQueue, id: pending.id } }), 0);
   const shipping = draft();
+  await registerTestContact(shipping.sessionId);
   assert.equal((await submit({ ...shipping, delivery: "delivery", totalCents: 6500 })).status, 409);
   const receipt=await (await submit({...shipping,delivery:"delivery"})).json();
   const freight=receipt.message.webOrder;
@@ -151,6 +157,7 @@ test("Solo la confirmación del cliente entrega una ficha privada y el aviso de 
   await reviewOrder(prisma,{...check,payment:{...check.payment,amountCents:6750}});
   assert.equal((await read(shipping.sessionId,freight.number)).status,404);
   const box=draft();
+  await registerTestContact(box.sessionId);
   const boxChat={channel:"WEB" as const,conversationId:webIdentity(box.sessionId,"").conversationId};
   await createShopAssistantLog({sessionId:box.sessionId,userMessage:"q trae la caja"});
   assert.equal(await pendingQuote(boxChat,admin),null);
@@ -159,6 +166,7 @@ test("Solo la confirmación del cliente entrega una ficha privada y el aviso de 
   assert.match((await readWebAgents(box.sessionId)).at(-1)?.text ?? "", /asesora.*cajón/);
   assert.equal((await active(box.sessionId)).length,0);
   const multiple = draft(false);
+  await registerTestContact(multiple.sessionId);
   await submit(multiple);
   const second = await (await submit(draft(false, multiple.sessionId))).json();
   await createShopAssistantLog({ sessionId: multiple.sessionId, userMessage: "Confirmo mi pedido" });
@@ -166,6 +174,7 @@ test("Solo la confirmación del cliente entrega una ficha privada y el aviso de 
   await createShopAssistantLog({ sessionId: multiple.sessionId, userMessage: "Confirmo mi pedido " + second.message.webOrder.number });
   assert.deepEqual((await active(multiple.sessionId)).map(m => m.paymentSheet), [second.message.webOrder.number]);
   const legacy = draft(false);
+  await registerTestContact(legacy.sessionId);
   const old = (await (await submit(legacy)).json()).message.webOrder.number;
   const say = (userMessage: string) => createShopAssistantLog({ sessionId: legacy.sessionId, userMessage });
   await say("Sí");
@@ -181,9 +190,11 @@ test("Solo la confirmación del cliente entrega una ficha privada y el aviso de 
   assert.equal((await read(legacy.sessionId, old)).status, 404);
   assert.equal((await active(legacy.sessionId)).length, 0);
   const reported = draft();
+  await registerTestContact(reported.sessionId);
   await submit({ ...reported, note: "Ya pagué por Yape" });
   assert.equal((await active(reported.sessionId)).length, 0);
   const paused = draft();
+  await registerTestContact(paused.sessionId);
   await prisma.storeSettings.update({ where: { id: 1 }, data: { botMasterSwitch: false } });
   await submit(paused);
   assert.equal((await active(paused.sessionId)).length, 0);

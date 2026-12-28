@@ -1,3 +1,4 @@
+import { registerTestContact } from "./web-contact.fixture";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -27,6 +28,8 @@ test("solo un asesor atiende la llamada y pierde acceso al transferir el chat", 
     id, role: "ASESOR", name: "Test", email: id + "@example.invalid", passwordHash: "disabled",
   } });
   const start = () => signal({ action: "start", video: false }, { session });
+  await assert.rejects(start, /nombre y celular/);
+  await registerTestContact(session);
   const request = await start();
   assert.ok("id" in request);
   const { id } = request;
@@ -53,7 +56,7 @@ test("solo un asesor atiende la llamada y pierde acceso al transferir el chat", 
   await signal({ ...sync, sdp }, { session });
   const offer = await signal(sync, { agent: owner });
   assert.ok("sdp" in offer && offer.sdp === sdp);
-  const history = await prisma.shopAssistantLog.findMany({ where: { sessionId: session } });
+  const history = await prisma.shopAssistantLog.findMany({ where: { sessionId: session, intent: "web-call" } });
   assert.equal(history.length, 1);
   assert.equal(history[0].intent, "web-call");
   assert.ok(!JSON.stringify(history).includes("m=audio"));
@@ -89,6 +92,7 @@ test("solo el asesor asignado llama y solo la pestaña del cliente que acepta re
     id, role: "ASESOR", name: "QA", email: id + "@example.invalid", passwordHash: "disabled",
   } });
   const { createShopAssistantLog } = await import("./shop-assistant-log");
+  await registerTestContact(session);
   await createShopAssistantLog({ sessionId: session, userMessage: "Asesor", finalReply: "En cola", intent: "web-advisor" });
   await assert.rejects(signal(dial, { session }), CallError);
   await assert.rejects(signal(dial, advisor), ConversationAssignmentError);

@@ -1,3 +1,4 @@
+import { registerTestContact } from "./web-contact.fixture";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -48,6 +49,8 @@ test(
         items: { create: { code: product, name: "Prueba", quantity: 1, unitPrice: 15, total: 15, tierLabel: "unidad" } },
       },
     });
+    await assert.rejects(openAfterSales(input, buyer), /nombre y celular/);
+    await Promise.all([registerTestContact(a), registerTestContact(b)]);
     const [first, retry] = await Promise.all([openAfterSales(input, buyer), openAfterSales(input, buyer)]);
     assert.deepEqual(first, retry);
     assert.equal(await openAfterSales({ ...input, product: "X123" }, buyer), null);
@@ -56,7 +59,7 @@ test(
     const copy = await openAfterSales({ ...input, sessionId: b }, randomUUID());
     assert.notEqual(copy?.number, first?.number);
     for (const sessionId of [a, b]) {
-      const rows = await prisma.shopAssistantLog.findMany({ where: { sessionId } });
+      const rows = await prisma.shopAssistantLog.findMany({ where: { sessionId, intent: "web-after-sales" } });
       assert.equal(rows.length, 1);
       assert.equal((rows[0].replyPayload as { verified: boolean }).verified, sessionId === a);
       assert.match(rows[0].userMessage, /Pendiente de evaluación/);

@@ -26,6 +26,7 @@ export async function GET(request: NextRequest) {
       to: searchParams.get("to") || undefined,
       status: searchParams.get("status") || undefined,
       channel: searchParams.get("channel") || undefined,
+      webArchive: session.role === "ADMIN" ? searchParams.get("webArchive") || undefined : undefined,
       includeSimulated: session.role === "ASESOR" ? undefined : searchParams.get("includeSimulated") || undefined,
       unreadOnly: searchParams.get("unreadOnly") || undefined,
       unanswered: searchParams.get("unanswered") || undefined,

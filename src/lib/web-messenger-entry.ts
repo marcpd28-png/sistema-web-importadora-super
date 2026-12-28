@@ -3,7 +3,7 @@ import { defaults, policySchema } from "./astra-policy";
 import { prisma } from "./prisma";
 import { webFirstName, webWelcome } from "./web-assistant-shortcuts";
 import { lockWebChat, notifyWebChat } from "./web-chat";
-import { webIdentity } from "./web-inbox";
+import { activeWebContact, webIdentity } from "./web-inbox";
 
 export const messengerVisitIntent = "messenger-visit";
 
@@ -31,7 +31,7 @@ export async function sendMessengerWelcome(sessionId: string) {
       tx.storeSettings.findUnique({ where: { id: 1 }, select: { botMasterSwitch: true } }),
       tx.astraPolicy.findFirst({ where: { channel: "WEB" }, orderBy: { revision: "desc" } }),
       tx.shopAssistantLog.findFirst({ where: { sessionId, intent: messengerVisitIntent }, select: { id: true } }),
-      tx.shopAssistantLog.findFirst({ where: { sessionId, intent: "web-contact" }, select: { id: true } }),
+      activeWebContact(tx, sessionId),
       tx.shopAssistantLog.findFirst({
         where: { sessionId, OR: [{ intent: null }, { intent: { notIn: ["web-contact", messengerVisitIntent] } }] },
         select: { id: true },

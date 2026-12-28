@@ -34,7 +34,7 @@ export default async function AdminWebInboxPage({searchParams}:{searchParams:Pro
             </Link>}
             {canTestAstra(session) && <QuickBook/>}
           </div>
-          <p>Busca al visitante por código de chat, nombre o celular. Cada sesión conserva su historial.</p>
+          <p>Busca por nombre, celular o código. En Filtros puedes consultar los historiales anteriores.</p>
         </div>
         <div className={callStyles.headerActions}>
           <span className="messages-result-count">{total} consultas · {productReplies} con productos</span>

@@ -1,3 +1,4 @@
+import { registerTestContact } from "./web-contact.fixture";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -24,6 +25,7 @@ test("el cliente puede citar texto y fotos entregados solo en su propio chat", {
     await prisma.shopAssistantLog.deleteMany({ where: { sessionId } });
     await prisma.$disconnect();
   });
+  await registerTestContact(sessionId);
   await createShopAssistantLog({ sessionId, userMessage: "Hola" });
   const text = randomUUID(), photo = "astra-" + randomUUID(), hidden = randomUUID();
   const outgoing = { conversationId, direction: "OUTBOUND" as const, status: "sent", senderType: "AGENT" as const };
@@ -41,7 +43,7 @@ test("el cliente puede citar texto y fotos entregados solo en su propio chat", {
   assert.equal((await send(hidden)).status, 409);
   const own = await prisma.chatMessage.findFirstOrThrow({ where: { conversationId, direction: "INBOUND" } });
   assert.equal((await send(own.id)).status, 409);
-  assert.equal(await prisma.shopAssistantLog.count({ where: { sessionId } }), 1);
+  assert.equal(await prisma.shopAssistantLog.count({ where: { sessionId, intent: { not: "web-contact" } } }), 1);
   for (const [id, content, senderType, question] of [
     [text, "Tenemos dos colores.", "AGENT", "¿En azul?"], [photo, "Imagen · ABC123", "BOT", "¿Y este?"],
   ]) {
@@ -75,6 +77,7 @@ test("web never auto-replies, including after agent transfer and release", { ski
     id: uid, role: "ASESOR", name: "Test", email: uid + "@example.invalid", passwordHash: "disabled",
   } });
   const [a, b] = users;
+  await registerTestContact(sessionId);
   assert.equal((await createShopAssistantLog({ sessionId, userMessage: "Hola", finalReply: "Hola" })).answered, false);
   assert.equal(await isAdvisorConversationAccessible(id, a), true);
   const inFlight = { sessionId, userMessage: "¿Cuánto cuestan tres?", finalReply: "respuesta desactualizada" };

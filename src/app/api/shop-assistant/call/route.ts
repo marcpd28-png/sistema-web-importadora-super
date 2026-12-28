@@ -1,3 +1,4 @@
+import { WebContactRequired } from "@/lib/web-inbox";
 import { z } from "zod";
 import { after } from "next/server";
 import { pushCall } from "@/lib/web-call-push";
@@ -51,6 +52,7 @@ export async function POST(request: Request) {
     }
     return Response.json(result, { headers });
   } catch (cause) {
+    if (cause instanceof WebContactRequired) return error(cause.message, cause.statusCode);
     if (cause instanceof ConversationAssignmentError) return error(cause.message, cause.statusCode);
     if (cause instanceof CallError) return error(cause.message, cause.status);
     if (cause instanceof SyntaxError || cause instanceof z.ZodError) return error("Solicitud no válida.", 400);

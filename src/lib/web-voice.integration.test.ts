@@ -1,3 +1,4 @@
+import { registerTestContact } from "./web-contact.fixture";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -25,7 +26,7 @@ test("la nota privada llega una vez, pausa el bot y solo se reproduce con la ses
   t.after(async () => {
     if (oldDir) process.env.WEB_VOICE_DIR = oldDir;
     else delete process.env.WEB_VOICE_DIR;
-    const rows = await prisma.shopAssistantLog.findMany({ where: { sessionId: session } });
+    const rows = await prisma.shopAssistantLog.findMany({ where: { sessionId: session, intent: "web-voice" } });
     for (const { id } of rows) await unlink(path.join(dir, id + ".mp3"));
     await rmdir(dir);
     await prisma.chatContact.deleteMany({ where: { externalId, channel: "WEB" } });
@@ -42,6 +43,8 @@ test("la nota privada llega una vez, pausa el bot y solo se reproduce con la ses
   }));
   assert.equal((await send(stdout, "text/plain")).status, 415);
   assert.equal((await send(Buffer.from("invalid"))).status, 400);
+  assert.equal((await send()).status, 409);
+  await registerTestContact(session);
   const result = await send();
   assert.equal(result.status, 200);
   const saved = await result.json();

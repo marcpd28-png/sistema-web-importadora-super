@@ -1,3 +1,4 @@
+import { registerTestContact } from "./web-contact.fixture";
 import { salesAttention } from "./astra-attention";
 import { completeQuote, pendingQuote } from "./astra-quote";
 import { test } from "node:test";
@@ -516,6 +517,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   const session=randomUUID();
   const chatId=webIdentity(session,"").conversationId;
   async function webTurn(text:string,sessionId=session,pending:string[]=[]) {
+    await registerTestContact(sessionId);
     const conversationId=webIdentity(sessionId,"").conversationId;
     await db.$transaction(async tx=>{
       for(const [i,content] of pending.entries()){
@@ -665,6 +667,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   const {extractReceipt}=await import("./receipt-fields");
   const unassignedSession=randomUUID();
   const unassignedId=webIdentity(unassignedSession,"").conversationId;
+  await registerTestContact(unassignedSession);
   await saveWebAttachment(unassignedSession,randomUUID(),sample,true);
   await db.chatMessage.create({data:{conversationId:unassignedId,direction:"INBOUND",senderType:"CUSTOMER",
     messageType:"TEXT",content:"Te envié el comprobante"}});
@@ -867,6 +870,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   await db.astraDeliveryChannel.update({where:{channel:"WEB"},data:{enabledFrom:new Date(Date.now()-3600000)}});
   for(const minutes of [3,20]){
     const sessionId=randomUUID();
+    await registerTestContact(sessionId);
     await db.$transaction(async tx=>{
       const row=await tx.shopAssistantLog.create({data:{sessionId,userMessage:"Máquina de hielo",intent:"web-astra",
         createdAt:new Date(Date.now()-minutes*60000)}});

@@ -1,3 +1,5 @@
+import { webContactSchema } from "./web-contact";
+
 export type StoreVisitorProfile = {
   name: string;
   phone: string;
@@ -8,16 +10,10 @@ export const STORE_VISITOR_PROFILE_KEY = "importaciones-super-visitor-profile-v1
 export const STORE_VISITOR_PROFILE_EVENT = "store-visitor-profile-change";
 
 function asProfile(value: unknown): StoreVisitorProfile | null {
-  if (!value || typeof value !== "object") return null;
-  const candidate = value as Partial<StoreVisitorProfile>;
-  const name = typeof candidate.name === "string" ? candidate.name.trim() : "";
-  if (name.length < 2) return null;
-
-  return {
-    name,
-    phone: typeof candidate.phone === "string" ? candidate.phone.trim() : "",
-    location: typeof candidate.location === "string" ? candidate.location.trim() : "",
-  };
+  const result = webContactSchema.safeParse(value);
+  if (!result.success) return null;
+  const { name, phone, location } = result.data;
+  return { name, phone, location: location ?? "" };
 }
 
 export function readStoreVisitorProfile(): StoreVisitorProfile | null {
