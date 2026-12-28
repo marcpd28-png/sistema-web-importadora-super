@@ -100,3 +100,46 @@ test("web never auto-replies, including after agent transfer and release", { ski
   assert.equal(await isAdvisorConversationAccessible(id, a), true);
   assert.ok(changes >= 6);
 });
+
+test("Messenger solicita los datos hasta que el contacto se guarda, incluso con historial paginado", { skip: !local }, async t => {
+  const { GET } = await import("../app/api/shop-assistant/history/route");
+  const { POST } = await import("../app/api/shop-assistant/contact/route");
+  const sessionId = randomUUID();
+  const { code, externalId } = webIdentity(sessionId, "");
+  const contactKey = { channel: "WEB" as const, externalId };
+  const origin = "http://localhost";
+  const historyUrl = origin + "/api/shop-assistant/history";
+  const fetchHistory = async () => (await GET(new Request(historyUrl, { headers: { "x-web-session": sessionId } }))).json();
+
+  t.after(async () => {
+    await prisma.chatContact.deleteMany({ where: contactKey });
+    await prisma.shopAssistantLog.deleteMany({ where: { sessionId } });
+    await prisma.$disconnect();
+  });
+
+  assert.equal((await fetchHistory()).needsMessengerContact, false);
+  await prisma.shopAssistantLog.create({ data: {
+    id: "messenger-" + randomUUID(), sessionId, userMessage: "Métodos de envío", intent: "messenger-continuation",
+  } });
+  assert.equal((await fetchHistory()).needsMessengerContact, true);
+  const laterMessage = { sessionId, createdAt: new Date(Date.now() + 60_000), userMessage: "Consulta de prueba" };
+  await prisma.shopAssistantLog.createMany({ data: Array.from({ length: 81 }, () => laterMessage) });
+  const before = await fetchHistory();
+  assert.ok(before.older);
+  assert.equal(before.hasContact, false);
+  assert.equal(before.needsMessengerContact, true);
+
+  const response = await POST(new Request(origin + "/api/shop-assistant/contact", {
+    method: "POST", headers: { origin, host: "localhost", "content-type": "application/json" },
+    body: JSON.stringify({ sessionId, contact: { name: "Visitante de prueba", phone: "912 000 001", location: "Los Olivos" } }),
+  }));
+  assert.equal(response.status, 200);
+  const after = await fetchHistory();
+  assert.equal(after.hasContact, true);
+  assert.equal(after.needsMessengerContact, false);
+  assert.equal(after.firstName, "Visitante");
+  const saved = await prisma.chatContact.findUniqueOrThrow({ where: { channel_externalId: contactKey } });
+  assert.equal(saved.name, "Visitante de prueba · " + code);
+  assert.equal(saved.phone, "+51912000001");
+  assert.equal(saved.location, "Los Olivos");
+});

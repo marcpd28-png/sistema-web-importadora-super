@@ -79,14 +79,25 @@ export async function GET(request: Request) {
     ].filter(item => item !== null));
   const messages = [...turns, ...agents].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   const { code, externalId } = webIdentity(parsed.data.sessionId, "");
-  // Avoid fetching contact details on live polls or on pages without a contact event.
-  const contact = rows.some(row => row.intent === "web-contact")
+  // The first page must restore the welcome state even if its events are on an older page.
+  const sessionId = parsed.data.sessionId;
+  const hasContact = rows.some(row => row.intent === "web-contact") || Boolean(!cursor && moreTurns &&
+    await prisma.shopAssistantLog.findFirst({
+      where: { sessionId, intent: "web-contact" }, select: { id: true },
+    }));
+  const needsMessengerContact = !cursor && !hasContact && (
+    rows.some(row => row.id.startsWith("messenger-")) || Boolean(moreTurns &&
+      await prisma.shopAssistantLog.findFirst({
+        where: { sessionId, id: { startsWith: "messenger-" } }, select: { id: true },
+      }))
+  );
+  const contact = hasContact
     ? await prisma.chatContact.findUnique({
         where: { channel_externalId: { channel: "WEB", externalId } }, select: { name: true },
       })
     : null;
   const firstName = contact ? webFirstName(contact.name, code) : undefined;
-  return Response.json({ chatCode: code, mode, messages, older, firstName }, { headers });
+  return Response.json({ chatCode: code, mode, messages, older, firstName, hasContact, needsMessengerContact }, { headers });
 }
 
 const readSchema = z.object({ ids: z.array(z.string().min(1).max(180)).min(1).max(20) }).strict();

@@ -1298,13 +1298,17 @@ async function readHistory(id: string, signal: AbortSignal, before?: string) {
     cache: "no-store", signal,
   });
   if (!response.ok) throw new Error("history");
-  const payload = await response.json() as { messages?: ChatMessage[]; older?: string; firstName?: string };
+  const payload = await response.json() as {
+    messages?: ChatMessage[]; older?: string; firstName?: string; hasContact?: boolean; needsMessengerContact?: boolean;
+  };
   if (!Array.isArray(payload.messages)) throw new Error("history");
   return {
     messages: payload.messages.filter(message => message && typeof message.text === "string")
       .map(message => ({ ...message, createdAt: message.createdAt || new Date().toISOString() })),
     older: payload.older || null,
     firstName: payload.firstName ?? "",
+    hasContact: payload.hasContact === true,
+    needsMessengerContact: payload.needsMessengerContact === true,
   };
 }
 
@@ -1366,8 +1370,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [orderError, setOrderError] = useState("");
   const pendingOrder = useRef<{ signature: string; requestId: string } | null>(null);
   const [requestedOverlay, setOverlay] = useState<Overlay | null>(initialCatalog ? "catalog" : null);
-  const hasContact = messages.some(item => item.meta?.intent === "web-contact");
-  const showWelcome = Boolean(sessionId && !expiredMessenger && !hasContact && !messages.length);
+  const [hasContact, setHasContact] = useState(false);
+  const [needsMessengerContact, setNeedsMessengerContact] = useState(false);
+  const showWelcome = Boolean(sessionId && !expiredMessenger && !hasContact &&
+    (!messages.length || (!initialCatalog && needsMessengerContact)));
   const phoneDialog = requestedOverlay === "linkPhone" || requestedOverlay === "recoverPhone";
   const overlay = restoreError ? null : phoneDialog ? requestedOverlay : showWelcome ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
   const profile = overlay === "contact" ? readStoreVisitorProfile() : null;
@@ -1464,6 +1470,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
         setRestoreError(false);
         setFirstName(result.firstName);
+        setHasContact(result.hasContact);
+        setNeedsMessengerContact(result.needsMessengerContact);
         setOlder(result.older);
       } catch {
         if (!disposed) setRestoreError(true);
@@ -1843,6 +1851,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       }
       const createdAt = result.createdAt || new Date().toISOString();
       saveStoreVisitorProfile(contact);
+      setHasContact(true);
       setFirstName(webFirstName(contact.name));
       setMessages(current => [...current,
         { id: newId(), role: "user", createdAt, text: result.userMessage, meta: { intent: "web-contact" } },
