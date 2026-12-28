@@ -4,7 +4,7 @@ import {flagPickup} from "./astra-pickup-shipping";
 import {cartonRequest} from "./astra-commerce";
 import {webHandoff} from "./astra-handoff";
 import { prisma } from "@/lib/prisma";
-import { lockWebChat, notifyWebChat } from "./web-chat";
+import { customerReplyTarget, lockWebChat, notifyWebChat } from "./web-chat";
 import { registerPaymentNotice } from "./astra-payment-review";
 import { confirmFromChat } from "./web-order-service";
 import { webIdentity, syncWebTurn, webContactLogId, type WebContact } from "./web-inbox";
@@ -12,6 +12,7 @@ import { webIdentity, syncWebTurn, webContactLogId, type WebContact } from "./we
 type CreateShopAssistantLogInput = {
   sessionId?: string | null;
   userMessage: string;
+  replyToMessageId?: string;
   productContextCode?: string | null;
   contextCategorySlug?: string | null;
   productQuestionCode?: string;
@@ -35,6 +36,7 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
       if (imported) return {answered:false,queued:false,createdAt:imported.createdAt};
     }
     const state = id ? await lockWebChat(tx, id) : null;
+    const replyTo = id && input.replyToMessageId ? await customerReplyTarget(tx, id, input.replyToMessageId) : undefined;
     const auto = id && !state?.assignedUserId && (!state || state.botEnabled)
       ? !!(await tx.astraDeliveryChannel.findUnique({where:{channel:"WEB"}}))?.enabledFrom : false;
     const privateContact = id && contact && !input.userMessage ? webContactLogId(id) : undefined;
@@ -44,6 +46,7 @@ export async function createShopAssistantLog(input: CreateShopAssistantLogInput,
       update: {},
     }) : await tx.shopAssistantLog.create({ data: {
       id: messengerImportId, createdAt: new Date(), sessionId: input.sessionId, userMessage: input.userMessage,
+      ...(replyTo ? { replyPayload: { replyTo } } : {}),
       intent: contact ? "web-contact" : auto ? "web-astra" : "web-human",
     } });
     await syncWebTurn(tx, row, { contact, customerText: contact ? undefined : row.userMessage });

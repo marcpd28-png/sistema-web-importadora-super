@@ -19,7 +19,7 @@ import {AdvisorCatalog} from "./AdvisorCatalog";
 import { AdvisorTools, type AdvisorChatTools } from "./AdvisorTools";
 import { MobileCategoryCatalog } from "./MobileChatTools";
 import { useAdminMobile } from "@/components/admin/use-admin-mobile";
-import { MessageBubble } from "./MessageBubble";
+import { getMediaSource, MessageBubble } from "./MessageBubble";
 import { WebQuoteEditor } from "./WebQuoteEditor";
 import { AstraDraft } from "./AstraDraft";
 import {QuoteTask} from "./QuoteTask";
@@ -299,6 +299,7 @@ export function MessagesWorkspace({
     ?? (openConversation?.id === activeId ? openConversation : undefined);
   const webChat = activeConversation?.channel === "WEB";
   const visibleMessages = useMemo(() => webChat ? webCatalogInboxMessages(activeMessages) : activeMessages, [activeMessages, webChat]);
+  const quotedPhoto = replyTo && activeMessages.find(m => m.id === replyTo.id && m.conversationId === activeId && m.messageType === "IMAGE" && m.status !== "deleted");
   const webOwner = webChat && activeConversation.assignedUserId === viewer.id && !activeConversation.botEnabled;
   const whatsapp = activeConversation?.channel === "WHATSAPP";
   const canReplyOnWeb = webOwner && !readOnly;
@@ -1038,7 +1039,7 @@ export function MessagesWorkspace({
                     key={message.id}
                     message={message}
                     webReply={canReplyOnWeb}
-                    onReply={historyOnly ? undefined : replyToMessage}
+                    onReply={historyOnly || assignmentBusy || whatsappExpired ? undefined : replyToMessage}
                     onRetry={historyOnly ? undefined : retryMessage}
                     onEditQuote={webChat && !historyOnly && !assignmentBusy ? setQuoteReceipt : undefined}
                   />
@@ -1083,6 +1084,7 @@ export function MessagesWorkspace({
                 disabled={assignmentBusy || whatsappExpired}
                 onSendMessage={handleSendMessage}
                 replyTo={replyTo}
+                replyPhoto={quotedPhoto ? getMediaSource(quotedPhoto) : undefined}
                 onCancelReply={() => setReplyTo(null)}
                 uploadEndpoint={canReplyOnWeb
                   ? "/asistente/prueba-astra/recursos?chat=" + encodeURIComponent(activeConversation.id)

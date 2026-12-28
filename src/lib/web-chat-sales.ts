@@ -6,6 +6,7 @@ import { turnTrace } from "./astra-turn-trace";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { lockWebChat, notifyWebChat } from "./web-chat";
+import { readMessageReply } from "./message-reply";
 import { webIdentity, withoutLegacyWebContact } from "./web-inbox";
 import { WebOrderConflict } from "./web-order-service";
 import { storedWebOrder } from "./web-order";
@@ -36,6 +37,12 @@ import {behavior} from "./astra-training";
 
 const channel="WEB" as const;
 const hour=3600000;
+
+// A plain quoted message is still a normal turn, not a product form or a gallery request.
+function turnContext(metadata: Prisma.JsonValue | null) {
+  return metadata && typeof metadata === "object" && Object.keys(metadata).length === 1 && readMessageReply(metadata)
+    ? null : metadata;
+}
 
 // Use the existing web session and order ledger. No social provider, phone
 // number or external address is accepted from the visitor.
@@ -71,7 +78,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       last.messageType!=="TEXT" || ["failed","deleted"].includes(last.status??"") ||
       last.content!==log.userMessage || last.createdAt<control.enabledFrom || Date.now()- +last.createdAt>=120000)return false;
     const raw=last.content.trim(),q=normalizeRequest(raw);
-    const meta=last.metadata;
+    const meta=turnContext(last.metadata);
     const selectedCodes=meta && typeof meta==="object" && "galleryCodes" in meta &&
       validGalleryCodes(meta.galleryCodes) ? meta.galleryCodes : undefined;
     if(meta && !selectedCodes){
@@ -121,7 +128,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
           break;
         }
         if(m.senderType!=="CUSTOMER" || m.createdAt<control.enabledFrom ||
-           m.metadata || !/^shop:[a-z0-9_-]+:0$/i.test(m.id) || ["failed","deleted"].includes(m.status??"") ||
+           turnContext(m.metadata) || !/^shop:[a-z0-9_-]+:0$/i.test(m.id) || ["failed","deleted"].includes(m.status??"") ||
            matchRule(policy,m.content))return false;
         if(i===history.length-1 && history.length===policy.history)return false;
         if(m.messageType==="IMAGE" && policy.images && policy.matchPhoto && fanPower(q) &&
@@ -323,7 +330,8 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       const order=answer.cart.webOrder;
       if(!confirming || !order || !cart.deliverySet || !prior || prior.kind!=="summary" ||
         !order.items.length || order.items.some(i=>i.mode==="box"||i.priceCents<=100))return false;
-      await tx.chatMessage.update({where:{id:messageId},data:{metadata:{webOrder:order}}});
+      const replyTo = readMessageReply(last.metadata);
+      await tx.chatMessage.update({where:{id:messageId},data:{metadata:{webOrder:order, ...(replyTo ? {replyTo} : {})}}});
       const sale=await registerChatOrder(tx,conversationId,messageId,order,createdAt);
       if(order.shippingPending){
         await webHandoff(tx,conversationId,id,true,{id:sale.id,number:order.number,destination:cart.destination});

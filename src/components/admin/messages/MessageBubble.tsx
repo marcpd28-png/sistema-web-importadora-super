@@ -1,4 +1,5 @@
 import { memo, useState } from "react";
+import { useSwipeReply } from "@/components/use-swipe-reply";
 import {inboxCase} from "@/lib/after-sales-card";
 import {AfterSalesCard} from "./AfterSalesCard";
 import { VoicePlayer } from "./VoicePlayer";
@@ -18,7 +19,7 @@ import { WebOrderReceipt } from "@/components/catalog/web-order-receipt";
 import { CoachButton, type CoachingContext } from "./InboxBotActions";
 interface Props { message: ChatMessage; teach?: CoachingContext; onRetry?: (message: ChatMessage) => void; webReply?: boolean; onReply?: (message: ChatMessage) => void; onEditQuote?: (receiptId: string) => void; }
 
-function getMediaSource(message: ChatMessage) {
+export function getMediaSource(message: ChatMessage) {
   const payment = message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata) &&
     message.metadata.paymentSheet;
   if (payment && message.messageType === "IMAGE" && message.senderType === "BOT" &&
@@ -52,7 +53,18 @@ const messageTime = new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: 
 export const MessageBubble = memo(function MessageBubble({ message, onRetry, onReply, teach, webReply, onEditQuote }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const reply = readMessageReply(message.metadata);
-  const canReply = Boolean(onReply && message.status !== "deleted" && message.senderType === "CUSTOMER" && ((webReply && message.direction==="INBOUND" && message.status!=="failed") || message.externalMessageId?.startsWith("tg:") || message.externalMessageId?.startsWith("wamid.")));
+  const wamid = message.metadata && typeof message.metadata === "object" && "wamid" in message.metadata
+    ? message.metadata.wamid : undefined;
+  const canReply = onReply && message.direction === "INBOUND" && message.senderType === "CUSTOMER" &&
+    message.status !== "deleted" && message.status !== "failed" &&
+    (webReply || message.externalMessageId?.startsWith("tg:") || message.externalMessageId?.startsWith("wamid.") ||
+      (typeof wamid === "string" && wamid.startsWith("wamid.")));
+  function respond() {
+    setMenuOpen(false);
+    onReply?.(message);
+  }
+  const swipe = useSwipeReply(canReply ? respond : undefined);
+  const showMenu = canReply && !webReply;
   const [isMediaOpen, setIsMediaOpen] = useState(false);
   const isCustomer = message.senderType === "CUSTOMER";
   const afterSales=message.status!=="deleted" && inboxCase(message);
@@ -73,17 +85,22 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
   const timeStr = Number.isFinite(dateObj.getTime()) ? messageTime.format(dateObj) : "";
   const isTextLike = ["TEXT", "UNKNOWN", "CONTACT", "LOCATION"].includes(message.messageType);
 
-  return <div className={`message-bubble ${bubbleClass} ${isFailed ? "message-failed" : ""}`} onClick={(event) => {
-    if (canReply && !(event.target as HTMLElement).closest("button, a, audio, video, [role=dialog]")) setMenuOpen(!menuOpen);
+  return <div {...swipe.handlers} className={`message-bubble ${bubbleClass} ${swipe.className} ${isFailed ? "message-failed" : ""}`} onClick={(event) => {
+    if (showMenu && !(event.target as HTMLElement).closest("button, a, audio, video, [role=dialog]")) setMenuOpen(!menuOpen);
   }}>
-    {canReply ? <div className="message-reply-actions" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false); }} onKeyDown={(event) => { if (event.key === "Escape") setMenuOpen(false); }}>
+    {swipe.indicator}
+    {showMenu ? <div className="message-reply-actions" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false); }} onKeyDown={(event) => { if (event.key === "Escape") setMenuOpen(false); }}>
       <button type="button" className="message-options-toggle" aria-label="Opciones del mensaje" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><ChevronDown size={16} /></button>
-      {menuOpen ? <button className="message-reply-option" type="button" onClick={() => { onReply?.(message); setMenuOpen(false); }}><Reply size={16} /> Responder</button> : null}
+      {menuOpen ? <button className="message-reply-option" type="button" onClick={respond}><Reply size={16} /> Responder</button> : null}
     </div> : null}
-    {isCustomer ? <div className="message-sender">Cliente{webReply && canReply && <button type="button" style={{marginLeft:12,display:"inline-flex",alignItems:"center",gap:4,color:"#006854",minHeight:30,fontSize:12}} onClick={()=>onReply?.(message)}><Reply size={15}/>Responder</button>}</div> : (
+    {isCustomer ? <div className="message-sender">Cliente
+      {webReply && canReply && <button type="button" className="message-reply-button" onClick={respond}>
+        <Reply size={15} aria-hidden="true" /> Responder
+      </button>}
+    </div> : (
       <MessageAuthor name={author} pending={isSending || isFailed || ["queued", "cancelled", "uncertain"].includes(message.status || "")} />
     )}
-    {reply ? <div className="message-quoted-reply"><strong>{reply.senderType === "CUSTOMER" ? "Cliente" : "Asesor"}</strong><span>{reply.content}</span></div> : null}
+    {reply ? <div className="message-quoted-reply"><strong>{reply.senderType === "CUSTOMER" ? "Cliente" : reply.senderType === "BOT" ? "Superbot" : "Asesor"}</strong><span>{reply.content}</span></div> : null}
     <div className="message-content">
       {afterSales?<AfterSalesCard data={afterSales} name={message.caseProduct}/>:order ? <>
         {!message.externalMessageId?.startsWith("shop:order-") && <span>{message.content}</span>}
@@ -97,7 +114,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
         <WebOrderReceipt order={order} />
       </> : isTextLike ? <span>{message.content}</span> : null}
       {isBot && message.externalMessageId?.startsWith("shop:") && <WebProducts metadata={message.metadata} />}
-      {message.messageType === "IMAGE" && thumbnail ? <div className="message-media-attachment"><button aria-label="Ampliar imagen" className="message-image-preview" onClick={() => setIsMediaOpen(true)} type="button"><ChatThumbnail key={thumbnail} url={thumbnail} alt={message.content || "Imagen enviada"} recent /><span aria-hidden="true"><Expand size={16} /></span></button>{message.content ? <span>{message.content}</span> : null}</div> : null}
+      {message.messageType === "IMAGE" && thumbnail ? <div className="message-media-attachment"><button data-reply-image aria-label="Ampliar imagen" className="message-image-preview" onClick={() => setIsMediaOpen(true)} type="button"><ChatThumbnail key={thumbnail} url={thumbnail} alt={message.content || "Imagen enviada"} recent /><span aria-hidden="true"><Expand size={16} /></span></button>{message.content ? <span>{message.content}</span> : null}</div> : null}
       {message.messageType === "IMAGE" && !mediaSource ? isBot && (message.id.startsWith("astra-payment-") ||
         (message.id.startsWith("waout:") && !!message.metadata && (message.metadata as {paymentSheet?:boolean}).paymentSheet))
         ? <span>Ficha oficial de pago enviada por Superbot · {message.content}</span>
@@ -114,6 +131,16 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
     {isSending ? <span className="message-sending-status">Enviando...</span> : null}
     {isFailed ? <span className="message-failure-status">{failureReason}</span> : null}
     {isFailed && onRetry ? <button className="message-retry" onClick={() => onRetry(message)} type="button">Reintentar</button> : null}
-    {isMediaOpen && mediaSource ? <div aria-label="Vista ampliada del archivo" aria-modal="true" className="message-media-modal" onClick={() => setIsMediaOpen(false)} role="dialog"><div className="message-media-modal-content" onClick={(event) => event.stopPropagation()}><button aria-label="Cerrar vista ampliada" className="message-media-close" onClick={() => setIsMediaOpen(false)} type="button"><X size={20} /></button>{message.messageType === "IMAGE" ? <img alt={message.content || "Imagen enviada"} src={mediaSource} /> : null}{message.messageType === "VIDEO" ? <video autoPlay controls src={mediaSource}>Tu navegador no permite reproducir este video.</video> : null}{message.messageType === "AUDIO" ? <audio autoPlay controls src={mediaSource}>Tu navegador no permite reproducir este audio.</audio> : null}{message.messageType === "DOCUMENT" ? <a href={mediaSource} rel="noreferrer" target="_blank">Abrir documento en otra pestaña</a> : null}</div></div> : null}
+    {isMediaOpen && mediaSource && <div aria-label="Vista ampliada del archivo" aria-modal="true" className="message-media-modal" onClick={() => setIsMediaOpen(false)} role="dialog">
+      <div className="message-media-modal-content" onClick={(event) => event.stopPropagation()}>
+        <button aria-label="Cerrar vista ampliada" className="message-media-close" onClick={() => setIsMediaOpen(false)} type="button"><X size={20} /></button>
+        {/* Protected attachments require the signed-in browser to fetch the original. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {message.messageType === "IMAGE" && <img alt={message.content || "Imagen enviada"} src={mediaSource} />}
+        {message.messageType === "VIDEO" && <video autoPlay controls src={mediaSource}>Tu navegador no permite reproducir este video.</video>}
+        {message.messageType === "AUDIO" && <audio autoPlay controls src={mediaSource}>Tu navegador no permite reproducir este audio.</audio>}
+        {message.messageType === "DOCUMENT" && <a href={mediaSource} rel="noreferrer" target="_blank">Abrir documento en otra pestaña</a>}
+      </div>
+    </div>}
   </div>;
 });

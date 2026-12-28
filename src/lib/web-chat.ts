@@ -1,4 +1,4 @@
-import {readMessageReply} from "./message-reply";
+import { readMessageReply, storeMessageReply } from "./message-reply";
 import { webCatalogMessages } from "./web-catalog";
 import { savedGalleryFilter } from "./astra-catalog-search";
 import {readFile} from "node:fs/promises";
@@ -83,11 +83,26 @@ function isPickerCaption(content: string, code: string) {
     /^S\/ \d+\.\d{2} por unidad\.(?: Desde \d+ unidades, S\/ \d+\.\d{2} c\/u\.)?$/.test(price ?? "");
 }
 
+function deliveredWebMessages(conversationId: string): Prisma.ChatMessageWhereInput {
+  return { conversationId, direction: "OUTBOUND", status: { in: ["sent", "read"] }, OR: [
+    { senderType: "AGENT" }, { senderType: "BOT", id: { startsWith: "astra-" } },
+    { senderType: "BOT", id: { startsWith: "shop-status-" } },
+  ] };
+}
+
+export async function customerReplyTarget(tx: Prisma.TransactionClient, conversationId: string, id: string) {
+  const target = !id.startsWith(sheetPrefix) && await tx.chatMessage.findFirst({
+    where: { ...deliveredWebMessages(conversationId), id, messageType: { in: ["TEXT", "IMAGE"] } },
+    select: { id: true, content: true, messageType: true, mediaUrl: true, senderType: true },
+  });
+  if (!target) throw new MessageTransportError("El mensaje ya no está disponible en este chat.");
+  return storeMessageReply(target);
+}
+
 export async function readWebAgents(sessionId: string, before?: HistoryBoundary, take = 80) {
   const conversationId = webIdentity(sessionId, "").conversationId;
   const rows = await prisma.chatMessage.findMany({
-    where: { conversationId, ...olderThan(before), OR: [{senderType:"AGENT"},{senderType:"BOT",id:{startsWith:"astra-"}},
-      { senderType: "BOT", id: { startsWith: "shop-status-" } }], direction: "OUTBOUND", status: { in: ["sent", "read"] } },
+    where: { ...deliveredWebMessages(conversationId), ...olderThan(before) },
     select: { id: true, content: true, createdAt: true, senderType: true, messageType: true, mediaUrl: true, metadata: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take,
   });
@@ -120,6 +135,7 @@ export async function readWebAgents(sessionId: string, before?: HistoryBoundary,
           " No vuelvas a pagar."
         : "Ficha de pago cerrada para este pedido.") : content,
       createdAt, role: "assistant" as const, agent: true,
+      ...(!sheet && (messageType === "TEXT" || messageType === "IMAGE") ? { replyKind: messageType, senderType } : {}),
       ...(advisorPhotoOnly ? { advisorPhotoOnly: true, text: "" } : {}),
       galleryFilter: savedGalleryFilter(metadata),
       ...(metadata && typeof metadata === "object" && "photoOnly" in metadata && typeof metadata.photoOnly === "boolean" ? { photoOnly: metadata.photoOnly } : {}),

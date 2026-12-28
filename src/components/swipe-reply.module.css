@@ -1,0 +1,45 @@
+.bubble {
+  touch-action: pan-y pinch-zoom;
+  transition: translate 160ms ease-out;
+}
+
+.bubble img[data-reply-image], .bubble [data-reply-image] img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.bubble[data-swiping] {
+  translate: var(--reply-offset) 0;
+  transition: none;
+  user-select: none;
+}
+
+.indicator {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 12px);
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: white;
+  color: #006854;
+  box-shadow: 0 1px 5px #142d262b;
+  opacity: 0;
+  transform: translateY(-50%) scale(.75);
+  transition: opacity 100ms, transform 100ms;
+  pointer-events: none;
+}
+
+.bubble[data-swiping] > .indicator { opacity: .8; }
+.bubble[data-swiping="ready"] > .indicator {
+  background: #006854;
+  color: white;
+  opacity: 1;
+  transform: translateY(-50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble, .indicator { transition: none; }
+}

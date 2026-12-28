@@ -5,6 +5,7 @@ import { webChatState, webMode, readWebAgents, olderThan } from "@/lib/web-chat"
 import { webFirstName } from "@/lib/web-assistant-shortcuts";
 import { webIdentity } from "@/lib/web-inbox";
 import { storedWebOrder } from "@/lib/web-order";
+import { readMessageReply } from "@/lib/message-reply";
 import { customerInvite } from "@/lib/web-calls";
 
 export const dynamic = "force-dynamic";
@@ -67,6 +68,7 @@ export async function GET(request: Request) {
 
   const turns = rows.reverse().flatMap((row) => !row.userMessage && !row.finalReply ? [] : [
       { id: `${row.id}:user`, role: "user", text: row.userMessage, createdAt: row.createdAt,
+        replyTo: readMessageReply(row.replyPayload) ?? undefined,
         ...(row.intent === "web-order" ? { webOrder: storedWebOrder(row.replyPayload) } : {}),
         ...(row.intent === "web-voice" ? { voiceId: row.id } : {}),
         ...(row.intent === "web-photo" ? { photoId: row.id } : {}),

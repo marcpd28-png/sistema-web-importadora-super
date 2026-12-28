@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Prisma, ShopAssistantLog } from "@prisma/client";
 import { z } from "zod";
 import { storedWebOrder } from "./web-order";
+import { readMessageReply } from "./message-reply";
 import { classifyTurn } from "./bot-studio/segments";
 
 type Turn = Pick<ShopAssistantLog, "id" | "sessionId" | "createdAt" | "userMessage" | "finalReply" | "replyPayload">
@@ -55,11 +56,12 @@ export function inboxMessages(row: Turn, conversationId: string): Prisma.ChatMes
   const photo = /^photo-[a-f0-9]{64}$/.test(row.id);
   const voice = /^voice-[a-f0-9]{64}$/.test(row.id);
   const webOrder = row.id.startsWith("order-") ? storedWebOrder(row.replyPayload) : undefined;
+  const replyTo = readMessageReply(row.replyPayload);
   const messages: Prisma.ChatMessageCreateManyInput[] = [{
     id: key + ":0", externalMessageId: key + ":0", direction: "INBOUND", senderType: "CUSTOMER",
     conversationId, createdAt, content: row.userMessage,
     ...(voice || photo ? { messageType: photo ? "IMAGE" as const : "AUDIO" as const, mediaUrl: "/api/admin/messages/" + encodeURIComponent(key + ":0") + "/media" } : {}),
-    ...(webOrder ? { metadata: { webOrder } } : {}),
+    ...(webOrder ? { metadata: { webOrder } } : replyTo ? { metadata: { replyTo } } : {}),
   }];
   if (row.finalReply) {
     const reply = z.object({ products: z.array(z.unknown()) }).safeParse(row.replyPayload);

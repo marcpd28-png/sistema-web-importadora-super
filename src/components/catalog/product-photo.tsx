@@ -23,7 +23,7 @@ export function ProductPhoto({ src, title, code, variant, onPreview, hideGallery
     (onPreview ?? setLocal)({ src, title, code, ratio: img?.naturalHeight ? img.naturalWidth / img.naturalHeight : 1 });
   }
   return <>
-    <button type="button" className={`${styles.photo} ${styles[variant]}`} onClick={show}
+    <button type="button" data-reply-image={variant === "message" || undefined} className={`${styles.photo} ${styles[variant]}`} onClick={show}
       disabled={!src} aria-haspopup="dialog" aria-label={src ? "Ver galería de " + title : "Foto no disponible"}>
       {available ?
         <Image ref={image} unoptimized src={src} width={600} height={900} alt={title} onError={() => setFailed(src)} />

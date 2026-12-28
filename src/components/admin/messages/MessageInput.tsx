@@ -5,6 +5,7 @@ import { Zap, Paperclip, Send, Loader2, X, MessageSquareText } from "lucide-reac
 import type { MessageReply } from "@/lib/message-reply";
 import { clipboardFiles } from "@/lib/clipboard-files";
 import { AudioRecorder } from "./AudioRecorder";
+import { ChatThumbnail } from "./SocialImageAttachment";
 import { AstraDraft } from "./AstraDraft";
 import { ReviewModels } from "./AstraModels";
 import { deliverSuggestion, type ModelList, type SendPart } from "@/lib/astra-suggestion";
@@ -26,6 +27,7 @@ interface Props {
   uploadEndpoint?: string;
   onUploadFile?: (file: File) => Promise<string>;
   replyTo?: MessageReply | null;
+  replyPhoto?: string | null;
   onCancelReply?: () => void;
   onSendMessage: (content: string, mediaUrl?: string, type?: string) => Promise<void> | void;
   /** A short-lived hold while an adviser is actively composing. It never
@@ -38,10 +40,10 @@ interface Props {
 
 type QueuedAttachment = { file: File; previewUrl: string | null };
 
-export function MessageInput({ webTools, astraDraft, showAstraSuggestion = true, initialDraft = "", onDraftChange, initialAttachment = null, onAttachmentChange, onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
+export function MessageInput({ webTools, astraDraft, showAstraSuggestion = true, initialDraft = "", onDraftChange, initialAttachment = null, onAttachmentChange, onSendMessage, replyTo, replyPhoto, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const draftActivityRef = useRef(onDraftActivity);
-  useEffect(() => { if (replyTo) textareaRef.current?.focus(); }, [replyTo]);
+  useEffect(() => { if (replyTo) textareaRef.current?.focus({ preventScroll: true }); }, [replyTo]);
   useEffect(() => { draftActivityRef.current = onDraftActivity; }, [onDraftActivity]);
   useEffect(() => () => { draftActivityRef.current?.(false); }, []);
   const [message, setMessage] = useState(initialDraft);
@@ -194,6 +196,7 @@ export function MessageInput({ webTools, astraDraft, showAstraSuggestion = true,
   };
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape" && replyTo && !e.nativeEvent.isComposing) onCancelReply?.();
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !window.matchMedia('(pointer: coarse)').matches) {
       e.preventDefault();
       void handleSend();
@@ -405,7 +408,11 @@ export function MessageInput({ webTools, astraDraft, showAstraSuggestion = true,
           if (files.length === 1) selectAttachment(files[0]);
           else queueFiles(files, false);
         }}/>}
-      {replyTo ? <div className="chat-reply-preview" role="status"><div className="message-quoted-reply"><strong>Respondiendo al cliente</strong><span>{replyTo.content}</span></div><button type="button" className="icon-btn" aria-label="Cancelar respuesta" onClick={onCancelReply}><X size={18} /></button></div> : null}
+      {replyTo && <div className="chat-reply-preview" role="status">
+        <div className="message-quoted-reply"><strong>Respondiendo al cliente</strong><span>{replyTo.content}</span></div>
+        {replyPhoto && <ChatThumbnail key={replyPhoto} url={replyPhoto} alt="" recent />}
+        <button type="button" className="icon-btn" aria-label="Cancelar respuesta" onClick={onCancelReply}><X size={18} /></button>
+      </div>}
       {attachment || webPhoto ? (
         <div className="chat-input-attachment" role="group" aria-label="Archivo listo para enviar">
           {previewUrl && attachment?.type.startsWith("audio/") ? <audio className="chat-audio-preview" controls src={previewUrl} aria-label="Escuchar audio antes de enviar" /> : webPhoto || previewUrl ? (
@@ -453,7 +460,7 @@ export function MessageInput({ webTools, astraDraft, showAstraSuggestion = true,
           aria-describedby="message-input-help"
           aria-label="Mensaje para el cliente"
           className="chat-input-textarea" 
-          placeholder={isUploading ? "Enviando..." : "Mensaje..."}
+          placeholder={isUploading ? "Enviando..." : replyTo ? "Escribe tu respuesta…" : "Mensaje..."}
           enterKeyHint="enter"
           value={message}
           maxLength={maxLength}

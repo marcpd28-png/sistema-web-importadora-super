@@ -47,6 +47,50 @@ body[data-admin-theme="dark"] .messages-app-shell .messages-main[data-inbox-chan
 .messages-app-shell [data-inbox-channel="web"] .message-customer { --web-chat-bubble: var(--web-chat-customer); }
 .messages-app-shell [data-inbox-channel="web"] .message-agent { --web-chat-bubble: var(--web-chat-agent); }
 .messages-app-shell [data-inbox-channel="web"] .message-bot { --web-chat-bubble: var(--web-chat-bot); }
+.messages-app-shell .message-sender:has(.message-reply-button) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: -4px -6px 5px 0;
+  color: var(--web-chat-text);
+  font-size: 12px;
+  opacity: 1;
+}
+.message-reply-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 5px 11px;
+  border: 1px solid #00685428;
+  border-radius: 999px;
+  background: #e1f5ec;
+  color: #006854;
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 120ms, box-shadow 120ms;
+}
+.message-reply-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (hover: hover) {
+  .message-reply-button:hover { background: #c8efdf; box-shadow: 0 2px 5px #0068541c; }
+}
+.message-reply-button:active { background: #006854; color: white; }
+@media (pointer: coarse) {
+  .message-reply-button { min-height: 40px; padding-inline: 14px; font-size: 13px; }
+}
+body[data-admin-theme="dark"] .message-reply-button:not(:active) {
+  color: #acf4d6;
+  background: #194b3c;
+  border-color: #427561;
+}
+body[data-admin-theme="dark"] .message-quoted-reply { background: #0d201d66; }
+body[data-admin-theme="dark"] .message-quoted-reply strong { color: #8ceacc; }
+body[data-admin-theme="dark"] .message-quoted-reply span { color: #e2eee9; }
+.chat-reply-preview > img { flex: none; width: 44px; height: 44px; border-radius: 8px; }
+.messages-app-shell .chat-messages:has([data-swiping]) { overflow-x: hidden; }
 .messages-app-shell .conversation-item{border:0;margin:3px 6px;width:calc(100% - 12px);border-radius:13px;padding:11px}
 .messages-app-shell .conversation-item.active{background:var(--desk-soft);box-shadow:inset 3px 0 var(--desk-blue)}
 .messages-app-shell .chat-header{background:var(--surface-strong);border-bottom:1px solid var(--line)}

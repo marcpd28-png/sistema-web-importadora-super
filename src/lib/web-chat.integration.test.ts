@@ -13,6 +13,48 @@ import {
 const db = new URL(process.env.DATABASE_URL || "http://invalid");
 const local = process.env.WEB_CHAT_TEST === "1" && ["localhost", "127.0.0.1"].includes(db.hostname);
 
+test("el cliente puede citar texto y fotos entregados solo en su propio chat", { skip: !local }, async t => {
+  const { POST } = await import("../app/api/shop-assistant/route");
+  const { GET } = await import("../app/api/shop-assistant/history/route");
+  const { createShopAssistantLog } = await import("./shop-assistant-log");
+  const sessionId = randomUUID();
+  const { conversationId, externalId } = webIdentity(sessionId, "");
+  t.after(async () => {
+    await prisma.chatContact.deleteMany({ where: { channel: "WEB", externalId } });
+    await prisma.shopAssistantLog.deleteMany({ where: { sessionId } });
+    await prisma.$disconnect();
+  });
+  await createShopAssistantLog({ sessionId, userMessage: "Hola" });
+  const text = randomUUID(), photo = "astra-" + randomUUID(), hidden = randomUUID();
+  const outgoing = { conversationId, direction: "OUTBOUND" as const, status: "sent", senderType: "AGENT" as const };
+  await prisma.chatMessage.createMany({ data: [
+    { ...outgoing, id: text, content: "Tenemos dos colores." },
+    { ...outgoing, id: photo, content: "", messageType: "IMAGE", senderType: "BOT", status: "read",
+      mediaUrl: "/api/telegram/product-image/ABC123" },
+    { ...outgoing, id: hidden, status: "deleted", content: "Oculto" },
+  ] });
+  const send = (id: string, session = sessionId, message = "¿En azul?") => POST(new Request("http://localhost/api/shop-assistant", {
+    method: "POST", body: JSON.stringify({ message, presentation: "web-carousel", context: { sessionId: session },
+      replyToMessageId: id, replyTo: { content: "Texto inventado" } }),
+  }));
+  assert.equal((await send(text, randomUUID())).status, 409);
+  assert.equal((await send(hidden)).status, 409);
+  const own = await prisma.chatMessage.findFirstOrThrow({ where: { conversationId, direction: "INBOUND" } });
+  assert.equal((await send(own.id)).status, 409);
+  assert.equal(await prisma.shopAssistantLog.count({ where: { sessionId } }), 1);
+  for (const [id, content, senderType, question] of [
+    [text, "Tenemos dos colores.", "AGENT", "¿En azul?"], [photo, "Imagen · ABC123", "BOT", "¿Y este?"],
+  ]) {
+    assert.equal((await send(id, sessionId, question)).status, 200);
+    const incoming = await prisma.chatMessage.findFirstOrThrow({ where: { conversationId, content: question } });
+    const replyTo = { id, content, senderType };
+    assert.deepEqual(incoming.metadata, { replyTo });
+    const history = await GET(new Request("http://localhost/api/shop-assistant/history", { headers: { "x-web-session": sessionId } }));
+    const { messages } = await history.json();
+    assert.deepEqual(messages.find((m: {text:string}) => m.text === question)?.replyTo, replyTo);
+  }
+});
+
 test("web never auto-replies, including after agent transfer and release", { skip: !local }, async t => {
   const { createShopAssistantLog } = await import("./shop-assistant-log");
   const sessionId = randomUUID();

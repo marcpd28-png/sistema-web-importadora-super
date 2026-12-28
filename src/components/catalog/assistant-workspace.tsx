@@ -1,14 +1,16 @@
 "use client";
 
 import { customerLookup } from "./customer-lookup";
+import { useSwipeReply } from "@/components/use-swipe-reply";
+import { storeMessageReply, type MessageReply } from "@/lib/message-reply";
 import Link from "next/link";
 import Image from "next/image";
 import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
-import { Fragment, createContext, useContext, useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
+import { Fragment, createContext, useCallback, useContext, useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
   EllipsisVertical, Globe2, Headset, ImagePlus, MapPin, MessageCircleMore, Minus, Motorbike, Music2, Package, Plus, RotateCcw, SendHorizontal,
-  ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
+  Reply, ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
 import { getPublicProductName } from "@/lib/product-name";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-assistant-types";
@@ -46,6 +48,9 @@ type ChatMessage = ShopAssistantReply & {
   advisorPhotoOnly?: boolean;
   photoOnly?: boolean;
   webFile?:{url:string;type:string};webQuote?:string;
+  replyTo?: MessageReply;
+  replyKind?: "TEXT" | "IMAGE";
+  senderType?: "AGENT" | "BOT";
   id: string;
   role: "user" | "assistant";
   createdAt: string;
@@ -282,14 +287,20 @@ function ProductCarousel({ products, currencySymbol, onPreview, latest }: {
 }
 
 function FilePreview({file}:{file:File}){
-  const [src,setSrc]=useState("");
-  useEffect(()=>{const url=URL.createObjectURL(file);setSrc(url);return()=>URL.revokeObjectURL(url);},[file]);
-  if(!src)return null;
+  const attach = useCallback((node: HTMLImageElement | HTMLMediaElement | HTMLAnchorElement | null) => {
+    if (!node) return;
+    const url = URL.createObjectURL(file);
+    if (node instanceof HTMLAnchorElement) node.href = url;
+    else node.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
   const style={display:"block",width:"min(100%,310px)",maxHeight:"38dvh",borderRadius:10,objectFit:"contain"} as const;
-  if(file.type.startsWith("image/"))return <Image unoptimized width={320} height={320} src={src} alt={file.name} style={{...style,height:"auto"}}/>;
-  if(file.type.startsWith("audio/"))return <audio style={style} controls src={src}/>;
-  if(file.type.startsWith("video/"))return <video playsInline style={style} controls src={src}/>;
-  return <a style={{textDecoration:"underline",color:"#007660",overflowWrap:"anywhere"}} href={src} download={file.name}>📎 {file.name}</a>;
+  // The private file only has a browser-local blob URL while this element is mounted.
+  // eslint-disable-next-line @next/next/no-img-element
+  if(file.type.startsWith("image/"))return <img data-reply-image ref={attach} width={320} height={320} alt={file.name} style={{...style,height:"auto"}}/>;
+  if(file.type.startsWith("audio/"))return <audio style={style} controls ref={attach}/>;
+  if(file.type.startsWith("video/"))return <video playsInline style={style} controls ref={attach}/>;
+  return <a style={{textDecoration:"underline",color:"#007660",overflowWrap:"anywhere"}} ref={attach} download={file.name}>📎 {file.name}</a>;
 }
 function SentWebFile({path,session}:{path:string;session:string}){
   const [file,setFile]=useState<File>(),[error,setError]=useState(false),[loading,setLoading]=useState(false);
@@ -427,8 +438,14 @@ function AddPhotoToCart({code, busy}: {code:string; busy?:boolean}) {
   </div>;
 }
 
-function Bubble({ message, sessionId, onPreview, latest, busy }: {
+function Quote({ reply }: { reply: MessageReply }) {
+  const author = reply.senderType === "CUSTOMER" ? "Tú" : reply.senderType === "BOT" ? customerBotName : "Asesor";
+  return <blockquote className={styles.quote}><strong>{author}</strong><span>{reply.content}</span></blockquote>;
+}
+
+function Bubble({ message, sessionId, onPreview, onReply, latest, busy }: {
   busy?: boolean;
+  onReply?: (target: MessageReply) => void;
   message: ChatMessage; sessionId?: string | null; onPreview?: (photo: PhotoDetails) => void; latest?: boolean;
 }) {
   const outgoing = message.role === "user";
@@ -439,17 +456,29 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
   const sender = message.id.startsWith("shop-status-") ? "Estado del pedido" :
     message.agent && !message.id.startsWith("astra-") ? "Asesor" : customerBotName;
   const text = message.agent ? message.text.replace(requestLink,"").trim() : message.text;
+  const { replyKind, senderType } = message;
+  const respond = onReply && message.agent && !outgoing && replyKind && senderType
+    ? () => onReply(storeMessageReply({
+        id: message.id, content: text, messageType: replyKind, senderType, mediaUrl: message.catalogPhoto ?? null,
+      }))
+    : undefined;
+  const swipe = useSwipeReply(respond);
   const botText = !outgoing && sender === customerBotName
     ? text.replace(/^(¡?Hola!\s*Soy )(?:ASTRA 2\.0|Super\s?bot)(?: 🦁)?(?= de Importaciones Super)/i, "$1"+customerBotName) : text;
   const location = !outgoing && sender === customerBotName &&
     /^(?:📍\s*)?(?:Nuestra tienda está en |Estamos en |Ubicación[: ]+)?(?:Av\.?|Avenida) Abancay 752, Cercado de Lima\.?$/i.test(
       botText.replace(storePickup.map,"").replace(/Ubicación:\s*$/i,"").trim());
   return (
-    <article className={outgoing ? styles.outgoing : styles.incoming} aria-label={outgoing ? "Tú" : sender}
+    <article {...swipe.handlers} className={`${outgoing ? styles.outgoing : styles.incoming} ${swipe.className}`} aria-label={outgoing ? "Tú" : sender}
       data-message-id={message.agent ? message.id : undefined}
       data-latest-photo={latest && (menuImage || message.agent && (message.catalogPhoto || message.paymentSheet)) ? true : undefined}>
+      {swipe.indicator}
+      {respond && <button type="button" className={styles.replyButton} aria-label="Responder" title="Responder" onClick={respond}>
+        <Reply size={18} aria-hidden="true" />
+      </button>}
       {message.agent && !message.advisorPhotoOnly && !(bare && message.id.startsWith("astra-")) && <strong className={styles.agent}>{sender}</strong>}
-      {message.agent&&message.webQuote&&<blockquote style={{borderLeft:"4px solid #007660",background:"#eef5f2",padding:"8px 10px",margin:"4px 0 8px",borderRadius:7,fontSize:13,overflowWrap:"anywhere"}}><strong style={{display:"block",color:"#007660"}}>Tú</strong>{message.webQuote}</blockquote>}
+      {message.agent && message.webQuote && <Quote reply={{ id: message.id, senderType: "CUSTOMER", content: message.webQuote }} />}
+      {outgoing && message.replyTo && <Quote reply={message.replyTo} />}
       {message.agent&&message.webFile&&sessionId&&<SentWebFile path={message.webFile.url} session={sessionId}/>}
       {message.agent && paymentNumber && sessionId && <PaymentSheet session={sessionId}
         number={paymentNumber} caption={message.text} reported={message.paymentReported}
@@ -502,7 +531,10 @@ function CustomerPhoto({ session, id }: { session: string; id: string }) {
   return src ? <Image unoptimized className={styles.sentPhoto} src={src} alt="Imagen adjunta enviada" width={400} height={400} /> : null;
 }
 
-function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, privatePick, webPick, textOnly = false }: {
+function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, privatePick, webPick, textOnly = false, replyTo, replyPhoto, onCancelReply }: {
+  replyTo?: MessageReply;
+  replyPhoto?: string;
+  onCancelReply?: () => void;
   textOnly?: boolean; privatePick?:()=>void;webPick?:{current:HTMLInputElement|null};
   initialDraft: string;
   sendVoice: SendVoice;
@@ -519,8 +551,12 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
   const [emojisOpen, setEmojisOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
 
+  useLayoutEffect(() => {
+    if (replyTo) input.current?.focus({ preventScroll: true });
+  }, [replyTo]);
+
   function setImage(file: File | null) {
-    if (textOnly) return;
+    if (textOnly || replyTo) return;
     if (!file) return;
     if (!file.size || file.size > 6 * 1024 * 1024 || !/^image\/(?:png|webp|jpeg)$/.test(file.type)) {
       setFile(null);
@@ -555,8 +591,20 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
 
   return (
     <form className={styles.composer} onSubmit={event => { event.preventDefault(); submit(); }}
-      onKeyDown={event => { if (event.key === "Escape") setEmojisOpen(false); }}
+      onKeyDown={event => {
+        if (event.key !== "Escape") return;
+        if (emojisOpen) setEmojisOpen(false);
+        else if (replyTo) onCancelReply?.();
+      }}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setEmojisOpen(false); }}>
+      {replyTo && <div className={styles.replyPreview} role="status">
+        <Quote reply={replyTo} />
+        {replyPhoto && <Image unoptimized width={44} height={44} src={replyPhoto} alt="" />}
+        <button type="button" aria-label="Cancelar respuesta" onClick={() => {
+          onCancelReply?.();
+          input.current?.focus({ preventScroll: true });
+        }}><X size={19} /></button>
+      </div>}
       {emojisOpen && <div className={styles.emojis} aria-label="Emojis">
         {["👋", "😊", "👍", "🙌", "❤️", "🙏", "😍", "😄", "🤔", "🎧", "🛒", "📦"].map(emoji => (
           <button key={emoji} type="button" onPointerDown={event => event.preventDefault()} onClick={() => {
@@ -567,7 +615,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
           }}>{emoji}</button>
         ))}
       </div>}
-      {(file || uploadError) && <section className={styles.photoConfirm}>
+      {!replyTo && (file || uploadError) && <section className={styles.photoConfirm}>
         {file && <small>¿Enviar «{file.name}»? Si es un comprobante, verifica que estés en el chat del pedido y oculta los datos personales innecesarios.</small>}
         {uploadError && <small role="alert">{uploadError}</small>}
         {file && <button type="button" disabled={busy} onClick={async()=>{
@@ -579,7 +627,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
       </section>}
       <div className={styles.inputBar}>
         {privatePick&&<button type="button" disabled={busy} onClick={privatePick} aria-label="Adjuntar foto, video, audio o documento"><Plus size={23}/></button>}
-        {!textOnly && <>
+        {!textOnly && !replyTo && <>
         <input type="file" ref={attachment} hidden accept="image/jpeg,image/webp,image/png" onChange={e=>{
           const selected=e.currentTarget.files?.[0];
           e.currentTarget.value="";
@@ -598,11 +646,11 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
               submit();
             }
           }}
-          rows={1} maxLength={textOnly ? 160 : 1200} placeholder="Mensaje" aria-label={textOnly || showPrompts ? "Mensaje para el asistente" : "Mensaje para el asesor"} enterKeyHint="send" onPaste={textOnly ? undefined : handlePaste} />
+          rows={1} maxLength={textOnly ? 160 : 1200} placeholder={replyTo ? "Escribe tu respuesta…" : "Mensaje"} aria-label={textOnly || showPrompts ? "Mensaje para el asistente" : "Mensaje para el asesor"} enterKeyHint="send" onPaste={textOnly || replyTo ? undefined : handlePaste} />
         {showPrompts && <button type="button" aria-label="Consultas rápidas" disabled={busy} onClick={() => { setEmojisOpen(false); showPrompts(); }}><Zap size={22} /></button>}
       </div>
-      {draft.trim() || (textOnly&&!privatePick) ? (
-        <button className={styles.send} type="submit" disabled={busy || (textOnly && !draft.trim())} aria-label="Enviar mensaje">
+      {draft.trim() || replyTo || (textOnly&&!privatePick) ? (
+        <button className={styles.send} type="submit" disabled={busy || !draft.trim()} aria-label="Enviar mensaje">
           <SendHorizontal size={24} />
         </button>
       ) : (
@@ -1334,6 +1382,7 @@ function webProposal(message?: ChatMessage) {
 
 function StoreThread({ businessName, currencySymbol, initialCatalog }: AssistantWorkspaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [replyTo, setReplyTo] = useState<MessageReply>();
   const [toolTab,setToolTab]=useState<ToolTab>("media");
   const [linkedQuote,setLinkedQuote]=useState(false);
   useEffect(()=>{const check=()=>setLinkedQuote(/^#cotizar-(envio|producto)$/.test(window.location.hash));check();window.addEventListener("hashchange",check);return()=>window.removeEventListener("hashchange",check);},[]);
@@ -1705,9 +1754,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   }
 
   function openTools(which:ToolTab){setToolTab(which);setOverlay("customerTools");}
-  async function send(text: string, fromTools=false, productQuestionCode?:string, galleryCodes?:string[]) {
+  async function send(text: string, fromTools=false, productQuestionCode?:string, galleryCodes?:string[], quote?: MessageReply) {
     const message = text.trim();
-    if(!fromTools && !label && !direct && !chatReceipt && !busy && !proposal){
+    if(!quote && !fromTools && !label && !direct && !chatReceipt && !busy && !proposal){
       const q=message.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[¿?¡!.]/g,"").trim();
       const commands=new Map<string,ToolTab>([
         ["guardar memoria","save"],["recuperar memoria","load"],["olvidar memoria","forget"],
@@ -1724,7 +1773,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     active.current = controller;
     const userMessage: ChatMessage = {
       id: newId(), role: "user", text: message, createdAt: new Date().toISOString(),
+      replyTo: quote,
     };
+    if (quote) setReplyTo(undefined);
     setMessages(current => [...current, { ...userMessage, status: "pending" }]);
     setLoading(true);
     let reply: ShopAssistantReply & { createdAt?: string };
@@ -1734,12 +1785,18 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
         body: JSON.stringify({
           message, presentation: "web-carousel", context: { sessionId }, productQuestionCode, galleryCodes,
+          replyToMessageId: quote?.id,
             recentMessages: messages.filter(item => !item.agent && !item.voiceId && !item.webOrder && item.meta?.intent !== "web-call").slice(-24).map(item => ({ role: item.role, text: item.text.slice(0, 1600) })),
         }),
       });
-      if (!response.ok) throw new Error("assistant_unavailable");
-      reply = await response.json() as ShopAssistantReply;
-      if (typeof reply.text !== "string") throw new Error("invalid_response");
+      if (quote && response.status === 409) {
+        failed = true;
+        reply = { text: "No se envió tu respuesta porque el mensaje citado ya no está disponible." };
+      } else {
+        if (!response.ok) throw new Error("assistant_unavailable");
+        reply = await response.json() as ShopAssistantReply;
+        if (typeof reply.text !== "string") throw new Error("invalid_response");
+      }
     } catch {
       failed = true;
       reply = { text: "No pude consultar el catálogo en este momento. Inténtalo nuevamente o pide apoyo a un asesor." };
@@ -2095,7 +2152,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
               {new Date(message.createdAt).toDateString() !== new Date(timeline[i - 1]?.createdAt || (older ? message.createdAt : welcomeAt)).toDateString()
                 && <div className={styles.day}>{dayLabel(new Date(message.createdAt))}</div>}
               {captions.get(message.id)===""&&!message.catalogPhoto?<span data-message-id={message.id} aria-hidden="true" style={{height:1,width:1}}/>:
-                <Bubble message={captions.has(message.id)?{...message,text:captions.get(message.id)!}:message} sessionId={sessionId} busy={busy} onPreview={setOverlay} latest={i===timeline.length-1}/>} 
+                <Bubble message={captions.has(message.id)?{...message,text:captions.get(message.id)!}:message} sessionId={sessionId}
+                  busy={busy} onReply={setReplyTo} onPreview={setOverlay} latest={i===timeline.length-1}/>}
               {message.agent&&requestLink.test(message.text)&&<FreightRequest send={send} busy={busy}/>} 
               {message.role === "assistant" && message.quickActions?.some(action => action.href.startsWith("https://")) && (
                 <div className={styles.prompts}>
@@ -2125,7 +2183,11 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>
           <ShoppingCart size={18} /> Ver pedido ({count}) <b>{money(cartCents / 100, currencySymbol)}</b><ChevronRight size={19} />
         </button>}
-        <Composer key={sessionId} webPick={webPick} initialDraft={initialDraft} send={send} sendVoice={sendVoice} covered={!!overlay || calling || !!incoming} busy={busy} showPrompts={() => setOverlay("prompts")} />
+        <Composer key={sessionId} webPick={webPick} initialDraft={initialDraft}
+          replyTo={replyTo} onCancelReply={() => setReplyTo(undefined)}
+          replyPhoto={replyTo && timeline.find(m => m.id === replyTo.id)?.catalogPhoto}
+          send={text => void send(text, false, undefined, undefined, replyTo)} sendVoice={sendVoice}
+          covered={!!overlay || calling || !!incoming} busy={busy} showPrompts={() => setOverlay("prompts")} />
       </section>
       </QuestionContext.Provider>
       {sessionId && <CustomerIncomingCall key={"incoming-" + sessionId} session={sessionId} incoming={incoming} />}
