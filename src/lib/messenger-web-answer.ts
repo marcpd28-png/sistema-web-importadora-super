@@ -1,7 +1,8 @@
 import { catalogRequest, matchesFilter, searchLink } from "./astra-catalog-search";
 import { attachmentInquiry, greetingInquiry } from "./messenger-inquiry";
 import { identities, currentOptions } from "./astra-catalog-retrieval";
-import { answerShopAssistant, isAdultAssistantProduct } from "./shop-assistant";
+import { isAdultAssistantProduct } from "./shop-assistant";
+import { answerWebAssistant } from "./web-assistant";
 import { normalizeRequest } from "./astra-sales-context";
 import { catalogPortalUrl } from "./web-assistant-shortcuts";
 import type { ShopAssistantReply } from "./shop-assistant-types";
@@ -33,7 +34,7 @@ export async function messengerWebAnswer(question: string): Promise<ShopAssistan
       "Por ahora no encontré modelos disponibles para esa consulta."),products,
       quickActions:[{label:"Ver catálogo completo",href:catalogPortalUrl+(filter ? searchLink(filter,max) || "" : "")}]};
   }
-  const response=await answerShopAssistant({message:question,browsingCatalog:true,maxProductCards:5});
+  const {reply:response}=await answerWebAssistant({message:question},[]);
   return {...response,text:response.text?.trim() || (response.products?.length ? "Estos son los modelos que encontré para tu consulta de Messenger." :
     "Recibí tu consulta de Messenger. ¿Puedes indicarme el modelo o un detalle más para confirmarlo?")};
 }
