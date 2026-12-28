@@ -1868,6 +1868,22 @@
     "reanuda la sesión local tras cerrar la pestaña, aísla enlaces privados y permite empezar de cero"
   ],
   [
+    "Decisiones y revisión",
+    "renueva el chat después de 24 horas y una pestaña antigua no revierte la nueva consulta"
+  ],
+  [
+    "Decisiones y revisión",
+    "conserva el chat de la pestaña cuando el navegador bloquea el almacenamiento persistente"
+  ],
+  [
+    "Decisiones y revisión",
+    "el saludo usa solo el nombre de esta conversación y nunca el código de la tienda"
+  ],
+  [
+    "Decisiones y revisión",
+    "los avisos de contacto quedan internos incluso al actualizar datos, sin ocultar textos reales ni menús"
+  ],
+  [
     "Conversación",
     "WhatsApp only drafts text with Astra from the current chat and masks personal identifiers"
   ],
