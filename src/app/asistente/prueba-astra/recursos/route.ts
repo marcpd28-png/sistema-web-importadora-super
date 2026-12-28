@@ -12,7 +12,20 @@ import {z} from "zod";
 const headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"};
 const reject=(error="No disponible.",status=403)=>Response.json({error},{status,headers});
 const book=join(root,"quick.json");
-const data=z.object({version:z.string().max(36),items:z.array(z.object({name:z.string().regex(/^[a-z0-9_-]{1,32}$/),content:z.string().max(4000),keywords:z.string().max(500),mode:z.enum(["exact","words","similar"]),file:z.string().max(180),label:z.string().max(130)})).max(100)});
+const attachment = z.object({ file: z.string().min(1).max(180), label: z.string().max(130) });
+const quickReply = z.object({
+  name: z.string().regex(/^[a-z0-9_-]{1,32}$/),
+  content: z.string().max(4000),
+  keywords: z.string().max(500),
+  mode: z.enum(["exact", "words", "similar"]),
+  attachments: z.array(attachment).optional(),
+  file: z.string().max(180).optional(),
+  label: z.string().max(130).optional(),
+}).transform(({ file, label, attachments, ...entry }) => ({
+  ...entry,
+  attachments: attachments ?? (file ? [{ file, label: label ?? "" }] : []),
+}));
+const data = z.object({ version: z.string().max(36), items: z.array(quickReply).max(100) });
 async function load(){
   const raw=await readFile(book,"utf8").catch(e=>{if(e.code!=="ENOENT")throw e;return "";});
   return raw?data.parse(JSON.parse(raw)):{version:"",items:[]};
@@ -49,10 +62,15 @@ export async function POST(req:Request){
       if(size>2*mb)return reject("Demasiadas respuestas.",413);
       const next=data.parse(await req.json());
       if((await load()).version!==next.version)return reject("Hubo cambios en otro dispositivo. Abre nuevamente el chat.",409);
-      const names=new Set<string>();
-      for(const item of next.items){
-        if(names.has(item.name)||item.file&&(await getWebAsset(item.file))?.chat!=="")return reject("Revisa el atajo y el archivo.",400);
+      const names = new Set<string>();
+      const files = new Set<string>();
+      for (const item of next.items) {
+        if (names.has(item.name)) return reject("Revisa el nombre del atajo.", 400);
         names.add(item.name);
+        for (const attachment of item.attachments) files.add(attachment.file);
+      }
+      for (const file of files) {
+        if ((await getWebAsset(file))?.chat !== "") return reject("Revisa los archivos del atajo.", 400);
       }
       next.version=randomUUID();
       const tmp=book+"."+next.version;

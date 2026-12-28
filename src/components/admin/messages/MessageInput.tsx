@@ -115,13 +115,13 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
     onAttachmentChange?.(file);
   };
 
-  const queueAttachment = (file: File) => {
+  const queueAttachment = (file: File, deduplicate = true) => {
     if (disabled || !attachmentsEnabled) return;
     if (!file.size || file.size > maxFileSizeMB * 1024 * 1024) {
       setUploadError(file.size ? `El archivo supera el tamaño permitido de ${maxFileSizeMB} MB.` : "El archivo está vacío.");
       return;
     }
-    if (queuedAttachmentsRef.current.some(item => item.file.name === file.name && item.file.size === file.size && item.file.lastModified === file.lastModified)) return;
+    if (deduplicate && queuedAttachmentsRef.current.some(item => item.file.name === file.name && item.file.size === file.size && item.file.lastModified === file.lastModified)) return;
     const previewUrl = file.type.startsWith("image/") || file.type.startsWith("audio/") ? URL.createObjectURL(file) : null;
     const next = [...queuedAttachmentsRef.current, { file, previewUrl }];
     queuedAttachmentsRef.current = next;
@@ -159,7 +159,7 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
     if (!files.length) return; // Preserve the browser's normal text paste.
     event.preventDefault();
     if (sendingRef.current || isRecording) return;
-    files.forEach(queueAttachment);
+    files.forEach(file => queueAttachment(file));
   };
 
   const handleSend = async () => {
@@ -207,7 +207,7 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
-    files.forEach(queueAttachment);
+    files.forEach(file => queueAttachment(file));
   };
 
   const sendFile = async (file: File, caption: string, signal?: AbortSignal) => {
@@ -288,7 +288,7 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
     event.preventDefault();
     event.stopPropagation();
     if (disabled || isUploading || isRecording) return;
-    files.forEach(queueAttachment);
+    files.forEach(file => queueAttachment(file));
   };
 
   const toggleQuickReplies = async () => {
@@ -389,9 +389,16 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
       )}
       {webTools&&<QuickBook open={quickRepliesOpen} incoming={replyTo?.content||webTools.incoming} query={quickReplySearch} legacy={quickReplies}
         close={()=>setQuickRepliesOpen(false)} disabled={disabled||isUploading||isRecording||!!attachment||!!webPhoto||queuedAttachments.length>0||outdated}
-        useEntry={(content,file)=>{if(sendingRef.current||attachment||webPhoto||queuedAttachments.length)return;
-          if(maxLength&&content.length+(quickReplySearch===undefined?message.length+1:0)>maxLength){setUploadError("Mensaje demasiado largo.");return;}
-          setProposal(undefined);applyQuickReply(content);if(file)selectAttachment(file);
+        onUse={(content, files) => {
+          if (sendingRef.current || attachment || webPhoto || queuedAttachmentsRef.current.length) return;
+          if (maxLength && content.length + (quickReplySearch === undefined ? message.length + 1 : 0) > maxLength) {
+            setUploadError("Mensaje demasiado largo.");
+            return;
+          }
+          setProposal(undefined);
+          applyQuickReply(content);
+          if (files.length === 1) selectAttachment(files[0]);
+          else files.forEach(file => queueAttachment(file, false));
         }}/>}
       {replyTo ? <div className="chat-reply-preview" role="status"><div className="message-quoted-reply"><strong>Respondiendo al cliente</strong><span>{replyTo.content}</span></div><button type="button" className="icon-btn" aria-label="Cancelar respuesta" onClick={onCancelReply}><X size={18} /></button></div> : null}
       {attachment || webPhoto ? (
