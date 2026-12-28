@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { savedWebSession } from "@/lib/web-assistant-session";
 
 import type { ShopAssistantReply } from "@/lib/shop-assistant-types";
 
@@ -30,6 +31,15 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
     let syncRequest: AbortController | undefined;
     let human = false;
     let stream: AbortController | undefined;
+    // All personal tabs share one stream. Private links stay independent.
+    // Only wakeups travel over this channel, never messages or session IDs.
+    const channel = sessionId === savedWebSession() && navigator.locks && typeof BroadcastChannel !== "undefined"
+      ? new BroadcastChannel("super-web-chat-events") : null;
+    if (channel) channel.onmessage = () => {
+      if (document.hidden || signal.aborted) return;
+      connected = true;
+      void sync();
+    };
     async function sync() {
       if (signal.aborted || document.hidden) return;
       if (updating) { queued = true; return; }
@@ -69,19 +79,26 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
         if (queued) { queued = false; void sync(); }
       }
     }
+    async function listen(streamSignal: AbortSignal) {
+      const response = await fetch("/api/shop-assistant/events", { headers, signal: streamSignal, cache: "no-store" });
+      if (!response.ok || !response.body) return;
+      const reader = response.body.getReader();
+      while (!streamSignal.aborted) {
+        const { done } = await reader.read();
+        if (done || streamSignal.aborted) break;
+        connected = true;
+        channel?.postMessage("refresh");
+        void sync();
+      }
+    }
     async function connect() {
       if (signal.aborted || document.hidden || stream) return;
-      stream = new AbortController();
+      const connection = new AbortController();
+      stream = connection;
       try {
-        const response = await fetch("/api/shop-assistant/events", { headers, signal: stream.signal, cache: "no-store" });
-        if (!response.ok || !response.body) return;
-        const reader = response.body.getReader();
-        while (!signal.aborted) {
-          const { done } = await reader.read();
-          if (done) break;
-          connected = true;
-          void sync();
-        }
+        if (channel) {
+          await navigator.locks.request(channel.name, { signal: connection.signal }, () => listen(connection.signal));
+        } else await listen(connection.signal);
       } catch { /* reconnect after transient network failures */ }
       finally {
         connected = false;
@@ -108,6 +125,7 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
       controller.abort();
       syncRequest?.abort();
       stream?.abort();
+      channel?.close();
       window.clearInterval(fallback);
       window.clearTimeout(retry);
       document.removeEventListener("visibilitychange", resume);

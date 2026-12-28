@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "./prisma";
+import { activeWebSession } from "./web-chat";
 import { activeWebContact, webContactSchema, webIdentity } from "./web-inbox";
 import { phone, type YCloudEvent } from "./ycloud-events";
 import { createSuperBotRateLimiter, superBotRateLimitClientKey } from "./super-bot-security";
@@ -39,10 +40,24 @@ export async function verifyHistoryMessage(event: YCloudEvent) {
         confirmed: false, expiresAt: { gt: new Date() } },
       data: { confirmed: true },
     });
-    if (verified.count && prefix === message(true)) {
+    if (!verified.count) return;
+    if (prefix === message(true)) {
       const check = await tx.webHistoryCheck.findUnique({ where: { challengeHash: digest(token) } });
       if (check?.logId) await finishHistory(tx, check, new Date());
+      return;
     }
+    // The signed inbound number, never the typed form, authorizes a first
+    // recovery. Only the unique active web chat can be linked, not its archives.
+    const owner = await tx.conversation.findUnique({
+      where: { webInboxPhone: event.number, channel: "WEB" }, select: { id: true },
+    });
+    if (!owner) return;
+    const sessionId = await activeWebSession(owner.id, tx);
+    if (!sessionId) return;
+    const contact = await tx.shopAssistantLog.findFirst({
+      where: { sessionId, intent: "web-contact" }, select: { id: true },
+    });
+    if (contact) await finishHistory(tx, { phoneHash: phoneKey(event.number), logId: contact.id }, new Date());
   });
   return true;
 }
@@ -51,7 +66,7 @@ const reply = (body: object, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 const fail = (error: string, status = 400) => reply({ error }, status);
 const unavailable = () => fail("No se pudo verificar por WhatsApp. Vuelve a intentarlo más tarde.", 503);
-const missing = () => fail("No hay un chat vinculado vigente. Vincúlalo primero desde el navegador original.", 404);
+const missing = () => fail("No encontramos un chat activo para ese WhatsApp. Revisa el número e inténtalo de nuevo.", 404);
 
 async function redeem(browser: string) {
   const browserHash = digest(browser);

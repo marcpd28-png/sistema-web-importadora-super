@@ -170,7 +170,8 @@ export async function lockWebChat(tx: Prisma.TransactionClient, id: string) {
   return row ?? null;
 }
 
-export async function requireWebSession(id: string, db: Prisma.TransactionClient = prisma) {
+// Internal only. A session identifier is a private credential.
+export async function activeWebSession(id: string, db: Prisma.TransactionClient) {
   const first = await db.chatMessage.findFirst({
     where: { conversationId: id, senderType: "CUSTOMER", id: { startsWith: "shop:" } },
     select: { id: true },
@@ -179,7 +180,12 @@ export async function requireWebSession(id: string, db: Prisma.TransactionClient
     where: { id: first ? first.id.split(":")[1] : webContactLogId(id) }, select: { sessionId: true },
   });
   const token = z.string().uuid().safeParse(log?.sessionId);
-  if (!token.success || webIdentity(token.data, "").conversationId !== id || !await activeWebContact(db, token.data)) {
+  if (!token.success || webIdentity(token.data, "").conversationId !== id || !await activeWebContact(db, token.data)) return null;
+  return token.data;
+}
+
+export async function requireWebSession(id: string, db: Prisma.TransactionClient = prisma) {
+  if (!await activeWebSession(id, db)) {
     throw new ConversationAssignmentError("Este historial no tiene una sesión web que pueda recibir mensajes.", 409);
   }
 }

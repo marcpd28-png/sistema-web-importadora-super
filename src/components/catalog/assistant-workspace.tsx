@@ -28,9 +28,10 @@ import { currentCartProducts } from "./current-cart-products";
 import { AssistantCatalog } from "./assistant-catalog";
 import { WebVoiceControl, SentVoice, type SendVoice } from "./web-voice-control";
 import { useWebChat } from "./use-web-chat";
+import { WebChatRecovery } from "./web-chat-recovery";
 import { CustomerCalls, CustomerIncomingCall } from "@/components/web-call";
 import { ChatAlertSettings, notificationSession, useChatAlerts } from "./call-alerts";
-import { webSession } from "@/lib/web-assistant-session";
+import { savedWebSession, webSession, webChatReadyKey } from "@/lib/web-assistant-session";
 import { webContactSchema, contactHint } from "@/lib/web-contact";
 import { readStoreVisitorProfile, saveStoreVisitorProfile, type StoreVisitorProfile } from "@/lib/store-visitor-profile";
 import { catalogPhotoCode } from "@/lib/telegram-product-image";
@@ -1274,17 +1275,44 @@ async function readHistory(id: string, signal: AbortSignal, before?: string) {
   };
 }
 
-async function registerContact(sessionId: string, contact: StoreVisitorProfile, signal: AbortSignal, remember: boolean) {
+async function resumeContact(sessionId: string, signal: AbortSignal, phone?: string): Promise<string | null> {
+  const response = await fetch("/api/shop-assistant/contact", {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal,
+    body: JSON.stringify({ action: "resume", sessionId: savedWebSession() ?? sessionId, phone }),
+  });
+  if (!response.ok) throw new Error("resume");
+  const { resumedSession } = await response.json();
+  return resumedSession || null;
+}
+
+type ContactResult = { id: string } | { error: string; conflict?: boolean };
+async function registerContact(sessionId: string, contact: StoreVisitorProfile, signal: AbortSignal, remember: boolean): Promise<ContactResult> {
   const response = await fetch("/api/shop-assistant/contact", {
     method: "POST", headers: { "Content-Type": "application/json" }, signal,
     body: JSON.stringify({ sessionId, contact, remember }),
   });
   const result = await response.json();
-  if (!response.ok) return { error: result.error || "Revisa tus datos de contacto." };
+  if (!response.ok) return { error: result.error || "Revisa tus datos de contacto.", conflict: response.status === 409 };
   if (signal.aborted) throw signal.reason;
-  const id = remember && result.resumedSession
-    ? webSession(() => result.resumedSession, null, true) : sessionId;
+  const id = remember && result.resumedSession ? result.resumedSession : sessionId;
+  if (remember) webSession(() => id, null, true);
   return { id };
+}
+
+// A burst of tabs can all read the empty history before the first save completes.
+// Recheck the shared session under a browser-wide lock before creating anything.
+async function openContact(sessionId: string, contact: StoreVisitorProfile | null, signal: AbortSignal, create: boolean) {
+  const open = async () => {
+    const id = await resumeContact(sessionId, signal, contact?.phone);
+    signal.throwIfAborted();
+    if (id) {
+      if (id !== savedWebSession()) webSession(() => id, null, true);
+      return { id };
+    }
+    return create && contact ? registerContact(sessionId, contact, signal, true) : null;
+  };
+  return create && contact && navigator.locks
+    ? navigator.locks.request("super-web-contact", { signal }, open) : open();
 }
 
 function webQuoteText(message?: ChatMessage) {
@@ -1333,6 +1361,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const webPick=useRef<HTMLInputElement>(null);
   const [calling, setCalling] = useState(false);
   const [contactError, setContactError] = useState("");
+  const [recoverContact, setRecoverContact] = useState<StoreVisitorProfile | null>(null);
+  const [contactDraft, setContactDraft] = useState<StoreVisitorProfile | null>(null);
+  const contactForm = useRef<HTMLFormElement>(null);
   const [loading, setLoading] = useState(false);
   const [startedAt, setStartedAt] = useState("");
   const [note, setNote] = useState("");
@@ -1355,7 +1386,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const showWelcome = Boolean(sessionId && !hasContact);
   const transferringMessenger = Boolean(sessionId && hasContact && messengerToken && !messengerTransfer?.failed);
   const overlay = restoreError || !sessionId ? null : showWelcome ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
-  const profile = overlay === "contact" && personalBrowser ? readStoreVisitorProfile() : null;
+  const profile = contactDraft ?? (overlay === "contact" && personalBrowser ? readStoreVisitorProfile() : null);
   const [brandPosterOpen, setBrandPosterOpen] = useState(false);
   const [lastReadAgent, setLastReadAgent] = useState<string>();
   const lastAgent = timeline.findLast(item => item.agent)?.id;
@@ -1437,18 +1468,20 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       try {
         let result = await readHistory(id, history.signal);
         if (history.signal.aborted) return;
-        // A valid store registration is sufficient. Never attach a visitor's details
-        // to a private link or silently claim an older, unidentified history.
-        const visitor = !privateLink.current && !result.hasContact && !result.messages.length && !result.older
-          ? readStoreVisitorProfile() : null;
-        if (visitor) {
-          const saved = await registerContact(id, visitor, history.signal, true);
+        // An archived history can still resume a known chat, but must never
+        // receive another person's details just because a store profile exists.
+        if (!privateLink.current && !result.hasContact) {
+          const visitor = readStoreVisitorProfile();
+          const saved = await openContact(id, visitor, history.signal, !result.messages.length && !result.older);
           if (history.signal.aborted) return;
-          if (saved.id) {
+          if (saved && "id" in saved) {
             restoreId.current = id = saved.id;
             result = await readHistory(id, history.signal);
             if (history.signal.aborted) return;
-          } else setContactError(saved.error);
+          } else if (saved) {
+            if (saved.conflict) setRecoverContact(visitor);
+            else setContactError(saved.error);
+          }
         }
         setPersonalBrowser(!privateLink.current);
         restored = result.messages;
@@ -1489,6 +1522,54 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       active.current?.abort();
     };
   }, [initialCatalog, attempt]);
+
+  const restoreChat = useCallback((id: string) => {
+    restoreId.current = id;
+    setRecoverContact(null);
+    setContactDraft(null);
+    setContactError("");
+    setMessages([]);
+    setOlder(null);
+    setStartedAt("");
+    setReplyTo(undefined);
+    setSessionId(null);
+    setHasContact(false);
+    setOverlay(value => value === "contact" ? null : value);
+    setAttempt(value => value + 1);
+  }, []);
+
+  // Tabs left at the welcome screen should follow a successful registration
+  // without interrupting active or private conversations.
+  useEffect(() => {
+    if (!showWelcome || !personalBrowser || !sessionId || loading) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    const check = async () => {
+      const raw = recoverContact?.phone || contactForm.current?.querySelector<HTMLInputElement>("[name=phone]")?.value;
+      const phone = raw && webContactSchema.shape.phone.safeParse(raw);
+      if (phone && !phone.success) return;
+      try {
+        const id = await resumeContact(sessionId, controller.signal, phone ? phone.data : undefined);
+        if (!id || controller.signal.aborted || active.current) return;
+        restoreChat(id);
+      } catch { /* A later focus or manual submission retries the lookup. */ }
+    };
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(check, 120);
+    };
+    const changed = (event: StorageEvent) => {
+      if (event.key === webChatReadyKey && event.newValue) schedule();
+    };
+    window.addEventListener("storage", changed);
+    window.addEventListener("focus", schedule);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      window.removeEventListener("storage", changed);
+      window.removeEventListener("focus", schedule);
+    };
+  }, [showWelcome, personalBrowser, sessionId, loading, recoverContact, restoreChat]);
 
   useEffect(() => {
     // Import the original question only after this session has saved both contact fields.
@@ -1885,21 +1966,18 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     setContactError("");
     setLoading(true);
     try {
-      const result = await registerContact(sessionId, contact, controller.signal, !privateLink.current);
+      const result = showWelcome && !privateLink.current
+        ? await openContact(sessionId, contact, controller.signal, true)
+        : await registerContact(sessionId, contact, controller.signal, !privateLink.current);
       if (controller.signal.aborted) return;
-      if (!result.id) {
-        setContactError(result.error);
+      if (!result || !("id" in result)) {
+        if (result?.conflict && showWelcome) setRecoverContact(contact);
+        else setContactError(result?.error || contactHint);
         return;
       }
       if (!privateLink.current) saveStoreVisitorProfile(contact);
-      if (result.id !== sessionId) {
-        restoreId.current = result.id;
-        setMessages([]);
-        setSessionId(null);
-        setHasContact(false);
-        setReplyTo(undefined);
-        setOverlay(requestedOverlay === "contact" ? null : requestedOverlay);
-        setAttempt(value => value + 1);
+      if (showWelcome || result.id !== sessionId) {
+        restoreChat(result.id);
         return;
       }
       setHasContact(true);
@@ -2150,9 +2228,20 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       {overlay === "alerts" && <Modal title="Notificaciones" variant="sheet" close={closeOverlay}>
         <ChatAlertSettings alerts={alerts} close={closeOverlay} />
       </Modal>}
-      {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay} dismissible={!showWelcome}>
+      {overlay === "contact" && <Modal title={recoverContact ? "Recuperar mi chat" : "Mis datos de contacto"} variant="sheet" close={closeOverlay} dismissible={!showWelcome}>
+        {recoverContact && showWelcome ? <WebChatRecovery phone={recoverContact.phone}
+          onBack={() => { setContactDraft(recoverContact); setRecoverContact(null); }}
+          onOpen={id => {
+            if (!privateLink.current) {
+              saveStoreVisitorProfile(recoverContact);
+              webSession(() => id, null, true);
+              // Refresh the HttpOnly fallback as well as local storage.
+              void resumeContact(id, AbortSignal.timeout(10000), recoverContact.phone).catch(() => {});
+            }
+            restoreChat(id);
+          }} /> : <>
         <h2><UserRound size={22} /> {showWelcome ? "Tus datos para iniciar el chat" : "Mis datos de contacto"}</h2>
-        <form className={styles.contactForm} onSubmit={event => { event.preventDefault(); void saveContact(event.currentTarget); }}>
+        <form ref={contactForm} className={styles.contactForm} onSubmit={event => { event.preventDefault(); void saveContact(event.currentTarget); }}>
           <label>Nombre (obligatorio)
             <input name="name" autoComplete="given-name" required minLength={2} maxLength={100} placeholder="Tu nombre" defaultValue={profile?.name} />
           </label>
@@ -2166,6 +2255,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           <button type="submit" disabled={savingOrRestoring}>{loading ? "Guardando…" : showWelcome ? "Continuar" : "Actualizar mis datos"}</button>
           {!showWelcome && <button type="button" disabled={busy} onClick={closeOverlay}>Volver al chat</button>}
         </form>
+        </>}
       </Modal>}
       {overlay === "order" && <Modal title="Mi pedido" variant="sheet" close={closeOverlay}>{order}</Modal>}
       {editingShalom && <Modal title="Envío por Shalom" variant="deliveryEditor" close={returnToOrder}>

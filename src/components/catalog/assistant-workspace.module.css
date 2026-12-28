@@ -434,6 +434,7 @@
 .contactForm h2 { display: flex; align-items: center; gap: 9px; font-size: 1.2rem; font-weight: 600; }
 .contactForm p[role=status] { color: var(--action); padding: 12px; background: #edf8f5; border-radius: 10px; }
 .contactForm button[type=submit], .contactForm .primary { color: white; border-radius: 24px; background: var(--action); }
+.contactForm a.primary { display: grid; place-items: center; min-height: 44px; font-weight: 600; text-decoration: none; }
 .alertChoices { border-block: 1px solid var(--divider); }
 .alertChoices button {
   width: 100%; justify-content: flex-start; min-height: 56px;

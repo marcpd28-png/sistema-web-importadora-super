@@ -84,6 +84,21 @@ if (process.env.WEB_HISTORY_TEST === "1") test("recuperación privada con WhatsA
     await confirm(login.url);
     assert.deepEqual(await (await check(login.browser)).json(), { sessionId: original });
     assert.equal((await check(login.browser)).status, 410);
+    // A normal registration has a private contact log but no pre-existing WhatsApp link.
+    const { webContactLogId } = await import("@/lib/web-inbox");
+    await prisma.webHistoryBinding.deleteMany({ where: { conversationId } });
+    await prisma.shopAssistantLog.create({ data: {
+      id: webContactLogId(conversationId), sessionId: original, intent: "web-contact", userMessage: "",
+    } });
+    const recoverRegistered = await (await send({ action: "recover", phone: "900 000 001" })).json();
+    assert.equal((await confirm(recoverRegistered.url, phone, false)).status, 401);
+    await confirm(recoverRegistered.url, other);
+    assert.equal((await check(recoverRegistered.browser)).status, 202);
+    await confirm(recoverRegistered.url);
+    const attempts = await Promise.all([check(recoverRegistered.browser), check(recoverRegistered.browser)]);
+    assert.deepEqual(attempts.map(r => r.status).sort(), [200, 410]);
+    assert.deepEqual(await attempts.find(r => r.ok)!.json(), { sessionId: original });
+    assert.equal(await prisma.webHistoryBinding.count({ where: { conversationId } }), 1);
     const expired = await (await send(recover)).json();
     await prisma.webHistoryCheck.update({
       where: { browserHash: createHash("sha256").update(expired.browser).digest("hex") }, data: { expiresAt: new Date(0) },

@@ -7,7 +7,7 @@ import { createShopAssistantService, mapAssistantProduct, type AssistantProductR
 import type { ShopAssistantReply } from "./shop-assistant-types";
 import type { SuperBotInput } from "./super-bot";
 import { finalizeStoreReply } from "./store-reply-policy";
-import { webSession } from "./web-assistant-session";
+import { savedWebSession, webChatReadyKey, webSession } from "./web-assistant-session";
 import { webPrompts, webFirstName, webWelcome, visibleWebMessages } from "./web-assistant-shortcuts";
 
 function product(n: number): AssistantProductRecord {
@@ -309,6 +309,15 @@ test("renueva el chat después de 24 horas y una pestaña antigua no revierte la
   assert.equal(webSession(create, null, false, openTab()), id);
   const next = webSession(create, null, true, openTab());
   assert.notEqual(next, id);
+  const announced = localStorage.getItem(webChatReadyKey);
+  assert.ok(announced && !announced.includes(next));
+  for (let i = 0; i < 20; i++) {
+    now += 100;
+    const tab = openTab();
+    assert.equal(savedWebSession(tab), next);
+    assert.equal(webSession(create, null, false, tab), next);
+    assert.equal(localStorage.getItem(webChatReadyKey), announced);
+  }
   assert.equal(webSession(create, null, false, original), next);
   assert.notEqual(webSession(create, null, false, { ...openTab(), localStorage: storage() }), next);
   now += 366 * day;

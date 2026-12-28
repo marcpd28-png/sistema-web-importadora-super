@@ -129,3 +129,34 @@ test("el mismo navegador recupera fotos y cotizaciones antiguas al registrarse d
   assert.ok(past.messages.some((m: { erpDocument?: string }) => m.erpDocument === "COT-QA"));
   assert.equal(await prisma.shopAssistantLog.count({ where: { sessionId: next } }), 0);
 });
+
+test("20 pestañas reabren el mismo historial aunque conserven sesiones distintas", { skip: !local }, async t => {
+  const id = randomUUID(), contact = testWebContact(id);
+  const { externalId, conversationId } = webIdentity(id, "");
+  const tabs = Array.from({ length: 20 }, () => randomUUID());
+  t.after(async () => {
+    await prisma.chatContact.deleteMany({ where: { externalId } });
+    await prisma.shopAssistantLog.deleteMany({ where: { sessionId: { in: [id, ...tabs] } } });
+    await prisma.$disconnect();
+  });
+  const first = await save(post({ sessionId: id, contact, remember: true }));
+  assert.equal(first.status, 200);
+  const cookie = first.headers.get("set-cookie")!.split(";")[0];
+  await prisma.shopAssistantLog.create({ data: { sessionId: id, userMessage: "Pregunta anterior" } });
+  const resume = (sessionId: string, phone?: string, remembered = true) => {
+    const request = post({ action: "resume", sessionId, phone });
+    if (remembered) request.headers.set("cookie", cookie);
+    return save(request);
+  };
+  const results = await Promise.all(tabs.map((tab, i) => resume(tab, i % 2 ? contact.phone.slice(3) : undefined)));
+  for (const result of results) {
+    assert.equal(result.status, 200);
+    assert.equal((await result.json()).resumedSession, id);
+  }
+  assert.equal((await (await resume(id, contact.phone, false)).json()).resumedSession, id);
+  assert.equal((await (await resume(tabs[0], contact.phone, false)).json()).resumedSession, null);
+  assert.equal((await (await resume(tabs[0], testWebContact(tabs[0]).phone)).json()).resumedSession, null);
+  assert.ok((await read(id)).messages.some((m: { text: string }) => m.text === "Pregunta anterior"));
+  assert.equal(await prisma.chatMessage.count({ where: { conversationId } }), 1);
+  assert.equal(await prisma.shopAssistantLog.count({ where: { sessionId: { in: tabs } } }), 0);
+});
