@@ -340,6 +340,13 @@ jobs:
             node --env-file=.env scripts/astra-verified-channels.mjs status
           fi
 
+          # One-time opt-in after the verified switch. Subsequent deployments
+          # preserve all channel preferences, including a manual opt-out.
+          if [[ ! -f "$previous/scripts/astra-enable-product-views.ts" ]]; then
+            test "$(active_release)" = "$release"
+            node --env-file=.env --import tsx scripts/astra-enable-product-views.ts activate-once
+          fi
+
           # Read-only integration checks. A provider outage is not a reason to
           # undo a healthy application deployment.
           node --env-file=.env --import tsx <<'CHECK'
