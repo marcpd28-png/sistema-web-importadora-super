@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import sharp from "sharp";
 
-import { createTelegramProductImageHandler } from "./telegram-product-image-route";
+import { createCatalogJpegResponder, createTelegramProductImageHandler } from "./telegram-product-image-route";
 
 function context(code: string) {
   return { params: Promise.resolve({ code }) };
@@ -77,4 +77,20 @@ test("does not resolve paths outside a product's local image directory", async (
 
   assert.equal(response.status, 404);
   assert.equal(statCalls, 0);
+});
+
+test("serves the selected catalog photo from shared uploads when a release loses its mirror", async t => {
+  const shared = await mkdtemp(path.join(tmpdir(), "shared-product-photo-"));
+  t.after(() => rm(shared, { recursive: true, force: true }));
+  const file = "erp-00263-5e21731322ed.webp";
+  const source = await sharp({ create: { width: 24, height: 16, channels: 3, background: "blue" } }).webp().toBuffer();
+  await writeFile(path.join(shared, file), source);
+  const serve = createCatalogJpegResponder({ productImageRoot: path.join(shared, "missing-release"), sharedProductImageRoot: shared });
+  const request = new Request("https://tiendavirtualsuper.com/api/catalogo/fotos/3030323633/" + file);
+  const response = await serve(request, { localImageUrl: "/uploads/products/" + file });
+  assert.equal(response.status, 200);
+  const image = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+  assert.deepEqual([image.format, image.width, image.height], ["jpeg", 24, 16]);
+  assert.equal((await serve(request, { localImageUrl: "/uploads/products/otro.webp" })).status, 404);
+  assert.equal((await serve(request, null)).status, 404);
 });

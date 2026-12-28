@@ -17,7 +17,7 @@ export function webFirstName(name: string, code?: string) {
 
 export function webWelcome(firstName: string) {
   return (firstName ? "¡Hola, " + firstName + "! " : "¡Hola! ") +
-    "Soy " + webBotName + " de Importaciones Super. ¿Qué producto buscas?";
+    "🦁 ¡Bienvenido a Importaciones Super! ¿Qué producto estás buscando?";
 }
 
 export function visibleWebMessages<T extends { text: string; meta?: { intent?: string | null } }>(messages: readonly T[]) {

@@ -20,6 +20,7 @@ export type TelegramProductImageRecord = TelegramProductImageSource;
 export type TelegramProductImageRouteDependencies = {
   findVisibleProductByCode: (code: string) => Promise<TelegramProductImageRecord | null>;
   productImageRoot?: string;
+  sharedProductImageRoot?: string;
   readFile?: (filePath: string) => Promise<Buffer>;
   stat?: (filePath: string) => Promise<{
     isFile: () => boolean;
@@ -106,6 +107,9 @@ export function createCatalogJpegResponder(
   dependencies: Omit<TelegramProductImageRouteDependencies, "findVisibleProductByCode"> = {},
 ) {
   const imageRoot = path.resolve(dependencies.productImageRoot ?? defaultProductImageRoot());
+  const sharedRoot = dependencies.sharedProductImageRoot ?? path.join(
+    process.env.VPS_SHARED_UPLOADS_PATH || "/home/IMPORTADORA-shared/uploads", "products",
+  );
   const getStat = dependencies.stat ?? stat;
   const getFile = dependencies.readFile ?? readFile;
   return async (request: Request, product: TelegramProductImageRecord | null) => {
@@ -114,11 +118,22 @@ export function createCatalogJpegResponder(
     if (!fileName) return notFound();
 
     const view = photoView(fileName);
-    const filePath = path.resolve(imageRoot, view?.source ?? fileName);
+    const sourceName = view?.source ?? fileName;
+    let filePath = path.resolve(imageRoot, sourceName);
     if (!filePath.startsWith(`${imageRoot}${path.sep}`)) return notFound();
 
     try {
-      const metadata = await getStat(filePath);
+      let metadata;
+      try {
+        metadata = await getStat(filePath);
+      } catch (error) {
+        // A recovered release can have a partial or missing uploads directory.
+        // The persistent mirror uses the same verified filenames for each SKU.
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+        filePath = path.join(sharedRoot, sourceName);
+        metadata = await getStat(filePath);
+      }
       if (!metadata.isFile() || metadata.size <= 0 || metadata.size > MAX_SOURCE_IMAGE_BYTES) {
         return notFound();
       }

@@ -330,12 +330,12 @@ test("conserva el chat de la pestaña cuando el navegador bloquea el almacenamie
 });
 
 test("el saludo usa solo el nombre de esta conversación y nunca el código de la tienda", () => {
-  assert.equal(webWelcome(webFirstName("  MARK Pérez  ")), "¡Hola, Mark! Soy Super Bot 🦁 de Importaciones Super. ¿Qué producto buscas?");
+  assert.equal(webWelcome(webFirstName("  MARK Pérez  ")), "¡Hola, Mark! 🦁 ¡Bienvenido a Importaciones Super! ¿Qué producto estás buscando?");
   assert.equal(webFirstName("maría López · WEB-123456789A", "WEB-123456789A"), "María");
   assert.equal(webFirstName("Mark · WEB-123456789A", "WEB-987654321B"), "");
   assert.equal(webFirstName("Visitante WEB-123456789A", "WEB-123456789A"), "");
   assert.equal(webFirstName("987654321"), "");
-  assert.equal(webWelcome(""), "¡Hola! Soy Super Bot 🦁 de Importaciones Super. ¿Qué producto buscas?");
+  assert.equal(webWelcome(""), "¡Hola! 🦁 ¡Bienvenido a Importaciones Super! ¿Qué producto estás buscando?");
 });
 
 test("los avisos de contacto quedan internos incluso al actualizar datos, sin ocultar textos reales ni menús", () => {
