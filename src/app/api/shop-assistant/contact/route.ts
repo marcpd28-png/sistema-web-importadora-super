@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { createShopAssistantLog } from "@/lib/shop-assistant-log";
 import { activeWebSession } from "@/lib/web-chat";
-import { activeWebContact, webContactSchema, webIdentity, WebPhoneConflict } from "@/lib/web-inbox";
+import { activeWebContact, webContactLogId, webContactSchema, webIdentity, WebPhoneConflict } from "@/lib/web-inbox";
 import { contactHint, webDisplayName, type WebContact } from "@/lib/web-contact";
 import { createSuperBotRateLimiter, superBotRateLimitClientKey } from "@/lib/super-bot-security";
 
@@ -34,15 +34,42 @@ async function openRegisteredChat(sessionId: string, contact: WebContact) {
     if (!current || current.contact.phone !== contact.phone ||
         nameKey(webDisplayName(current.contact.name)) !== nameKey(contact.name)) throw new WebPhoneConflict();
     const original = await activeWebSession(owner.id, tx);
-    if (!original) throw new WebPhoneConflict();
+    if (!original) throw new Error("Original web session unavailable");
     return original;
   });
 }
 
 const resumeCookie = "super-web-contact";
+
+// Only repair the contact already bound to this browser's original session.
+async function restoreLegacyContact(sessionId: string, expectedPhone?: string) {
+  const { conversationId, externalId } = webIdentity(sessionId, "");
+  const where = { id: conversationId, channel: "WEB" as const, AND: [{ webInboxPhone: null }],
+    contact: { is: { channel: "WEB" as const, externalId } } };
+  if (!await prisma.conversation.findUnique({ where, select: { id: true } })) return false;
+  return prisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${conversationId}, 0))`;
+    const chat = await tx.conversation.findUnique({ where, select: { contact: { select: { id: true, name: true, phone: true } } } });
+    if (!chat) {
+      const current = await activeWebContact(tx, sessionId);
+      return !!current && (!expectedPhone || current.phone === expectedPhone);
+    }
+    const parsed = webContactSchema.safeParse({ name: webDisplayName(chat.contact.name), phone: chat.contact.phone });
+    if (!parsed.success) return false;
+    const { phone } = parsed.data;
+    if (expectedPhone && expectedPhone !== phone) return false;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"web-phone:" + phone}, 0))`;
+    if (await tx.conversation.findUnique({ where: { webInboxPhone: phone }, select: { id: true } })) return false;
+    await tx.chatContact.update({ where: { id: chat.contact.id }, data: { phone, phoneNormalized: phone.slice(1) } });
+    await tx.conversation.update({ where: { id: conversationId }, data: { webInboxPhone: phone } });
+    await tx.shopAssistantLog.upsert({ where: { id: webContactLogId(conversationId) }, update: {},
+      create: { id: webContactLogId(conversationId), sessionId, userMessage: "", intent: "web-contact" } });
+    return true;
+  });
+}
 const requestSchema = z.union([z.object({
   sessionId: z.string().uuid(), contact: webContactSchema, messengerToken: z.string().uuid().optional(),
-  remember: z.boolean().optional(),
+  remember: z.boolean().optional(), recoverOnly: z.literal(true).optional(),
 }).strict(), z.object({
   action: z.literal("resume"), sessionId: z.string().uuid(), phone: webContactSchema.shape.phone.optional(),
 }).strict()]);
@@ -86,6 +113,9 @@ export async function POST(request: Request) {
         const existing = await activeWebContact(prisma, id);
         if (existing && (!input.phone || existing.phone === input.phone)) return success(id);
       }
+      for (const id of candidates) {
+        if (await restoreLegacyContact(id, input.phone)) return success(id);
+      }
       return Response.json({ resumedSession: null }, { headers });
     }
     if (remember && saved.success && saved.data !== sessionId) {
@@ -103,6 +133,7 @@ export async function POST(request: Request) {
       const existing = await recover();
       if (existing) return existing;
     }
+    if (input.recoverOnly) return Response.json({ error: "Confirma los datos para continuar en este chat." }, { status: 409, headers });
     if (!saves.check(client).allowed) {
       return Response.json({ error: "Espera un minuto antes de volver a intentarlo." }, { status: 429, headers });
     }

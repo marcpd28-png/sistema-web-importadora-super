@@ -172,12 +172,19 @@ export async function lockWebChat(tx: Prisma.TransactionClient, id: string) {
 
 // Internal only. A session identifier is a private credential.
 export async function activeWebSession(id: string, db: Prisma.TransactionClient) {
+  const registration = await db.shopAssistantLog.findUnique({
+    where: { id: webContactLogId(id) }, select: { sessionId: true },
+  });
+  const registered = z.string().uuid().safeParse(registration?.sessionId);
+  if (registered.success && webIdentity(registered.data, "").conversationId === id &&
+      await activeWebContact(db, registered.data)) return registered.data;
   const first = await db.chatMessage.findFirst({
     where: { conversationId: id, senderType: "CUSTOMER", id: { startsWith: "shop:" } },
     select: { id: true },
   });
+  if (!first) return null;
   const log = await db.shopAssistantLog.findUnique({
-    where: { id: first ? first.id.split(":")[1] : webContactLogId(id) }, select: { sessionId: true },
+    where: { id: first.id.split(":")[1] }, select: { sessionId: true },
   });
   const token = z.string().uuid().safeParse(log?.sessionId);
   if (!token.success || webIdentity(token.data, "").conversationId !== id || !await activeWebContact(db, token.data)) return null;

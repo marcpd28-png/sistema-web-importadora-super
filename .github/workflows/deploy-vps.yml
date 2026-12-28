@@ -318,6 +318,9 @@ jobs:
             await db.$disconnect();
           }
           INBOX
+          if [[ ! -f "$previous/scripts/web-inbox-name-counts.mjs" ]]; then
+            node --env-file=.env scripts/web-inbox-name-counts.mjs Luis
+          fi
           test -f scripts/receipt-page.mjs
           node --input-type=module -e 'import("pdfjs-dist/legacy/build/pdf.mjs").then(()=>import("@napi-rs/canvas")).then(()=>console.log("Receipt reader PDF available")).catch(()=>console.log("Receipt reader PDF unavailable"))'
           if tesseract --list-langs 2>/dev/null | grep -qx spa; then echo "Receipt reader Spanish available"; fi

@@ -1285,10 +1285,10 @@ async function resumeContact(sessionId: string, signal: AbortSignal, phone?: str
 }
 
 type ContactResult = { id: string } | { error: string };
-async function registerContact(sessionId: string, contact: StoreVisitorProfile, signal: AbortSignal, remember: boolean): Promise<ContactResult> {
+async function registerContact(sessionId: string, contact: StoreVisitorProfile, signal: AbortSignal, remember: boolean, recoverOnly?: true): Promise<ContactResult> {
   const response = await fetch("/api/shop-assistant/contact", {
     method: "POST", headers: { "Content-Type": "application/json" }, signal,
-    body: JSON.stringify({ sessionId, contact, remember }),
+    body: JSON.stringify({ sessionId, contact, remember, recoverOnly }),
   });
   const result = await response.json();
   if (!response.ok) return { error: result.error || "Revisa tus datos de contacto." };
@@ -1381,8 +1381,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [messengerOrigin, setMessengerOrigin] = useState(false);
   const messengerToken = messengerTransfer?.token;
   const showWelcome = Boolean(sessionId && !hasContact);
+  const readingArchive = showWelcome && (messages.length > 0 || !!older);
   const transferringMessenger = Boolean(sessionId && hasContact && messengerToken && !messengerTransfer?.failed);
-  const overlay = restoreError || !sessionId ? null : showWelcome ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
+  const overlay = restoreError || !sessionId ? null : showWelcome && !readingArchive ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
   const profile = overlay === "contact" && personalBrowser ? readStoreVisitorProfile() : null;
   const [brandPosterOpen, setBrandPosterOpen] = useState(false);
   const [lastReadAgent, setLastReadAgent] = useState<string>();
@@ -1942,6 +1943,28 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     setOverlay("contact");
   }
 
+  async function continueArchivedChat() {
+    const contact = personalBrowser && readStoreVisitorProfile();
+    if (!contact || !sessionId || active.current) return showContact();
+    const controller = new AbortController();
+    active.current = controller;
+    setLoading(true);
+    try {
+      const result = await registerContact(sessionId, contact, controller.signal, true, true);
+      if (controller.signal.aborted) return;
+      if (result && "id" in result) return restoreChat(result.id);
+      showContact();
+      setContactError(result?.error ?? contactHint);
+    } catch {
+      if (!controller.signal.aborted) {
+        showContact();
+        setContactError("No pudimos recuperar tu chat. Inténtalo de nuevo.");
+      }
+    } finally {
+      if (active.current === controller) { active.current = null; setLoading(false); }
+    }
+  }
+
   async function saveContact(form: HTMLFormElement) {
     if (!sessionId || active.current) return;
     const values = new FormData(form);
@@ -2085,7 +2108,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     </section>
   );
 
-  function closeOverlay() { if (!showWelcome && !sendingOrder && !alerts.busy && (overlay !== "contact" || !loading)) setOverlay(null); }
+  function closeOverlay() { if ((!showWelcome || readingArchive) && !sendingOrder && !alerts.busy && (overlay !== "contact" || !loading)) setOverlay(null); }
 
   return (
     <main className={styles.page} ref={page} onDragOver={e=>{if(e.dataTransfer.types.includes("Files"))e.preventDefault();}} onDrop={e=>{
@@ -2184,11 +2207,12 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>
           <ShoppingCart size={18} /> Ver pedido ({count}) <b>{money(cartCents / 100, currencySymbol)}</b><ChevronRight size={19} />
         </button>}
+        {readingArchive ? <button type="button" className={styles.orderBar} disabled={loading} onClick={() => void continueArchivedChat()}>Continuar en el chat de mi celular <ChevronRight size={19} /></button> :
         <Composer key={sessionId} webPick={webPick} initialDraft={initialDraft}
           replyTo={replyTo} onCancelReply={() => setReplyTo(undefined)}
           replyPhoto={replyTo && timeline.find(m => m.id === replyTo.id)?.catalogPhoto}
           send={text => void send(text, false, undefined, undefined, replyTo)} sendVoice={sendVoice}
-          covered={!!overlay || calling || !!incoming} busy={busy} showPrompts={() => setOverlay("prompts")} />
+          covered={!!overlay || calling || !!incoming} busy={busy} showPrompts={() => setOverlay("prompts")} />}
       </section>
       </QuestionContext.Provider>
       {sessionId && <CustomerIncomingCall key={"incoming-" + sessionId} session={sessionId} incoming={incoming} />}
@@ -2221,8 +2245,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       {overlay === "alerts" && <Modal title="Notificaciones" variant="sheet" close={closeOverlay}>
         <ChatAlertSettings alerts={alerts} close={closeOverlay} />
       </Modal>}
-      {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay} dismissible={!showWelcome}>
-        <h2><UserRound size={22} /> {showWelcome ? "Tus datos para iniciar el chat" : "Mis datos de contacto"}</h2>
+      {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay} dismissible={!showWelcome || readingArchive}>
+        <h2><UserRound size={22} /> {readingArchive ? "Continuar en el chat de mi celular" : showWelcome ? "Tus datos para iniciar el chat" : "Mis datos de contacto"}</h2>
         <form ref={contactForm} className={styles.contactForm} onSubmit={event => { event.preventDefault(); void saveContact(event.currentTarget); }}>
           <label>Nombre (obligatorio)
             <input name="name" autoComplete="name" required minLength={2} maxLength={100} placeholder="Tu nombre" defaultValue={profile?.name} />

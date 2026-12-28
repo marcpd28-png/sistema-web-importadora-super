@@ -157,6 +157,35 @@ test("otro navegador recupera fotos y cotizaciones por nombre completo y celular
   assert.equal(await prisma.shopAssistantLog.count({ where: { sessionId: next } }), 0);
 });
 
+test("una sesión antigua recupera su propio celular local y conserva los mensajes al recargar", { skip: !local }, async t => {
+  const id = randomUUID(), other = randomUUID(), contact = testWebContact(id);
+  const ids = [id, other].map(session => webIdentity(session, ""));
+  t.after(async () => {
+    await prisma.chatContact.deleteMany({ where: { externalId: { in: ids.map(key => key.externalId) } } });
+    await prisma.shopAssistantLog.deleteMany({ where: { sessionId: { in: [id, other] } } });
+    await prisma.$disconnect();
+  });
+  for (const [index, sessionId] of [id, other].entries()) {
+    await prisma.conversation.create({ data: { id: ids[index].conversationId, channel: "WEB", contact: { create: {
+      externalId: ids[index].externalId, channel: "WEB", name: contact.name, phone: contact.phone.slice(3),
+    } } } });
+    await prisma.shopAssistantLog.create({ data: { sessionId, userMessage: "Historial antiguo " + index } });
+  }
+  const resume = async (sessionId: string) => (await (await save(post({ action: "resume", sessionId }))).json()).resumedSession;
+  assert.equal((await read(id)).hasContact, false);
+  assert.equal(await resume(id), id);
+  assert.equal(await resume(id), id);
+  assert.equal(await resume(other), null);
+  assert.equal((await read(id)).hasContact, true);
+  assert.deepEqual((await read(id)).messages.map((m: {text: string}) => m.text), ["Historial antiguo 0"]);
+  assert.equal((await read(other)).messages[0].text, "Historial antiguo 1");
+  const recover = (sessionId: string, phone: string) => save(post({ sessionId, contact: { ...contact, phone }, remember: true, recoverOnly: true }));
+  assert.equal((await recover(other, testWebContact(other).phone)).status, 409);
+  assert.equal(await prisma.conversation.count({ where: { webInboxPhone: contact.phone } }), 1);
+  assert.equal((await (await recover(randomUUID(), contact.phone)).json()).resumedSession, id);
+  assert.equal((await (await recover(other, contact.phone)).json()).resumedSession, id);
+});
+
 test("dos navegadores que registran a la vez conservan un solo chat por celular", { skip: !local }, async t => {
   const sessions = [randomUUID(), randomUUID(), randomUUID()];
   const contact = { ...testWebContact(sessions[0]), name: "José Peña" };
