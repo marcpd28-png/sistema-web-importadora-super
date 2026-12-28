@@ -1301,6 +1301,14 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const alerts = useChatAlerts(sessionId);
   const [attempt, setAttempt] = useState(0);
   const [restoreError, setRestoreError] = useState(false);
+  const [expiredMessenger, setExpiredMessenger] = useState(false);
+  useEffect(() => {
+    const openLink = () => {
+      if (/^#messenger=[a-f0-9-]{36}$/i.test(location.hash)) setAttempt(n => n + 1);
+    };
+    window.addEventListener("hashchange", openLink);
+    return () => window.removeEventListener("hashchange", openLink);
+  }, []);
   const restoreId = useRef<string | null>(null);
   const [older, setOlder] = useState<string | null>(null);
   const [paging, setPaging] = useState<"idle" | "loading" | "failed">("idle");
@@ -1334,7 +1342,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const pendingOrder = useRef<{ signature: string; requestId: string } | null>(null);
   const [requestedOverlay, setOverlay] = useState<Overlay | null>(initialCatalog ? "catalog" : null);
   const hasContact = messages.some(item => item.meta?.intent === "web-contact");
-  const showWelcome = Boolean(sessionId && !hasContact && !messages.length);
+  const showWelcome = Boolean(sessionId && !expiredMessenger && !hasContact && !messages.length);
   const phoneDialog = requestedOverlay === "linkPhone" || requestedOverlay === "recoverPhone";
   const overlay = restoreError ? null : phoneDialog ? requestedOverlay : showWelcome ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
   const profile = overlay === "contact" ? readStoreVisitorProfile() : null;
@@ -1414,11 +1422,24 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       }
 
       let restored: ChatMessage[];
-      const timeout = window.setTimeout(() => history.abort(), 15000);
+      const messenger = !fromUrl && !initialCatalog && /^#messenger=([a-f0-9-]{36})$/i.exec(window.location.hash);
+      const timeout = window.setTimeout(() => history.abort(), messenger ? 45000 : 15000);
       try {
+        if (messenger) {
+          const response = await fetch("/api/shop-assistant/messenger", {
+            method: "POST", headers: {"Content-Type":"application/json"}, signal: history.signal,
+            body: JSON.stringify({token:messenger[1],sessionId:id})
+          });
+          if (!response.ok && response.status !== 410 && response.status !== 400) throw Error("messenger_unavailable");
+          if (history.signal.aborted) return;
+          setExpiredMessenger(!response.ok);
+        }
         const result = await readHistory(id, history.signal);
         if (history.signal.aborted) return;
         restored = result.messages;
+        if (messenger && window.location.hash === messenger[0])
+          window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+        setRestoreError(false);
         setFirstName(result.firstName);
         setOlder(result.older);
       } catch {
@@ -2013,9 +2034,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           </div>}
           {startedAt && !showWelcome && <>
             <div className={styles.day}>{dayLabel(new Date(older ? timeline[0]?.createdAt || startedAt : welcomeAt))}</div>
-            {!older && <Bubble message={{ id: "welcome", role: "assistant", createdAt: welcomeAt, text: webWelcome(firstName) }} />}
+            {!older && !timeline.some(m=>m.id.startsWith("messenger-")) && <Bubble message={{ id: "welcome", role: "assistant", createdAt: welcomeAt, text: webWelcome(firstName) }} />}
             {promptButtons}
           </>}
+          {expiredMessenger && <p role="status">Este enlace de Messenger venció. Puedes continuar tu consulta en este chat.</p>}
           {linkedQuote&&sessionId&&<FreightRequest initial send={send} busy={busy}/>}
           {timeline.map((message, i) => message.replacedSheet || hidden.has(message.id) ? null : (
             <Fragment key={message.id}>

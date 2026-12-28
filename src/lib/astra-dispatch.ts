@@ -735,7 +735,7 @@ export async function recoverPending() {
       SELECT a.channel,a."conversationId",a."messageId",a.attempts FROM "AstraDraft" a
       JOIN "AstraDeliveryChannel" c ON c.channel=a.channel
       LEFT JOIN "AstraDispatch" d ON d.channel=a.channel AND d."conversationId"=a."conversationId" AND d."messageId"=a."messageId"
-      WHERE a.channel IN ('WEB','MESSENGER') AND a."receivedAt">=c."enabledFrom"
+      WHERE a.channel='WEB' AND a."receivedAt">=c."enabledFrom"
         AND a."receivedAt" BETWEEN (now() AT TIME ZONE 'UTC') - interval '95 seconds'
         AND (now() AT TIME ZONE 'UTC') - interval '15 seconds'
         AND ((a.state='ready' AND d.state='deferred' AND a.attempts<2 AND d."updatedAt"<(now() AT TIME ZONE 'UTC')-interval '8 seconds')
@@ -760,7 +760,7 @@ export async function dispatchLoop() {
   const jobs = await prisma.$queryRaw<AstraDraft[]>`
     SELECT a.* FROM "AstraDraft" a JOIN "AstraDeliveryChannel" c ON c.channel=a.channel
     LEFT JOIN "AstraDispatch" d ON d.channel=a.channel AND d."conversationId"=a."conversationId" AND d."messageId"=a."messageId"
-    WHERE a.channel IN ('WEB','MESSENGER','WHATSAPP') AND (d.channel IS NULL OR d.state='regenerated-'||a.attempts::text) AND a.state='ready'
+    WHERE a.channel IN ('WEB','WHATSAPP') AND (d.channel IS NULL OR d.state='regenerated-'||a.attempts::text) AND a.state='ready'
       AND a."receivedAt">=c."enabledFrom" AND a."receivedAt" BETWEEN (now() AT TIME ZONE 'UTC') - interval '120 seconds'
         AND (now() AT TIME ZONE 'UTC') - interval '5 seconds'
     ORDER BY a."receivedAt" DESC LIMIT 6`;

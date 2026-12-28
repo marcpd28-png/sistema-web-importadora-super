@@ -1,3 +1,4 @@
+import { messengerMessagesSince, redirectMessenger } from "../src/lib/messenger-continuation";
 import { qualityLoop } from "../src/lib/astra-quality-worker";
 import { turnTrace } from "../src/lib/astra-turn-trace";
 import { dispatchLoop } from "../src/lib/astra-dispatch";
@@ -36,7 +37,9 @@ async function localQueue(since: Date) {
   await queueDrafts(rows);
 }
 
+let messengerStart: Date;
 async function messengerQueue(since: Date) {
+  since = new Date(Math.max(+since, +messengerStart));
   let cursor: string | null = null;
   for (let i = 0; i < 200 && !signal.aborted; i++) {
     const params = new URLSearchParams({ channel: "messenger", botCategory: "all", perPage: "50" });
@@ -47,14 +50,16 @@ async function messengerQueue(since: Date) {
         c.contactInboxes.some(i=>i.channel==="messenger"&&i.id===m.contactInboxId)&&pickupDestination(m.text));
       if(incoming?.text)await prisma.$transaction(tx=>flagPickup(tx,{channel:"MESSENGER",conversationId:c.id},incoming.text!,new Date(incoming.createdAt)));
     }
-    await queueDrafts(page.data.flatMap(c => {
-      const message = c.messages?.find(m => c.contactInboxes.some(inbox =>
-        inbox.channel === "messenger" && inbox.id === m.contactInboxId));
-      if (!message || message.deletedAt || message.messageType !== "incoming" ||
-        !(Date.parse(message.createdAt) >= since.getTime())) return [];
-      return [{ channel: "MESSENGER" as const, conversationId: c.id,
-        messageId: message.id, receivedAt: new Date(message.createdAt) }];
-    }));
+    for (const c of page.data) {
+      const inbox=c.contactInboxes.find(i=>i.channel==="messenger");
+      if (!inbox || !inbox.lastIncomingMessageAt || Date.parse(inbox.lastIncomingMessageAt)<+since ||
+          c.archivedAt || !c.botEnabled || c.assignedUserId) continue;
+      const history=await messengerMessagesSince(c.id,+since);
+      const targets=history.filter(m=>m.contactInboxId===inbox.id && m.messageType==="incoming" &&
+        !m.deletedAt && !m.systemEvent && !m.sendError && Date.parse(m.createdAt)>=+since);
+      await queueDrafts(targets.reverse().map(m=>({channel:"MESSENGER",conversationId:c.id,
+        messageId:m.id,receivedAt:new Date(m.createdAt)})));
+    }
     const oldest = page.data.at(-1);
     if (!page.nextCursor || !oldest || Date.parse(oldest.lastActivityAt || oldest.createdAt) < since.getTime()) return;
     if (cursor === page.nextCursor) break;
@@ -82,6 +87,12 @@ async function work() {
     if (!job) return;
     const started=Date.now();
     try {
+      if (job.channel==="MESSENGER" && job.state==="running") {
+        await redirectMessenger(job,messengerStart);
+        await prisma.astraDraft.updateMany({where:{channel:job.channel,conversationId:job.conversationId,
+          messageId:job.messageId,state:"running",attempts:job.attempts},data:{state:"checkout"}});
+        continue;
+      }
       if (await directSales(job)) {
         await prisma.astraDraft.updateMany({where:{channel:job.channel,conversationId:job.conversationId,
           messageId:job.messageId,state:"running",attempts:job.attempts},data:{state:"checkout"}});
@@ -111,6 +122,8 @@ async function loop(label: string, task: () => Promise<unknown>, interval: numbe
 }
 
 async function main() {
+  messengerStart=(await prisma.astraDraftCursor.upsert({where:{channel:"messenger-links-start"},update:{},
+    create:{channel:"messenger-links-start",since:new Date()}})).since;
   console.log("[drafts] Inicio de Astra y entregas verificadas por canal");
   await Promise.all([
     loop("store", () => discover("store"), 2500),
