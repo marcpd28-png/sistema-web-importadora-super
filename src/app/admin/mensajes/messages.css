@@ -1340,6 +1340,14 @@
   border: 1px solid var(--border-color);
   border-radius: 8px;
 }
+.chat-input-attachments {
+  display: grid;
+  gap: 8px;
+  max-height: 220px;
+  overflow: auto;
+  margin-bottom: 8px;
+}
+.chat-input-attachments .chat-input-attachment { margin-bottom: 0; }
 .chat-input-attachment img {
   width: 72px;
   height: 72px;

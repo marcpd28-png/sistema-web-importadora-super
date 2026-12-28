@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import type { KeyboardEvent, ChangeEvent, ClipboardEvent } from "react";
+import type { KeyboardEvent, ChangeEvent, ClipboardEvent, DragEvent } from "react";
 import { QuickBook, webAccept } from "@/app/asistente/prueba-astra/quick-book";
 import { Zap, Paperclip, Send, Loader2, X, MessageSquareText } from "lucide-react";
 import type { MessageReply } from "@/lib/message-reply";
@@ -34,6 +34,8 @@ interface Props {
   releaseDraftOnSend?: boolean;
 }
 
+type QueuedAttachment = { file: File; previewUrl: string | null };
+
 export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftChange, initialAttachment = null, onAttachmentChange, onSendMessage, replyTo, onCancelReply, disabled = false, maxFileSizeMB = 25, maxLength, attachmentsEnabled = true, accept = "image/*,video/*,audio/*,application/pdf", uploadEndpoint = "/api/admin/uploads", onUploadFile, onDraftActivity, releaseDraftOnSend = true }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const draftActivityRef = useRef(onDraftActivity);
@@ -57,6 +59,8 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
   const [isRecording, setIsRecording] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [attachment, setAttachment] = useState<File | null>(initialAttachment);
+  const [queuedAttachments, setQueuedAttachments] = useState<QueuedAttachment[]>([]);
+  const queuedAttachmentsRef = useRef<QueuedAttachment[]>([]);
   const [webPhoto, setWebPhoto] = useState<string>();
   const [proposal, setProposal] = useState<{ turn:string; file?:File }>();
   const turn = astraDraft && JSON.stringify([astraDraft.channel,astraDraft.conversationId,astraDraft.messageId]);
@@ -95,6 +99,11 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
     };
   }, [attachment]);
 
+  useEffect(() => { queuedAttachmentsRef.current = queuedAttachments; }, [queuedAttachments]);
+  useEffect(() => () => {
+    for (const queued of queuedAttachmentsRef.current) if (queued.previewUrl) URL.revokeObjectURL(queued.previewUrl);
+  }, []);
+
   const selectAttachment = (file: File) => {
     if (disabled || !attachmentsEnabled) return;
     if (!file.size || file.size > maxFileSizeMB * 1024 * 1024) {
@@ -104,6 +113,36 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
     setUploadError(null);
     setAttachment(file);
     onAttachmentChange?.(file);
+  };
+
+  const queueAttachment = (file: File) => {
+    if (disabled || !attachmentsEnabled) return;
+    if (!file.size || file.size > maxFileSizeMB * 1024 * 1024) {
+      setUploadError(file.size ? `El archivo supera el tamaño permitido de ${maxFileSizeMB} MB.` : "El archivo está vacío.");
+      return;
+    }
+    if (queuedAttachmentsRef.current.some(item => item.file.name === file.name && item.file.size === file.size && item.file.lastModified === file.lastModified)) return;
+    const previewUrl = file.type.startsWith("image/") || file.type.startsWith("audio/") ? URL.createObjectURL(file) : null;
+    const next = [...queuedAttachmentsRef.current, { file, previewUrl }];
+    queuedAttachmentsRef.current = next;
+    setQueuedAttachments(next);
+    setUploadError(null);
+  };
+
+  const clearQueuedAttachments = () => {
+    for (const queued of queuedAttachmentsRef.current) if (queued.previewUrl) URL.revokeObjectURL(queued.previewUrl);
+    queuedAttachmentsRef.current = [];
+    setQueuedAttachments([]);
+  };
+
+  const removeQueuedAttachment = (file: File) => {
+    const next = queuedAttachmentsRef.current.filter(item => {
+      if (item.file !== file) return true;
+      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+      return false;
+    });
+    queuedAttachmentsRef.current = next;
+    setQueuedAttachments(next);
   };
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -120,11 +159,7 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
     if (!files.length) return; // Preserve the browser's normal text paste.
     event.preventDefault();
     if (sendingRef.current || isRecording) return;
-    if (files.length > 1) {
-      setUploadError("Pega una sola imagen o archivo a la vez.");
-      return;
-    }
-    selectAttachment(files[0]);
+    files.forEach(queueAttachment);
   };
 
   const handleSend = async () => {
@@ -133,8 +168,9 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
     // A real send (text or attachment) takes over durably in the message
     // transport. Release the short typing lease before beginning either path.
     if (releaseDraftOnSend) onDraftActivity?.(false);
-    if (attachment) {
-      void uploadAndSend(attachment);
+    const queuedFiles = queuedAttachments.map(item => item.file);
+    if (queuedFiles.length || attachment) {
+      void uploadAndSend([...queuedFiles, ...(attachment ? [attachment] : [])], new Set(queuedFiles));
       return;
     }
     if (message.trim()) {
@@ -164,14 +200,14 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
   };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(e.target.files ?? []);
+    if (!files.length) return;
 
     // Reset input
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
-    selectAttachment(file);
+    files.forEach(queueAttachment);
   };
 
   const sendFile = async (file: File, caption: string, signal?: AbortSignal) => {
@@ -200,19 +236,26 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
     await onSendMessage(caption || `Archivo adjunto: ${file.name}`, data.url, type);
   };
 
-  const uploadAndSend = async (file: File) => {
+  const uploadAndSend = async (files: File[], queuedFiles: Set<File>) => {
     if (sendingRef.current) return;
     sendingRef.current = true;
     setIsUploading(true);
     setUploadError(null);
+    let sent = 0;
     try {
-      await sendFile(file, message.trim());
+      for (const file of files) {
+        await sendFile(file, message.trim());
+        sent += 1;
+      }
       setProposal(undefined);
       setMessage(""); onDraftChange?.("");
       setAttachment(null); onAttachmentChange?.(null);
       setPreviewUrl(null);
+      setWebPhoto(undefined);
+      clearQueuedAttachments();
     } catch (err) {
       console.error(err);
+      for (const file of files.slice(0, sent)) if (queuedFiles.has(file)) removeQueuedAttachment(file);
       setUploadError(err instanceof Error ? err.message : "No se pudo enviar el archivo. Revisa tu conexión e intenta nuevamente.");
     } finally {
       if (!releaseDraftOnSend) onDraftActivity?.(false);
@@ -229,6 +272,23 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
     if (typeof photo === "string") await onSendMessage(text, photo, "IMAGE");
     else if (photo) await sendFile(photo, text, signal);
     else await onSendMessage(text);
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!attachmentsEnabled || disabled || isUploading || isRecording) return;
+    if (event.dataTransfer.types.includes("Files")) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+    }
+  };
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    const files = Array.from(event.dataTransfer.files);
+    if (!files.length || !attachmentsEnabled) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (disabled || isUploading || isRecording) return;
+    files.forEach(queueAttachment);
   };
 
   const toggleQuickReplies = async () => {
@@ -297,10 +357,9 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
       send={sendPart} />
   </div>;
 
-  const composing = Boolean(message || attachment || webPhoto) && !outdated;
+  const composing = Boolean(message || attachment || webPhoto || queuedAttachments.length) && !outdated;
   return (
-    <div className="chat-input-container" onDragOver={webTools?e=>{if(e.dataTransfer.types.includes("Files"))e.preventDefault();}:undefined}
-      onDrop={webTools?e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();e.stopPropagation();if(!disabled&&!isUploading&&!isRecording&&!webPhoto&&!attachment){if(e.dataTransfer.files.length===1)selectAttachment(e.dataTransfer.files[0]);else setUploadError("Adjunta un archivo a la vez.");}}:undefined}>
+    <div className="chat-input-container" onDragOver={handleDragOver} onDrop={handleDrop}>
       {progress && <div className="chat-reply-preview" role="status"><Loader2 className="animate-spin" size={15} /> {progress}
         <button type="button" className="icon-btn" aria-label="Detener envío de Astra"
           onClick={() => direct.current?.controller.abort()}><X size={18} /></button></div>}
@@ -329,8 +388,8 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
           }} />
       )}
       {webTools&&<QuickBook open={quickRepliesOpen} incoming={replyTo?.content||webTools.incoming} query={quickReplySearch} legacy={quickReplies}
-        close={()=>setQuickRepliesOpen(false)} disabled={disabled||isUploading||isRecording||!!attachment||!!webPhoto||outdated}
-        useEntry={(content,file)=>{if(sendingRef.current||attachment||webPhoto)return;
+        close={()=>setQuickRepliesOpen(false)} disabled={disabled||isUploading||isRecording||!!attachment||!!webPhoto||queuedAttachments.length>0||outdated}
+        useEntry={(content,file)=>{if(sendingRef.current||attachment||webPhoto||queuedAttachments.length)return;
           if(maxLength&&content.length+(quickReplySearch===undefined?message.length+1:0)>maxLength){setUploadError("Mensaje demasiado largo.");return;}
           setProposal(undefined);applyQuickReply(content);if(file)selectAttachment(file);
         }}/>}
@@ -345,12 +404,25 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
           <button type="button" className="icon-btn" aria-label="Quitar archivo adjunto" disabled={isUploading} onClick={() => { setWebPhoto(undefined); setAttachment(null); onAttachmentChange?.(null); setPreviewUrl(null); setUploadError(null); }}><X size={18} /></button>
         </div>
       ) : null}
+      {queuedAttachments.length ? <div className="chat-input-attachments" role="list" aria-label={`${queuedAttachments.length} archivos listos para enviar`}>
+        {queuedAttachments.map(({ file, previewUrl }, index) => (
+          <div className="chat-input-attachment" role="listitem" key={`${file.name}-${file.lastModified}-${index}`}>
+            {previewUrl && file.type.startsWith("audio/") ? <audio className="chat-audio-preview" controls src={previewUrl} aria-label={`Escuchar ${file.name}`} /> : previewUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={previewUrl} alt={`Vista previa del archivo ${index + 1}`} />
+            ) : <Paperclip size={24} aria-hidden="true" />}
+            <span>{file.name}<small>Listo para enviar</small></span>
+            <button type="button" className="icon-btn" aria-label={`Quitar ${file.name}`} disabled={isUploading} onClick={() => removeQueuedAttachment(file)}><X size={18} /></button>
+          </div>
+        ))}
+      </div> : null}
       <div className={`chat-input-wrapper${isRecording ? " is-recording" : ""}`}>
         <input 
           type="file" 
           ref={fileInputRef} 
           style={{ display: "none" }} 
           onChange={handleFileChange}
+          multiple
           accept={webTools?webAccept:accept}
         />
         {attachmentsEnabled && <button
@@ -392,13 +464,13 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
           <button type="button" className="icon-btn quick-replies-trigger" aria-label="Respuestas rápidas" title="Respuestas rápidas" onClick={() => void toggleQuickReplies()} disabled={disabled || isUploading || isRecording}>
             {webTools?<Zap size={20} color="#007660"/>:<MessageSquareText size={18} />}
           </button>
-          {attachmentsEnabled && !message.trim() && !attachment && <AudioRecorder disabled={disabled || isUploading || Boolean(attachment) || Boolean(message.trim())} onRecorded={selectAttachment} onBusyChange={setIsRecording} onError={setUploadError} />}
+          {attachmentsEnabled && !message.trim() && !attachment && !queuedAttachments.length && <AudioRecorder disabled={disabled || isUploading || Boolean(attachment) || Boolean(message.trim()) || queuedAttachments.length > 0} onRecorded={selectAttachment} onBusyChange={setIsRecording} onError={setUploadError} />}
           {!isRecording ? <button 
             aria-label="Enviar mensaje"
             className="icon-btn chat-send-button"
             onMouseDown={(event) => { if (document.activeElement === textareaRef.current) event.preventDefault(); }} 
             onClick={handleSend}
-            disabled={disabled || outdated || (!message.trim() && !attachment) || isUploading || isRecording}
+            disabled={disabled || outdated || (!message.trim() && !attachment && !queuedAttachments.length) || isUploading || isRecording}
             title="Enviar"
             type="button"
           >
@@ -414,7 +486,7 @@ export function MessageInput({ webTools, astraDraft, initialDraft = "", onDraftC
           <p className="quick-replies-empty">No hay respuestas activas. Configúralas en Plantillas.</p>}
       </div> : null}
       <div className="chat-input-help" id="message-input-help">
-        {attachmentsEnabled ? "Puedes pegar texto o imágenes con Ctrl+V (⌘+V en Mac). " : ""}Enter para enviar y Shift + Enter para cambiar de línea.
+        {attachmentsEnabled ? "Puedes pegar o arrastrar varios archivos con Ctrl+V (⌘+V en Mac). " : ""}Enter para enviar y Shift + Enter para cambiar de línea.
       </div>
       {uploadError ? <p className="chat-input-error" role="alert">{uploadError}</p> : null}
     </div>
