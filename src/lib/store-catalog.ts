@@ -1,5 +1,6 @@
 import { getStorefrontIndex, getStorefrontCategories, getStorefrontFamilies } from "@/lib/storefront-index";
 import { matchesCatalogProductFamily } from "./catalog-product-family";
+import { loadCatalogIdentities, matchesProductQuery, productQueryTerms, resolveCatalogQuery } from "./catalog-query";
 import { categoryMatches, canonicalCategorySlug, getCuratedRelatedProductCodes, groupColorVariants, getStorefrontCategorySlug, variantGroupKey } from "@/lib/storefront-taxonomy";
 import { getStorefrontCampaigns } from "@/lib/storefront-campaigns";
 import { getErpBestSellerSnapshot } from "@/lib/erp-sales";
@@ -69,6 +70,35 @@ type CatalogSuggestionRow = {
   category: string | null;
 };
 
+async function findStorefrontSearchRows(query: string, inStock?: boolean) {
+  const rows = await prisma.product.findMany({
+    where: { ...buildWhere(query), ...(inStock ? { stockUnits: { gt: 0 } } : {}) },
+    select: { id: true, name: true, code: true, externalCode: true, brand: true, category: true, description: true, technicalSpecs: true, unitPrice: true },
+  });
+  return rows.filter(row => matchesCatalogProductFamily(row, query));
+}
+
+export function catalogStoreSearchUrl(query: string) {
+  const url = new URL("https://tiendavirtualsuper.com/");
+  url.searchParams.set("q", query);
+  url.searchParams.set("inStock", "1");
+  return url.toString();
+}
+
+export async function hasAvailableStorefrontSearchResults(query: string) {
+  return (await findStorefrontSearchRows(query, true))
+    .some(row => Number(row.unitPrice) > 0 && matchesProductQuery(row, query));
+}
+
+/** Return the query Astra may link to in the public, in-stock catalog. */
+export async function resolveStorefrontCatalogQuery(query: string) {
+  const terms = productQueryTerms(query);
+  if (!terms.length || terms.length > 24) return null;
+  if (await hasAvailableStorefrontSearchResults(query)) return query;
+  const resolved = resolveCatalogQuery(query, await loadCatalogIdentities());
+  return resolved !== query && await hasAvailableStorefrontSearchResults(resolved) ? resolved : null;
+}
+
 export async function getCatalogPageData(input: {
   query?: string; category?: string; brand?: string; page?: number;
   featuredOnly?: boolean; collection?: string; sort?: string;
@@ -83,10 +113,10 @@ export async function getCatalogPageData(input: {
     getStorefrontIndex(), getStorefrontCategories(), getStorefrontCampaigns(), getStoreSettings(),
     getHeroBannerViews({ slot: "HERO" }),
     isHomeView || collection === "mas-vendidos" ? getErpBestSellerSnapshot(1000) : Promise.resolve({ codes: [] as string[], summary: EMPTY_SALES_SUMMARY }),
-    input.query?.trim() ? prisma.product.findMany({ where: buildWhere(input.query), select: { id: true, name: true, category: true, description: true, technicalSpecs: true } }) : null,
+    input.query?.trim() ? findStorefrontSearchRows(input.query) : null,
   ]);
   const families = getStorefrontFamilies(categories);
-  const searchIds = searchRows ? new Set(searchRows.filter(row => matchesCatalogProductFamily(row, input.query!)).map(row => row.id)) : null;
+  const searchIds = searchRows ? new Set(searchRows.map(row => row.id)) : null;
   const ranked = rankProductsByCode(index.filter(p => [p.code, p.externalCode, p.externalId].some(code => code && snapshot.codes.includes(code))), snapshot.codes);
   const campaign = campaigns.find(item => item.slug === collection);
   const collectionCategory = ["proyectores", "pantallas-proyeccion", "drones", "alexas", "consolas", "mandos", "hogar-inteligente"].includes(collection) ? collection : null;

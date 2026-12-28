@@ -1,6 +1,9 @@
 import { selected } from "./astra-options";
 import { attributeOptions, attributeRequest } from "./astra-attribute-search";
-import { catalogRequest } from "./astra-catalog-search";
+import { catalogRequest, webBrowseSubject } from "./astra-catalog-search";
+import { catalogFamilyKey } from "./catalog-product-family";
+import { productQueryTerms, resolveCatalogQuery } from "./catalog-query";
+import { catalogStoreSearchUrl, hasAvailableStorefrontSearchResults } from "./store-catalog";
 import {
   catalogAnswer,
   catalogKind,
@@ -41,7 +44,7 @@ import { photoIntent } from "./astra-photo-request";
 import { primaryPhoto } from "./astra-product-delivery";
 import { stockAlternatives, unavailableByName } from "./astra-stock-alternative";
 import { catalogConstraint, emoModels, inches, measuredOptions, namedRobot } from "./astra-catalog-constraints";
-import { catalogCode, matchesCode } from "./astra-gallery-filter";
+import { catalogCode, galleryQuery, matchesCode } from "./astra-gallery-filter";
 import { alternativeQuestion, briefInquiry, briefOptions, briefText, choiceQuestion, offeredItem, offerReply, type ShortOffer } from "./astra-brief-offer";
 import { isBlockedPublicProductCode } from "./public-product-blocklist";
 import { orderContext, orderAnswer, refreshOrder, type OrderReference } from "./astra-web-order";
@@ -58,7 +61,8 @@ type Row = Awaited<ReturnType<typeof identities>>[number];
 type Kind = "camera" | "carSpeaker" | "speakers" | "panel" | "code" | "reel" | Observation["category"];
 type Group = { kind: Kind; codes: string[]; unavailable?: ReelProduct & { soldOut?: boolean } };
 export type SalesPlan = {
-  type: "catalog" | "categories" | "greeting" | "ask" | "products" | "delay" | "dispatchFollowUp" | "alternatives" | "webOrder";
+  type: "catalog" | "catalogSearch" | "categories" | "greeting" | "ask" | "products" | "delay" | "dispatchFollowUp" | "alternatives" | "webOrder";
+  catalogSearch?: { requested: string; corrected: string };
   order?: OrderReference;
   alternatives?: Alternatives;
   groups: Group[];
@@ -624,6 +628,11 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
 }
 
 export async function refreshResolution(ev: Evidence, p: Policy, load = currentOptions) {
+  if (ev.resolution?.type === "catalogSearch") {
+    if (ev.products.length || ev.resolution.groups.length || ev.medium) return;
+    const text = await catalogSearchText(ev.resolution.catalogSearch, p);
+    return text ? { text, evidence: ev } : undefined;
+  }
   if (ev.resolution?.guidance) {
     if (ev.resolution.type !== "ask" || ev.products.length || ev.resolution.groups.length || ev.medium) return;
     const text = await guidanceText(ev.resolution.guidance, p);
@@ -668,6 +677,22 @@ export async function refreshResolution(ev: Evidence, p: Policy, load = currentO
   )
     return;
   return { text, evidence: { ...ev, products } };
+}
+
+export function catalogSearchSubject(raw: string) {
+  if (protectedInquiry(raw) || /\d/.test(raw) || photoIntent(raw) !== "normal" || !galleryQuery(raw)) return;
+  const subject = webBrowseSubject(normalizeRequest(raw));
+  if (!subject || !catalogFamilyKey(subject)) return;
+  const terms = productQueryTerms(subject);
+  if (terms.length >= 2 && terms.length <= 8) return terms.join(" ");
+}
+
+async function catalogSearchText(search: SalesPlan["catalogSearch"], policy: Policy) {
+  if (!search || !policy.enabled || !policy.interpretNames || policy.catalog === "advisor" ||
+      policy.training?.behavior?.clarification === "review" || search.corrected === search.requested ||
+      catalogFamilyKey(search.corrected) !== catalogFamilyKey(search.requested)) return;
+  if (!await hasAvailableStorefrontSearchResults(search.corrected).catch(() => false)) return;
+  return "Puedes ver las opciones disponibles aquí:\n" + catalogStoreSearchUrl(search.corrected);
 }
 
 function delayNotice(policy:Policy){
@@ -814,6 +839,18 @@ export async function resolveSales(
   }
   const q = normalizeRequest(raw);
   const plain = policy.interpretNames && !formal && batch.length > 0 && batch.every(t => !t.media && !t.productContextCode);
+  if (plain && batch.length === 1 && !batch[0].unverifiedAttachment && policy.catalog !== "advisor" &&
+      policy.training?.behavior?.clarification !== "review") {
+    const requested = catalogSearchSubject(raw);
+    if (requested) {
+      const catalogSearch = { requested, corrected: resolveCatalogQuery(requested, await io.identities()) };
+      const text = await catalogSearchText(catalogSearch, policy);
+      if (text) return { status: 200 as const, text, evidence: {
+        writer: "Ficha del catálogo", reason: "Búsqueda corregida en el catálogo", history: policy.history,
+        resolution: { type: "catalogSearch", groups: [], catalogSearch }, products: [],
+      } as Evidence };
+    }
+  }
   const writtenOnly = plain && channel === "MESSENGER" ? writtenTopic(batch) : undefined;
   const guidance = writtenOnly === "hours" || writtenOnly === "promotion" ? writtenOnly :
     plain && batch.every(t => plainCustomer(t).trim()) ? guidanceFor(q, turns, batch.length, policy.history) : undefined;

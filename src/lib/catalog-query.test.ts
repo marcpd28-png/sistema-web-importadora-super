@@ -110,6 +110,16 @@ test("catalog-derived correction works for arbitrary families without product-sp
   assert.equal(matchesProductQuery(identities[5], resolveCatalogQuery("maquina de hielo", identities)), false);
 });
 
+test("catalog spelling uses product context and handles catalog adjectives in the singular", () => {
+  const largeSpeaker = { ...identities[0], name: "PARLANTE BT GRANDE 12 PULGADAS" };
+  const rows = [largeSpeaker, { ...identities[1], name: "CARGADOR GEANTE" }];
+  const corrected = resolveCatalogQuery("parlantes geandes 12 pulgadas", rows);
+  assert.equal(corrected, "parlantes grandes 12 pulgadas");
+  assert.ok(matchesProductQuery(largeSpeaker, corrected));
+  assert.equal(resolveCatalogQuery("geandes", rows), "geandes");
+  assert.equal(resolveCatalogQuery("parlantes geandes 8 pulgadas", rows), "parlantes geandes 8 pulgadas");
+});
+
 test("uncertain spelling, short words, codes and brands cannot be guessed", () => {
   const rows = [...identities, { ...identities[0], name: "HERVIDAR", brand: "Hervdor" }];
   assert.equal(resolveCatalogQuery("hervider", rows), "hervider");

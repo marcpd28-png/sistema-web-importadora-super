@@ -448,17 +448,40 @@ export function oneSpellingEdit(a: string, b: string): boolean {
   return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
 }
 
-/** Vocabulary comes from the entire catalog, not a growing list of individual
- * product exceptions. Unknown/ambiguous words remain constraints. Codes, brands
- * and all numeric tokens are never approximately corrected. */
+/** Resolve spelling against catalog vocabulary. Use the other query terms
+ * to disambiguate a typo only when the complete query supports one reading. */
 export function resolveCatalogQuery(query: string, rows: CatalogIdentity[]) {
   const vocabulary = new Set(rows.flatMap(row => productQueryTerms(`${row.name} ${row.category ?? ""}`)));
   const protectedWords = new Set(rows.flatMap(row => normalizeProductQuery(`${row.code} ${row.externalCode ?? ""} ${row.brand ?? ""}`).split(/\s+/)));
-  return productQueryTerms(query).map(term => {
+  const ambiguous: Array<{ index: number; words: string[] }> = [];
+  const terms = productQueryTerms(query).map((term, index) => {
     if (term.length < 5 || /\d/.test(term) || protectedWords.has(term) || productTermAlternatives(term).some(word => vocabulary.has(word))) return term;
-    const candidates = [...vocabulary].filter(word => /^[a-z]+$/.test(word) && !protectedWords.has(word) && oneSpellingEdit(term, word));
-    return candidates.length === 1 ? candidates[0] : term;
-  }).join(" ");
+    const candidates = new Map<string, string>();
+    for (const word of vocabulary) {
+      if (!/^[a-z]+$/.test(word) || protectedWords.has(word)) continue;
+      const plural = `${word}s`;
+      const candidate = term.endsWith("s") && /[aeiou]$/.test(word) && oneSpellingEdit(term, plural) ? plural : word;
+      if (!oneSpellingEdit(term, candidate)) continue;
+      const base = word.endsWith("s") && vocabulary.has(word.slice(0, -1)) ? word.slice(0, -1) : word;
+      const previous = candidates.get(base);
+      if (!previous || Math.abs(term.length - candidate.length) < Math.abs(term.length - previous.length)) {
+        candidates.set(base, candidate);
+      }
+    }
+    const words = [...candidates.values()];
+    if (words.length === 1) return words[0];
+    if (words.length > 1) ambiguous.push({ index, words });
+    return term;
+  });
+  if (ambiguous.length === 1 && terms.length > 1) {
+    const [{ index, words }] = ambiguous;
+    const candidates = words.filter(word => {
+      const candidate = terms.with(index, word).join(" ");
+      return rows.some(row => matchesProductQuery(row, candidate));
+    });
+    if (candidates.length === 1) terms[index] = candidates[0];
+  }
+  return terms.join(" ");
 }
 
 const CATALOG_IDENTITY_SELECT = {

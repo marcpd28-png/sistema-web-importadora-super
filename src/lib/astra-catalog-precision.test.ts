@@ -8,6 +8,8 @@ import { guidanceSources } from "./astra-guidance";
 import { prepareDraft } from "./astra-decision";
 import { reviewFacts } from "./super-bot";
 import { refreshResolution, resolveSales } from "./astra-sales-resolution";
+import { verifiedText } from "./astra-dispatch";
+import { prisma } from "./prisma";
 import { briefInquiry, briefOptions, briefText, offerReply } from "./astra-brief-offer";
 import { questionFocus, detailById } from "./astra-question";
 import { serviceInquiry } from "./astra-inquiry-routing";
@@ -89,6 +91,29 @@ function searchSale(channel: AstraChannel, catalog: SearchItem[], text: string, 
     observePhoto: async () => assert.fail("Solo texto"),
   });
 }
+
+test("Astra entrega la búsqueda corregida y confirma el stock al enviarla", async t => {
+  const speaker = row("P1054", "Parlante BT grande");
+  const products = prisma.product;
+  const originalFindMany = products.findMany;
+  let inStock = true;
+  products.findMany = (async () => inStock ? [speaker] : []) as unknown as typeof originalFindMany;
+  t.after(() => { products.findMany = originalFindMany; });
+
+  const raw = "parlantes geandes";
+  const url = "https://tiendavirtualsuper.com/?q=parlantes+grandes&inStock=1";
+  for (const channel of channels) {
+    const response = await searchSale(channel, [speaker], raw);
+    assert.ok(response?.evidence.resolution);
+    assert.equal(response.evidence.resolution.type, "catalogSearch");
+    assert.ok(response.text.endsWith(url));
+    assert.equal(await verifiedText(response.evidence, defaults, raw), response.text);
+    assert.equal(await verifiedText(response.evidence, defaults, "parlantes pequeños"), undefined);
+    inStock = false;
+    assert.equal(await verifiedText(response.evidence, defaults, raw), undefined);
+    inStock = true;
+  }
+});
 
 const target = "ventilador de techo Opalux 30w";
 test("Corrige el tipo de producto sin alterar marca, montaje, potencia ni SKU", async () => {

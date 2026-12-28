@@ -72,7 +72,7 @@ test("una falla de consulta no se convierte en afirmación de falta de stock", a
 });
 
 test("primera consulta y pedido de catálogo conservan la disponibilidad", async () => {
-  const answer = createSuperBotService({ answerShopAssistant: createShopAssistantService(repository()), getMessengerUrl: async () => "https://example.com" });
+  const answer = createSuperBotService({ answerShopAssistant: createShopAssistantService(repository()), resolveStorefrontCatalogQuery: async () => null, getMessengerUrl: async () => "https://example.com" });
   for (const message of ["Tiene raquetas electricas", "catalogo de raquetas electricas"]) {
     const reply = await answer({ message, isFirstContact: true });
     assert.match(reply.text, /no tenemos.*stock/i);
@@ -95,6 +95,7 @@ test("la respuesta de ausencia conserva la búsqueda de alternativas de potencia
   const queries: string[] = [];
   const found = await createShopAssistantService({ ...repository(), searchVisibleProducts: async () => [lamp] })({ message: "lampara" });
   const answer = createSuperBotService({
+    resolveStorefrontCatalogQuery: async () => null,
     answerShopAssistant: async input => {
       queries.push(input.message);
       return queries.length === 1

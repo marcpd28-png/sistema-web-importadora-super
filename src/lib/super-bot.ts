@@ -17,6 +17,8 @@ import {
 } from "./catalog-pdf";
 import { prisma } from "./prisma";
 import { findAllCatalogProductIds, normalizeProductQuery, productQueryTerms } from "./catalog-query";
+import { customerSpelling } from "./astra-spelling";
+import { catalogStoreSearchUrl, resolveStorefrontCatalogQuery } from "./store-catalog";
 import { isCatalogRequest } from "./catalog-intent";
 import type { ShopAssistantReply } from "./shop-assistant-types";
 import { getConfiguredMessengerUrl } from "./messenger-url";
@@ -93,6 +95,7 @@ export function isCatalogLinkRequest(message: string) {
 
 type SuperBotDependencies = {
   answerShopAssistant?: (input: SuperBotInput & { browsingCatalog?: boolean }) => Promise<ShopAssistantReply>;
+  resolveStorefrontCatalogQuery?: (query: string) => Promise<string | null>;
   composeLiveReply?: (input: SuperBotLiveReplyInput) => Promise<ShopAssistantReply>;
   /** Preferred complete-collection contract. */
   generateCatalogPdfBundle?: (request: CatalogRequest, options?: { maxBytes?: number }) => Promise<GeneratedCatalogPdfBundle>;
@@ -119,15 +122,8 @@ async function readSupportHours() {
   return settings?.supportHours ?? null;
 }
 
-function catalogStoreSearchUrl(terms: string[]) {
-  const url = new URL(VIRTUAL_STORE_URL);
-  url.searchParams.set("q", terms.join(" "));
-  url.searchParams.set("inStock", "1");
-  return url.toString();
-}
-
-function productCatalogLabel(terms: string[]) {
-  return terms.join(" ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+function productCatalogLabel(query: string) {
+  return query.replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function catalogProductCount(reply: ShopAssistantReply) {
@@ -140,35 +136,33 @@ function catalogProductCount(reply: ShopAssistantReply) {
  * see three real examples, get every matching live item, and may then request
  * a PDF only when there is a collection larger than those examples. */
 function catalogDiscoveryReply(
-  request: CatalogRequest,
   reply: ShopAssistantReply,
-  exactMatchUnavailable = false,
+  storefrontQuery: string | null,
+  unavailableQuery: string | null,
   cardLimit = MAX_CATALOG_REFERENCE_PRODUCTS,
 ): ShopAssistantReply {
   const products = (reply.products ?? []).slice(0, cardLimit);
   const total = catalogProductCount(reply);
-  const hasManyRelatedProducts = total !== null
-    ? total > MAX_CATALOG_REFERENCE_PRODUCTS
-    : products.length > MAX_CATALOG_REFERENCE_PRODUCTS;
-  const label = productCatalogLabel(request.terms);
-  const storeUrl = catalogStoreSearchUrl(request.terms);
+  const label = storefrontQuery && productCatalogLabel(storefrontQuery);
+  const storeUrl = storefrontQuery ? catalogStoreSearchUrl(storefrontQuery) : null;
+  const storeLine = storeUrl ? `🛍️ Encuentra los productos de ${label} disponibles en nuestra tienda virtual:\n👉 ${storeUrl}\n\n` : "";
   const referenceLine = products.length
     ? `📸 Te compartí ${products.length} opciones referenciales.`
     : "🔎 Revisa las opciones disponibles directamente en la tienda virtual.";
-  const completeCatalogQuestion = hasManyRelatedProducts
+  const completeCatalogQuestion = storeUrl && total !== null && total > MAX_CATALOG_REFERENCE_PRODUCTS
     ? `\n\nTenemos ${total} productos relacionados. ¿Deseas que te envíe el catálogo completo en PDF?`
     : "";
 
-  const availabilityNote = exactMatchUnavailable
-    ? `No tenemos una opción disponible que cumpla exactamente con ${productCatalogLabel(request.terms)}. `
+  const availabilityNote = unavailableQuery
+    ? `No tenemos una opción disponible que cumpla exactamente con ${productCatalogLabel(unavailableQuery)}. `
     : "";
   return {
     ...reply,
     products: products.length ? products : undefined,
-    text: `${availabilityNote}🛍️ Encuentra todos los productos de ${label} disponibles en nuestra tienda virtual:\n👉 ${storeUrl}\n\n${referenceLine}${completeCatalogQuestion}`,
-    quickActions: [
+    text: `${availabilityNote}${storeLine}${referenceLine}${completeCatalogQuestion}`,
+    quickActions: storeUrl ? [
       { label: `🛍️ Ver ${label}`, href: storeUrl, accent: true },
-    ],
+    ] : undefined,
     channelActions: undefined,
     meta: { intent: "catalog-discovery", usedOllama: false },
   };
@@ -336,7 +330,7 @@ function continuationGreetingReply(input: SuperBotInput): ShopAssistantReply | n
   const topic = continuationTopic(input);
   if (!topic) return null;
   return {
-    text: `👋 ¡Hola! ¿Quieres continuar con la consulta de ${productCatalogLabel(topic)}?`,
+    text: `👋 ¡Hola! ¿Quieres continuar con la consulta de ${productCatalogLabel(topic.join(" "))}?`,
     meta: { intent: "continuation", usedOllama: false },
   };
 }
@@ -363,19 +357,19 @@ function confirmedCatalogRequest(input: SuperBotInput) {
   return null;
 }
 
-function catalogPdfFallback(error: unknown, request: CatalogRequest): ShopAssistantReply {
-  const storeUrl = catalogStoreSearchUrl(request.terms);
+function catalogPdfFallback(error: unknown, storefrontQuery: string | null): ShopAssistantReply {
+  const storeUrl = storefrontQuery ? catalogStoreSearchUrl(storefrontQuery) : null;
   const text = error instanceof CatalogPdfImageCoverageError || error instanceof CatalogPdfProductCoverageError
-    ? `No pude preparar un PDF completo porque falta una foto verificable o cambió un producto del catálogo. Puedes revisarlo completo en la tienda virtual: ${storeUrl}`
+    ? "No pude preparar un PDF completo porque falta una foto verificable o cambió un producto del catálogo."
     : error instanceof CatalogPdfSizeLimitError
-      ? `No pude preparar una de las partes del catálogo dentro del tamaño permitido. Puedes revisarlo completo en la tienda virtual: ${storeUrl}`
-      : `No pude preparar el catálogo solicitado como PDF. Puedes revisarlo completo en la tienda virtual: ${storeUrl}`;
+      ? "No pude preparar una de las partes del catálogo dentro del tamaño permitido."
+      : "No pude preparar el catálogo solicitado como PDF.";
 
   return {
-    text,
-    quickActions: [
+    text: storeUrl ? `${text} Puedes revisarlo en la tienda virtual: ${storeUrl}` : text,
+    quickActions: storeUrl ? [
       { label: "Ver tienda virtual", href: storeUrl, accent: true },
-    ],
+    ] : undefined,
     meta: { intent: "catalog-link", usedOllama: false },
   };
 }
@@ -556,6 +550,8 @@ function isAttachmentOnlyMessage(message: string) {
  */
 export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
   const getShopAssistantReply = dependencies.answerShopAssistant ?? answerShopAssistant;
+  const resolveStorefrontQuery = dependencies.resolveStorefrontCatalogQuery ?? resolveStorefrontCatalogQuery;
+  const verifiedStorefrontQuery = (query: string) => resolveStorefrontQuery(query).catch(() => null);
   const composeLiveReply = dependencies.composeLiveReply ?? composeLiveSuperBotReply;
   const createCatalogPdfBundle: (request: CatalogRequest, options?: { maxBytes?: number }) => Promise<GeneratedCatalogPdfBundle> = dependencies.generateCatalogPdfBundle
     ?? (dependencies.generateCatalogPdf
@@ -585,7 +581,7 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
     };
     // Clarification is a decision, not wording for a model to turn back into
     // an assumed selection. No images, prices, or catalogue prompt precede it.
-    if (verifiedReply.meta?.intent === "product_type_clarification") return addFirstContactWelcome(verifiedReply);
+    if (verifiedReply.meta?.intent === "product_type_clarification" || verifiedReply.meta?.intent === "product_clarification") return addFirstContactWelcome(verifiedReply);
     // A uniquely identified product already answers "which one". Preserve
     // its verified answer instead of reopening discovery in the visual layer.
     if (verifiedReply.meta?.intent === "product-detail" && verifiedReply.products?.length) return addFirstContactWelcome(verifiedReply);
@@ -738,55 +734,71 @@ export function createSuperBotService(dependencies: SuperBotDependencies = {}) {
       return { text: "Por ahora no pude confirmar el precio del robot Eilik en el catálogo.", meta: { intent: "product-unavailable" } };
     }
 
-    const allModels = text.match(/^(?:(?:esos|estos|esas|estas) )?(?:son |estan )?todos los modelos de (.{1,100})$/);
+    const catalogMessage = customerSpelling(input.message);
+    const allModels = normalizeAssistantText(catalogMessage).match(/^(?:(?:esos|estos|esas|estas) )?(?:son |estan )?todos los modelos de (.{1,100})$/);
     if (allModels) {
       const request = parseCatalogRequest("catálogo de " + allModels[1]);
       if (request) {
-        const ids = await findAllCatalogProductIds(request.terms.join(" "));
+        const requestedQuery = request.terms.join(" ");
+        const storefrontQuery = await verifiedStorefrontQuery(requestedQuery);
+        const query = storefrontQuery ?? requestedQuery;
+        const ids = await findAllCatalogProductIds(query);
         const models = await prisma.product.findMany({
           where: { id: { in: ids }, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 0 } },
           select: { code: true, name: true }, orderBy: { name: "asc" },
         });
-        const label = productCatalogLabel(request.terms);
+        const label = productCatalogLabel(query);
         if (!models.length) return { text: `Por ahora no encontré modelos de ${label} disponibles.`, meta: { intent: "product-unavailable" } };
         const list = models.slice(0, 8).map(p => p.name.includes(p.code) ? p.name : `${p.name} (${p.code})`).join("\n");
-        return { text: `Hay ${models.length} referencias de ${label} disponibles.\n${list}\n\n${catalogStoreSearchUrl(request.terms)}\n¿Deseas que te envíe el catálogo completo en PDF?`, meta: { intent: "catalog-discovery" } };
+        const storeOffer = storefrontQuery ? `\n\n${catalogStoreSearchUrl(storefrontQuery)}\n¿Deseas que te envíe el catálogo completo en PDF?` : "";
+        return { text: `Hay ${models.length} referencias de ${label} disponibles.\n${list}${storeOffer}`, meta: { intent: "catalog-discovery" } };
       }
     }
-    const catalogRequest = parseCatalogRequest(input.message)
-      ?? parseAiRobotCatalogRequest(input.message)
-      ?? parseSecurityCameraPurchaseCatalogRequest(input.message);
+    const catalogRequest = parseCatalogRequest(catalogMessage)
+      ?? parseAiRobotCatalogRequest(catalogMessage)
+      ?? parseSecurityCameraPurchaseCatalogRequest(catalogMessage);
     if (requestedPdf) {
       try {
         return finalizeReply(input, catalogPdfReply(requestedPdf, await createCatalogPdfBundle(requestedPdf, {
           maxBytes: input.catalogPdfMaxBytes,
         })));
       } catch (error) {
-        return finalizeReply(input, catalogPdfFallback(error, requestedPdf));
+        return finalizeReply(input, catalogPdfFallback(error, await verifiedStorefrontQuery(requestedPdf.terms.join(" "))));
       }
     }
     if (catalogRequest) {
-      let discovery = await getShopAssistantReply({ ...input, message: catalogRequest.terms.join(" "), browsingCatalog: true });
-      if (discovery.meta?.intent === "product_type_clarification") return finalizeReply(input, discovery);
-      let exactMatchUnavailable = false;
+      const requestedQuery = catalogRequest.terms.join(" ");
+      let storefrontQuery = await verifiedStorefrontQuery(requestedQuery);
+      const query = storefrontQuery ?? requestedQuery;
+      let discovery = await getShopAssistantReply({ ...input, message: query, browsingCatalog: true });
+      if (discovery.meta?.intent === "product_type_clarification" || discovery.searchClarification?.length) return finalizeReply(input, discovery);
+      let unavailableQuery = null;
       // Keep the prior useful behaviour for measured catalogues: when the
       // exact wattage/capacity is not saleable, show grounded same-family
       // options instead of a dead-end link.
-      if (!discovery.products?.length) {
+      if (!storefrontQuery && !discovery.products?.length) {
         const relaxedTerms = relaxedNumericCatalogTerms(catalogRequest);
         if (relaxedTerms) {
-          const alternatives = await getShopAssistantReply({ ...input, message: relaxedTerms.join(" "), browsingCatalog: true });
+          const relaxedQuery = relaxedTerms.join(" ");
+          const alternatives = await getShopAssistantReply({ ...input, message: relaxedQuery, browsingCatalog: true });
           if (alternatives.products?.length) {
             discovery = alternatives;
-            exactMatchUnavailable = true;
+            unavailableQuery = query;
+            storefrontQuery = await verifiedStorefrontQuery(relaxedQuery);
           }
         }
       }
       if (discovery.meta?.intent === "product-unavailable") return finalizeReply(input, discovery);
+      if (!storefrontQuery && !discovery.products?.length) {
+        return finalizeReply(input, {
+          text: "No encontré opciones con esa búsqueda. ¿Me confirmas el tipo de producto, la marca o el modelo?",
+          meta: { intent: "product_clarification", usedOllama: false },
+        });
+      }
       const preview = catalogDiscoveryReply(
-        catalogRequest,
         discovery,
-        exactMatchUnavailable,
+        storefrontQuery,
+        unavailableQuery,
         input.maxProductCards ?? MAX_CATALOG_REFERENCE_PRODUCTS,
       );
       if (catalogRequest.slug === "robots-ia" && preview.products?.length) {

@@ -160,7 +160,7 @@ test("known product is not turned into 'which one' by the visual response layer"
   assert.match(reply.text, /100/); assert.doesNotMatch(reply.text, /cuál buscas|qué tipo/i); assert.equal(composed, false);
 });
 test("specific catalog request also preserves an unresolved type question", async () => {
-  const answer = createSuperBotService({ answerShopAssistant: service(), composeLiveReply: async input => input.verifiedReply, generateCatalogPdfBundle: async () => { throw new Error("Do not generate a PDF before type is clear"); } });
+  const answer = createSuperBotService({ answerShopAssistant: service(), resolveStorefrontCatalogQuery: async query => query, composeLiveReply: async input => input.verifiedReply, generateCatalogPdfBundle: async () => { throw new Error("Do not generate a PDF before type is clear"); } });
   const reply = await answer({ message: "catálogo de pantallas" });
   assert.equal(reply.meta?.intent, "product_type_clarification"); assert.equal(reply.documents?.length ?? 0, 0);
 });
@@ -177,6 +177,7 @@ for (const [query, noun, shelves, accessory] of [
     const answer = createSuperBotService({ answerShopAssistant: service(rows, {
       getBaseData: async () => ({ settings: { businessName: "Prueba", currencySymbol: "S/", supportHours: "", messengerUrl: "https://m.me/test" }, categories }),
     }),
+      resolveStorefrontCatalogQuery: async query => query,
       generateCatalogPdfBundle: async request => {
         assert.deepEqual(request.terms, [query]);
         return { productCount: 9, documents: [{ filename, relativeUrl: "/"+filename, absoluteUrl: "https://tiendavirtualsuper.com/"+filename, generated: false, sizeBytes: 1500, productCount: 9 }] };

@@ -4,6 +4,9 @@ import test from "node:test";
 import { createSuperBotService } from "./super-bot";
 import { generateSuperBotSimulatorReply } from "./super-bot-simulator-ai";
 import { answerWebAssistant } from "./web-assistant";
+import { prisma } from "./prisma";
+import { buildWhere } from "./store-shared";
+import type { Prisma } from "@prisma/client";
 
 const schedule = "De lunes a sábado de 8:00 a. m. a 7:00 p. m. y los domingos de 8:00 a. m. a 8:00 p. m.";
 const oldSchedule = "Nuestro horario es de lunes a sábado, de 8:00 a. m. a 7:00 p. m.";
@@ -140,6 +143,7 @@ test("un catálogo específico entrega tres referencias y el enlace filtrado, no
   for (const message of requests) {
     let receivedQuery = "";
     const answer = createSuperBotService({
+      resolveStorefrontCatalogQuery: async query => query,
       answerShopAssistant: async (input) => {
         receivedQuery = input.message;
         return { text: "Tenemos 7 productos JBL en stock.", products: referenceProducts };
@@ -155,6 +159,54 @@ test("un catálogo específico entrega tres referencias y el enlace filtrado, no
     assert.match(reply.text, /https:\/\/tiendavirtualsuper\.com\/\?q=parlantes&inStock=1/);
     assert.match(reply.text, /¿Deseas que te envíe el catálogo completo en PDF\?/);
   }
+});
+
+test("Astra usa la consulta corregida con stock para buscar, enlazar y confirmar el PDF", async t => {
+  const product = { ...referenceProducts[0], name: "Parlante grande JBL", isVisible: true, unitPrice: 100, externalCode: null };
+  const products = prisma.product;
+  const originalFindMany = products.findMany;
+  const findMany = t.mock.fn(async (args: Prisma.ProductFindManyArgs) => {
+    if (!args.where) return [product];
+    const stockUnits = { gt: 0 };
+    if (JSON.stringify(args.where) === JSON.stringify({ ...buildWhere("parlantes geandes"), stockUnits })) return [];
+    assert.deepEqual(args.where, { ...buildWhere("parlantes grandes"), stockUnits });
+    return [product];
+  });
+  products.findMany = findMany as unknown as typeof originalFindMany;
+  t.after(() => { products.findMany = originalFindMany; });
+  const answer = createSuperBotService({
+    answerShopAssistant: async input => {
+      assert.equal(input.message, "parlantes grandes");
+      return { text: "Tenemos 7 productos en stock.", products: referenceProducts };
+    },
+    generateCatalogPdfBundle: async request => {
+      assert.deepEqual(request.terms, ["parlantes", "grandes"]);
+      return generatedCatalogBundle;
+    },
+  });
+  const message = "Buenas, ¿me mandme el catálogo de parlantes geandes porfa?";
+  const reply = await answer({ message });
+  const url = "https://tiendavirtualsuper.com/?q=parlantes+grandes&inStock=1";
+  assert.ok(reply.text.includes(url));
+  assert.equal(reply.quickActions?.[0]?.href, url);
+  assert.doesNotMatch(reply.text, /geandes/i);
+  assert.equal(findMany.mock.callCount(), 3);
+  const pdf = await answer({ message: "Sí", recentMessages: [
+    { role: "user", text: message }, { role: "assistant", text: reply.text },
+  ] });
+  assert.equal(pdf.documents?.length, 2);
+});
+
+test("Astra pide una precisión cuando no puede verificar resultados para el enlace", async () => {
+  const answer = createSuperBotService({
+    resolveStorefrontCatalogQuery: async () => null,
+    answerShopAssistant: async () => ({ text: "" }),
+  });
+  const reply = await answer({ message: "catálogo de parlantes geanzzs" });
+  assert.match(reply.text, /confirma.*tipo de producto, la marca o el modelo/i);
+  assert.doesNotMatch(reply.text, /https?:/);
+  assert.equal(reply.quickActions, undefined);
+  assert.equal(reply.products, undefined);
 });
 
 test("entrega un bundle completo y ordenado solo después de confirmar el PDF ofrecido", async () => {
@@ -183,6 +235,7 @@ test("entrega un bundle completo y ordenado solo después de confirmar el PDF of
 test("un pedido de cámaras de seguridad también comienza con catálogo guiado", async () => {
   let receivedRequest: { terms: string[]; source?: string } | undefined;
   const answer = createSuperBotService({
+    resolveStorefrontCatalogQuery: async query => query,
     answerShopAssistant: async (input) => {
       receivedRequest = { terms: input.message.split(" ") };
       return { text: "Tenemos 4 productos en stock.", products: referenceProducts };
@@ -205,6 +258,7 @@ test("envía el catálogo de robots inteligentes con fotos y precios aunque el c
   };
   const input = { message: "Precios de sus robots con IA como el EMO" };
   const answer = createSuperBotService({
+    resolveStorefrontCatalogQuery: async query => query,
     answerShopAssistant: findRobots,
     generateCatalogPdfBundle: async (request) => {
       assert.deepEqual(request.terms, ["robot", "inteligente"]);
@@ -218,6 +272,7 @@ test("envía el catálogo de robots inteligentes con fotos y precios aunque el c
   for (const product of robots) assert.ok(reply.text.includes(`${product.name} — ${product.unitPrice}`));
 
   const fallback = await createSuperBotService({
+    resolveStorefrontCatalogQuery: async query => query,
     answerShopAssistant: findRobots,
     generateCatalogPdfBundle: async () => { throw new Error("No se pudo generar el PDF"); },
   })(input);
@@ -229,6 +284,7 @@ test("envía el catálogo de robots inteligentes con fotos y precios aunque el c
 
 test("no entrega un catálogo parcial cuando el PDF confirmado no cabe", async () => {
   const answer = createSuperBotService({
+    resolveStorefrontCatalogQuery: async query => query,
     generateCatalogPdf: async () => {
       throw new Error("PDF demasiado grande");
     },
@@ -251,6 +307,7 @@ test("no entrega un catálogo parcial cuando el PDF confirmado no cabe", async (
 test("ofrece alternativas verificadas cuando no hay stock de la potencia exacta", async () => {
   let alternativeQuery = "";
   const answer = createSuperBotService({
+    resolveStorefrontCatalogQuery: async query => query.includes("2500w") ? null : query,
     answerShopAssistant: async (input) => {
       alternativeQuery = input.message;
       if (input.message.includes("2500w")) return { text: "", products: [] };
@@ -275,7 +332,7 @@ test("ofrece alternativas verificadas cuando no hay stock de la potencia exacta"
   assert.equal(reply.document, undefined);
   assert.equal(reply.products?.[0]?.code, "CP600");
   assert.match(reply.text, /No tenemos una opción disponible.*2500w/i);
-  assert.match(reply.text, /tiendavirtualsuper\.com/);
+  assert.equal(reply.quickActions?.[0]?.href, "https://tiendavirtualsuper.com/?q=estaciones+energia&inStock=1");
 });
 
 test("el catálogo general inicial entrega la bienvenida aprobada", async () => {

@@ -19,7 +19,7 @@ import {
   protectedInquiry,
   windowMs,
 } from "./astra-sales-context";
-import { refreshResolution } from "./astra-sales-resolution";
+import { catalogSearchSubject, refreshResolution } from "./astra-sales-resolution";
 import { writtenTopic } from "./astra-sales-continuity";
 import { orderContext } from "./astra-web-order";
 import { prepareCatalogUpload, type CatalogUpload } from "./astra-catalog-upload";
@@ -294,6 +294,7 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
   if (ev.resolution) {
     if (protectedInquiry(raw)) return;
     if (ev.resolution.type === "delay" && !delayedDelivery(raw)) return;
+    if (ev.resolution.type === "catalogSearch" && catalogSearchSubject(raw) !== ev.resolution.catalogSearch?.requested) return;
     return (await refreshResolution(ev, p))?.text;
   }
   if (ev.catalogRequested && p.catalog !== "advisor" && !ev.medium && !ev.products.length && !ev.bundle) {
