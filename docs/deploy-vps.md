@@ -3,6 +3,7 @@
 La rama permanente es `main`. Al recibir cambios en esa rama, el flujo
 `.github/workflows/deploy-vps.yml` ejecuta las pruebas, compila la tienda,
 publica una versión aislada y después reinicia `importadora` en PM2.
+Antes de publicarla, verifica que incluya la revisión activa del VPS.
 En una ejecución manual, el paso de publicación también exige `main`.
 
 ## Cómo trabajar con una sola versión

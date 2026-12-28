@@ -103,6 +103,23 @@ jobs:
             sleep 3
           done
           exit 1
+      - name: Check that the release includes the active VPS revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -euo pipefail
+          active=$(ssh "$VPS_USER@$VPS_HOST" 'bash -s' < scripts/active-vps-revision.sh)
+          [[ "$active" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$active" != "$GITHUB_SHA" ]]; then
+            comparison=$(gh api "repos/$GITHUB_REPOSITORY/compare/$active...${GITHUB_SHA}?per_page=1" --jq .status)
+            if [[ "$comparison" != ahead ]]; then
+              echo "The candidate does not include the active VPS revision $active." >&2
+              exit 1
+            fi
+          fi
+          printf 'VPS_ACTIVE_REVISION=%s\n' "$active" >> "$GITHUB_ENV"
       - name: Upload release source
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -190,14 +207,21 @@ jobs:
           VPS_SHARED_UPLOADS_PATH: ${{ vars.VPS_SHARED_UPLOADS_PATH }}
           VPS_RELEASES_TO_KEEP: ${{ vars.VPS_RELEASES_TO_KEEP }}
         run: |
-          ssh "$VPS_USER@$VPS_HOST" "VPS_RELEASES_PATH='${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}' VPS_ENV_FILE='${VPS_ENV_FILE:-/home/IMPORTADORA/.env}' VPS_SHARED_UPLOADS_PATH='${VPS_SHARED_UPLOADS_PATH:-/home/IMPORTADORA-shared/uploads}' VPS_RELEASES_TO_KEEP='${VPS_RELEASES_TO_KEEP:-3}' RELEASE_NAME='github-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}' bash -s" <<'REMOTE'
+          ssh "$VPS_USER@$VPS_HOST" "VPS_RELEASES_PATH='${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}' VPS_ENV_FILE='${VPS_ENV_FILE:-/home/IMPORTADORA/.env}' VPS_SHARED_UPLOADS_PATH='${VPS_SHARED_UPLOADS_PATH:-/home/IMPORTADORA-shared/uploads}' VPS_RELEASES_TO_KEEP='${VPS_RELEASES_TO_KEEP:-3}' VPS_ACTIVE_REVISION='$VPS_ACTIVE_REVISION' RELEASE_NAME='github-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}' bash -s" <<'REMOTE'
           set -euo pipefail
           release_root="${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}"
           release="$release_root/$RELEASE_NAME"
           env_file="${VPS_ENV_FILE:-/home/IMPORTADORA/.env}"
           uploads="${VPS_SHARED_UPLOADS_PATH:-/home/IMPORTADORA-shared/uploads}"
           keep="${VPS_RELEASES_TO_KEEP:-3}"
+          assert_active_revision() {
+            if [[ "$(bash "$release/scripts/active-vps-revision.sh")" != "$VPS_ACTIVE_REVISION" ]]; then
+              echo "The active VPS revision changed during deployment." >&2
+              return 1
+            fi
+          }
 
+          assert_active_revision
           [[ -r "$env_file" && -f "$env_file" ]] || { echo "VPS_ENV_FILE does not name a readable file." >&2; exit 1; }
           [[ -d "$uploads" ]] || { echo "VPS_SHARED_UPLOADS_PATH does not name a directory." >&2; exit 1; }
           cp --preserve=mode "$env_file" "$release/.env"
@@ -250,6 +274,7 @@ jobs:
 
           bash scripts/deploy-erp-worker.sh prepare "$release_root" "$previous"
           test "$(active_release)" = "$previous"
+          assert_active_revision
           pm2 delete importadora
           trap restore_previous ERR
           start_release "$release"
