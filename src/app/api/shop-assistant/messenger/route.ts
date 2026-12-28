@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { receiptKey } from "@/lib/astra-collection";
+import { greetMessengerReply, messengerFirstName } from "@/lib/messenger-inquiry";
 import { messengerWebAnswer } from "@/lib/messenger-web-answer";
 import { syncWebTurn, webIdentity } from "@/lib/web-inbox";
 import { notifyWebChat } from "@/lib/web-chat";
@@ -19,11 +20,13 @@ export async function POST(request:Request) {
   try {
     const link=await prisma.astraCheckout.findFirst({where:{id:token,channel:"MESSENGER",kind:"messenger-link",
       createdAt:{gte:new Date(Date.now()-7*86400000)}},select:{payload:true}});
-    const payload=z.object({question:z.string().min(1).max(500)}).safeParse(link?.payload);
+    const payload=z.object({question:z.string().min(1).max(500), firstName:z.string().optional()}).safeParse(link?.payload);
     if (!payload.success) return status(410);
     if (await prisma.shopAssistantLog.findUnique({where:{id},select:{id:true}})) return status(204);
     const question=payload.data.question;
-    const reply=await messengerWebAnswer(question);
+    const answer=await messengerWebAnswer(question);
+    const firstName = messengerFirstName({firstName:payload.data.firstName});
+    const reply = {...answer, text:greetMessengerReply(answer.text, firstName)};
     const conversationId=webIdentity(sessionId,"").conversationId;
     await prisma.$transaction(async tx=>{
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${conversationId},0))`;

@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attachmentInquiry, greetingInquiry, messengerInquiry } from "./messenger-inquiry";
+import { attachmentInquiry, greetingInquiry, greetMessengerReply, messengerFirstName, messengerInquiry } from "./messenger-inquiry";
 import type { SocialMessage } from "./social-inbox";
+test("saluda con el primer nombre del perfil sin exponer apellidos ni usar marcadores", () => {
+  assert.equal(messengerFirstName({firstName:"LUCÍA",fullName:"Otro Nombre"}), "Lucía");
+  assert.equal(messengerFirstName({firstName:"Cliente",fullName:"Lucía Pérez"}), "Lucía");
+  assert.equal(messengerFirstName({fullName:"@lucia",lastName:"Pérez"}), "");
+  assert.equal(messengerFirstName({fullName:"Cliente sin nombre"}), "");
+  const text = "Vi que pediste el catálogo de parlantes en Messenger.";
+  assert.equal(greetMessengerReply(text, "Lucía"), "Hola, Lucía, vi que pediste el catálogo de parlantes en Messenger.");
+  assert.equal(greetMessengerReply(text, ""), text);
+  assert.equal(greetMessengerReply("¡Hola! Ya estás en el chat.", "Lucía"), "¡Hola, Lucía! Ya estás en el chat.");
+});
+
 function incoming(text:string,id:string):SocialMessage {
   return {id,text,contactInboxId:"1",createdAt:new Date(1700000000000+Number(id)*1000).toISOString(),
     messageType:"incoming",sendError:null,deletedAt:null};

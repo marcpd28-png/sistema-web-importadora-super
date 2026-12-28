@@ -1,11 +1,25 @@
-import { catalogDraft, salesChannelMessage } from "./web-assistant-shortcuts";
+import { catalogDraft, salesChannelMessage, webFirstName } from "./web-assistant-shortcuts";
 import { normalizeRequest, protectedInquiry } from "./astra-sales-context";
 import { isStoreHoursQuestion } from "./store-hours";
-import type { SocialMessage } from "./social-inbox";
+import type { SocialConversation, SocialMessage } from "./social-inbox";
 
 export const messengerLink = "https://tiendavirtualsuper.com/asistente#messenger=";
 export const greetingInquiry = "Continuar mi consulta de Messenger";
 export const attachmentInquiry = "Consulta sobre un archivo enviado en Messenger";
+
+export function messengerFirstName(contact: SocialConversation["contact"]) {
+  for (const value of [contact?.firstName, contact?.fullName]) {
+    const name = webFirstName(value ?? "");
+    if (name && name.toLocaleLowerCase("es") !== "cliente") return name;
+  }
+  return "";
+}
+
+export function greetMessengerReply(text: string, firstName: string) {
+  if (!firstName) return text;
+  if (text.startsWith("Vi que ")) return `Hola, ${firstName}, vi que ${text.slice("Vi que ".length)}`;
+  return `¡Hola, ${firstName}! ${text.replace(/^¡Hola!\s*/u, "")}`;
+}
 
 function publicQuestion(text: string) {
   const link = salesChannelMessage(false, text).split("\n").at(-1);
