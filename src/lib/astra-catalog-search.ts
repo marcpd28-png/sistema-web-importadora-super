@@ -100,7 +100,9 @@ export function matchesFilter(product: { name: string; brand?: string | null; ca
   const name = product.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   if (filter === jblSpeakers) {
     const identity = name.split(/\b(?:para|compatible|tipo|estilo|imitacion|replica)\b/)[0];
+    const family = catalogFamilyKey(identity, "name");
     return (product.stock === undefined || product.stock > 0) &&
+      (!family || family === "speaker") &&
       matchesCatalogProductFamily(product, "parlante") &&
       (product.brand?.trim().toLowerCase() === "jbl" || /\bjbl\b/.test(identity));
   }

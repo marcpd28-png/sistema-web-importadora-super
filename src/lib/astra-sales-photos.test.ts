@@ -17,7 +17,8 @@ test("La galería JBL conserva la marca y la familia de productos", () => {
   assert.ok(matchesFilter({name:"JBL PartyBox Encore Essential 2"}, jblSpeakers));
   assert.ok(matchesFilter({name:"Parlante Go 5", brand:"JBL"}, jblSpeakers));
   for (const name of ["Audífonos JBL", "Funda para parlante JBL", "Parlante Sony",
-    "Parlante compatible con JBL", "Parlante tipo JBL"]) assert.equal(matchesFilter({name}, jblSpeakers), false);
+    "Parlante compatible con JBL", "Parlante tipo JBL", "Micrófono JBL Easysing PartyBox",
+    "Pack de dos micrófonos JBL Partybox Wireless Mic"]) assert.equal(matchesFilter({name}, jblSpeakers), false);
   assert.equal(matchesFilter({name:"Parlante JBL",stock:0}, jblSpeakers), false);
 });
 
