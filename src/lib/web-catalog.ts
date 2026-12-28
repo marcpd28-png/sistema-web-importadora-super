@@ -1,6 +1,8 @@
 import { webPreviewSize } from "./astra-catalog-search";
 import { catalogPhotoCode } from "./telegram-product-image";
 
+const galleryPhotoId = /^(astra-(?:web-)?[a-f0-9]{64})-photo-\d+$/;
+
 // Only ASTRA catalog attachments belong to a preview. Keep separate answers
 // independent, even when they contain the same products or the prompt expired.
 export function galleryGroups(messages: readonly {
@@ -10,7 +12,7 @@ export function galleryGroups(messages: readonly {
   const hidden=new Set<string>();
   for(const m of messages){
     if(!m.agent || !m.catalogPhoto)continue;
-    const parent=/^(astra-(?:web-)?[a-f0-9]{64})-photo-\d+$/.exec(m.id)?.[1];
+    const parent=galleryPhotoId.exec(m.id)?.[1];
     const code=catalogPhotoCode(m.catalogPhoto);
     if(!parent || !code || (m.text.trim() && code!==m.text.trim()))continue;
     const group=groups.get(parent)??new Map<string,string>();
@@ -22,6 +24,27 @@ export function galleryGroups(messages: readonly {
     groups.set(parent,group);
   }
   return {groups,hidden};
+}
+
+export function webCatalogInboxMessages<T extends {
+  id: string; content: string; senderType: string; direction: string;
+  messageType: string; mediaUrl: string | null; metadata: unknown;
+}>(rows: T[]) {
+  const display = webCatalogMessages(rows.map(row => {
+    const bot = row.direction === "OUTBOUND" && row.senderType === "BOT" && row.id.startsWith("astra-");
+    const metadata = bot ? row.metadata as { photoOnly?: boolean; proposal?: unknown } | null : null;
+    return {
+      id: row.id, text: row.content, agent: bot,
+      catalogPhoto: bot && row.messageType === "IMAGE" && galleryPhotoId.test(row.id) ? row.mediaUrl ?? undefined : undefined,
+      photoOnly: typeof metadata?.photoOnly === "boolean" ? metadata.photoOnly : undefined,
+      proposal: metadata?.proposal,
+    };
+  }));
+  return rows.flatMap((row, index) => {
+    const { text } = display[index];
+    if (text === row.content) return [row];
+    return row.messageType === "TEXT" && !text ? [] : [{ ...row, content: text }];
+  });
 }
 
 // Hide redundant gallery captions while preserving instructions and older
@@ -105,7 +128,7 @@ export function catalogScope(products: WebProduct[], shared: string[]) {
 // Resolve the exact codes against the live sellable inventory on the server.
 const photoPrefix = "Muéstrame las fotos de ";
 export function galleryRequest(codes: readonly string[]) {
-  if (!codes.length || codes.length > webPreviewSize || new Set(codes).size !== codes.length ||
+  if (!codes.length || codes.length > webPreviewSize || new Set(codes.map(code => code.toUpperCase())).size !== codes.length ||
     codes.some(code => !/^[A-Za-z0-9(][A-Za-z0-9()_. /}-]{0,63}$/.test(code) ||
       !/[A-Za-z0-9]/.test(code) || code.trim() !== code || /\.\.|\/\/|[\n\r]/.test(code))) return;
   const text = photoPrefix + codes.join(", ");
@@ -113,13 +136,18 @@ export function galleryRequest(codes: readonly string[]) {
 }
 
 export function gallerySelection(text: string) {
-  if (!text.startsWith(photoPrefix) || text.length > 160) return;
-  const codes = text.slice(photoPrefix.length).split(", ");
-  return galleryRequest(codes) === text ? codes : undefined;
+  if (text.length > 160) return;
+  const canonical = text.startsWith(photoPrefix) ? text.slice(photoPrefix.length).split(", ") : [];
+  if (canonical.every(code => /\d/.test(code) && (!/\s/.test(code) ||
+      (code === code.toUpperCase() && !/\s[YEO]\s/.test(code)))) && galleryRequest(canonical) === text) return canonical;
+  const subject = /^[¿¡]?(?:(?:mu[eé]strame|env[íi]ame|m[aá]ndame|quiero ver)\s+)?(?:las\s+)?(?:fotos?|im[aá]genes?)\s+(?:de|del)\s+([^\r\n]+)$/i.exec(text)?.[1];
+  if (!subject) return;
+  const codes = subject.replace(/[!?]+$/, "").split(/\s*(?:,|\s+[ye]\s+)\s*/);
+  if (codes.every(code => /^(?=[a-z0-9_.-]*\d)[a-z0-9][a-z0-9_.-]*$/i.test(code)) && galleryRequest(codes)) return codes;
 }
 
 // Only suppress the introduction when the rendered reply contains actual product
-// images. The original message stays intact for the adviser and later questions.
+// images. Keep the original message in history for follow-up questions.
 export function galleryIntro(raw: string, text: string, codes: string[]) {
   if (!codes.length || !raw.trim()) return false;
   if (text === "Fotos del catálogo" && galleryRequest(codes) === raw) return true;

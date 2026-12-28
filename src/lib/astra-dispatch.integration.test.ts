@@ -23,6 +23,7 @@ import { catalogPhotoUrls } from "./telegram-product-image";
 import { reviewThread, runDraft } from "./astra-review";
 import { draftServices } from "./whatsapp-draft";
 import { webChatSale } from "./web-chat-sales";
+import { webCatalogInboxMessages } from "./web-catalog";
 import type { AstraDraft } from "@prisma/client";
 import type { Turn } from "./whatsapp-draft";
 const url = new URL(process.env.DATABASE_URL || "file:///unset");
@@ -492,6 +493,78 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
   t.mock.method(globalThis,"fetch",async()=>{throw Error("Sin red en las pruebas")});
   await prisma.storeSettings.upsert({where:{id:1},create:{id:1,botMasterSwitch:true},update:{botMasterSwitch:true}});
   t.after(async()=>{await prisma.$disconnect()});
+  await t.test("Publica fichas sin pies ni cotización y respeta el SKU exacto y el orden", async t => {
+    const jbl = ["O894-NEGRO", "O399-NEGRO", "O278-NEGRO"];
+    const requested = ["BT454.", "AU212", "BT201", "BT20"];
+    const products = [...jbl, ...requested, "BT454"].map((code, i) => ({
+      code, slug: `qa-gallery-${i}`, name: i < jbl.length ? `Parlante JBL Modelo ${i}` : `Audífono de prueba ${i}`,
+      brand: i < jbl.length ? "JBL" : null, isVisible: true, stockUnits: 20 - i,
+      unitPrice: 199 + i, wholesalePrice: 150 + i,
+      localImageUrl: `/uploads/products/qa-gallery-${i}.webp`,
+    }));
+    for (const [code, name] of [["QASC10", "Scooter eléctrico"], ["QADR10", "Drone con cámara"]]) {
+      products.push({code, name, slug:code.toLowerCase(), brand:null, isVisible:true, stockUnits:5,
+        unitPrice:100, wholesalePrice:90, localImageUrl:`/uploads/products/${code.toLowerCase()}.webp`});
+    }
+    await prisma.product.createMany({ data: products });
+    t.after(async () => { await prisma.product.deleteMany({where:{code:{in:products.map(p=>p.code)}}}); });
+    const sessionId = randomUUID();
+    const conversationId = webIdentity(sessionId, "").conversationId;
+    async function ask(userMessage: string) {
+      await createShopAssistantLog({sessionId, userMessage});
+      const inbound = await prisma.chatMessage.findFirstOrThrow({where:{conversationId, direction:"INBOUND"}, orderBy:{createdAt:"desc"}});
+      assert.equal(await webChatSale(conversationId, inbound.id, inbound.createdAt), true);
+      const rows = await prisma.chatMessage.findMany({where:{conversationId, direction:"OUTBOUND", createdAt:{gt:inbound.createdAt}},
+        orderBy:[{createdAt:"asc"},{id:"asc"}]});
+      return {rows, inbox:webCatalogInboxMessages(rows),
+        customer:(await readWebAgents(sessionId)).filter(m => +new Date(m.createdAt) > +inbound.createdAt)};
+    }
+    const browse = await ask("Parlante jbl");
+    const imageCodes = (turn: Awaited<ReturnType<typeof ask>>) => turn.inbox.filter(m => m.messageType === "IMAGE")
+      .map(m => (m.metadata as {productCode:string}).productCode);
+    assert.deepEqual(imageCodes(browse), jbl);
+    assert.ok(browse.inbox.every(m => m.messageType === "IMAGE" && m.content === ""));
+    assert.ok(browse.customer.length > 0 && browse.customer.every(m => !m.text));
+    const price = await ask("Me indica el precio");
+    assert.match(price.customer.map(m=>m.text).join("\n"), /S\/ 199\.00/);
+    const photos = await ask("Muéstrame las fotos de BT454., AU212, BT201, BT20");
+    assert.deepEqual(imageCodes(photos), requested);
+    assert.ok(photos.inbox.every(m => m.messageType === "IMAGE" && m.content === ""));
+    await prisma.product.update({where:{code:"AU212"},data:{stockUnits:0}});
+    const partial = await ask("¿Envíame fotos de bt454., AU212, BT201 y BT20?");
+    assert.deepEqual(imageCodes(partial), ["BT454.", "BT201", "BT20"]);
+    const note = partial.inbox.find(m => m.messageType === "TEXT")?.content;
+    assert.match(note ?? "", /no tengo fotos disponibles de todos los modelos/);
+    const unavailable = await ask("Fotos de AU212");
+    assert.deepEqual(imageCodes(unavailable), []);
+    assert.match(unavailable.customer[0]?.text ?? "", /no tengo fotos disponibles/);
+    for (const [request, code] of [["Tienes scooter?", "QASC10"], ["Drones", "QADR10"], ["Parlante jbl", jbl[0]]]) {
+      const gallery = await ask(request);
+      assert.equal(imageCodes(gallery)[0], code);
+      assert.ok(gallery.inbox.every(m => m.messageType === "IMAGE" && m.content === ""));
+    }
+  });
+  await t.test("Un segundo saludo en el mismo chat no repite la presentación de Superbot", async () => {
+    const sessionId = randomUUID();
+    const conversationId = webIdentity(sessionId, "").conversationId;
+    for (let i = 0; i < 2; i++) {
+      await createShopAssistantLog({sessionId, userMessage:"Hola"});
+      const newest = { conversationId, direction:"INBOUND" as const };
+      const last = await prisma.chatMessage.findFirstOrThrow({where:newest,orderBy:{createdAt:"desc"}});
+      const receivedAt = new Date(Date.now() - (i === 0 ? 9000 : 7000));
+      if (i === 1) await prisma.chatMessage.updateMany({where:{conversationId,direction:"OUTBOUND"},
+        data:{createdAt:new Date(+receivedAt-1000)}});
+      await prisma.chatMessage.update({where:{id:last.id},data:{createdAt:receivedAt}});
+      const target = {channel,conversationId,messageId:last.id};
+      const thread = (await reviewThread(target,12))!;
+      const evidence = {products:[],writer:"Verificado",reason:"Saludo",history:12};
+      await dispatchVerified({...target,receivedAt,dueAt:receivedAt,policyRevision:0,state:"ready",attempts:1,
+        text:"",evidence:{...evidence,batchDigest:inquiryDigest(thread,12,evidence)}}, io);
+    }
+    const replies = await readWebAgents(sessionId);
+    assert.equal(replies.filter(r => /Soy Superbot/.test(r.text)).length, 1);
+    assert.match(replies.at(-1)?.text ?? "", /^Aquí estoy\./);
+  });
   await t.test("En el chat web el aviso del EMO Go Home se conserva con o sin fotos", async t => {
     const testId = randomUUID().slice(0, 8);
     const models = ["EMO1", "Looi", "EMO Go Home"].map((model, index) => ({

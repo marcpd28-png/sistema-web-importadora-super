@@ -14,6 +14,7 @@ import {
   catalogAnswer,
   modelQuestion,
   astraGreeting,
+  isGreeting,
   reelQuestion,
   normalizeRequest,
   protectedInquiry,
@@ -40,6 +41,7 @@ import { photoDelivery } from "./astra-photo-delivery";
 import { reviewThread, type DraftTarget } from "./astra-review";
 import { draftServices, type Turn } from "./whatsapp-draft";
 import { lockWebChat } from "./web-chat";
+import { galleryIntro } from "./web-catalog";
 import { socialConversation, socialRequest, type SocialMessage } from "./social-inbox";
 import { saveSocialAuthor } from "./social-message-authors";
 import { locationQuestion,hoursQuestion } from "./astra-commerce";
@@ -467,7 +469,15 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
       await prisma.astraSale.findFirst({where:{channel,conversationId,order:{status:"PENDING"}}})))return;
     const answer = raw ? await verifiedText(ev, policy.config, raw) : undefined;
     if(pair && raw && !answer)return;
-    const base = prompt || answer || (raw && clarification(raw, ev, policy.config));
+    let base = prompt || answer || (raw && clarification(raw, ev, policy.config));
+    if (channel === "WEB" && base && isGreeting(words(raw))) {
+      const greeting = words(policy.config.greeting || astraGreeting);
+      const introduced = initial?.slice(1).some(turn => turn.direction === "OUTBOUND" && !turn.outgoingPhoto &&
+        turn.astraReply && ["sent", "read"].includes(turn.status ?? "") &&
+        turn.createdAt <= job.receivedAt && +job.receivedAt - +turn.createdAt <= windowMs &&
+        words(turn.content).startsWith(greeting));
+      if (words(base) === greeting && introduced) base = "Aquí estoy. ¿En qué te puedo ayudar?";
+    }
     if(base && raw && !answer && !prompt && policy.config.history && initial){
       // Never send the same fallback in a loop. Keep the review state so
       // an adviser can see the unresolved question instead.
@@ -503,6 +513,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
       return;
     }
     if (channel === "WEB") {
+      const photoOnly = galleryIntro(raw, text, photos.map(photo => photo.code));
       const sent = await prisma.$transaction(async (tx) => {
         const state = await lockWebChat(tx, conversationId);
         if (!state?.botEnabled || state.assignedUserId || state.status !== "REQUIERE_ASESOR") return false;
@@ -562,7 +573,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
             senderType: "BOT",
             status: "sent",
             content: text,
-            metadata: { astra: true, ...(photos.length ? { photoOnly: true } : {}) },
+            metadata: { astra: true, ...(photos.length ? { photoOnly } : {}) },
           },
         });
         for (const [i, { code, url, reference }] of photos.entries()) {
@@ -575,11 +586,11 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
               createdAt,
               messageType: "IMAGE",
               mediaUrl: reference ?? url,
-              content: code,
+              content: "",
               direction: "OUTBOUND",
               senderType: "BOT",
               status: "sent",
-              metadata: { astra: true },
+              metadata: { astra: true, productCode: code },
             },
           });
         }

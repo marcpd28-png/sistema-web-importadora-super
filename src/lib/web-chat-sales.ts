@@ -197,7 +197,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     const anchor = latestPhoto && catalogPhotoCode(latestPhoto.mediaUrl);
     const scoped = await scopedGallery(tx,browseSubject,latestPhoto ? savedGalleryFilter(latestPhoto.metadata) : undefined,moreModels ? cart.shown : []);
     const galleryFilter=scoped?.filter;
-    const gallery = scoped?.photos ?? (anchor ? await relatedModelPhotos(anchor,tx) : picks ? await verifiedPhotos(picks,tx) : []);
+    const gallery = scoped?.photos ?? (anchor ? await relatedModelPhotos(anchor,tx) : picks ? await verifiedPhotos(picks,tx,{ignoreCase:true}) : []);
     const correctedCatalog = galleryFilter && !gallery.length && browseSubject
       ? await correctedCatalogSearch(raw, policy).catch(() => undefined) : undefined;
     if (galleryFilter && !gallery.length) {
@@ -212,18 +212,16 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         recommendation={kind:"notice",text:"¿De qué producto quieres ver más modelos?",cart};
       }
     } else if(picks){
-      // Keep the exact displayed order for “el primero”, “el segundo”, etc.
-      // Never remap an ordinal if some photos are no longer available.
-      if(gallery.length !== picks.length) {
-        gallery.length = 0;
-        specReply = true;
-        recommendation={kind:"notice",text:"Una de las fichas ya no está disponible. Vuelve al catálogo para elegir los productos.",cart};
-      } else {
-        recommendation={kind:picks.length===1?"ask":"select",text:"Fotos del catálogo",cart:{choices:picks,shown:cart.shown}};
-      }
+      // Ordinal follow-ups refer to the photos that were actually sent.
+      const choices=[...new Set(gallery.map(photo=>photo.code))];
+      specReply=!choices.length;
+      const text=choices.length === picks.length ? "Fotos del catálogo" : choices.length
+        ? "Te envío las fichas que pude verificar. Por ahora no tengo fotos disponibles de todos los modelos que pediste."
+        : "Por ahora no tengo fotos disponibles de los modelos que pediste.";
+      recommendation={kind:choices.length>1?"select":choices.length?"ask":"notice",text,
+        cart:{choices,shown:cart.shown}};
     } else if(galleryFilter && gallery.length){
-      // Keep real choices for follow-up questions. Only the validated category
-      // link travels with the gallery, never a generated price list.
+      // Keep real choices for follow-up questions about the photos.
       recommendation={kind:"select", text:"Fotos del catálogo",
         cart:{choices:gallery.map(photo=>photo.code), shown:cart.shown}};
     }
@@ -336,13 +334,14 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
       const scope = answer === recommendation && galleryFilter && !correctedCatalog ? { galleryFilter } : {};
       const photoOnly = photos.length && !proposal
-        ? answer.text === "Fotos del catálogo" || galleryIntro(request?.query ?? raw, answer.text, photos.map(photo => photo.code))
+        ? answer.text === "Fotos del catálogo" || galleryIntro(raw, answer.text, photos.map(photo => photo.code))
         : undefined;
       await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal,photoOnly,scope.galleryFilter);
       for(const [index,photo] of photos.entries()){
         const key=outgoingId+"-photo-"+index;
         await tx.chatMessage.create({data:{id:key,externalMessageId:key,conversationId,createdAt,
-          messageType:"IMAGE",mediaUrl:photo.url,content:photo.code,direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true,...scope}}});
+          messageType:"IMAGE",mediaUrl:photo.url,content:"",direction:"OUTBOUND",senderType:"BOT",status:"sent",
+          metadata:{astra:true,productCode:photo.code,...scope}}});
       }
       if(answer.kind!=="stop")answer.cart.shown=[...new Set([...(cart.shown??[]),...photos.map(p=>p.url)])].slice(-10);
       if(answer.kind==="technical")await queueAdvisor(tx,{...chat,id,kind:"technical"});

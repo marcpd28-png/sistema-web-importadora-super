@@ -25,6 +25,7 @@ import { MessageInput } from "./MessageInput";
 import type { ChatMessage, Conversation, MessageType } from "@/types/messages";
 import { createMessageReply, readMessageReply, type MessageReply } from "@/lib/message-reply";
 import { mergeChatMessages } from "@/lib/message-client-dedupe";
+import { webCatalogInboxMessages } from "@/lib/web-catalog";
 import { staffName } from "@/lib/message-author";
 import { unreadChanged } from "./use-unread-counts";
 
@@ -287,6 +288,7 @@ export function MessagesWorkspace({
   const activeConversation = conversations.find((conversation) => conversation.id === activeId)
     ?? (openConversation?.id === activeId ? openConversation : undefined);
   const webChat = activeConversation?.channel === "WEB";
+  const visibleMessages = useMemo(() => webChat ? webCatalogInboxMessages(activeMessages) : activeMessages, [activeMessages, webChat]);
   const webOwner = webChat && activeConversation.assignedUserId === viewer.id && !activeConversation.botEnabled;
   const whatsapp = activeConversation?.channel === "WHATSAPP";
   const privateWeb=!!(webOwner && viewer.webReplies && viewer.isMessagingOwner && !readOnly);
@@ -969,7 +971,7 @@ export function MessagesWorkspace({
             {!viewer.isMessagingOwner && <ChatBrief key={"brief-"+activeConversation.id} brief={activeConversation.brief}
               turns={activeMessages.slice(-35).filter(m=>m.conversationId===activeConversation.id&&m.status!=="deleted"&&m.status!=="failed")
                 .map(m=>({text:m.content,kind:m.messageType,incoming:m.senderType==="CUSTOMER"}))}/>}
-            <ChatTimeline key={`history:${activeConversation.id}`} ref={timeline} rows={activeMessages}
+            <ChatTimeline key={`history:${activeConversation.id}`} ref={timeline} rows={visibleMessages}
               autoOlder loadingOlder={loadingOlderMessages}
               onOlder={messageHasMore && !loadingMessages ? handleLoadOlderMessages : undefined}
               empty={loadingMessages ? <div className="messages-list-loader">Cargando mensajes...</div>

@@ -104,12 +104,14 @@ export async function relatedModelPhotos(anchor: string, db: Reader) {
   return photos.slice(0, webPreviewSize);
 }
 
-export async function verifiedPhotos(codes: string[], db: Reader, filter?: string) {
+export async function verifiedPhotos(codes: string[], db: Reader, { filter, ignoreCase = false }: {
+  filter?: string; ignoreCase?: boolean;
+} = {}) {
   if (!codes.length) return [];
   const rows = await db.product.findMany({
     where: {
       AND: [buildSellableProductWhere(), salesGuard],
-      code: { in: codes },
+      code: { in: codes, ...(ignoreCase ? { mode: "insensitive" } : {}) },
       stockUnits: { gt: 0 },
       unitPrice: { gt: 1 },
     },
@@ -127,10 +129,13 @@ export async function verifiedPhotos(codes: string[], db: Reader, filter?: strin
       media: { where: { type: "IMAGE" }, select: { type: true, url: true }, orderBy: { sortOrder: "asc" } },
     },
   });
-  // Only use a current, unambiguous catalog image for a cited SKU.
-  return codes.flatMap((code) => {
-    const row = rows.find((p) => p.code === code);
+  // Preserve punctuation and order. Case can vary in a typed request.
+  return codes.flatMap((requested) => {
+    const exact = rows.find(p => p.code === requested);
+    const matches = !exact && ignoreCase ? rows.filter(p => p.code.toUpperCase() === requested.toUpperCase()) : [];
+    const row = exact ?? (matches.length === 1 ? matches[0] : undefined);
     if (!row || isAdultAssistantProduct(row) || reviewedArtwork(row)?.conflict || (filter && !inFilter(row, filter))) return [];
+    const { code } = row;
     const url = catalogPhotoUrls(code, row)[0];
     if (!url || catalogPhotoCode(url) !== code) return [];
     return [{ code, url }];
@@ -154,7 +159,7 @@ export async function selectWebCategoryPhotos(filter:string, rows:readonly impor
   const codes = [...new Set(candidates.map(p => p.code))];
   const found: ProductPhoto[] = [];
   for (let i=0; i<codes.length && found.length<webPreviewSize; i+=32) {
-    found.push(...await verifiedPhotos(codes.slice(i,i+32), db, filter));
+    found.push(...await verifiedPhotos(codes.slice(i,i+32), db, { filter }));
   }
   return found.slice(0, webPreviewSize);
 }

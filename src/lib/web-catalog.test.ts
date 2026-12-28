@@ -69,7 +69,7 @@ test("tres fichas abren la categoría completa vigente sin mezclar productos de 
   assert.deepEqual(photoCategoryKeys(rows,["retirado"]),[]);
 });
 
-import { galleryRequest, gallerySelection, galleryIntro, webCatalogMessages } from "./web-catalog";
+import { galleryRequest, gallerySelection, galleryIntro, webCatalogInboxMessages, webCatalogMessages } from "./web-catalog";
 
 test("Chat Web entrega la ficha de Astra sin título, precio o código, incluso al recuperar historial", () => {
   const id = "astra-web-" + "a".repeat(64);
@@ -91,6 +91,19 @@ test("Chat Web conserva respuestas con texto y recupera avisos de stock de galer
   assert.deepEqual(webCatalogMessages([explicit, photo])[0], explicit);
   assert.deepEqual(webCatalogMessages([offer])[0], { ...offer, photoOnly: false, text: notice });
 });
+
+test("La bandeja Web muestra las fotos antiguas sin códigos ni el texto interno de la galería", () => {
+  const id = "astra-web-" + "a".repeat(64);
+  const offer = { id, content: "¿Cuál prefieres?\n1. JBL (O894-NEGRO) · S/ 199.00", metadata: {photoOnly:true},
+    direction: "OUTBOUND", senderType: "BOT", messageType: "TEXT", mediaUrl: null };
+  const photo = { ...offer, id: id + "-photo-0", content: "O894-NEGRO", metadata: null,
+    messageType: "IMAGE", mediaUrl: "/api/telegram/product-image/O894-NEGRO" };
+  const price = { ...offer, content: "S/ 199.00 por unidad.", metadata: {photoOnly:false} };
+  const advisorPhoto = { ...photo, id: "advisor-photo", senderType: "AGENT", content: "Disponible para recojo" };
+  const customerPhoto = { ...photo, direction: "INBOUND", senderType: "CUSTOMER", content: "Este es mi parlante" };
+  assert.deepEqual(webCatalogInboxMessages([offer,photo,price,advisorPhoto,customerPhoto]),
+    [{...photo,content:""},price,advisorPhoto,customerPhoto]);
+});
 import { matchesFilter, webBrowseFilter } from "./astra-catalog-search";
 
 test("Galería para consultas sin pedido, conserva el orden y admite cinco modelos",()=>{
@@ -103,6 +116,14 @@ test("Galería para consultas sin pedido, conserva el orden y admite cinco model
   assert.equal(gallerySelection("Comprar N2447"),undefined);
   assert.equal(galleryIntro(raw,"Fotos del catálogo",codes),true);
   assert.equal(galleryIntro(raw,"Fotos del catálogo",[]),false);
+});
+
+test("Reconoce una lista de códigos fotográficos sin quitar el punto del SKU", () => {
+  const codes = ["BT454.","AU212","BT201","BT20"];
+  assert.deepEqual(gallerySelection("Muéstrame las fotos de BT454., AU212, BT201, BT20"), codes);
+  assert.deepEqual(gallerySelection("¿Envíame fotos de bt454., AU212, BT201 y BT20?"), ["bt454.",...codes.slice(1)]);
+  assert.equal(gallerySelection("Muéstrame las fotos de parlantes JBL"), undefined);
+  assert.equal(gallerySelection("Muéstrame las fotos de BT201 y el precio"), undefined);
 });
 
 test("Robots inteligentes abre fichas sin el listado y conserva consultas explícitas",()=>{
