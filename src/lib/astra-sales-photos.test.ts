@@ -7,6 +7,31 @@ import assert from "node:assert/strict";
 import sharp from "sharp";
 import { relatedModelCodes } from "./astra-sales-photos";
 import { jblSpeakers, matchesFilter, savedGalleryFilter, webBrowseFilter } from "./astra-catalog-search";
+import { parseGalleryScope } from "./astra-catalog-search";
+import { matchesGalleryScope, resolveGalleryScope } from "./web-gallery-scope";
+
+test("Una categoría, una marca y su intersección se conservan como búsquedas distintas",()=>{
+  const rows=[{name:"Audífono inalámbrico",brand:"Zeta Max",category:"Audífonos"},
+    {name:"Audífono Sony",category:"Audífonos"}, {name:"Funda para audífono Sony",category:"Accesorios para audio"},
+    {name:"Accesorio de la marca Zeta Max",category:"Accesorios para audio"}];
+  const hits=(query:string)=>{
+    const value=resolveGalleryScope(query,rows,new Set(["sony"]));
+    const scope=parseGalleryScope(value);
+    assert.ok(scope);
+    assert.equal(savedGalleryFilter({galleryFilter:value}),value);
+    return rows.filter(p=>matchesGalleryScope(p,scope)).map(p=>p.name);
+  };
+  assert.equal(hits("audífonos").length,2);
+  assert.deepEqual(hits("audífonos Sony"),["Audífono Sony"]);
+  assert.deepEqual(hits("Sony audífonos"),hits("audífonos Sony"));
+  assert.deepEqual(hits("audífonos de marca nueva"),[]);
+  assert.equal(hits("accesorios para audio Zeta Max").length,1);
+  assert.equal(hits("Zeta Max").length,2);
+  assert.equal(hits("accesorios para audio").length,2);
+  const sony=parseGalleryScope(resolveGalleryScope("audifonos sony",rows,new Set()))!;
+  assert.ok(matchesGalleryScope({name:"AUDIFONO TIPO C SONY IER-EX15C"},sony));
+  assert.equal(matchesGalleryScope({name:"AUDIFONO TIPO SONY"},sony),false);
+});
 
 test("La galería JBL conserva la marca y la familia de productos", () => {
   for (const request of ["parlantes JBL", "¿Tienes parlantes de marca JBL?", "catálogo de parlantes JBL"])

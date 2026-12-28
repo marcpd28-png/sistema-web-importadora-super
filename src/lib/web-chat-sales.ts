@@ -25,10 +25,9 @@ import { provinceQuestion } from "./astra-brief-offer";
 import {colorReply} from "./astra-quote-context";
 import {fanPower,quoteOnly,shortPriceQuestion,webQuoteRequest} from "./web-quote-request";
 import { gallerySelection } from "./web-catalog";
-import { salesPhotos, webCategoryPhotos, verifiedPhotos, relatedModelPhotos } from "./astra-sales-photos";
+import { salesPhotos, verifiedPhotos, relatedModelPhotos, scopedGallery } from "./astra-sales-photos";
 import { catalogPhotoCode } from "./telegram-product-image";
-import { webBrowseFilter, searchLink, jblSpeakers, savedGalleryFilter } from "./astra-catalog-search";
-import { catalogPortalUrl } from "./web-assistant-shortcuts";
+import { webBrowseSubject, savedGalleryFilter } from "./astra-catalog-search";
 import { photoIntent } from "./astra-photo-request";
 import { isAlbumPrompt } from "./astra-photo-sequence";
 import {behavior} from "./astra-training";
@@ -163,17 +162,18 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       (!cart.noPhotos || photoIntent(raw)==="request") && photoIntent(raw)!=="avoid";
     const picks = canBrowse ? gallerySelection(raw) : undefined;
     const moreModels = canBrowse && /^(?:y )?(?:(?:tienes?|tienen|hay|muestrame|quiero ver) )?(?:mas|otros) modelos(?: por favor)?$/.test(q);
-    const category = canBrowse && !picks && !moreModels && webBrowseFilter(q);
+    const browseSubject = canBrowse && !picks && !moreModels ? webBrowseSubject(raw) : undefined;
     const latestPhoto = moreModels && await tx.chatMessage.findFirst({
-      where: { conversationId, direction:"OUTBOUND", senderType:"BOT", messageType:"IMAGE",
+      where: { conversationId, direction:"OUTBOUND", senderType:"BOT",
         status:{in:["sent","read"]}, id:{startsWith:"astra-"}, createdAt:{gte:control.enabledFrom,lt:last.createdAt},
-        OR:[{mediaUrl:{startsWith:"/api/catalogo/fotos/"}},{mediaUrl:{startsWith:"/api/telegram/product-image/"}}] },
+        OR:[{messageType:"IMAGE",mediaUrl:{startsWith:"/api/catalogo/fotos/"}},{messageType:"IMAGE",mediaUrl:{startsWith:"/api/telegram/product-image/"}},
+          {messageType:"TEXT",metadata:{path:["galleryFilter"],string_contains:"|"}}] },
       orderBy:[{createdAt:"desc"},{id:"desc"}], select:{mediaUrl:true,metadata:true},
     });
     const anchor = latestPhoto && catalogPhotoCode(latestPhoto.mediaUrl);
-    const galleryFilter = category === jblSpeakers ? category : latestPhoto ? savedGalleryFilter(latestPhoto.metadata) : undefined;
-    const gallery = galleryFilter ? await webCategoryPhotos(galleryFilter,tx,moreModels ? cart.shown : []) :
-      anchor ? await relatedModelPhotos(anchor,tx) : picks ? await verifiedPhotos(picks,tx) : category ? await webCategoryPhotos(category,tx) : [];
+    const scoped = await scopedGallery(tx,browseSubject,latestPhoto ? savedGalleryFilter(latestPhoto.metadata) : undefined,moreModels ? cart.shown : []);
+    const galleryFilter=scoped?.filter;
+    const gallery = scoped?.photos ?? (anchor ? await relatedModelPhotos(anchor,tx) : picks ? await verifiedPhotos(picks,tx) : []);
     if (galleryFilter && !gallery.length) {
       specReply=true;
       recommendation={kind:"notice",text:"Por ahora no tengo fichas disponibles para esa búsqueda.",cart};
@@ -195,10 +195,10 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       } else {
         recommendation={kind:picks.length===1?"ask":"select",text:"Fotos del catálogo",cart:{choices:picks,shown:cart.shown}};
       }
-    } else if(category && gallery.length){
+    } else if(galleryFilter && gallery.length){
       // Keep real choices for follow-up questions. Only the validated category
       // link travels with the gallery, never a generated price list.
-      recommendation={kind:"select", text:catalogPortalUrl+searchLink(category),
+      recommendation={kind:"select", text:"Fotos del catálogo",
         cart:{choices:gallery.map(photo=>photo.code), shown:cart.shown}};
     }
     const previous=cart.choices?.length?cart.choices:offered;
@@ -266,7 +266,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     }
     if(!answer || (answer.text.includes("/catalogo") && policy.catalog==="advisor"))return false;
     // Naming a category alone is never an order or a checkout confirmation.
-    if(openingCategory && (!["ask","select"].includes(answer.kind) || answer.cart.webOrder))return false;
+    if(openingCategory && !scoped && (!["ask","select"].includes(answer.kind) || answer.cart.webOrder))return false;
     const clarification = (destination && answer.kind==="notice") || ((request?.clarification || request?.watts || tattoo || standaloneColor) && answer.kind==="ask");
     if(!specReply && !clarification && !prior && !answer.cart.choices?.length && !answer.cart.webOrder && !answer.cart.technicalChoice &&
         !["technical","carton"].includes(answer.kind))return false;
@@ -307,7 +307,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       if(!answer.text || answer.text.length>1800)return false;
       const photos=specReply ? [] : gallery.length && answer===recommendation ? gallery : policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
       const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
-      const scope = photos.length && answer === recommendation && galleryFilter ? { galleryFilter } : {};
+      const scope = answer === recommendation && galleryFilter ? { galleryFilter } : {};
       await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal,photos.length > 0 && !proposal,scope.galleryFilter);
       for(const [index,photo] of photos.entries()){
         const key=outgoingId+"-photo-"+index;

@@ -91,6 +91,10 @@ export function catalogFamilyKey(text: string, field: "query" | "name" = "query"
   return primaryFamily(normalize(text), field)?.key;
 }
 
+export function exactCatalogFamily(text: string) {
+  return FAMILIES.find(item => item.query.exec(text)?.[0] === text)?.key;
+}
+
 export function matchesCatalogProductFamily(product: ProductIdentity, query: string): boolean {
   const queryText = normalize(query);
   let requested = primaryFamily(queryText, "query");

@@ -940,8 +940,10 @@ function photoPresentation(messages:readonly ChatMessage[]){
   const {groups,hidden}=galleryGroups(messages);
   // The button belongs to the last photo, regardless of the phrasing of
   // the question. Only a verified category response can add extra photos.
+  const photoFilters=new Map(messages.filter(m=>m.catalogPhoto && m.galleryFilter).map(m=>[m.id,m.galleryFilter]));
   for (const photos of groups.values()) {
-    endings.set([...photos.values()].at(-1)!,{codes:[...photos.keys()],complete:true});
+    const last=[...photos.values()].at(-1)!;
+    endings.set(last,{codes:[...photos.keys()],complete:true,filter:photoFilters.get(last)});
   }
   let raw="";
   for(const m of messages){

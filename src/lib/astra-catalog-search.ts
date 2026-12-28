@@ -26,8 +26,15 @@ export function catalogSpelling(text: string) {
 export const jblSpeakers = "parlante jbl";
 
 export function savedGalleryFilter(metadata: unknown) {
-  if (metadata && typeof metadata === "object" && "galleryFilter" in metadata &&
-      metadata.galleryFilter === jblSpeakers) return jblSpeakers;
+  if (!metadata || typeof metadata !== "object" || !("galleryFilter" in metadata)) return;
+  const value = metadata.galleryFilter;
+  if (typeof value === "string" && (value === jblSpeakers || parseGalleryScope(value))) return value;
+}
+
+export function parseGalleryScope(value?: string) {
+  if (!value || value.length > 160) return;
+  const match = /^(tipo|categoria|marca)\|([a-z0-9]+(?: [a-z0-9]+)*)\|([a-z0-9]+(?: [a-z0-9]+)*|)$/.exec(value);
+  if (match && (match[1] !== "marca" || !match[3])) return {kind:match[1], topic:match[2], brand:match[3]};
 }
 
 const filters = [
@@ -126,19 +133,24 @@ export function matchesFilter(product: { name: string; brand?: string | null; ca
 
 // Only a whole shopping topic can open a filtered gallery. A SKU, attribute,
 // payment, price question or delivery instruction must keep its own flow.
-export function webBrowseFilter(message: string) {
+export function webBrowseSubject(message: string) {
   if (message.length > 160 || /[<>@:/]/.test(message)) return;
   const q = catalogSpelling(productSpelling(message.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()))
     .replace(/^(?:(?:hola+|buen dia|buenos dias|buenas tardes|buenas noches|buenas|por favor) )+/, "")
     .replace(/(?: (?:por favor|porfa|gracias))+$/, "");
   if (/\b(?:pdf|precio\w*|stock|pago|pedido|cuesta\w*)\b/.test(q)) return;
-  const scope = catalogRequest(q);
-  if (scope?.filter && !scope.max) return scope.filter;
   const subject = q.replace(/^(?:(?:quiero|quisiera|deseo|necesito|puedo|me gustaria) )?(?:(?:ver|comprar|busco|buscando|muestrame|ensen[aá]me|mandame|enviame|pasame|tienen?|tienes|hay) )?/, "")
     .replace(/^(?:(?:el|tu|su|un) )?(?:catalogo|fotos?|imagenes|opciones|modelos|categoria)(?: de| del)? /,"")
     .replace(/^(?:los|las|un|una|el|la) /,"").replace(/ (?:disponibles?|en venta)$/,"");
-  return catalogFilter(subject.replace(/^(?:catalogo|categoria|fotos?|imagenes|modelos|opciones)(?: de| del)? /,""));
+  return subject.replace(/^(?:catalogo|categoria|fotos?|imagenes|modelos|opciones)(?: de| del)? /,"");
+}
+
+export function webBrowseFilter(message: string) {
+  const subject = webBrowseSubject(message);
+  if (!subject) return;
+  const scope = catalogRequest(message.toLowerCase());
+  return catalogFilter(subject) ?? (scope?.max ? undefined : scope?.filter);
 }
 
 export const webPreviewSize = 5;

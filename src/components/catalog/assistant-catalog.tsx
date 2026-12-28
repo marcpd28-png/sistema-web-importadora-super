@@ -6,7 +6,8 @@ import { ArrowLeft, Check, ChevronRight, MessageCircle, Minus, Package, Plus, Se
 import { currentCartProducts } from "./current-cart-products";
 import { ProductPhoto } from "./product-photo";
 import { galleryRequest, catalogKey, catalogLine, catalogScope, photoCategoryKeys, type WebProduct } from "@/lib/web-catalog";
-import { catalogQuery, matchesFilter, webPreviewSize } from "@/lib/astra-catalog-search";
+import { catalogQuery, matchesFilter, parseGalleryScope, webPreviewSize } from "@/lib/astra-catalog-search";
+import { matchesGalleryScope } from "@/lib/web-gallery-scope";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import styles from "./assistant-catalog.module.css";
 
@@ -53,7 +54,9 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
   const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const cart = useCartStore(state => state.items);
-  const { groups, products: scopedProducts } = useMemo(() => catalogScope(products, shared), [products, shared]);
+  const requested = useMemo(()=>parseGalleryScope(initialFilter),[initialFilter]);
+  const { groups, products: scopedProducts } = useMemo(() =>
+    catalogScope(requested ? products.filter(p=>matchesGalleryScope(p,requested)) : products, shared), [products, shared, requested]);
   const isShared = shared.length > 0;
   const selected = products.filter(p => amounts[p.id] > 0);
   const money = (n: number) => symbol + " " + format.format(n);
@@ -73,8 +76,8 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
     });
   }, [category, groups, scopedProducts, filter, query]);
   const visible = review ? selected : hits;
-  const showCategories = !category && !review && !filter;
-  const showProducts = review || category || terms.length > 0 || isShared;
+  const showCategories = !requested && !category && !review && !filter;
+  const showProducts = !!requested || review || category || terms.length > 0 || isShared;
   const lines = selected.map(p => catalogLine(p, cart, amounts[p.id]));
   const count = lines.reduce((sum, l) => sum + l.quantity, 0);
   const total = lines.reduce((sum, l) => sum + l.subtotal, 0);
@@ -89,7 +92,9 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
       setNotice("");
       setReview(false);
       const scope = initialFilter && catalogQuery(initialFilter);
-      if (scope && scope.filter) {
+      if (requested) {
+        setCategory(""); setShared([]); setQuery(""); setLimit(pageSize);
+      } else if (scope && scope.filter) {
         setCategory(""); setShared([]); setQuery(scope.label); setLimit(pageSize);
       } else if (asking && !initialCodes?.length) {
         setCategory(""); setShared([]); setQuery(""); setLimit(pageSize);
@@ -201,7 +206,8 @@ export function AssistantCatalog({ open, close, finish, symbol, newReply, initia
     } finally { setSaving(false); }
   }
 
-  const title = asking ? (category || "Consultar productos") : review ? "Tu selección" : category || (isShared ? (initialCodes?.length ? "Categorías de los productos" : "Catálogo compartido") : "Catálogo");
+  const title = review ? "Tu selección" : requested ? [requested.topic,requested.brand].filter(Boolean).join(" ") :
+    asking ? (category || "Consultar productos") : category || (isShared ? (initialCodes?.length ? "Categorías de los productos" : "Catálogo compartido") : "Catálogo");
   const totalLabel = (n: number) => n === 1 ? "1 producto" : n + " productos";
   return (
     <dialog ref={dialog} className={styles.catalog} aria-label="Catálogo de la tienda"

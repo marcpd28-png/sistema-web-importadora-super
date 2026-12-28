@@ -1,6 +1,10 @@
 import sharp from "sharp";
 import { inFilter } from "./astra-brief-offer";
-import { catalogFilter, webPreviewSize } from "./astra-catalog-search";
+import { catalogFilter, webPreviewSize, parseGalleryScope, jblSpeakers } from "./astra-catalog-search";
+import { matchesGalleryScope, resolveGalleryScope, galleryWords } from "./web-gallery-scope";
+import { getPublicProductName } from "./product-name";
+import { resolveProductBrand } from "./product-discovery";
+import { catalogFanTypes } from "./astra-attribute-search";
 import { getReviewedCategoryName } from "./storefront-taxonomy";
 import { catalogKey } from "./web-catalog";
 import { prisma } from "./prisma";
@@ -51,6 +55,29 @@ export async function salesPhotos(answer: Answer, raw: string, prior: Cart, db: 
 }
 
 type Reader = Pick<import("@prisma/client").Prisma.TransactionClient, "product">;
+
+export async function scopedGallery(db:Reader, subject:string|undefined, saved:string|undefined, shown:readonly string[]=[]) {
+  if (!subject && !saved) return;
+  const rows=await db.product.findMany({where:buildSellableProductWhere(),select:{
+    code:true,name:true,brand:true,category:true,categoryRef:{select:{name:true}},stockUnits:true,
+    unitPrice:true,technicalSpecs:true,
+  }, orderBy:[{stockUnits:"desc"},{code:"asc"}]});
+  const items=rows.map(row=>({code:row.code, name:getPublicProductName(row.name), brand:row.brand,
+    stock:row.stockUnits, category:getReviewedCategoryName(row)||row.categoryRef?.name.trim()||row.category?.trim()||"Otros productos",
+    fanTypes:catalogFanTypes(row.name,row.technicalSpecs)}));
+  const filter=saved===jblSpeakers ? "tipo|parlante|jbl" : saved ?? resolveGalleryScope(subject!,items,
+    new Set(items.map(item=>galleryWords(resolveProductBrand(item) ?? "")).filter(Boolean)));
+  const scope=parseGalleryScope(filter);
+  if (!scope || !filter) return;
+  const seen=new Set(shown.map(catalogPhotoCode));
+  const codes=items.filter(p=>matchesGalleryScope(p,scope)).map(p=>p.code)
+    .sort((a,b)=>Number(seen.has(a))-Number(seen.has(b)));
+  const photos:ProductPhoto[]=[];
+  for(let i=0;i<codes.length && photos.length<webPreviewSize;i+=32){
+    photos.push(...await verifiedPhotos(codes.slice(i,i+32),db));
+  }
+  return {filter,photos:photos.slice(0,webPreviewSize)};
+}
 
 type CategoryRow = { code: string; name: string; category: string | null; categoryRef: {name: string} | null };
 
