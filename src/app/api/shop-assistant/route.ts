@@ -20,6 +20,7 @@ export async function POST(request: Request) {
   try {
     const reply = await answerShopAssistant({
       message: input.data.message,
+      browsingCatalog: true,
       productContextCode: input.data.productContextCode,
       contextCategorySlug: input.data.contextCategorySlug,
       recentMessages: input.data.recentMessages,
