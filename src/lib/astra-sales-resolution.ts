@@ -1,4 +1,8 @@
 import { selected } from "./astra-options";
+import { approvedLesson } from "./astra-lesson-store";
+import { eligibleLesson, type LessonRef } from "./astra-learning";
+import { loadCatalogIdentities } from "./catalog-query";
+import { salesGuard } from "./astra-eligibility";
 import { attributeOptions, attributeRequest } from "./astra-attribute-search";
 import { catalogRequest, webBrowseSubject } from "./astra-catalog-search";
 import { catalogFamilyKey } from "./catalog-product-family";
@@ -103,6 +107,40 @@ const sellable = (r: Row) =>
 function unavailableGroup(row: Row, kind: Kind = "code"): Group {
   const { id, code, name } = row;
   return { kind, codes: [], unavailable: { id, code, name, soldOut: row.stockUnits <= 0 } };
+}
+
+// Use a fresh identity for the selected SKU even when the search index is warm.
+// The approval only identifies a product. Normal rendering, eligibility, stock
+// alternatives and final dispatch verification still apply.
+export async function lessonReply(ref:LessonRef, source:string, policy:Policy, attachmentId?:string) {
+  const [item]=(await loadCatalogIdentities({...salesGuard,id:ref.productId,code:ref.code})).map(catalogTitle);
+  if (!item || item.name!==ref.name || !safeTitle(item) || isAdultAssistantProduct(item) || reviewedArtwork(item)?.conflict) return;
+  const catalog=await identities();
+  const noun=attachmentId ? undefined : modelInquiry(source)?.noun;
+  if (!attachmentId && !eligibleLesson(source,item,[item,...catalog.filter(r=>r.id!==item.id)])) return;
+  const sold=item.stockUnits<=0;
+  if (!sold && !sellable(item)) return;
+  const group:Group=sold ? unavailableGroup(item) : {kind:"code",codes:[item.code]};
+  let cards:Card[]=[];
+  if (!sold) {
+    cards=await currentOptions([item]);
+    if (cards.length!==1 || !primaryPhoto(cards[0])) return;
+  } else if (!selected(policy,"stock")) {
+    const options=stockAlternatives(item,catalog).filter(r=>!reviewedArtwork(r)?.conflict && (!noun || modelFamily(r,noun)));
+    const other=(await currentOptions(options)).find(c=>!isAdultAssistantProduct(c) && primaryPhoto(c));
+    if (other) {
+      cards=[other];
+      group.codes=[other.code];
+    }
+  }
+  const evidence:Evidence={
+    lesson:ref, writer:"Datos verificados de la tienda",reason:"Producto revisado por administración",history:policy.history,
+    ...(attachmentId ? {medium:"image" as const,mediaQuote:{code:ref.code,attachmentId},recognized:true} : {}),
+    resolution:{type:"products",groups:[group],...(!sold ? {brief:{query:item.code}} : {})},
+    products:cards.map(c=>({id:c.id,code:c.code,name:c.name,price:c.unitPrice,stock:c.stockUnits,photo:primaryPhoto(c)})),
+  };
+  const text=resolutionText(evidence,cards,policy);
+  if (text) return {status:200 as const,text,evidence};
 }
 
 // A customer often replies to the photo question with the code printed on
@@ -861,6 +899,10 @@ export async function resolveSales(
   }
   const q = normalizeRequest(raw);
   const plain = policy.interpretNames && !formal && batch.length > 0 && batch.every(t => !t.media && !t.productContextCode);
+  if (io===sources && plain && batch.length===1 && !batch[0].unverifiedAttachment) {
+    const learned=await approvedLesson(channel,sourceText,policy);
+    if (learned) return lessonReply(learned,sourceText,policy);
+  }
   const corrected = plain && batch.length === 1 && !batch[0].unverifiedAttachment
     ? await correctedCatalogSearch(raw, policy, io.identities) : undefined;
   if (corrected?.text) {

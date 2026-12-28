@@ -2,6 +2,7 @@ import { publishedFields, productSources } from "./astra-fact-sheet";
 import { photoIntent } from "./astra-photo-request";
 import {readProductLabel,corroboratedName,photoQuestion,validPhotoSku} from "./astra-local-photo";
 import { salesGuard } from "./astra-eligibility";
+import { approvedLesson } from "./astra-lesson-store";
 import {quoteMatch} from "./astra-product-quote";
 import {matchesSheet,reviewedSheet,sheetFor} from "./astra-reviewed-sheets";
 import { prepareBundle } from "./astra-bundle";
@@ -112,6 +113,12 @@ export async function localPhotoDraft(channel:AstraChannel, conversationId:strin
       return {...draft,text,evidence:{...draft.evidence,recognized:false}};
     }
     return {status:200 as const,text:questions[reviewed],evidence:{...evidence,photoGuide}};
+  }
+  const lesson=await approvedLesson(channel,bytes,policy);
+  if (lesson) {
+    const {lessonReply}=await import("./astra-sales-resolution");
+    return (await lessonReply(lesson,"",policy,attachmentId)) ??
+      {status:422 as const,error:"La ficha aprobada cambió. Revisar el producto antes de responder."};
   }
   const [label,ranked]=await Promise.all([
     readProductLabel(bytes).catch(()=>null),

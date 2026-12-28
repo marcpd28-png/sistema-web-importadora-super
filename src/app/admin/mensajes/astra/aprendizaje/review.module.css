@@ -1,0 +1,21 @@
+.page {overflow-wrap:anywhere}
+.page form {margin:16px 0 6px}
+.page button.primary {background:#3730a3;color:white;border-color:#3730a3;font-weight:600}
+.page input[type=checkbox] {accent-color:#3730a3;width:17px;height:17px;vertical-align:middle}
+.page .code {border:1px solid #97a4bd;border-radius:8px;padding:10px 12px;max-width:100%;font:inherit}
+.page :is(input,button,a):focus-visible {outline:3px solid #818cf8;outline-offset:3px}
+.stats,.compare {display:grid;gap:14px;margin:18px 0}
+.stats {grid-template-columns:repeat(3,1fr)}
+.compare {grid-template-columns:repeat(2,minmax(0,1fr))}
+.stats div,.compare div,.approve {padding:18px;border-radius:14px;background:#f2f5ff;color:#344166}
+.stats strong {display:block;font-size:26px;color:#3730a3}
+.compare img {display:block;width:100%;height:clamp(180px,25vw,330px);object-fit:contain;background:white;border-radius:10px;margin:10px 0}
+.compare h2 {margin:18px 0;font-size:22px}
+.approve {background:#ecfdf5;line-height:1.55}
+@media(max-width:650px){
+  .stats,.compare {grid-template-columns:1fr;gap:8px}
+  .stats div {padding:10px}
+  .stats strong {display:inline;font-size:20px;margin-right:10px}
+  .compare img {height:220px}
+  .page button,.page form a {min-height:44px}
+}

@@ -5,6 +5,7 @@ import {colorReply} from "./astra-quote-context";
 import {isAdultAssistantProduct, isAdultIntent} from "./shop-assistant";
 
 export type QualityTurn = {
+  imageId?: string;
   id: string;
   createdAt: Date;
   content: string;

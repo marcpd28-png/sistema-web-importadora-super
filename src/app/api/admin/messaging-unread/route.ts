@@ -19,7 +19,7 @@ export async function GET() {
       },
       _sum: { unreadCount: true },
     }),
-    session.role === "ADMIN" ? prisma.superBotCorrection.count({ where: { status: "PENDING" } }) : 0,
+    session.role === "ADMIN" ? prisma.superBotCorrection.count({ where: { status: "PENDING",channel:{in:["messenger","tiktok"]} } }) : 0,
     session.role === "ADMIN" ? prisma.order.count({ where: reviewQueue }) : 0,
   ]);
   return Response.json({

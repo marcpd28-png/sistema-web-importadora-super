@@ -5,6 +5,7 @@ import { deliveryStage, qualityLabels } from "@/lib/astra-quality";
 import { salesChat } from "@/lib/astra-sales-links";
 import { SalesRefresh } from "../ventas/refresh";
 import s from "./quality.module.css";
+import { reviewCase } from "../aprendizaje/actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Monitor de calidad | Superbot" };
@@ -181,6 +182,7 @@ export default async function Quality({
               <a href={chat.href} target="_blank" rel="noopener noreferrer">
                 Abrir chat ↗
               </a>
+              <button formAction={reviewCase} name="recover" value="1">Revisar producto en aprendizaje</button>
               {done ? (
                 <>
                   <span>

@@ -1,4 +1,5 @@
 {
+  "Aprendizaje supervisado": ["Las correcciones se revisan en Aprendizaje supervisado. Las fotos requieren una coincidencia exacta y autorización por canal."],
   "Modelo y versión solicitados": ["Personalidad", "La interpretación de nombres y el número de mensajes anteriores se configuran por canal."],
   "Imágenes al buscar productos": ["El envío requiere una foto verificada y respeta las solicitudes de precio, disponibilidad y aclaración."],
   "Monitor de calidad": ["La detección y los tiempos están en el código para que la revisión sea uniforme. Marca cada aviso como resuelto o falsa alarma desde el monitor."],

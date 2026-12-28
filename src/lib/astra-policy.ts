@@ -99,6 +99,7 @@ export type ShoppingMemory = {
 };
 export const galleryVersion = 4;
 export type Evidence = {
+  lesson?: import("./astra-learning").LessonRef;
   batchDigest?: string;
   bundle?: import("./astra-bundle").Bundle;
   resolution?: import("./astra-sales-resolution").SalesPlan;

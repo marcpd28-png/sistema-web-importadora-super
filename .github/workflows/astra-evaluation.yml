@@ -56,3 +56,9 @@ jobs:
         run: |
           npx prisma db push --skip-generate
           NODE_PATH="$PWD/node_modules/next/dist/compiled" node --conditions=react-server --import tsx --test src/lib/astra-dispatch.integration.test.ts
+      - name: Simular aprendizaje supervisado sin enviar mensajes
+        env:
+          DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/astra_offline?schema=astra_learning_test
+        run: |
+          npx prisma db push --skip-generate
+          WEB_CHAT_TEST=1 NODE_PATH="$PWD/node_modules/next/dist/compiled" node --conditions=react-server --import tsx --test src/lib/astra-learning.integration.test.ts

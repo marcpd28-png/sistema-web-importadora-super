@@ -27,6 +27,7 @@ import { provinceQuestion } from "./astra-brief-offer";
 import {colorReply} from "./astra-quote-context";
 import {fanPower,quoteOnly,shortPriceQuestion,webQuoteRequest} from "./web-quote-request";
 import { galleryIntro, gallerySelection, validGalleryCodes } from "./web-catalog";
+import { approvedLesson } from "./astra-lesson-store";
 import { correctedCatalogSearch } from "./astra-sales-resolution";
 import { salesPhotos, verifiedPhotos, relatedModelPhotos, scopedGallery } from "./astra-sales-photos";
 import { catalogPhotoCode } from "./telegram-product-image";
@@ -173,6 +174,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       request=undefined;
     }
     if(confirming && (!prior || prior.kind!=="summary" || !storedWebOrder(cart)))return false;
+    if(!prior && !burst && await approvedLesson("WEB",raw,policy,tx))return false;
     const offered=bot && !prior && +last.createdAt- +bot.createdAt<900000 && /S\//.test(bot.content) &&
       !/\b(?:agotado|alternativa|pedido|pago)\b/.test(words(bot.content)) ?
       [...new Set([...bot.content.matchAll(/\(([A-Z0-9_-]{2,36})\)(?=\s*(?:a|·)?\s*S\/)/gi)].map(m=>m[1]))]:[];

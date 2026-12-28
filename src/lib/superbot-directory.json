@@ -2179,6 +2179,24 @@
   },
   {
     "topic": "Revisión, permisos y funcionamiento",
+    "title": "Aprendizaje supervisado",
+    "description": "Revisa consultas de modelos y fotos de productos por canal. Simula la identificación, permite aprobar o revocar la ficha y vuelve a verificar precio y stock antes de responder.",
+    "example": "Una asesora envía el código correcto y el administrador compara las fichas antes de aprobar.",
+    "edit": "",
+    "sources": [
+      "astra-learning",
+      "astra-lesson-store",
+      "astra-lesson-review",
+      "astra-quality-worker"
+    ],
+    "details": [],
+    "option": "",
+    "note": "Las correcciones se revisan en Aprendizaje supervisado. Las fotos requieren una coincidencia exacta y autorización por canal.",
+    "scope": "",
+    "choices": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
     "title": "Monitor de calidad",
     "description": "Revisa posibles pérdidas de contexto, diferencias de producto y consultas sin atender. Muestra la última etapa registrada y distingue un borrador privado de un envío. Los registros técnicos del turno omiten el texto y los datos de contacto.",
     "example": "Señala compras sin respuesta tras 15 minutos, consultas comerciales tras 30 y cotizaciones sin cierre tras una hora.",

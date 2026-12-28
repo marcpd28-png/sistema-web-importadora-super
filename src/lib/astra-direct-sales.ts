@@ -40,6 +40,36 @@ import { salesChannelMessage, salesChannelUrl, salesDraftUrl } from "./web-assis
 import { isAdultAssistantProduct } from "./shop-assistant";
 import { buildSellableProductWhere } from "./store-shared";
 import { salesGuard } from "./astra-eligibility";
+import { approvedLesson } from "./astra-lesson-store";
+import { learningEnabled } from "./astra-learning";
+import { modelCandidates, modelInquiry } from "./astra-model-inquiry";
+import { selected } from "./astra-options";
+import type { Policy } from "./astra-policy";
+import type { Incoming } from "./astra-collection";
+
+// Resolve verified catalogue questions in the originating channel. Keep
+// referrals for everything else, especially payments and existing orders.
+export async function productBeforeReferral(input:Incoming,policy:Policy) {
+  if(!policy.enabled || !policy.interpretNames || policy.catalog==="advisor" ||
+    policy.training?.behavior?.clarification==="review" || protectedInquiry(input.text))return false;
+  const {channel,conversationId,messageId,text,files}=input;
+  if(!files.length) {
+    const model=modelInquiry(text);
+    if(!model)return false;
+    if(await approvedLesson(channel,text,policy))return true;
+    const {identities}=await import("./astra-catalog-retrieval");
+    const items=modelCandidates(model,await identities(),!selected(policy,"literal"));
+    return items.length>0 && items.every(item=>!isAdultAssistantProduct(item));
+  }
+  if(files.length!==1 || files[0].kind!=="IMAGE" || !learningEnabled(policy,true) ||
+    !/^(?:imagen|foto de producto|precio|cuanto cuesta|stock|disponible|lo tienen)?$/.test(words(text)))return false;
+  if(!await prisma.superBotCorrection.findFirst({where:{channel:"ASTRA_"+channel,status:"ACCEPTED",rule:"photo"},select:{id:true}}) ||
+    await prisma.astraProof.findFirst({where:{channel,conversationId,messageId},select:{id:true}}))return false;
+  const {downloadIncoming}=await import("./astra-media-files");
+  const id=channel==="MESSENGER"?files[0].attachmentId:messageId;
+  const bytes=await downloadIncoming({channel,conversationId,source:{id:messageId,media:{kind:"image",id}}}).catch(()=>null);
+  return !!bytes && !!await approvedLesson(channel,bytes,policy);
+}
 
 // Only public codes verified by inventory can cross channels. Never pass the
 // customer's text or attachment in the link. The web chat reprices on send.
@@ -152,6 +182,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
       where: { ...chat, order: { status: "PENDING" } }, select: { orderId: true },
     });
     if (!pendingSale) {
+      if(thread.incoming.length===1 && await productBeforeReferral(latest,policy.config))return false;
       const reminder=thread.previousText.includes(salesChannelUrl) || thread.previousText.includes(salesDraftUrl);
       const prior=thread.incoming[1];
       const context = prior ? (!prior.files.length && +prior.receivedAt>=since && +latest.receivedAt- +prior.receivedAt<120000 ? prior.text : "")

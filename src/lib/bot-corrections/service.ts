@@ -170,7 +170,7 @@ export async function scanConversation(channel: SocialChannel, conversationId: s
 
 export async function listCorrections(status: string, offset: number, channel?: string, conversationId?: string) {
   const items = await prisma.superBotCorrection.findMany({
-    where: { status, channel, conversationId },
+    where: { status, channel:channel ?? {in:["messenger","tiktok"]}, conversationId },
     select: { id: true, channel: true, createdAt: true, status: true, rule: true, preview: true, reviewedAt: true, original: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: offset, take: 21,
   });
@@ -243,7 +243,7 @@ async function historicalDigest(value: string) {
 }
 
 async function pending(id: string) {
-  const row = await prisma.superBotCorrection.findUnique({ where: { id, status: "PENDING" } });
+  const row = await prisma.superBotCorrection.findUnique({ where: { id, status: "PENDING",channel:{in:["messenger","tiktok"]} } });
   if (!row) throw new SocialInboxError("El caso ya se revisó o no está disponible.", 409);
   return row;
 }
@@ -269,7 +269,7 @@ export async function decideCorrection(id: string, action: "accept" | "reject" |
   try {
     await prisma.$transaction(async tx => {
       const result = await tx.superBotCorrection.updateMany({
-        where: { id, status: action === "revoke" ? "ACCEPTED" : "PENDING" },
+        where: { id, channel:{in:["messenger","tiktok"]}, status: action === "revoke" ? "ACCEPTED" : "PENDING" },
         data: { ...change, reviewedAt: new Date(), reviewedBy: userId },
       });
       if (result.count !== 1) throw new SocialInboxError("Otra persona ya cambió esta decisión. Actualiza la lista.", 409);

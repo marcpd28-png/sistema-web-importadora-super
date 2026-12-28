@@ -42,6 +42,7 @@ import { reviewThread, type DraftTarget } from "./astra-review";
 import { draftServices, type Turn } from "./whatsapp-draft";
 import { lockWebChat } from "./web-chat";
 import { galleryIntro } from "./web-catalog";
+import { lessonStillActive } from "./astra-lesson-store";
 import { socialConversation, socialRequest, type SocialMessage } from "./social-inbox";
 import { saveSocialAuthor } from "./social-message-authors";
 import { locationQuestion,hoursQuestion } from "./astra-commerce";
@@ -143,6 +144,7 @@ export function currentBatch(
   }
   const last = turns?.[0];
   if (
+    (ev.lesson && ev.lesson.channel!==job.channel) ||
     !autoChannel(job.channel) ||
     !last ||
     last.id !== job.messageId ||
@@ -267,6 +269,10 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
     return verifiedRule(p,raw);
   }
   if(ev.products.some(x=>inactiveCodes.includes(x.code.toUpperCase()))) return;
+  if(ev.lesson){
+    if(!await lessonStillActive(ev,raw,p))return;
+    return (await refreshResolution(ev,p))?.text;
+  }
   if(ev.sequence){
     if(ev.medium!=="image" || ev.photoGuide || ev.mediaQuote || ev.resolution || raw!=="serie de imagenes")return;
     return renderSequence(ev,p);
@@ -468,7 +474,8 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     if(prompt && (await prisma.astraHandoff.findFirst({where:{channel,conversationId,closedAt:null}}) ||
       await prisma.astraSale.findFirst({where:{channel,conversationId,order:{status:"PENDING"}}})))return;
     const answer = raw ? await verifiedText(ev, policy.config, raw) : undefined;
-    if(pair && raw && !answer)return;
+    if((pair || ev.lesson) && raw && !answer)return;
+    if(ev.lesson && (!raw || prompt))return;
     let base = prompt || answer || (raw && clarification(raw, ev, policy.config));
     if (channel === "WEB" && base && isGreeting(words(raw))) {
       const greeting = words(policy.config.greeting || astraGreeting);
@@ -493,7 +500,9 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     }
     if (!(await io.enabled())) return;
     const photos = answer && raw ? await deliveryPhotos(ev, policy.config, raw, answer) : [];
-    const photoOnly = galleryIntro(raw, text, photos.map(photo => photo.code));
+    const bareImage = ev.medium==="image" && ev.mediaQuote && initial?.[0]?.media?.kind==="image" &&
+      !plainCustomer(initial[0]).trim() && !pair;
+    const photoOnly = galleryIntro(bareImage ? "foto de producto" : raw, text, photos.map(photo => photo.code));
     if(ev.sequence && (!answer || photos.length!==ev.products.length ||
         photos.some((photo,i)=>photo.code!==ev.products[i].code) ||
         (photos.length>1 && !galleryCaptions(answer,photos.map(p=>p.code)))))return;
@@ -558,7 +567,8 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
           })) return false;
         }
         const checkedIds=followUp?.group.map(t=>t.id) ?? (pair?[messageId,pair.image.id,pair.text.id]:[messageId]);
-        if ((pair || prompt) && (await tx.astraHandoff.findFirst({where:{channel,conversationId,closedAt:null}}) ||
+        if (ev.lesson && !await lessonStillActive(ev,raw,policy.config,tx))return false;
+        if ((ev.lesson || pair || prompt) && (await tx.astraHandoff.findFirst({where:{channel,conversationId,closedAt:null}}) ||
           await tx.astraSale.findFirst({where:{channel,conversationId,order:{status:"PENDING"}}}) ||
           await tx.astraProof.findFirst({where:{channel,conversationId,messageId:{in:checkedIds}}}))) return false;
         const createdAt = new Date();
@@ -626,7 +636,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     if (
       (await io.policy(channel)).revision !== policy.revision ||
       (prompt ? await askReference()!==prompt : !(await check())) ||
-      (photos.length &&
+      ((photos.length || ev.lesson) &&
         ((await verifiedText(ev, policy.config, raw)) !== text ||
           JSON.stringify(await deliveryPhotos(ev, policy.config, raw, text)) !== JSON.stringify(photos)))
     )

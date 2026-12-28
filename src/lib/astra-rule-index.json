@@ -488,6 +488,26 @@
     "el perfil privado y los documentos sin verificar quedan fuera de la ficha"
   ],
   [
+    "Decisiones y revisión · integración",
+    "Aprobación humana, simulación, precio vigente, imagen exacta y revocación sin mensajes externos"
+  ],
+  [
+    "Decisiones y revisión",
+    "Solo se aprende una consulta concreta por canal, nunca contactos, pedidos o respuestas breves"
+  ],
+  [
+    "Decisiones y revisión",
+    "Una aprobación no puede ignorar versión, familia, marca conocida ni un SKU explícito diferente"
+  ],
+  [
+    "Decisiones y revisión",
+    "El monitor propone el SKU de una asesora únicamente si corrige el mismo tema"
+  ],
+  [
+    "Decisiones y revisión",
+    "Las fotos se aíslan de pagos, posventa, datos y cambios de tema"
+  ],
+  [
     "Fotos y audios",
     "the worker retains a scoped media id, never a signed download URL or a filename"
   ],

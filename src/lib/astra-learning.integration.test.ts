@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import sharp from "sharp";
+import { prisma } from "./prisma";
+import { registerTestContact } from "./web-contact.fixture";
+import { webIdentity } from "./web-inbox";
+import { readWebAgents } from "./web-chat";
+import { reviewThread } from "./astra-review";
+import { defaults } from "./astra-policy";
+import { localPhotoDraft } from "./astra-media";
+import { resolveSales } from "./astra-sales-resolution";
+import { approvedLesson } from "./astra-lesson-store";
+import { recordLesson, recoverLesson } from "./astra-quality-worker";
+import { productBeforeReferral } from "./astra-direct-sales";
+import { decideLesson, lessonImage, pendingLesson, trialLesson } from "./astra-lesson-review";
+import { deliveryIO, dispatchVerified, verifiedText } from "./astra-dispatch";
+import { inquiryDigest } from "./astra-sales-context";
+import { catalogPhotoCode } from "./telegram-product-image";
+
+const db=new URL(process.env.DATABASE_URL || "file:///unset");
+const isolated=db.hostname==="127.0.0.1" && db.searchParams.get("schema")==="astra_learning_test";
+
+test("Aprobación humana, simulación, precio vigente, imagen exacta y revocación sin mensajes externos",{skip:!isolated},async t=>{
+  const channel="WEB", session=randomUUID(),conversationId=webIdentity(session,"").conversationId;
+  const code="O802", name="Cámara EZVIZ H9C 3K doble lente";
+  const question="Cámara Ezvizzx H9C 3K";
+  const start=new Date(Date.now()-60000);
+  const dir=await mkdtemp(path.join(tmpdir(),"astra-lesson-"));
+  const original=process.env.WEB_VOICE_DIR;
+  process.env.WEB_VOICE_DIR=dir;
+  const photo="photo-"+randomUUID().replaceAll("-","").repeat(2);
+  const filename=path.join(dir,photo+".jpg");
+  const bytes=await sharp({create:{width:96,height:96,channels:3,background:"ivory"}}).jpeg().toBuffer();
+  await writeFile(filename,bytes);
+  const productId=randomUUID();
+  const change=(unitPrice:number,stockUnits=4)=>prisma.product.update({where:{id:productId},data:{unitPrice,stockUnits,isVisible:stockUnits>0}});
+  t.after(async()=>{
+    if(original===undefined)delete process.env.WEB_VOICE_DIR;
+    else process.env.WEB_VOICE_DIR=original;
+    await unlink(filename);
+    await rmdir(dir);
+    await prisma.superBotCorrection.deleteMany({where:{conversationId}});
+    await prisma.astraQuality.deleteMany({where:{conversationId}});
+    await prisma.astraDispatch.deleteMany({where:{conversationId}});
+    await prisma.product.deleteMany({where:{id:productId}});
+    await prisma.$disconnect();
+  });
+  await prisma.product.create({data:{id:productId,code,name,brand:"EZVIZ",category:"Cámaras",slug:randomUUID(),
+    stockUnits:4,isVisible:true,unitPrice:269,localImageUrl:"/uploads/products/ezviz-o802.webp"}});
+  await prisma.astraDeliveryChannel.upsert({where:{channel},create:{channel,enabledFrom:start},update:{enabledFrom:start}});
+  await registerTestContact(session);
+  const source=await prisma.astraQuality.create({data:{channel,conversationId,messageId:"incoming",receivedAt:start}});
+  const turns=[{id:"incoming",role:"customer" as const,content:question,createdAt:start},
+    {id:"help",role:"agent" as const,content:code,createdAt:new Date(+start+1500)}];
+  await recordLesson(source,turns,new Set([code]));
+  await recordLesson(source,turns,new Set([code]));
+  const id="lesson:"+source.id;
+  const row=await pendingLesson(id);
+  assert.equal(row?.productCode,code);
+  assert.equal(await approvedLesson(channel,question,defaults),undefined);
+  const trial=await trialLesson(row,code);
+  const social={channel:"MESSENGER" as const,conversationId,messageId:"m1",receivedAt:start,text:"Cámara EZVIZ H9C 3K",files:[]};
+  assert.ok(await productBeforeReferral(social,defaults));
+  assert.equal(await productBeforeReferral({...social,text:"ya pagué la cámara H9C"},defaults),false);
+  assert.equal(await productBeforeReferral({...social,text:question},defaults),false);
+  assert.ok(!("error" in trial),JSON.stringify(trial));
+  assert.equal(await decideLesson(id,"approve","owner",code,trial.revision),false);
+  await change(279);
+  assert.equal(await decideLesson(id,"approve","owner",code,trial.revision,true),false);
+  const updated=await trialLesson(row,code);
+  assert.ok(!("error" in updated));
+  assert.ok(await decideLesson(id,"approve","owner",code,updated.revision,true));
+  assert.equal(await approvedLesson("MESSENGER",question,defaults),undefined);
+  await change(289);
+  const content="Precio de la "+question;
+  const draft=await resolveSales(channel,conversationId,[{id:"incoming",content,createdAt:new Date(),direction:"INBOUND",
+    senderType:"CUSTOMER",messageType:"TEXT",status:"sent"}],defaults);
+  assert.ok(draft?.evidence.lesson);
+  assert.match(draft.text,/289/);
+  assert.equal(await verifiedText(draft.evidence,defaults,content),draft.text);
+  await change(289,0);
+  assert.equal(await verifiedText(draft.evidence,defaults,content),undefined);
+  const unavailable=await resolveSales(channel,conversationId,[{id:"incoming",content,createdAt:new Date(),direction:"INBOUND",
+    senderType:"CUSTOMER",messageType:"TEXT",status:"sent"}],defaults);
+  assert.match(unavailable?.text || "",/agotado/);
+  await change(289);
+  assert.ok(await decideLesson(id,"revoke","owner"));
+  assert.equal(await verifiedText(draft.evidence,defaults,content),undefined);
+  const messageId="shop:"+photo+":0",receivedAt=new Date(Date.now()-10000);
+  const target={channel,conversationId,messageId} as const;
+  await prisma.chatMessage.create({data:{conversationId,id:messageId,content:"Foto de producto",messageType:"IMAGE",
+    senderType:"CUSTOMER",direction:"INBOUND",status:"sent",createdAt:receivedAt}});
+  const event=await prisma.astraQuality.create({data:{...target,receivedAt}});
+  const pending=await recoverLesson(event.id);
+  assert.ok(pending);
+  const image=await lessonImage(pending);
+  assert.ok(image?.src.startsWith("data:image/jpeg;base64,"));
+  const preview=await trialLesson(pending,code,image);
+  assert.ok(!("error" in preview));
+  assert.ok(await decideLesson(pending.id,"approve","owner",code,preview.revision,true));
+  assert.equal(await approvedLesson(channel,Buffer.concat([bytes,Buffer.from("x")]),defaults),undefined);
+  assert.equal(await approvedLesson(channel,bytes,{...defaults,images:false}),undefined);
+  const thread=await reviewThread(target,12);
+  assert.ok(thread);
+  const local=await localPhotoDraft(channel,conversationId,thread,defaults);
+  assert.ok(local?.status===200 && local.evidence.lesson);
+  const evidence={...local.evidence,batchDigest:inquiryDigest(thread,12,local.evidence)};
+  await dispatchVerified({...target,receivedAt,dueAt:receivedAt,policyRevision:0,state:"ready",attempts:1,
+    text:local.text,evidence:JSON.parse(JSON.stringify(evidence))},
+    {...deliveryIO,enabled:async()=>true,policy:async()=>({config:defaults,revision:0,date:null})});
+  const replies=await readWebAgents(session);
+  assert.deepEqual(replies.flatMap(r=>r.catalogPhoto?[catalogPhotoCode(r.catalogPhoto)]:[]),[code]);
+  assert.equal(replies.some(r=>r.text),false);
+  assert.ok(await decideLesson(pending.id,"revoke","owner"));
+  assert.equal(await approvedLesson(channel,bytes,defaults),undefined);
+});
