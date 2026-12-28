@@ -528,13 +528,14 @@ function QuoteForm({
             />
           </label>
           <label className="checkout-field">
-            <span>Número de celular</span>
+            <span>Número de celular (obligatorio para contactarte por WhatsApp)</span>
             <input
               autoComplete="tel"
               defaultValue={draft.phone || ""}
               disabled={quoteState === "loading" || quoteState === "success"}
               onChange={(event) => onChange({ phone: event.target.value })}
               placeholder="987 654 321"
+              required
               type="tel"
             />
           </label>

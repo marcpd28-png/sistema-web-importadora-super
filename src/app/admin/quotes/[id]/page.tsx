@@ -151,7 +151,7 @@ export default async function AdminQuoteDetailPage({ params }: AdminQuoteDetailP
             target="_blank"
           >
             <MessageCircle size={16} />
-            Contactar cliente
+            Contactar por WhatsApp
           </a>
         ) : null}
       </div>
