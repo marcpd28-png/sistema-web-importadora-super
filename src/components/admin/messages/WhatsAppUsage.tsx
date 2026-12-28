@@ -59,7 +59,7 @@ export function WhatsAppUsage() {
           </>
         )}
       </div>
-      {exhausted && (
+      {usage && (exhausted || !usage.sendingConfigured) && (
         <div className={styles.warning} role="status">
           El cupo se renueva el {new Date(usage.resetsAt).toLocaleDateString("es-PE", {
             day: "numeric", month: "long", timeZone: "America/Lima",
