@@ -551,6 +551,11 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.ok(orderNumber);
   const confirm=await webTurn("Confirmo mi pedido "+orderNumber);
   assert.ok(confirm.handled,"web confirmation");
+  const registrations = await db.shopAssistantLog.count({ where: { sessionId: session, intent: "web-contact" } });
+  assert.equal(registrations, 1);
+  const activeChat = (await list()).items.find(c => c.id === chatId);
+  assert.ok(activeChat?.webInboxPhone);
+  assert.equal(activeChat.contact.phone, activeChat.webInboxPhone);
   assert.ok(await directSales(confirm.job,{...salesIO,enabled:async()=>true}));
   const webSale=await db.astraSale.findFirstOrThrow({where:{conversationId:chatId},include:{order:true}});
   assert.equal(webSale.order.status,"PENDING");

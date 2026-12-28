@@ -52,7 +52,12 @@ test("ERP document is issued once, retrievable only in the recipient chat, and s
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
     storeSettings: { findUnique: () => null },
     shopAssistantLog: { findUnique: () => ({ sessionId: session }) },
-    conversation: { update: () => ({}) },
+    conversation: {
+      findUnique: ({ where }: Filter) => where.id === conversationId
+        ? { webInboxPhone: "+51900000001", contact: { name: "Prueba", phone: "+51900000001" } }
+        : null,
+      update: () => ({}),
+    },
     order: { findFirst: () => order, findUnique: () => order },
     astraSale: {
       findFirst: ({ where }: Filter) => (where.conversationId === conversationId ? { orderId: order.id } : null),

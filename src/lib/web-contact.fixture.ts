@@ -13,9 +13,10 @@ export async function registerTestContact(sessionId: string) {
   const { syncWebTurn, webContactLogId, webIdentity } = await import("./web-inbox");
   const id = webIdentity(sessionId, "").conversationId;
   await prisma.$transaction(async tx => {
-    const row = await tx.shopAssistantLog.create({ data: {
+    const row = await tx.shopAssistantLog.upsert({ where: { id: webContactLogId(id) }, update: {}, create: {
       id: webContactLogId(id), sessionId, userMessage: "", intent: "web-contact",
     } });
+    if (await tx.conversation.findUnique({ where: { id }, select: { id: true } })) return;
     await syncWebTurn(tx, row, { contact: testWebContact(sessionId) });
     const channel = await tx.astraDeliveryChannel.findUnique({ where: { channel: "WEB" } });
     await tx.conversation.update({ where: { id }, data: { status: "REQUIERE_ASESOR", botEnabled: !!channel?.enabledFrom } });
