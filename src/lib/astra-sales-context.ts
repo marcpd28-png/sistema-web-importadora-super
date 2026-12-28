@@ -7,6 +7,16 @@ import { catalogRequest, catalogSpelling, productSpelling } from "./astra-catalo
 
 export const windowMs = 15 * 60_000;
 
+// Only these clarification prompts leave a product inquiry pending.
+export const productQuestions = {
+  quote: "¿Qué producto y cuántas unidades necesitas? Así puedo revisar el precio que te corresponde.",
+  formal: "¿Busca un producto, desea cotizar o necesita ayuda con el envío?",
+  natural: "¿Buscas un producto, quieres cotizar o necesitas ayuda con el envío?",
+};
+export const codeOrPhotoQuestion = (quantity: number) =>
+  "Para cotizar " + quantity + (quantity === 1 ? " unidad" : " unidades") +
+  ", ¿me confirmas el código exacto o me compartes una foto?";
+
 // Recover a product reference as a fresh price inquiry only. Never infer
 // order consent or carry amounts, phone numbers or links into the cart.
 export function quoteSubject(raw:string) {

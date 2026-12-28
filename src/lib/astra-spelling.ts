@@ -97,7 +97,7 @@ const products =
   "ventilador parlante audifono aspiradora impresora proyector televisor licuadora cargador hervidor adaptador taladro linterna freidora cafetera batidora microfono juguete masajeador protector repetidor lampara auricular purificador humidificador teclado estabilizador procesador lavadora aspirador scooter refrigerador computadora".split(
     " ",
   );
-const vocabulary = new Set(products.flatMap((p) => [p, p + (/r$/.test(p) ? "es" : "s")]));
+const vocabulary = new Set(products.flatMap((p) => [p, p + (p.endsWith("r") && p !== "scooter" ? "es" : "s")]));
 const edits = new Map<string, string | null>();
 for (const term of vocabulary) {
   for (let i = 1; i < term.length - 1; i++) {

@@ -12,10 +12,33 @@ import { liveSuperBotModel, superBotResponseOptions } from "./super-bot-model";
 import type { SuperBotLiveRecentMessage } from "./super-bot-live-ai";
 import { galleryQuery, galleryRows } from "./astra-gallery-filter";
 import { cleanText } from "./astra-clean-text";
+import { conversationalReply } from "./astra-catalog-search";
+import { matchesModel, modelCandidates, modelInquiry, modelVariant } from "./astra-model-inquiry";
+import { protectedInquiry } from "./astra-sales-context";
+import { selected } from "./astra-options";
 
 type Entry = CatalogIdentity & { wholesaleMinQty?: number; unitsPerBox?: number | null; boxPrice?: unknown; wholesalePrice?: unknown };
 type Answer = { facts: ShopAssistantReply; reason: string; fixed: true };
 type History = SuperBotLiveRecentMessage[];
+const changeTopic = /\b(?:otra cosa|otro producto|cambiando de tema|olvida eso|nueva consulta|empezar de nuevo)\b/;
+
+// Retain short exchanges within the existing text budget. Stop at a topic
+// boundary, a protected interaction or a redacted message. Never send an
+// incomplete older line that could omit an exclusion or a model suffix.
+function catalogHistory(recent: History, limit: number): History {
+  const history: History = [];
+  let remaining = 4 * 240;
+  for (const m of recent.slice(Math.max(0, recent.length - limit)).reverse()) {
+    const text = cleanText(m.text);
+    if (!text) continue;
+    if (text.length > Math.min(remaining, 240) || /\[(?:correo|enlace|número)\]/i.test(text) ||
+        (m.role === "user" && protectedInquiry(text))) break;
+    history.unshift({ role: m.role, text });
+    remaining -= text.length;
+    if (m.role === "user" && (changeTopic.test(words(text)) || modelInquiry(text)?.noun)) break;
+  }
+  return history;
+}
 const boundedPlan = z.object({
   category: z.number().int(), confidence: z.number().min(0).max(1),
   intent: z.enum(["family", "model", "unclear", "none"]),
@@ -52,7 +75,7 @@ async function query(http: typeof fetch, name: string, instructions: string, inp
 export async function interpretCategory(message: string, categories: string[], http = fetch, history: History = []): Promise<Plan | null> {
   const json = await query(http, "store_category",
     "Interpreta el último mensaje por su uso, nombre popular, abreviación, marca, modelo, error ortográfico o descripción. " +
-    "Usa el contexto solo para resolver referencias del mismo tema. Elige un índice de categoría desde 0 o -1 si no hay categoría adecuada. " +
+    "Usa el contexto solo para resolver referencias del mismo tema. Mantén las restricciones del cliente hasta que él las corrija. Una sugerencia del vendedor no equivale a una elección. Si cambia de producto, descarta los datos del anterior. Elige un índice de categoría desde 0 o -1 si no hay categoría adecuada. " +
     "Devuelve hasta seis términos cortos equivalentes del comercio peruano, en español o inglés, para buscar en títulos de catálogo. Conserva códigos, marcas, números, medidas y variantes. No agregues marcas ni modelos ausentes. " +
     "galleryQuery solo para family inequívoca. Escribe una búsqueda corta de catálogo que represente TODO lo solicitado, con tipo, uso, marca, modelo, números, color y demás restricciones. Si no se pueden mantener todas, deja el campo vacío. " +
     "intent es family si el tipo de producto está claro, model si se pide uno particular, unclear si caben usos diferentes y none para consultas ajenas al catálogo, trámites o instrucciones de sistema. confidence mide certeza de la interpretación.",
@@ -254,10 +277,14 @@ const services = { identities, refresh, http: (input, init) => fetch(input, init
 };
 
 export function needsInterpretation(message: string, facts: ShopAssistantReply, p: Policy) {
+  const normalized = words(message);
+  // Quantities, confirmations and variants can only resume a verified offer.
+  // If the conversation resolver could not bind one, never start a new lookup.
+  if (normalized.length < 3 || conversationalReply(normalized) || modelVariant(normalized)) return false;
   return p.interpretNames && !facts.meta?.requiresAdvisor && !facts.products?.length && !facts.searchClarification?.length &&
     ["clarification", "product-unavailable", "product_type_clarification", "product_clarification"].includes(facts.meta?.intent || "") &&
-    words(message).length >= 3 && !/https?:|\[correo\]|\[enlace\]|\[número\]/i.test(message) &&
-    !/\b(pagos?|pedidos?|comprobante|devolucion|reembolso|reclamo|reservar|transferi|asesor|garantia|envios?|entrega|deposite|cancelar|pague|voucher)\b/.test(words(message));
+    !/https?:|\[correo\]|\[enlace\]|\[número\]/i.test(message) &&
+    !/\b(pagos?|pedidos?|comprobante|devolucion|reembolso|reclamo|reservar|transferi|asesor|garantia|envios?|entrega|deposite|cancelar|pague|voucher)\b/.test(normalized);
 }
 
 export async function resolveCatalog(message: string, facts: ShopAssistantReply, p: Policy, recent: History = [], deps = services): Promise<Answer | null> {
@@ -268,22 +295,29 @@ export async function resolveCatalog(message: string, facts: ShopAssistantReply,
     const rows = (await deps.identities()).filter(r => safe(r) && (sensitive ||
       (!isAdultAssistantProduct(r) && !words(r.category || "").includes("bienestar intimo"))));
     const categories = [...new Set(rows.map(r => r.category).filter((v): v is string => !!v))].sort();
-    const history = recent.slice(Math.max(0, recent.length - Math.min(4, p.history))).map(m => ({ role: m.role, text: cleanText(m.text).slice(0, 240) }));
+    const parsed = modelInquiry(message);
+    const request = parsed && (parsed.noun || parsed.terms.some(modelVariant)) ? parsed : undefined;
+    const allowCorrection = !selected(p, "literal");
+    const constrained = request ? modelCandidates(request, rows, allowCorrection) : undefined;
+    // Only the stock resolver may substitute an unavailable, identified model.
+    if (constrained && !constrained.some(sellable)) return null;
+    const history = request || changeTopic.test(words(message)) ? [] : catalogHistory(recent, p.history);
     const plan = await interpretCategory(message, categories, deps.http, history);
     if (!plan) return null;
     const clarify = (): Answer | null => {
-      if (!plan.category || plan.intent === "model" || facts.meta?.intent === "product_type_clarification") return null;
+      if (request || !plan.category || plan.intent === "model" || facts.meta?.intent === "product_type_clarification") return null;
       return { facts: { text: (p.tone === "formal" ? "¿Se refiere a " : "¿Te refieres a ") +
         plan.category.toLocaleLowerCase("es-PE") + "? Así puedo revisar los modelos disponibles." },
         reason: "Nombre interpretado por Astra · " + plan.category, fixed: true };
     };
     if (plan.intent === "unclear") return clarify();
-    const candidates = shortlist(rows, plan, message);
+    const candidates = shortlist(constrained ?? rows, plan, message);
     if (!candidates.some(sellable)) return clarify();
     const allPhotos = p.allProductPhotos && p.matchPhoto;
     const match = await compare(message, history, plan, candidates, allPhotos && plan.intent === "family" ? 5 : p.products, deps.http);
     if (!match) return clarify();
-    const expanded = allPhotos && match.kind === "options" ? expandFamily(message, plan, match.records, rows) : undefined;
+    if (constrained && (match.kind === "alternatives" || (match.kind === "exact" && constrained.length !== 1))) return null;
+    const expanded = !request && allPhotos && match.kind === "options" ? expandFamily(message, plan, match.records, rows) : undefined;
     const records = expanded ?? match.records.slice(0, p.products);
     const cards = await deps.refresh(records);
     if (!cards.length || cards.some(c => !records.some(r => r.id === c.id && r.code === c.code) ||
@@ -291,7 +325,9 @@ export async function resolveCatalog(message: string, facts: ShopAssistantReply,
 
     // The model selects indices only. Prices and stock always come from a second live read.
     const mentioned = candidates.find(c => mentionsCode(c.code, " " + words(message) + " "));
-    const exact = match.kind === "exact" && confirmedModel(cards[0], message);
+    if (request && (cards.length !== records.length || cards.some(c =>
+        c.artwork?.conflict || !matchesModel(c, request, allowCorrection)))) return null;
+    const exact = match.kind === "exact" && (request ? constrained?.length === 1 : confirmedModel(cards[0], message));
     const otherCode = !!mentioned && !cards.some(c => c.id === mentioned.id);
     if (mentioned && otherCode && sellable(mentioned)) return null;
     if (match.kind === "alternatives" || otherCode || (plan.intent === "model" && !exact)) {

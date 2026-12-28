@@ -1,7 +1,7 @@
 import { selected } from "./astra-options";
 import {cartonRequest,cartonPrompt,shippingQuestion,shippingTerms,wholesalePrompt,wholesaleQuestion,provinceInquiry,provincePrompt,wholesaleCatalog,locationQuestion} from "./astra-commerce";
 import {behavior} from "./astra-training";
-import { normalizeRequest, protectedInquiry, catalogAnswer, powerUse } from "./astra-sales-context";
+import { normalizeRequest, protectedInquiry, catalogAnswer, powerUse, productQuestions } from "./astra-sales-context";
 import {asksShipping,shippingAnswer} from "./astra-commerce";
 import { asksWallet, walletReply } from "./astra-wallet";
 import { whatsappContact } from "./super-bot";
@@ -171,11 +171,10 @@ export function clarification(raw: string, ev: Evidence, p: Policy) {
   if(/\b(?:stock|disponible|agotado|quedan)\b/.test(q))
     return "¿Qué modelo o variante quieres que revise en el inventario? También me sirve una foto.";
   if(/\b(?:precios?|cuanto|cuesta|cotizar|cotizacion)\b/.test(q))
-    return "¿Qué producto y cuántas unidades necesitas? Así puedo revisar el precio que te corresponde.";
+    return productQuestions.quote;
   if(/\b(?:incluye|trae|viene con|medidas|potencia|diametro|caracteristicas)\b/.test(q))
     return "¿Tienes el modelo o una foto de la caja? Así reviso la ficha correcta.";
   if(/^(?:si|claro|okey|dale|de acuerdo)$/.test(q))
     return "¿Quieres ver otra opción o continuar con una cotización?";
-  return p.tone === "formal" ? "¿Busca un producto, desea cotizar o necesita ayuda con el envío?" :
-    "¿Buscas un producto, quieres cotizar o necesitas ayuda con el envío?";
+  return p.tone === "formal" ? productQuestions.formal : productQuestions.natural;
 }

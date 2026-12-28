@@ -1,5 +1,6 @@
 import { turnTrace } from "./astra-turn-trace";
 import { salesPhotos, selectionCards } from "./astra-sales-photos";
+import { galleryIntro } from "./web-catalog";
 import { numberChatSummary } from "./chat-order-series";
 import { chatOrderReferences } from "./chat-order-code";
 import {isAlbumPrompt,photoPrices,positionOf,quotedPosition} from "./astra-photo-sequence";
@@ -453,6 +454,9 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   const planned = answer;
   const { kind, cart, text } = planned;
   const parts = separate ? options : [{text,file:uploaded}];
+  const photoOnly = (kind === "ask" || kind === "select") && !cart.compare && !planned.optionNote &&
+    galleryIntro(raw, text, photos.map(p => p.code));
+  if (photoOnly && parts.some(part => !part.file?.products?.length)) return skip("invalid-answer");
   const shownThrough = (count:number) => [...new Set([...(prior.shown ?? []),
     ...parts.slice(0,count).flatMap(p=>p.file?.products?.map(image=>image.url)??[])])].slice(-12);
   const reserved = await prisma.$transaction(async (tx) => {
@@ -542,7 +546,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
         target = {...latestThread,previousOptionKey:key};
         key = receiptKey(id,"option",String(index+1));
       }
-      const posted = await io.post(target,part.text,key,part.file);
+      const posted = await io.post(target,photoOnly ? "" : part.text,key,part.file);
       if (!posted) break;
       sent++;
       outgoingId = posted;

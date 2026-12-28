@@ -6,6 +6,7 @@ import type { CatalogIdentity } from "./catalog-query";
 import { galleryQuery, gallerySelection } from "./astra-gallery-filter";
 import { words, type Policy } from "./astra-policy";
 import { offerQuantity } from "./astra-requests";
+import { modelVariant } from "./astra-model-inquiry";
 import { getPublicProductName } from "./product-name";
 import { publicLabel } from "./astra-product-quote";
 import { priceForQuantity } from "./astra-question";
@@ -43,6 +44,7 @@ export type ShortOffer = {
   fulfillment?: Fulfillment;
   wholesale?: boolean;
   chosenPower?: number;
+  chosenVariant?: string;
   attributes?: Attributes;
   difference?: Difference;
   fact?: Fact;
@@ -286,7 +288,7 @@ function shortFact(card: Card, fact: Fact) {
     return "La batería dura " + value.toLowerCase();
 }
 
-type Reply = { code: string; compareWith?: string } & Pick<ShortOffer, "quantity" | "fact" | "chosenPower" | "fulfillment" | "wholesale" | "carton" | "destination">;
+type Reply = { code: string; compareWith?: string } & Pick<ShortOffer, "quantity" | "fact" | "chosenPower" | "chosenVariant" | "fulfillment" | "wholesale" | "carton" | "destination">;
 
 // A number standing alone may be a menu choice. A delayed return requires
 // an explicit quantity, never just a confirmation or an option number.
@@ -344,6 +346,13 @@ function chooseOffer(q: string, raw: string, text: string, codes: string[]): Rep
   const quantity = order ? offerQuantity(order[1]) : undefined;
   if (order && !quantity) return;
   const choice = (order?.[2] ?? q).replace(/^(?:quiero|prefiero|dame|me interesa) /, "");
+  const variant = modelVariant(choice);
+  if (variant) {
+    const lines = text.split("\n").filter(line => line.includes(") a S/"));
+    const matches = lines.map((line, i) => words(line.split("(" + codes[i] + ") a S/")[0]).split(" ").includes(variant));
+    if (lines.length !== codes.length || matches.filter(Boolean).length !== 1) return;
+    return { code: codes[matches.indexOf(true)], quantity, chosenVariant: variant };
+  }
   const family = /^(?:el |la )?(?:alexa )?(?:echo )?(pop|dot|emo|looi|loona|ebo se|enfriador|buho|dragon|galaxia|rainbow|escritorio|torre)$/.exec(choice.replace(/^(el |la )?de (torre|escritorio)$/, "$2"));
   if (family) {
     const names = text.split("\n").filter(line => line.includes(") a S/")).map(line => words(line.split(") a S/")[0]));
@@ -510,6 +519,8 @@ export function briefText(offer: ShortOffer, cards: Card[], policy?: Policy) {
     return text.length <= 300 ? text : undefined;
   }
   if (offer.chosenPower && (cards.length !== 1 || powerOf(cards[0]) !== offer.chosenPower)) return;
+  if (offer.chosenVariant && (cards.length !== 1 ||
+      !words(getPublicProductName(cards[0].name)).split(" ").includes(offer.chosenVariant))) return;
   if (offer.fact) {
     if (cards.length !== 1 || cards[0].code !== offer.query || cards[0].unitPriceValue <= 1 || cards[0].stockUnits < 1) return;
     const line = shortFact(cards[0], offer.fact);

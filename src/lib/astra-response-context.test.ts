@@ -7,6 +7,14 @@ import { planCart } from "./astra-chat-cart";
 import { whatsappCards, whatsappDelivery } from "./astra-whatsapp-delivery";
 import type { Thread } from "./astra-sales-provider";
 
+test("WhatsApp adjunta únicamente imágenes al buscar y conserva el texto de la cotización", () => {
+  const photos = [{code:"O1009", url:"ficha"}];
+  const body = "Scooter Xiaomi 6 Ultra (O1009) a S/ 3199.00.";
+  assert.deepEqual(whatsappCards(body, photos, true), [{text:"", photo:photos[0]}]);
+  assert.deepEqual(whatsappCards(body, photos, false), [{text:body, photo:photos[0]}]);
+  assert.deepEqual(whatsappCards(body, [], true), [{text:body, photo:undefined}]);
+});
+
 test("WhatsApp detiene las fotos si una asesora interviene o cambia el turno",async ()=>{
   const since=new Date(Date.now()-60000), at=new Date(Date.now()-8000);
   let stored=0;

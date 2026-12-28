@@ -3,8 +3,9 @@ import { receiptKey } from "./astra-collection";
 import { galleryCaptions, type ProductPhoto } from "./astra-product-delivery";
 import { readSalesThread, salesKey, sendSalesAnswer, uploadProductPhotos } from "./astra-sales-provider";
 
-export function whatsappCards(text:string, photos:ProductPhoto[]) {
+export function whatsappCards(text:string, photos:ProductPhoto[], photoOnly = false) {
   if (!photos.length) return [{text, photo:undefined}];
+  if (photoOnly) return photos.map(photo => ({text:"", photo}));
   const captions = photos.length===1 ? [text] : galleryCaptions(text,photos.map(p=>p.code));
   return captions?.map((caption,i)=>({text:caption,photo:photos[i]}));
 }
@@ -20,12 +21,12 @@ const io = {read:readSalesThread, send:sendSalesAnswer, upload:uploadProductPhot
 export async function whatsappDelivery(
   conversationId:string, messageId:string, receivedAt:Date, since:Date,
   text:string, photos:ProductPhoto[], verify:(first:boolean)=>Promise<boolean>,
-  markSending:()=>Promise<void>, provider=io
+  markSending:()=>Promise<void>, provider=io, photoOnly=false
 ) {
   const channel = "WHATSAPP" as const;
   const chat = {channel,conversationId};
   const id = receiptKey(channel,conversationId,messageId);
-  const cards = whatsappCards(text,photos);
+  const cards = whatsappCards(text,photos,photoOnly);
   if (!cards?.length) return "review";
   async function allowed() {
     const controls = await provider.controls(channel);

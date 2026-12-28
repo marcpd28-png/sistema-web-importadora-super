@@ -205,7 +205,7 @@ export async function sendSalesAnswer(
     ? { assignedUserId: staffQuote.assignedUserId }
     : { assignedUserId: null, botEnabled: true };
   if (
-    !text ||
+    (!text && !attachment?.products?.length) ||
     text.length > 1000 ||
     !thread.lastCustomer ||
     !recent(thread.lastCustomer) ||
@@ -216,7 +216,7 @@ export async function sendSalesAnswer(
     if (attachment && !attachment.messenger) return;
     const reply = await socialRequest<SocialMessage>(
       "/conversations/" + conversationId + "/messages",
-      { inboxId: thread.inboxId, text, ...(attachment ? { mediaFile: attachment.messenger } : {}) },
+      { inboxId: thread.inboxId, ...(text ? { text } : {}), ...(attachment ? { mediaFile: attachment.messenger } : {}) },
       key,
     );
     if (!reply?.id || reply.sendError) return;
@@ -293,7 +293,7 @@ export async function sendSalesAnswer(
         ...(phone(address) ? { to: phone(address) } : { recipient: address }),
         externalId: id,
         ...(attachment
-          ? { type: "image", image: { id: attachment.wa, caption: text } }
+          ? { type: "image", image: { id: attachment.wa, ...(text ? { caption: text } : {}) } }
           : { type: "text", text: { body: text } }),
       }),
     });

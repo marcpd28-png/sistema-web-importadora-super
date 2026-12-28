@@ -137,7 +137,10 @@ export async function deliveryPhotos(
   const text = " " + words(body) + " ";
   const groups = ev.resolution?.groups ?? [];
   const original=groups.length===1 && groups[0].kind==="code" ? groups[0].unavailable : undefined;
-  if(original?.soldOut && body.includes("Por ahora está agotado.")){
+  // For a written model inquiry show only the purchasable alternative.
+  // Existing visual follow-ups can still compare a reference and an offer.
+  const comparePhoto = (ev.resolution?.visual && !ev.resolution.modelQuery) || photoIntent(raw) === "request";
+  if(original?.soldOut && comparePhoto && body.includes("Por ahora está agotado.")){
     const photo=await reference(original);
     if(photo)photos.push(photo);
   }

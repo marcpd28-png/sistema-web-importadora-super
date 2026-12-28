@@ -165,8 +165,9 @@ export function galleryIntro(raw: string, text: string, codes: string[]) {
   if (text === "Fotos del catálogo" && galleryRequest(codes) === raw) return true;
   const normalize = (s:string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
   const request = normalize(raw);
-  if (/\b(?:precio\w*|cuant\w*|cuesta\w*|compar\w*|diferenc\w*|especific\w*|incluye|caracteristic\w*|stock|disponibilidad|garantia|cotiza\w*|pedido|pago|envio\w*|descuento|reserva|asesor\w*|sin fotos)\b/.test(request)) return false;
+  if (/\b(?:prec[iy]o\w*|presio\w*|costos?|a como|valor|cuant\w*|cuesta\w*|compar\w*|diferenc\w*|especific\w*|incluye|caracteristic\w*|stock|disponibilidad|garantia|cotiz\w*|pedido|pago|envio\w*|descuento|reserva|asesor\w*|sin fotos|por mayor|mayorista|unidad(?:es)?|unds?)\b/.test(request)) return false;
   const body = normalize(text).replace(/https:\/\/tiendavirtualsuper\.com\/catalogo(?:\?buscar=[a-z0-9%+._-]+)?(?=\s|$)/g,"");
+  if (/\b(?:no esta[n]? disponible\w*|sin disponibilidad|no pude|no puedo|te refieres|se refiere|es este el modelo|es el modelo|que version|que modelo|que variante|puedes aclarar)\b/.test(body)) return false;
   if (/https?:|×|\b(?:confirm\w*|pedido\w*|pago\w*|pagar|abono|total|subtotal|deposito|reserva|reclamo|direccion|asesor\w*|comprobante|transfiere|monto|transferencia|envio\w*|agotad\w*|sin stock|no hay|no tengo|no queda\w*|no disponible\w*|no encontr\w*|devolucion|garantia|advertencia)\b/.test(body)) return false;
   const listed = codes.filter(code=>text.includes("("+code+")") || text.includes(code+" ·")).length;
   return (listed > 0 && /s\/|por unidad|cual (?:prefieres|te interesa)|opcion|catalogo/.test(body)) ||

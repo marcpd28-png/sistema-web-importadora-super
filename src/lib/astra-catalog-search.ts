@@ -143,6 +143,10 @@ export function matchesFilter(product: { name: string; brand?: string | null; ca
   return !!catalogFamilyKey(filter);
 }
 
+// A reply to a question is never a brand, even if a product name contains it.
+export const conversationalReply = (q: string) =>
+  /^(?:s+i+|si si|si claro|claro que si|claro|no|ok+|okey|okay|ya|dale|listo|perfecto|correcto|asi es|de acuerdo|gracias|hola|bien|ese|esa|este|esta|[1-9]\d{0,2}(?: unidad(?:es)?| unds?| uds?| piezas?)?)(?: por favor| porfa| gracias)*$/.test(q);
+
 // Only a whole shopping topic can open a filtered gallery. A SKU, attribute,
 // payment, price question or delivery instruction must keep its own flow.
 export function webBrowseSubject(message: string) {
@@ -151,7 +155,7 @@ export function webBrowseSubject(message: string) {
     .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()))
     .replace(/^(?:(?:hola+|buen dia|buenos dias|buenas tardes|buenas noches|buenas|por favor) )+/, "")
     .replace(/(?: (?:por favor|porfa|gracias))+$/, "");
-  if (/\b(?:pdf|precio\w*|stock|pago|pedido|cuesta\w*)\b/.test(q)) return;
+  if (conversationalReply(q) || /\b(?:pdf|precio\w*|cotiz\w*|stock|pago|pedido|cuesta\w*)\b/.test(q)) return;
   const subject = q.replace(/^(?:(?:quiero|quisiera|deseo|necesito|puedo|me gustaria) )?(?:(?:ver|comprar|busco|buscando|muestrame|ensen[aá]me|mandame|enviame|pasame|tienen?|tienes|hay) )?/, "")
     .replace(/^(?:(?:el|tu|su|un) )?(?:catalogo|fotos?|imagenes|opciones|modelos|categoria)(?: de| del)? /,"")
     .replace(/^(?:los|las|un|una|el|la) /,"").replace(/ (?:disponibles?|en venta)$/,"");

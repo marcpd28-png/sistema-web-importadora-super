@@ -493,6 +493,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     }
     if (!(await io.enabled())) return;
     const photos = answer && raw ? await deliveryPhotos(ev, policy.config, raw, answer) : [];
+    const photoOnly = galleryIntro(raw, text, photos.map(photo => photo.code));
     if(ev.sequence && (!answer || photos.length!==ev.products.length ||
         photos.some((photo,i)=>photo.code!==ev.products[i].code) ||
         (photos.length>1 && !galleryCaptions(answer,photos.map(p=>p.code)))))return;
@@ -509,11 +510,10 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
         async () => {
           await prisma.astraDispatch.update({ where, data: { state: "sending" } });
           status = "unknown";
-        });
+        }, undefined, photoOnly);
       return;
     }
     if (channel === "WEB") {
-      const photoOnly = galleryIntro(raw, text, photos.map(photo => photo.code));
       const sent = await prisma.$transaction(async (tx) => {
         const state = await lockWebChat(tx, conversationId);
         if (!state?.botEnabled || state.assignedUserId || state.status !== "REQUIERE_ASESOR") return false;
@@ -631,7 +631,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
           JSON.stringify(await deliveryPhotos(ev, policy.config, raw, text)) !== JSON.stringify(photos)))
     )
       return;
-    if(ev.sequence && uploads.length!==photos.length)return;
+    if((ev.sequence || photoOnly) && uploads.length!==photos.length)return;
     const { conversation, inbox } = await io.conversation(conversationId, "messenger");
     const recent = conversation.messages
       ?.filter((m) => m.contactInboxId === inbox.id && !m.deletedAt)
@@ -666,7 +666,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
         : "";
     const outgoing = text.length + notice.length <= 1000 ? text + notice : text;
     const referral = catalogReferral(outgoing);
-    const captions = !referral && uploads.length===photos.length
+    const captions = photoOnly ? uploads.map(() => "") : !referral && uploads.length===photos.length
       ? galleryCaptions(outgoing,photos.map(p=>p.code)) : undefined;
     const reply = await io.post(
       conversationId,

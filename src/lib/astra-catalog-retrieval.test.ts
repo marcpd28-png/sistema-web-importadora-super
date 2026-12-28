@@ -91,10 +91,69 @@ test("abstain on invented or repeated indices, ambiguous uses, unsupported price
 });
 
 test("no semantic lookup for protected turns, verified products, disabled settings or adviser handoff", () => {
+  for (const reply of ["Sí, por favor", "1 unidad", "Dale", "Gracias"]) {
+    assert.equal(needsInterpretation(reply, base, defaults), false, reply);
+  }
   assert.ok(!needsInterpretation("Ya pagué el G10", base, defaults));
   assert.ok(!needsInterpretation("Para escuchar música", base, { ...defaults, interpretNames: false }));
   assert.ok(!needsInterpretation("M10", { ...base, products: [{} as ShopAssistantProductCard] }, defaults));
   assert.ok(!needsInterpretation("ayuda", { ...base, meta: { ...base.meta, requiresAdvisor: true } }, defaults));
+});
+
+test("El intérprete conserva el tema dentro del historial configurado y corta al cambiar de asunto", async () => {
+  const { services, log } = setup("Localizadores", ["M10"], "family", "options", ["rastreador"]);
+  const recent = [
+    { role: "user" as const, text: "Mi correo anterior es ejemplo@example.org" },
+    { role: "user" as const, text: "Para no perder mis llaves" },
+    { role: "assistant" as const, text: "¿Dónde las usas?" },
+    { role: "user" as const, text: "En casa" },
+    { role: "assistant" as const, text: "¿Qué tamaño prefieres?" },
+    { role: "user" as const, text: "Pequeño" },
+  ];
+  await resolveCatalog("Que sea por Bluetooth", base, defaults, recent, services);
+  assert.equal(log.length, 2);
+  for (const {input} of log) assert.deepEqual(input.history, recent.slice(1));
+  await resolveCatalog("Que sea por Bluetooth", base, { ...defaults, history: 2 }, recent, services);
+  assert.deepEqual(log[2].input.history, recent.slice(-2));
+  await resolveCatalog("Otra cosa, busco un rastreador", base, defaults, recent, services);
+  assert.deepEqual(log[4].input.history, []);
+  const long = Array.from({ length: 12 }, (_, i) => ({role: "user" as const, text: String(i) + "a".repeat(210)}));
+  await resolveCatalog("Que sea por Bluetooth", base, defaults, long, services);
+  assert.deepEqual(log[6].input.history, long.slice(-4));
+});
+
+test("Una sugerencia de IA no puede cambiar de modelo, versión ni familia aunque indique confianza alta", async () => {
+  const cameras = "Cámaras y grabadores de seguridad";
+  const products = [
+    item("O802", "H9C 3K 5+5 MP EZVIZ DOBLE LENTE EXTERIOR", cameras),
+    item("O810", "H9C 2K 3+3 MP EZVIZ DOBLE LENTE EXTERIOR", cameras),
+    item("O1009", "SCOOTER ELECTRICO XIAOMI 6 ULTRA GL", "Movilidad"),
+    item("C31", "CARGADOR PARA SCOOTER XIAOMI 6 ULTRA", "Movilidad"),
+  ];
+  const follow = setup(cameras, ["O810"], "family", "options");
+  follow.services.identities = async () => products;
+  assert.equal(await resolveCatalog("La de 3k", base, defaults,
+    [{ role: "user", text: "Cámara EZVIZ H9C" }], follow.services), null);
+  for (const [message, category, correct, wrong] of [
+    ["Cotizar la cámara EZVIZ H9C 3K", cameras, "O802", "O810"],
+    ["Scooters xiomi 6 ultra", "Movilidad", "O1009", "C31"],
+  ]) {
+    for (const kind of ["exact", "options", "alternatives"]) {
+      const wrongPick = setup(category, [wrong], "model", kind);
+      wrongPick.services.identities = async () => products;
+      const answer = await resolveCatalog(message, base, defaults, [], wrongPick.services);
+      assert.equal(answer, null, kind + " " + wrong);
+    }
+    const good = setup(category, [correct], "model", "exact");
+    good.services.identities = async () => products;
+    const result = await resolveCatalog(message, base, defaults, [], good.services);
+    assert.equal(result?.facts.contextProductCode, correct);
+    const stale = setup(category, [correct], "model", "exact");
+    stale.services.identities = async () => products;
+    const read = stale.services.refresh;
+    stale.services.refresh = async rows => (await read(rows)).map(card => ({ ...card, name: "Cargador genérico" }));
+    assert.equal(await resolveCatalog(message, base, defaults, [], stale.services), null);
+  }
 });
 
 test("a large catalog never sends more than 36 candidates and retains direct identifiers", () => {

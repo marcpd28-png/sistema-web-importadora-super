@@ -82,6 +82,19 @@ test("Chat Web entrega la ficha de Astra sin título, precio o código, incluso 
   assert.deepEqual(webCatalogMessages([offer, wholesale]), [offer, wholesale]);
 });
 
+test("En una búsqueda solo se muestran las fotos verificadas, nunca se oculta el precio solicitado ni una aclaración", () => {
+  const card = "Scooter eléctrico Xiaomi 6 Ultra (O1009) a S/ 3199.00.\n¿Cuántas unidades te gustaría llevar?";
+  for (const raw of ["Scooters xiomi 6 ultra", "Tienes scooter Xiaomi 6 Ultra", "Sí", "Fotos del Xiaomi"]) {
+    assert.equal(galleryIntro(raw, card, ["O1009"]), true, raw);
+  }
+  for (const raw of ["Cotizar Xiaomi", "Cotízame el Xiaomi", "precio", "¿Cuánto vale?", "Costo del scooter", "¿A cómo el Xiaomi?", "1 unidad"]) {
+    assert.equal(galleryIntro(raw, card, ["O1009"]), false, raw);
+  }
+  for (const note of ["Por ahora está agotado.", "Este modelo no está disponible.", "¿Es este el modelo que buscas?", "¿Qué versión buscas?"]) {
+    assert.equal(galleryIntro("Scooter", note + "\n" + card, ["O1009"]), false, note);
+  }
+  assert.equal(galleryIntro("Scooter", card, []), false);
+});
 test("Chat Web conserva respuestas con texto y recupera avisos de stock de galerías anteriores", () => {
   const id = "astra-web-" + "a".repeat(64);
   const notice = "No tengo stock confirmado de EMO Go Home. Estas son alternativas de compañía.";

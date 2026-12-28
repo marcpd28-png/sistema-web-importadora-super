@@ -1,4 +1,4 @@
-import { catalogFilter, galleryAttribute, matchesFilter, parseGalleryScope } from "./astra-catalog-search";
+import { catalogFilter, conversationalReply, galleryAttribute, matchesFilter, parseGalleryScope } from "./astra-catalog-search";
 import { catalogFamilyKey, exactCatalogFamily, matchesCatalogProductFamily } from "./catalog-product-family";
 
 type Item = {name:string; brand?:string|null; category?:string|null; stock?:number; fanTypes?:string[]};
@@ -32,7 +32,7 @@ export function matchesGalleryScope(p:Item, scope:NonNullable<ReturnType<typeof 
 // Resolve only complete subjects. A qualifier is never silently discarded.
 export function resolveGalleryScope(subject:string, products:Item[], brands:ReadonlySet<string>) {
   const words=galleryWords(subject);
-  if (!words || words.length>130) return;
+  if (!words || words.length>130 || conversationalReply(words)) return;
   const shelves=new Set(products.map(p=>galleryWords(p.category ?? "")).filter(Boolean));
   function topic(value:string) {
     const filter=catalogFilter(value);

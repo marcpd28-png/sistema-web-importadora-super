@@ -12,7 +12,7 @@ import { paymentMethods, warrantyCoverage, whatsappContact, reviewFacts } from "
 import { reportedPayment } from "./astra-wallet";
 import { customerRequest, guide, guidancePlan, guidanceSources, wantsCatalog } from "./astra-guidance";
 import { factSheet } from "./astra-fact-sheet";
-import { catalogAnswer } from "./astra-sales-context";
+import { catalogAnswer, codeOrPhotoQuestion } from "./astra-sales-context";
 import { formatCurrency } from "./utils";
 
 // Persist only catalog identifiers, quantities, verified detail references and
@@ -345,9 +345,7 @@ export async function prepareBundle(context: Context, policy: Policy, deps: Serv
       else if (!line.code && /\b(?:dron|drone|drones) (?:para |de )?fumiga/.test(words(line.query)))
         needsReview.add("No pude verificar un dron para fumigación. ¿Tienes el código o una foto del modelo?");
       else if (!line.code && line.quantity && !quantityUnclear)
-        needsReview.add(
-          "Para cotizar " + line.quantity + " unidades, ¿me confirmas el código exacto o me compartes una foto?",
-        );
+        needsReview.add(codeOrPhotoQuestion(line.quantity));
       else if (candidates && candidates.length > 1)
         needsReview.add(
           "¿Qué modelo deseas consultar entre " +

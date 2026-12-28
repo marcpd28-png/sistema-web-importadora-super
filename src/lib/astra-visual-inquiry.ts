@@ -12,6 +12,7 @@ import { cleanImage, downloadIncoming } from "./astra-media-files";
 import { words, type AstraChannel } from "./astra-policy";
 import { getPublicProductName } from "./product-name";
 import { offerQuantity } from "./astra-requests";
+import { modelFamily } from "./astra-model-inquiry";
 import type { Turn } from "./whatsapp-draft";
 import type { identities } from "./astra-catalog-retrieval";
 import { createHash } from "node:crypto";
@@ -292,7 +293,8 @@ export function photoCandidates(obs: Observation, rows: Row[]) {
   // Reject disagreements between the actual printed SKU, the readable model and the product family.
   const result = rows.filter(
     (r) =>
-      samePhotoFamily(family, r.name) &&
+      (samePhotoFamily(family, r.name) ||
+        (/^camara(?: de (?:seguridad|vigilancia))?$/.test(family) && modelFamily(r, "camara"))) &&
       compatiblePhotoStorage(obs, r.name) &&
       (!namedRobot || /^(?:sq )?(?:mini )?robot inteligente /.test(words(getPublicProductName(r.name)))) &&
       photoIdentity(r,model),
