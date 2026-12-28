@@ -8,6 +8,8 @@ on:
     paths:
       - 'src/lib/astra-*.ts'
       - 'src/lib/web-order*.ts'
+      - 'src/lib/web-chat-sales.ts'
+      - 'src/lib/store-catalog.ts'
       - 'src/lib/catalog*.ts'
       - '.github/workflows/astra-evaluation.yml'
 
@@ -47,3 +49,9 @@ jobs:
       - name: Recorrer pedidos y verificación de pago con proveedores simulados
         run: |
           WEB_CHAT_TEST=1 node --conditions=react-server --import tsx --test src/lib/astra-direct-sales.integration.test.ts
+      - name: Verificar reintentos, entrega única y enlaces del catálogo web
+        env:
+          DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/astra_offline?schema=dispatch_test
+        run: |
+          npx prisma db push --skip-generate
+          NODE_PATH="$PWD/node_modules/next/dist/compiled" node --conditions=react-server --import tsx --test src/lib/astra-dispatch.integration.test.ts

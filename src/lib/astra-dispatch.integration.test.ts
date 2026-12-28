@@ -16,7 +16,7 @@ import { webIdentity } from "./web-inbox";
 import { readWebAgents } from "./web-chat";
 import { batchDigest } from "./astra-conversation";
 import { currentBatch, verifiedText, recoverPending, dispatchVerified, deliveryIO } from "./astra-dispatch";
-import { currentOptions } from "./astra-catalog-retrieval";
+import { currentOptions, identities } from "./astra-catalog-retrieval";
 import { deliveryPhotos } from "./astra-product-delivery";
 import { loadCatalogIdentities } from "./catalog-query";
 import { defaults } from "./astra-policy";
@@ -309,11 +309,29 @@ test(
   },
 );
 test(
-  "Recuperación limitada al último pendiente, jamás a WhatsApp o a entregas inciertas",
+  "Solo recupera el último pendiente web, sin reintentar Messenger, WhatsApp ni entregas inciertas",
   { skip: !isolated },
   async (t) => {
     const then = new Date(Date.now() - 28_000);
-    await prisma.astraDeliveryChannel.updateMany({ data: { enabledFrom: new Date(Date.now() - 60_000) } });
+    // Enable even the excluded channels so a missing join cannot hide an unsafe retry.
+    const channels = ["WEB", "MESSENGER", "WHATSAPP"];
+    const previous = await prisma.astraDeliveryChannel.findMany({ where: { channel: { in: channels } } });
+    const enabledFrom = new Date(Date.now() - 60_000);
+    const prefix = "qa-retry-" + randomUUID() + "-";
+    const scope = { conversationId: { startsWith: prefix } };
+    t.after(async () => {
+      await prisma.astraDispatch.deleteMany({ where: scope });
+      await prisma.astraDraft.deleteMany({ where: scope });
+      const added = channels.filter(channel => !previous.some(row => row.channel === channel));
+      await prisma.astraDeliveryChannel.deleteMany({ where: { channel: { in: added } } });
+      for (const row of previous) await prisma.astraDeliveryChannel.update({
+        where: { channel: row.channel }, data: { enabledFrom: row.enabledFrom },
+      });
+      await prisma.$disconnect();
+    });
+    for (const channel of channels) await prisma.astraDeliveryChannel.upsert({
+      where: { channel }, create: { channel, enabledFrom }, update: { enabledFrom },
+    });
     const inputs = [
       "deferred",
       "unknown",
@@ -323,17 +341,18 @@ test(
       "older",
       "failed",
       "whatsapp",
+      "messenger",
       "paused",
       "before",
     ];
     for (const label of inputs) {
       const key = {
-        channel: label === "whatsapp" ? "WHATSAPP" : "MESSENGER",
-        conversationId: "qa-" + label,
+        channel: label === "whatsapp" ? "WHATSAPP" : label === "messenger" ? "MESSENGER" : "WEB",
+        conversationId: prefix + label,
         messageId: "900",
       };
       const receivedAt = label === "before" ? new Date(Date.now() - 70_000) : then;
-      const state = label === "failed" || label === "whatsapp" ? "failed" : "ready";
+      const state = ["failed", "whatsapp", "messenger"].includes(label) ? "failed" : "ready";
       await prisma.astraDraft.create({ data: { ...key, state, receivedAt, attempts: 1 } });
       if (state === "ready")
         await prisma.astraDispatch.create({
@@ -349,15 +368,16 @@ test(
           data: { ...key, messageId: "901", state: "ready", receivedAt: new Date(), attempts: 1 },
         });
     }
-    t.after(async () => {
-      await prisma.$disconnect();
-    });
-    await Promise.all([recoverPending(), recoverPending()]);
+    const counts = await Promise.all([recoverPending(), recoverPending()]);
+    assert.equal(counts[0] + counts[1], 2);
     const pending = await prisma.astraDraft.findMany({
-      where: { state: "pending", conversationId: { startsWith: "qa-" } },
+      where: { ...scope, state: "pending" },
+      orderBy: { conversationId: "asc" },
     });
-    assert.deepEqual(pending.map((d) => d.conversationId).sort(), ["qa-deferred", "qa-failed"]);
-    const retry = await prisma.astraDispatch.findFirstOrThrow({ where: { conversationId: "qa-deferred" } });
+    assert.deepEqual(pending.map(d => [d.channel, d.conversationId.slice(prefix.length), d.messageId]), [
+      ["WEB", "deferred", "900"], ["WEB", "failed", "900"],
+    ]);
+    const retry = await prisma.astraDispatch.findFirstOrThrow({ where: { conversationId: prefix + "deferred" } });
     assert.equal(retry.state, "regenerated-2");
     assert.equal(await recoverPending(), 0);
   },
@@ -632,21 +652,34 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
     assert.match(available?.text ?? "", /EMO Go Home.*292\.00/);
     assert.doesNotMatch(available!.text, /No tengo stock|agotado/);
   });
-  await t.test("Corrige el enlace cuando la galería no reconoce la errata", async t => {
+  await t.test("Corrige el enlace con el catálogo actual aunque Astra guardó la lista antes del alta", async t => {
+    // Reproduce a newly published SKU during the catalog cache lifetime.
+    await identities();
     const code = "QA-PARLANTE-" + randomUUID().slice(0, 8);
     const imageUrl = "/uploads/products/parlante-grande-prueba.webp";
     const product = await prisma.product.create({data:{code, slug:code.toLowerCase(), name:"Parlante BT grande",
       category:"Parlantes", isVisible:true, stockUnits:3, unitPrice:99, imageUrl, localImageUrl:imageUrl}});
     t.after(async () => { await prisma.product.delete({where:{id:product.id}}); });
-    const sessionId = randomUUID(), conversationId = webIdentity(sessionId, "").conversationId;
-    await registerTestContact(sessionId);
-    await createShopAssistantLog({sessionId, userMessage:"parlantes geandes"});
-    const message = await prisma.chatMessage.findFirstOrThrow({where:{conversationId}});
-    const deliver = () => webChatSale(conversationId, message.id, message.createdAt);
-    await Promise.all([deliver(), deliver()]);
-    const replies = await readWebAgents(sessionId);
-    assert.equal(replies.length, 1);
-    assert.ok(replies[0].text.endsWith("https://tiendavirtualsuper.com/?q=parlantes+grandes&inStock=1"));
+    const ask = async () => {
+      const sessionId = randomUUID(), { conversationId, externalId } = webIdentity(sessionId, "");
+      t.after(async () => {
+        await prisma.astraCheckout.deleteMany({ where: { channel, conversationId } });
+        await prisma.chatContact.deleteMany({ where: { channel, externalId } });
+        await prisma.shopAssistantLog.deleteMany({ where: { sessionId } });
+      });
+      await registerTestContact(sessionId);
+      await createShopAssistantLog({ sessionId, userMessage: "parlantes geandes" });
+      const message = await prisma.chatMessage.findFirstOrThrow({ where: { conversationId, direction: "INBOUND" } });
+      const deliver = () => webChatSale(conversationId, message.id, message.createdAt);
+      await Promise.all([deliver(), deliver()]);
+      const replies = await readWebAgents(sessionId);
+      assert.equal(replies.length, 1);
+      return replies[0].text;
+    };
+    const answer = await ask();
+    assert.ok(answer.endsWith("https://tiendavirtualsuper.com/?q=parlantes+grandes&inStock=1"), answer);
+    await prisma.product.update({ where: { id: product.id }, data: { stockUnits: 0 } });
+    assert.doesNotMatch(await ask(), /https?:\/\//);
   });
   await t.test("Pregunta escrita, sin conexión a OpenAI, reintento concurrente", async()=>{
     const sessionId=randomUUID(), conversationId=webIdentity(sessionId,"").conversationId;

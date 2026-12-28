@@ -215,8 +215,10 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     const scoped = await scopedGallery(tx,browseSubject,latestPhoto ? savedGalleryFilter(latestPhoto.metadata) : undefined,moreModels ? cart.shown : []);
     const galleryFilter=scoped?.filter;
     const gallery = scoped?.photos ?? (anchor ? await relatedModelPhotos(anchor,tx) : picks ? await verifiedPhotos(picks,tx,{photoRequest:true}) : []);
-    const correctedCatalog = galleryFilter && !gallery.length && browseSubject
-      ? await correctedCatalogSearch(raw, policy).catch(() => undefined) : undefined;
+    // Use the same products as this gallery. A cached list can predate an ERP
+    // update. The corrected URL still requires a fresh in-stock storefront match.
+    const correctedCatalog = scoped && !gallery.length && browseSubject
+      ? await correctedCatalogSearch(raw, policy, async () => scoped.catalog).catch(() => undefined) : undefined;
     if (galleryFilter && !gallery.length) {
       specReply=true;
       recommendation={kind:"notice",text:correctedCatalog?.text ?? "Por ahora no tengo fichas disponibles para esa búsqueda.",cart};

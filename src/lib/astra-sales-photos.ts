@@ -58,7 +58,8 @@ type Reader = Pick<import("@prisma/client").Prisma.TransactionClient, "product">
 
 export async function scopedGallery(db:Reader, subject:string|undefined, saved:string|undefined, shown:readonly string[]=[]) {
   if (!subject && !saved) return;
-  const rows=await db.product.findMany({where:buildSellableProductWhere(),select:{
+  const rows=await db.product.findMany({where:{AND:[buildSellableProductWhere(),salesGuard]},select:{
+    id:true,externalCode:true,isVisible:true,
     code:true,name:true,brand:true,category:true,categoryRef:{select:{name:true}},stockUnits:true,
     unitPrice:true,technicalSpecs:true,
   }, orderBy:[{stockUnits:"desc"},{code:"asc"}]});
@@ -76,7 +77,9 @@ export async function scopedGallery(db:Reader, subject:string|undefined, saved:s
   for(let i=0;i<codes.length && photos.length<webPreviewSize;i+=32){
     photos.push(...await verifiedPhotos(codes.slice(i,i+32),db));
   }
-  return {filter,photos:photos.slice(0,webPreviewSize)};
+  // Keep the current vocabulary for the spelling fallback, including codes
+  // and brands which must never be treated as misspelled words.
+  return {filter,photos:photos.slice(0,webPreviewSize),catalog:rows};
 }
 
 type CategoryRow = { code: string; name: string; category: string | null; categoryRef: {name: string} | null };
