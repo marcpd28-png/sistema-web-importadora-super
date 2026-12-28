@@ -812,10 +812,12 @@ export async function getConversationMessages(input: GetConversationMessagesInpu
 
 const sendMessageSchema = z.object({
   replyToMessageId: z.string().trim().min(1).optional(),
-  content: z.string().trim().min(1),
+  content: z.string().trim(),
   type: z.nativeEnum(MessageType).default("TEXT"),
   mediaUrl: z.string().min(1).optional(),
   requestId: z.string().uuid(),
+}).refine(message => message.content.length > 0 || (message.type === "IMAGE" && !!message.mediaUrl), {
+  path: ["content"], message: "Escribe un mensaje o adjunta una imagen.",
 });
 
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;

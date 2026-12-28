@@ -234,6 +234,7 @@ export function AdvisorCatalog({
   const [limit, setLimit] = useState(12);
   const [preview, setPreview] = useState(false);
   const [quoting, setQuoting] = useState(!!textOnly);
+  const photosAvailable = selected.length > 0 && selected.every(item => item.url);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const unique = Array.from(
     new Map(selected.map((x) => [x.p.code, x.p])).values(),
@@ -311,6 +312,7 @@ export function AdvisorCatalog({
   }
   async function submit() {
     if (disabled || lock.current || !selected.length) return;
+    if (!quoting && !photosAvailable) return;
     lock.current = true;
     setBusy(true);
     controller.current?.abort();
@@ -359,11 +361,11 @@ export function AdvisorCatalog({
         setStatus("Cotización enviada. Espera la confirmación del cliente.");
         return;
       }
-      for (const { p, url } of selected) {
+      for (const { url } of selected) {
         setStatus("Enviando " + (sent + 1) + " de " + selected.length + "…");
         let media: string | undefined;
-        if (url && web) media = url;
-        else if (url) {
+        if (web) media = url;
+        else {
           const file = await imageFile(url, signal);
           signal.throwIfAborted();
           if (upload) media = await upload(file);
@@ -383,7 +385,7 @@ export function AdvisorCatalog({
         signal.throwIfAborted();
         if (!allowed.current && !upload)
           throw Error("El chat ya no permite enviar mensajes.");
-        await send(caption(p), media, media ? "IMAGE" : "TEXT");
+        await send("", media, "IMAGE");
         sent++;
         setSelected((old) => old.slice(1));
       }
@@ -455,7 +457,7 @@ export function AdvisorCatalog({
         <div className={styles.head}>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !photosAvailable}
             aria-pressed={!quoting}
             onClick={() => setQuoting(false)}
           >
@@ -515,7 +517,6 @@ export function AdvisorCatalog({
           selected.map(({ p, url }) => (
             <div className={styles.row} key={p.code + url}>
               {url && <Photo url={url} big />}
-              <span>{caption(p)}</span>
               <button
                 type="button"
                 disabled={busy}
@@ -577,7 +578,7 @@ export function AdvisorCatalog({
                             }
                             onClick={() => toggle(p, url)}
                           >
-                            {url ? <Photo url={url} /> : "Solo texto"}
+                              {url ? <Photo url={url} /> : "Solo cotización"}
                             {picked && <Check size={16} />}
                           </button>
                           {url && (
@@ -641,8 +642,8 @@ export function AdvisorCatalog({
             {preview ? "Volver" : "Limpiar"}
           </button>
           {!preview && !textOnly ? <>
-            <button type="button" disabled={busy || disabled} onClick={() => { setQuoting(false); setPreview(true); }}>
-              <Send size={14} /> Solo enviar productos ({selected.length})
+            <button type="button" disabled={busy || disabled || !photosAvailable} onClick={() => { setQuoting(false); setPreview(true); }}>
+              <Send size={14} /> Enviar solo fotos ({selected.length})
             </button>
             <button className={styles.primary} type="button" disabled={busy || disabled} onClick={() => { setQuoting(true); setPreview(true); }}>
               <ShoppingBag size={14} /> Generar cotización ({unique.length})

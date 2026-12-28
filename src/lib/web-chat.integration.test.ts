@@ -72,6 +72,22 @@ test("web never auto-replies, including after agent transfer and release", { ski
   const received = refreshed.find(m => m.id === sentPhoto.id);
   assert.equal(received?.catalogPhoto, photo);
   assert.equal(received?.text, image.content);
+  const catalogImage = { ...image, content: "", requestId: randomUUID() };
+  const photoOnly = await sendInternalMessage(id, catalogImage, owner);
+  assert.equal(photoOnly.content, "");
+  assert.equal((await sendInternalMessage(id, catalogImage, owner)).id, photoOnly.id);
+  const legacy = await sendInternalMessage(id, { ...image, requestId: randomUUID(),
+    content: `Producto de prueba (${code})\nS/ 5200.00 por unidad. Desde 3 unidades, S/ 4999.00 c/u.` }, owner);
+  const photos = await readWebAgents(sessionId);
+  for (const sent of [photoOnly, legacy]) {
+    const attachment = photos.find(message => message.id === sent.id);
+    assert.equal(attachment?.catalogPhoto, photo);
+    assert.equal(attachment?.text, "");
+    assert.equal(attachment?.advisorPhotoOnly, true);
+  }
+  assert.ok(!photos.find(message => message.id === sentPhoto.id)?.advisorPhotoOnly);
+  await assert.rejects(sendInternalMessage(id, { requestId: randomUUID(), type: "TEXT", content: " " }, owner));
+  await assert.rejects(sendInternalMessage(id, { requestId: randomUUID(), type: "IMAGE", content: "" }, owner));
   await prisma.product.update({ where: { code }, data: { stockUnits: 0 } });
   await assert.rejects(sendInternalMessage(id, { ...image, requestId: randomUUID() }, owner), /disponibles/);
   await transferConversation(id, other, { id: owner, isMessagingOwner: false });

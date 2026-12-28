@@ -71,12 +71,19 @@ export function olderThan(before?: HistoryBoundary) {
   ] }] };
 }
 
+// Older versions of the advisor's product picker stored this caption with each photo.
+function isPickerCaption(content: string, code: string) {
+  const [title, price, ...extra] = content.split(/\r?\n/);
+  return extra.length === 0 && title.endsWith(` (${code})`) &&
+    /^S\/ \d+\.\d{2} por unidad\.(?: Desde \d+ unidades, S\/ \d+\.\d{2} c\/u\.)?$/.test(price ?? "");
+}
+
 export async function readWebAgents(sessionId: string, before?: HistoryBoundary, take = 80) {
   const conversationId = webIdentity(sessionId, "").conversationId;
   const rows = await prisma.chatMessage.findMany({
     where: { conversationId, ...olderThan(before), OR: [{senderType:"AGENT"},{senderType:"BOT",id:{startsWith:"astra-"}},
       { senderType: "BOT", id: { startsWith: "shop-status-" } }], direction: "OUTBOUND", status: { in: ["sent", "read"] } },
-    select: { id: true, content: true, createdAt: true, messageType: true, mediaUrl: true, metadata: true },
+    select: { id: true, content: true, createdAt: true, senderType: true, messageType: true, mediaUrl: true, metadata: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take,
   });
   const sheetIds = rows.filter(m => m.id.startsWith(sheetPrefix)).map(m => m.id.slice(sheetPrefix.length));
@@ -87,8 +94,11 @@ export async function readWebAgents(sessionId: string, before?: HistoryBoundary,
   }) : [];
   const attached = new Set(rows.filter(m => m.messageType === "DOCUMENT" && m.id.startsWith("astra-quote-"))
     .map(m => m.id.slice("astra-quote-".length)));
-  const messages = rows.reverse().map(({ id, content, createdAt, messageType, mediaUrl, metadata }) => {
+  const messages = rows.reverse().map(({ id, content, createdAt, senderType, messageType, mediaUrl, metadata }) => {
     const reply=readMessageReply(metadata);
+    const catalogCode = messageType === "IMAGE" ? catalogPhotoCode(mediaUrl) : null;
+    const advisorPhotoOnly = senderType === "AGENT" && !reply && catalogCode &&
+      (!content.trim() || isPickerCaption(content, catalogCode));
     const quoteNumber = (metadata as { quoteNumber?: string } | null)?.quoteNumber;
     const sheet = id.startsWith(sheetPrefix);
     const proposal = id.startsWith("astra-web-") &&
@@ -105,6 +115,7 @@ export async function readWebAgents(sessionId: string, before?: HistoryBoundary,
           " No vuelvas a pagar."
         : "Ficha de pago cerrada para este pedido.") : content,
       createdAt, role: "assistant" as const, agent: true,
+      ...(advisorPhotoOnly ? { advisorPhotoOnly: true, text: "" } : {}),
       galleryFilter: savedGalleryFilter(metadata),
       ...(metadata && typeof metadata === "object" && "photoOnly" in metadata && metadata.photoOnly === true ? { photoOnly: true } : {}),
       ...(reply?{webQuote:reply.content}:{}),
@@ -122,7 +133,7 @@ export async function readWebAgents(sessionId: string, before?: HistoryBoundary,
       } : {}),
       ...(messageType === "DOCUMENT" && quoteDocumentId(mediaUrl) && typeof quoteNumber === "string"
         ? { erpDocument: quoteNumber } : {}),
-      ...(messageType === "IMAGE" && mediaUrl && (catalogPhotoCode(mediaUrl) ||
+      ...(messageType === "IMAGE" && mediaUrl && (catalogCode ||
         (/^astra-[a-f0-9]{64}-photo-\d+$/.test(id) && getVerifiedLocalProductImageFileName(mediaUrl))) ? { catalogPhoto: mediaUrl } : {}),
     };
   });

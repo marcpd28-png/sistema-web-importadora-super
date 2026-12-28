@@ -41,6 +41,7 @@ import { MessageText, ProductActions } from "./store-assistant";
 import styles from "./assistant-workspace.module.css";
 
 type ChatMessage = ShopAssistantReply & {
+  advisorPhotoOnly?: boolean;
   webFile?:{url:string;type:string};webQuote?:string;
   id: string;
   role: "user" | "assistant";
@@ -397,7 +398,7 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
     <article className={outgoing ? styles.outgoing : styles.incoming} aria-label={outgoing ? "Tú" : sender}
       data-message-id={message.agent ? message.id : undefined}
       data-latest-photo={latest && message.agent && (message.catalogPhoto || message.paymentSheet) ? true : undefined}>
-      {message.agent && !(bare && message.id.startsWith("astra-")) && <strong className={styles.agent}>{sender}</strong>}
+      {message.agent && !message.advisorPhotoOnly && !(bare && message.id.startsWith("astra-")) && <strong className={styles.agent}>{sender}</strong>}
       {message.agent&&message.webQuote&&<blockquote style={{borderLeft:"4px solid #007660",background:"#eef5f2",padding:"8px 10px",margin:"4px 0 8px",borderRadius:7,fontSize:13,overflowWrap:"anywhere"}}><strong style={{display:"block",color:"#007660"}}>Tú</strong>{message.webQuote}</blockquote>}
       {message.agent&&message.webFile&&sessionId&&<SentWebFile path={message.webFile.url} session={sessionId}/>}
       {message.agent && paymentNumber && sessionId && <PaymentSheet session={sessionId}
@@ -412,8 +413,9 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
         <><QuoteFile session={sessionId} id={message.id} number={message.erpDocument}/>
           <time className={styles.stamp} dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time></>
         : bare && productCode && message.catalogPhoto ? <div style={{width:"min(76vw,320px,42dvh)",maxWidth:"100%"}}>
-          <ProductPhoto variant="message" src={message.catalogPhoto} title={"Producto "+productCode} code={productCode} onPreview={onPreview}/>
-          <AddPhotoToCart code={productCode} busy={busy}/>
+          <ProductPhoto variant="message" src={message.catalogPhoto} title={"Producto "+productCode} code={productCode} onPreview={onPreview}
+            hideGalleryLabel={message.advisorPhotoOnly}/>
+          {!message.advisorPhotoOnly && <AddPhotoToCart code={productCode} busy={busy}/>}
         </div> : location ? <>
           <StoreLocationLink/>
           <time className={styles.stamp} dateTime={message.createdAt}>{messageTime.format(new Date(message.createdAt))}</time>

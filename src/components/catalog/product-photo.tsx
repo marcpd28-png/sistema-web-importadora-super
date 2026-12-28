@@ -8,9 +8,10 @@ import styles from "./product-photo.module.css";
 
 export type PhotoDetails = { src: string; title: string; code: string; ratio: number };
 
-export function ProductPhoto({ src, title, code, variant, onPreview }: {
+export function ProductPhoto({ src, title, code, variant, onPreview, hideGalleryLabel }: {
   src: string | null; title: string; code: string; variant: "card" | "message" | "thumb";
   onPreview?: (photo: PhotoDetails) => void;
+  hideGalleryLabel?: boolean;
 }) {
   const image = useRef<HTMLImageElement>(null);
   const [failed, setFailed] = useState<string>();
@@ -27,7 +28,7 @@ export function ProductPhoto({ src, title, code, variant, onPreview }: {
       {available ?
         <Image ref={image} unoptimized src={src} width={600} height={900} alt={title} onError={() => setFailed(src)} />
         : <span><Package size={22} />{variant !== "thumb" && "Foto no disponible"}</span>}
-      {src && <span><Images size={16} />{variant === "thumb" ? "Galería" : "Ver galería"}</span>}
+      {src && !hideGalleryLabel && <span><Images size={16} />{variant === "thumb" ? "Galería" : "Ver galería"}</span>}
     </button>
     {local && <PhotoViewer photo={local} close={() => setLocal(undefined)} />}
   </>;
