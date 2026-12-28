@@ -4,6 +4,21 @@ import { catalogRequest, catalogFilter } from "./astra-catalog-search";
 
 export const webBotName = "Super Bot 🦁";
 
+export const shippingPaymentMenu = {
+  label: "Envíos y pagos",
+  intent: "web-shipping-payment",
+  text: [
+    "🛵 Motorizado en Lima y Callao.",
+    "📦 Shalom en Lima y provincias. Pagas el flete al recoger.",
+    "🏬 Recoge en tienda o envía a tu motorizado.",
+    "💳 Yape o Plin con el QR. Confirma el total antes de pagar.",
+  ].join("\n"),
+} as const;
+
+export function isShippingPaymentMenu(text: string) {
+  return slugify(text) === "envios-y-pagos";
+}
+
 // Only use an inbox name when its suffix belongs to this conversation.
 // The browser profile may belong to a different person or a different chat.
 export function webFirstName(name: string, code?: string) {

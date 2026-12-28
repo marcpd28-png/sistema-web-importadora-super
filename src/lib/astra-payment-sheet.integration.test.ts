@@ -13,10 +13,43 @@ import { sheetVersion, paymentJPEG } from "./astra-payment-sheet";
 import { reviewOrder } from "./order-review";
 import { POST as send } from "../app/api/shop-assistant/order/route";
 import { POST as open } from "../app/api/shop-assistant/payment-sheet/route";
+import { POST as ask } from "../app/api/shop-assistant/route";
+import { GET as history } from "../app/api/shop-assistant/history/route";
+import { shippingPaymentMenu } from "./web-assistant-shortcuts";
 
 const db = new URL(process.env.DATABASE_URL || "https://invalid");
 const isolated = process.env.WEB_CHAT_TEST === "1" && db.hostname === "127.0.0.1" &&
   db.searchParams.get("schema") === "astra_sheet_test" && !!process.env.ASTRA_TEST_SHEET_DIR;
+
+test("Envíos y pagos conserva el mensaje y el QR informativo sin iniciar un pedido", { skip: !isolated }, async t => {
+  const sessionId = randomUUID();
+  const origin = "https://shop.test";
+  const headers = { origin, host: "shop.test", "content-type": "application/json" };
+  const read = (session: string, extra: Record<string, string> = {}) => open(new Request(origin, {
+    method: "POST", headers: { ...headers, "x-web-session": session, "x-web-menu": shippingPaymentMenu.intent, ...extra },
+  }));
+  t.after(() => prisma.shopAssistantLog.deleteMany({ where: { sessionId } }));
+  assert.equal((await read(sessionId)).status, 404);
+  const response = await ask(new Request(origin, { method: "POST", headers, body: JSON.stringify({
+    context: { sessionId }, message: shippingPaymentMenu.label, presentation: "web-carousel",
+  }) }));
+  assert.equal(response.status, 200);
+  const reply = await response.json();
+  assert.equal(reply.meta.intent, shippingPaymentMenu.intent);
+  for (const method of ["Lima y Callao", "Shalom", "tienda", "tu motorizado", "Yape", "Plin"]) assert.ok(reply.text.includes(method));
+  const image = await read(sessionId);
+  assert.equal(image.headers.get("content-type"), "image/jpeg");
+  assert.equal(createHash("sha256").update(Buffer.from(await image.arrayBuffer())).digest("hex"), sheetVersion);
+  const restored = await history(new Request(origin, { headers: { "x-web-session": sessionId } }));
+  const { messages } = await restored.json();
+  assert.equal(messages.length, 2);
+  assert.equal(messages[1].text, reply.text);
+  assert.equal(messages[1].meta.intent, reply.meta.intent);
+  assert.equal(await webChatState(sessionId), null);
+  assert.equal((await read(randomUUID())).status, 404);
+  assert.equal((await read(sessionId, { origin: "https://other.test" })).status, 403);
+  assert.equal((await read(sessionId, { "x-order-number": "P-0123456789" })).status, 404);
+});
 
 test("Solo la confirmación del cliente entrega una ficha privada y el aviso de abono la retira", { skip: !isolated }, async t => {
   assert.ok(await paymentJPEG());

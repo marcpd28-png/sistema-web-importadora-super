@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { Download, Expand, X } from "lucide-react";
 import styles from "./payment-sheet.module.css";
 import { QuoteFile } from "./quote-file";
 import { storePickup } from "@/lib/delivery-quote";
+import { shippingPaymentMenu } from "@/lib/web-assistant-shortcuts";
 
 type Props = {
   session: string; number: string; caption: string; reported?: boolean; requestErpQuote?: boolean; busy: boolean;
@@ -17,19 +18,32 @@ export function PaymentSheet(props:Props) {
   return <PaymentCard key={JSON.stringify([props.session,props.number,retry])} {...props} retry={()=>setRetry(n=>n+1)}/>;
 }
 function PaymentCard({ session, number, caption, reported, busy, retry }:Props & {retry:()=>void}) {
+  const proof = <PaymentProof session={session} number={number} busy={busy} />;
+  if (reported) return <section className={styles.card} aria-label={"Comprobante del pedido " + number}>
+    <p>Registramos tu aviso de pago para {number}. Adjunta el comprobante para que el equipo verifique el abono.</p>
+    {proof}
+  </section>;
+  return <PaymentImage session={session} orderNumber={number} caption={caption} retry={retry}>{proof}</PaymentImage>;
+}
+
+export function PaymentImage({ session, orderNumber, caption, retry, children }: {
+  session: string; orderNumber?: string; caption?: string; retry?: () => void; children?: ReactNode;
+}) {
   const [src, setSrc] = useState("");
   const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const modal = useRef<HTMLDialogElement>(null);
   const alt = "QR de Yape y Plin y cuentas bancarias de Original J.J. S.A.C.";
+  const filename = orderNumber ? "Pago-" + orderNumber + ".jpeg" : "QR-Importaciones-Super.jpeg";
   useEffect(() => {
-    if (reported) return;
     const controller = new AbortController();
     let url: string | undefined;
     const timer = window.setTimeout(() => { controller.abort(); setError(true); }, 15000);
     void (async () => {
       try {
         const res = await fetch("/api/shop-assistant/payment-sheet", {
-          method: "POST", headers: { "x-web-session": session, "x-order-number": number },
+          method: "POST", headers: { "x-web-session": session, ...(orderNumber
+            ? { "x-order-number": orderNumber } : { "x-web-menu": shippingPaymentMenu.intent }) },
           cache: "no-store", redirect: "error", signal: controller.signal,
         });
         if (!res.ok || res.headers.get("content-type") !== "image/jpeg") throw new Error("unavailable");
@@ -46,34 +60,29 @@ function PaymentCard({ session, number, caption, reported, busy, retry }:Props &
       window.clearTimeout(timer);
       if (url) URL.revokeObjectURL(url);
     };
-  }, [number, session, reported]);
+  }, [orderNumber, session, attempt]);
 
-  if (reported) return <section className={styles.card} aria-label={"Comprobante del pedido " + number}>
-    <p>Registramos tu aviso de pago para {number}. Adjunta el comprobante para que el equipo verifique el abono.</p>
-    <PaymentProof session={session} number={number} busy={busy} />
-  </section>;
-
-  return <section className={styles.card} aria-label={"Pago del pedido " + number}>
+  return <section className={orderNumber ? styles.card : `${styles.card} ${styles.menuImage}`} aria-label={orderNumber ? "Pago del pedido " + orderNumber : "QR de la tienda"}>
     {process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_SUPERBOT_SHALOM === "1" &&
       <strong>Prueba local · No transfieras dinero</strong>}
-    {error ? <><span role="status">No se pudo abrir la ficha del pedido {number}. Verifica el estado antes de pagar.</span>
-      <button type="button" onClick={retry}>Volver a consultar</button>
-      <PaymentProof session={session} number={number} busy={busy} /></>
+    {error ? <><span role="status">{orderNumber ? `No se pudo abrir la ficha del pedido ${orderNumber}. Verifica el estado antes de pagar.` : "No se pudo cargar el QR de la tienda."}</span>
+      <button type="button" onClick={retry ?? (() => { setError(false); setSrc(""); setAttempt(n => n + 1); })}>Volver a consultar</button>
+      {children}</>
       : !src ? <span className={styles.loading} role="status">Abriendo la ficha de pago…</span> : <>
-        <small>{caption.replace(storePickup.map, "")}</small>
-        {caption.endsWith(storePickup.map) && <a href={storePickup.map} target="_blank" rel="noreferrer">Abrir en Google Maps ↗</a>}
+        {caption && <small>{caption.replace(storePickup.map, "")}</small>}
+        {caption?.endsWith(storePickup.map) && <a href={storePickup.map} target="_blank" rel="noreferrer">Abrir en Google Maps ↗</a>}
         <button className={styles.photo} type="button" aria-label="Ampliar QR y cuentas" aria-haspopup="dialog"
           onClick={() => modal.current?.showModal()}>
           <Image unoptimized src={src} alt={alt} width={1024} height={1536} onError={() => setError(true)} />
           <span><Expand size={16} /> Ampliar</span>
         </button>
         <div className={styles.actions}>
-          <a download={"Pago-" + number + ".jpeg"} href={src}><Download size={16} /> Guardar imagen</a>
+          <a download={filename} href={src}><Download size={16} /> Guardar imagen</a>
         </div>
-        <PaymentProof session={session} number={number} busy={busy} />
+        {children}
         <dialog aria-label="QR y cuentas bancarias" ref={modal} className={styles.dialog}>
           <div className={styles.actions}>
-            <a download={"Pago-" + number + ".jpeg"} href={src}><Download size={17} /> Guardar imagen</a>
+            <a download={filename} href={src}><Download size={17} /> Guardar imagen</a>
             <button type="button" onClick={() => modal.current?.close()}><X size={18} /> Cerrar</button>
           </div>
           <Image unoptimized src={src} width={1024} height={1536} alt={alt} />

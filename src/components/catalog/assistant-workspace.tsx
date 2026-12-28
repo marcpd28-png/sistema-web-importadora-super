@@ -20,7 +20,7 @@ const DistrictCheckout = dynamic(() => import("./entrega/LocalCheckout").then(m 
 const PickupLocation = dynamic(() => import("./entrega/LocalCheckout").then(m => m.PickupLocation));
 import { WebOrderReceipt } from "./web-order-receipt";
 import { chatOrderHeading, chatOrderReferences } from "@/lib/chat-order-code";
-import { PaymentSheet } from "./payment-sheet";
+import { PaymentImage, PaymentSheet } from "./payment-sheet";
 import { QuoteFile } from "./quote-file";
 import { currentCartProducts } from "./current-cart-products";
 import { AssistantCatalog } from "./assistant-catalog";
@@ -33,7 +33,7 @@ import { readStoreVisitorProfile, saveStoreVisitorProfile } from "@/lib/store-vi
 import { catalogPhotoCode } from "@/lib/telegram-product-image";
 import { galleryGroups, galleryIntro } from "@/lib/web-catalog";
 import { webPreviewSize, webBrowseFilter } from "@/lib/astra-catalog-search";
-import { catalogDraft, webPrompts, webBotName as customerBotName, webFirstName, webWelcome, visibleWebMessages } from "@/lib/web-assistant-shortcuts";
+import { catalogDraft, isShippingPaymentMenu, shippingPaymentMenu, webPrompts, webBotName as customerBotName, webFirstName, webWelcome, visibleWebMessages } from "@/lib/web-assistant-shortcuts";
 import { STORE_ORDER_HASH } from "./cart-events";
 import { isCartStoreHydrated, rehydrateCartStore, useCartStore } from "./cart-store";
 import { trackStoreEvent } from "@/lib/store-analytics-client";
@@ -61,10 +61,10 @@ const deliveryOptions = [
   { mode: "pickup", label: "Recojo en nuestra tienda", Icon: Store },
 ] as const;
 const pickupMode = (mode: string) => mode === "pickup" || mode === "courier";
-type Overlay = "linkPhone" | "recoverPhone" | "customerTools" | "shippingInfo" | "catalog" | "order" | "cartShalom" | "proposalShalom" | CheckoutMode | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
+type Overlay = "linkPhone" | "recoverPhone" | "customerTools" | "catalog" | "order" | "cartShalom" | "proposalShalom" | CheckoutMode | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
 const publicPrompts = [
-  ["Ver catálogo", BookOpen], ["Mi selección", ShoppingCart], ["Envíos y pagos", Truck],
+  ["Ver catálogo", BookOpen], ["Mi selección", ShoppingCart], [shippingPaymentMenu.label, Truck],
   ["Ubicación", MapPin], ["Horarios", Clock3],
 ] as const;
 
@@ -383,6 +383,7 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
   message: ChatMessage; sessionId?: string | null; onPreview?: (photo: PhotoDetails) => void; latest?: boolean;
 }) {
   const outgoing = message.role === "user";
+  const menuImage = !outgoing && message.meta?.intent === shippingPaymentMenu.intent;
   const productCode=!outgoing && message.agent && !message.webOrder && !message.paymentSheet && !message.proofFor && !message.erpDocument && !message.webFile && !message.webQuote && message.catalogPhoto ? catalogPhotoCode(message.catalogPhoto) : null;
   const bare=productCode && (!message.text.trim() || message.text.trim().toUpperCase()===productCode.toUpperCase());
   const paymentNumber = message.proofFor ?? message.paymentSheet;
@@ -397,7 +398,7 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
   return (
     <article className={outgoing ? styles.outgoing : styles.incoming} aria-label={outgoing ? "Tú" : sender}
       data-message-id={message.agent ? message.id : undefined}
-      data-latest-photo={latest && message.agent && (message.catalogPhoto || message.paymentSheet) ? true : undefined}>
+      data-latest-photo={latest && (menuImage || message.agent && (message.catalogPhoto || message.paymentSheet)) ? true : undefined}>
       {message.agent && !message.advisorPhotoOnly && !(bare && message.id.startsWith("astra-")) && <strong className={styles.agent}>{sender}</strong>}
       {message.agent&&message.webQuote&&<blockquote style={{borderLeft:"4px solid #007660",background:"#eef5f2",padding:"8px 10px",margin:"4px 0 8px",borderRadius:7,fontSize:13,overflowWrap:"anywhere"}}><strong style={{display:"block",color:"#007660"}}>Tú</strong>{message.webQuote}</blockquote>}
       {message.agent&&message.webFile&&sessionId&&<SentWebFile path={message.webFile.url} session={sessionId}/>}
@@ -427,6 +428,7 @@ function Bubble({ message, sessionId, onPreview, latest, busy }: {
             : <CheckCheck size={17} strokeWidth={2.2} color="#159bd7" aria-label="Recibido por la tienda" />)}
         </span>
       </MessageText>}
+      {menuImage && sessionId && <PaymentImage session={sessionId} />}
       {productCode&&!bare&&<AddPhotoToCart code={productCode} busy={busy}/>}
     </article>
   );
@@ -1550,7 +1552,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     };
   }, []);
 
-  const lastText=[...timeline].reverse().find(m=>!m.agent || !m.catalogPhoto);
+  const lastText = timeline.findLast(m => (!m.agent || !m.catalogPhoto) &&
+    m.meta?.intent !== shippingPaymentMenu.intent && !(m.role === "user" && isShippingPaymentMenu(m.text)));
   const proposal = !label ? webProposal(lastText) : undefined;
   const editingShalom = overlay === "cartShalom" || overlay === "proposalShalom";
   const directMode = overlay === "proposalShalom" ? "shalom" :
@@ -1633,7 +1636,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       const command=commands.get(q);
       if(command)return openTools(command);
       if(["mi seleccion","mi carrito","ver carrito"].includes(q))return setOverlay("order");
-      if(q==="envios y pagos")return setOverlay("shippingInfo");
       if(q==="ver catalogo")return openCatalog();
     }
     if (!message || !sessionId || active.current) return;
@@ -1879,9 +1881,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <button key={prompt} type="button" disabled={busy} onClick={() => {
           if (prompt === "Ver catálogo") return openCatalog();
           if (prompt === "Mi selección") { setOrderError(""); setOverlay("order"); return; }
-          if (prompt === "Envíos y pagos") return setOverlay("shippingInfo");
           setOverlay(null);
-          void send(prompt === "Horarios" ? "Horario de atención" : "Ubicación");
+          void send(prompt === "Horarios" ? "Horario de atención" : prompt);
         }}>
           <Icon size={19} /> {prompt}
         </button>
@@ -2097,13 +2098,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       {overlay==="customerTools"&&sessionId&&!label&&<CustomerTools key={sessionId} session={sessionId} initial={toolTab}
         close={closeOverlay} basket={()=>setOverlay("order")} ask={text=>{setOverlay(null);void send(text,true);}}
         photos={[...new Set(timeline.slice(-10).flatMap(m=>m.catalogPhoto?[catalogPhotoCode(m.catalogPhoto)]:[]).filter((v):v is string=>!!v))].slice(-5)}/>}
-      {overlay==="shippingInfo"&&<Modal title="Envíos y pagos" variant="sheet" close={closeOverlay}>
-        <h2>Envíos y pagos</h2>
-        <p>Elige motorizado para Lima y Callao, Shalom para Lima y provincias, envía tu propio motorizado o recoge en nuestra tienda. Confirma el costo antes de pagar. Los datos de pago se muestran al confirmar tu pedido.</p>
-        <button type="button" style={visualButton} onClick={()=>setOverlay("order")}>Ver mi pedido</button>
-        <button type="button" style={{minHeight:44}} onClick={()=>{setOverlay(null);void send(webPrompts[1]);}}>Consultar métodos de envío</button>
-        <button type="button" style={{minHeight:44}} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={18}/> Hablar con un asesor</button>
-      </Modal>}
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         {!label&&<button type="button" disabled={busy} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={19}/> Hablar con un asesor</button>}
