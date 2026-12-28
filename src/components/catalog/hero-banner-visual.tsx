@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { CSSProperties } from "react";
+import type { SyntheticEvent } from "react";
 import { cn } from "@/lib/utils";
 import { getSafeMediaUrl } from "@/lib/media-url";
 import {
@@ -10,6 +11,9 @@ import {
   type HeroBannerLayout,
   type HeroBannerTextAlign,
 } from "@/lib/hero-banners";
+
+const FALLBACK_BANNER_IMAGE =
+  "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=2400&h=760&q=88";
 
 export type HeroBannerVisualData = {
   id?: string;
@@ -92,6 +96,13 @@ export function HeroBannerVisual({
   const textAlign = normalizeTextAlign(banner.textAlign);
   const isInternalHref = Boolean(banner.ctaHref?.startsWith("/") || banner.ctaHref?.startsWith("?"));
 
+  function recoverBannerImage(event: SyntheticEvent<HTMLImageElement>) {
+    const image = event.currentTarget;
+    if (image.dataset.fallbackApplied === "true") return;
+    image.dataset.fallbackApplied = "true";
+    image.src = FALLBACK_BANNER_IMAGE;
+  }
+
   return (
     <article
       className={cn("hero-banner-visual", `is-${banner.layout.toLowerCase()}`, modeClass, className)}
@@ -114,6 +125,7 @@ export function HeroBannerVisual({
               loading={eager ? "eager" : "lazy"}
               referrerPolicy="no-referrer"
               src={desktopUrl}
+              onError={recoverBannerImage}
             />
           </picture>
         ) : (
@@ -126,6 +138,7 @@ export function HeroBannerVisual({
             loading={eager ? "eager" : "lazy"}
             referrerPolicy="no-referrer"
             src={src}
+            onError={recoverBannerImage}
           />
         )
       ) : (

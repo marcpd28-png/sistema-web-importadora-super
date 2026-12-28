@@ -92,6 +92,12 @@ process.once("SIGINT", () => shutdown(0));
 process.once("SIGTERM", () => shutdown(0));
 
 startScript(webScript);
+// Rocky uses two durable stages: the inbox worker plans replies and the
+// outbox worker delivers the queued messages. Keep both under the same
+// supervisor as the web process so a normal production restart cannot leave
+// conversations permanently stuck in "preparing a response".
+startScript("messages:inbox");
+startScript("messages:worker");
 startScript("messages:ai");
 
 if (schedulerEnabled) {
