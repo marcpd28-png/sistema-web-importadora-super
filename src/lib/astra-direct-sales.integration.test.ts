@@ -835,7 +835,18 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.match(fanProvince.reply?.text??"",/QAFAN/);
   const change=randomUUID();
   assert.match((await webTurn("Buen día el precio del robot mascota con inteligencia artificial",change)).reply?.text??"",/QAEM/);
-  assert.match((await webTurn("Y Alexa kid",change)).reply?.text??"",/QAKID/);
+  const alexa = await webTurn("Y Alexa kid", change);
+  assert.match(alexa.reply?.text ?? "", /Alexa Echo Pop Kids \(QAKID\)[\s\S]*S\/ 128\.00/i);
+  assert.equal(alexa.reply?.photoOnly, false);
+  assert.equal(alexa.reply?.proposal, undefined);
+  for (const question of ["Alexa Kids", "Alexa Echo Pop Kids", "¿Tienen stock del Echo Pop Kids?"]) {
+    const response = await webTurn(question, randomUUID());
+    assert.match(response.reply?.text ?? "", /Alexa Echo Pop Kids \(QAKID\)[\s\S]*S\/ 128\.00/i);
+    assert.equal(response.reply?.proposal, undefined);
+  }
+  const unavailableAlexa = await webTurn("Precio del Echo Dot Kids", randomUUID());
+  assert.match(unavailableAlexa.reply?.text ?? "", /No tengo stock confirmado de Echo Dot Kids\./);
+  assert.doesNotMatch(unavailableAlexa.reply?.text ?? "", /QAKID|S\//);
   const repeatPrice=await webTurn("Precio",change,["Quiero comprar"]);
   assert.equal(repeatPrice.handled,true);
   assert.match(repeatPrice.reply?.text??"",/QAKID/);

@@ -182,7 +182,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         })));
     let recommendation:Answer|undefined;
     let specReply=false;
-    const canBrowse = !burst && !request?.place && !request?.clarification && !request?.watts && !confirming && !cart.webOrder && !cart.box &&
+    const canBrowse = !burst && !request?.place && !request?.clarification && !request?.watts && !request?.modelName && !confirming && !cart.webOrder && !cart.box &&
       !cart.pendingUnits && !cart.quantity && !cart.technicalChoice && !cart.detailChoice && !cart.cameraChoice &&
       before?.senderType!=="AGENT" && behavior(policy).clarification!=="review" &&
       policy.catalog!=="advisor" && policy.images && policy.matchPhoto &&
@@ -268,7 +268,8 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       if(fresh && ["ask","select"].includes(fresh.kind) && !fresh.cart.webOrder && fresh.cart.choices?.length &&
           fresh.cart.choices.every(code=>cart.choices?.includes(code)))answer=fresh;
     }
-    if(request && !recommendation)answer=await quoteOnly(tx,request,number,cart,policy);
+    const verifiedQuote = request && !recommendation ? await quoteOnly(tx,request,number,cart,policy) : undefined;
+    if(request && !recommendation)answer=verifiedQuote;
     if(burst && !answer && !destination)return false;
     if(!answer && destination && !cart.webOrder && !cart.box) {
       const reply=policy.shipping || "Enviamos a provincia por Shalom. Pagas el producto por adelantado y el flete al recoger en la agencia.";
@@ -301,7 +302,8 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     if(!answer || (answer.text.includes("/catalogo") && policy.catalog==="advisor"))return false;
     // Naming a category alone is never an order or a checkout confirmation.
     if(openingCategory && !scoped && (!["ask","select"].includes(answer.kind) || answer.cart.webOrder))return false;
-    const clarification = (destination && answer.kind==="notice") ||
+    const namedModelReply = answer === verifiedQuote && Boolean(request?.modelName);
+    const clarification = namedModelReply || (destination && answer.kind==="notice") ||
       ((request?.clarification || request?.watts || tattoo || standaloneColor || answer.cart.unavailableRobot) && answer.kind==="ask");
     if(!specReply && !clarification && !prior && !answer.cart.choices?.length && !answer.cart.webOrder && !answer.cart.technicalChoice &&
         !["technical","carton"].includes(answer.kind))return false;
@@ -344,7 +346,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
       const scope = answer === recommendation && galleryFilter && !correctedCatalog ? { galleryFilter } : {};
       const photoOnly = photos.length && !proposal
-        ? answer.text === "Fotos del catálogo" || galleryIntro(raw, answer.text, photos.map(photo => photo.code))
+        ? !namedModelReply && (answer.text === "Fotos del catálogo" || galleryIntro(raw, answer.text, photos.map(photo => photo.code)))
         : undefined;
       await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal,photoOnly,scope.galleryFilter);
       for(const [index,photo] of photos.entries()){

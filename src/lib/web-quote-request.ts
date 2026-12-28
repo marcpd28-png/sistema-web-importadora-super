@@ -11,7 +11,7 @@ export function shortPriceQuestion(raw:string) {
     /^(?:deseo |quiero |quisiera )?(?:saber |conocer )?(?:el |su )?(?:precio|costo|valor|cotizar|cuanto cuesta|cuanto esta)$/.test(normalizeRequest(raw));
 }
 
-type Request = { query?:string; place?:string; clarification?:string; watts?:string };
+type Request = { query?:string; place?:string; clarification?:string; watts?:string; modelName?:string };
 export const fanPower=(q:string)=>/^(?:(?:precio|cotizar|cuanto cuesta) (?:del |el |de )?)?ventilador(?: de)? ([1-9]\d{0,3}) ?w$/.exec(q)?.[1];
 
 // The only allowed output for a group of messages is a read-only quote
@@ -19,7 +19,7 @@ export const fanPower=(q:string)=>/^(?:(?:precio|cotizar|cuanto cuesta) (?:del |
 export function webQuoteRequest(messages:string[]):Request|undefined {
   if(!messages.length || messages.length>5 || messages.some(m=>m.length>140))return;
   const ice=messages.some(m=>isIceDispenser(normalizeRequest(m)));
-  let query:string|undefined, place:string|undefined, clarification:string|undefined,watts:string|undefined;
+  let query:string|undefined, place:string|undefined, clarification:string|undefined, watts:string|undefined, modelName:string|undefined;
   for(const raw of messages){
     if(protectedInquiry(raw) || /[<>@:$\/]|\d[.,]\d/.test(raw))return;
     const text=normalizeRequest(raw);
@@ -42,10 +42,15 @@ export function webQuoteRequest(messages:string[]):Request|undefined {
     const subject=(city ? text.slice(0,destination!.index) : text)
       .replace(/^(?:(?:y|el|la|un|una|precio|precios|del|de|cotizar|busco|quiero|tienes|tienen|cuanto cuesta) )+/,"")
       .replace(/ (?:precio|precios)$/,"");
+    const alexaKids = /^(?:(?:stock|disponibilidad) (?:de |del )?)?(?:amazon )?(?:alexa(?: echo)?|echo)(?: (dot|pop))? kids?(?: en stock| disponibles?)?$/.exec(subject);
     let name:string|undefined;
     if(/^maquinas? (?:de |para )?(?:hacer |fabricar )?(?:cubitos? de )?hielo(?: en (?:cubitos|cubos))?$/.test(subject))
       name="maquina para hacer hielo";
-    else if(/^(?:alexa|echo) kids?$/.test(subject))name="alexa kids";
+    else if (alexaKids) {
+      const variant = alexaKids[1];
+      name = variant ? `echo ${variant} kids` : "alexa kids";
+      modelName = variant ? `Echo ${variant === "dot" ? "Dot" : "Pop"} Kids` : "Alexa Kids";
+    }
     else if(/^(?:consola )?(?:stick game|game stick)$/.test(subject))name="game stick";
     else if(/^(?:unidad )?ventilador(?:es)? grandes?$/.test(subject)){
       clarification="¿Buscas un ventilador grande de pedestal, de pared o industrial? Así te muestro los modelos con precio y foto.";
@@ -60,7 +65,7 @@ export function webQuoteRequest(messages:string[]):Request|undefined {
     if(name)query="precio de "+name;
   }
   if(clarification && (query || place))return;
-  if(query || clarification || place)return {query,place,clarification,watts};
+  if(query || clarification || place)return {query,place,clarification,watts,modelName};
 }
 
 export async function quoteOnly(tx:Prisma.TransactionClient,request:Request,number:string,cart:Cart,policy:Policy):Promise<Answer|undefined>{
@@ -70,6 +75,7 @@ export async function quoteOnly(tx:Prisma.TransactionClient,request:Request,numb
   const quote=await planCart(tx,"WEB",request.query,number,{noPhotos:cart.noPhotos},[],policy);
   if(!quote || !["ask","select"].includes(quote.kind) || !quote.cart.choices?.length || quote.cart.webOrder){
     if(request.watts)return {kind:"ask",cart:{},text:"No tengo confirmado el ventilador de "+request.watts+" W. ¿Qué marca o modelo aparece en la etiqueta? Así reviso el precio correcto."};
+    if(request.modelName)return {kind:"ask",cart:{},text:`No tengo stock confirmado de ${request.modelName}. ¿Quieres revisar otra versión?`};
     return;
   }
   if(request.place){
