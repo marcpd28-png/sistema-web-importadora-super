@@ -6,7 +6,7 @@ import Image from "next/image";
 import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
 import { Fragment, createContext, useContext, useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
-  ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
+  ArrowLeft, ArrowUpRight, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
   EllipsisVertical, Globe2, Headset, ImagePlus, MapPin, MessageCircleMore, Minus, Motorbike, Music2, Package, Plus, RotateCcw, SendHorizontal,
   ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
@@ -63,10 +63,12 @@ const deliveryOptions = [
 const pickupMode = (mode: string) => mode === "pickup" || mode === "courier";
 type Overlay = "linkPhone" | "recoverPhone" | "customerTools" | "catalog" | "order" | "cartShalom" | "proposalShalom" | CheckoutMode | "menu" | "prompts" | "contact" | "alerts" | PhotoDetails;
 
-const publicPrompts = [
-  ["Ver catálogo", BookOpen], ["Mi selección", ShoppingCart], [shippingPaymentMenu.label, Truck],
+const quickPrompts = [
+  [shippingPaymentMenu.label, Truck],
   ["Ubicación", MapPin], ["Horarios", Clock3],
 ] as const;
+
+const publicPrompts = [["Ver catálogo", BookOpen], ["Mi selección", ShoppingCart], ...quickPrompts] as const;
 
 function StoreLocationLink() {
   return <a href={storePickup.map} target="_blank" rel="noopener noreferrer"
@@ -1369,8 +1371,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const overlay = restoreError ? null : phoneDialog ? requestedOverlay : showWelcome ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
   const profile = overlay === "contact" ? readStoreVisitorProfile() : null;
   const [brandPosterOpen, setBrandPosterOpen] = useState(false);
-  // Opening a shared catalog can precede history loading. Only reset the selection on a new chat.
-  const [catalogKey, setCatalogKey] = useState(0);
   const [lastReadAgent, setLastReadAgent] = useState<string>();
   const lastAgent = timeline.findLast(item => item.agent)?.id;
   const [gallery,setGallery]=useState<CategoryEnd>();
@@ -1858,43 +1858,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     }
   }
 
-  function reset() {
-    alerts.reset();
-    active.current?.abort();
-    active.current = null;
-    pageRequest.current?.abort();
-    pageRequest.current = null;
-    setPaging("idle");
-    setOlder(null);
-    const next = webSession(newId, null, true);
-    restoreId.current = next;
-    window.history.replaceState(null, "", "/asistente");
-    setStartedAt(new Date().toISOString());
-    setOverlay(null);
-    setGallery(undefined);
-    setFirstName("");
-    setCatalogKey(key => key + 1);
-    setSessionId(next);
-    setLocalDistrict(undefined);
-    setAddress("");
-    setReference("");
-    setDistrict(undefined);
-    setAgency("");
-    setPhone("");
-    setRecipient("");
-    setMessages([]);
-    setLoading(false);
-    setNote("");
-    setDelivery("pickup");
-    setOrderError("");
-    pendingOrder.current = null;
-    referral.current = undefined;
-  }
-
   const welcomeAt = messages[0]?.createdAt || startedAt;
-  const promptButtons = (
+  const promptButtons = (prompts: ReadonlyArray<(typeof publicPrompts)[number]>) => (
     <div className={styles.prompts} role="group" aria-label="Menú principal">
-      {publicPrompts.map(([prompt,Icon]) => (
+      {prompts.map(([prompt,Icon]) => (
         <button key={prompt} type="button" disabled={busy} onClick={() => {
           if (prompt === "Ver catálogo") return openCatalog();
           if (prompt === "Mi selección") { setOrderError(""); setOverlay("order"); return; }
@@ -1995,10 +1962,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       <UserRound size={17} /> {hasContact ? "Actualizar mis datos" : "Compartir mis datos"} <small>Opcional</small>
     </button>
   );
-  function showAlerts() {
-    alerts.clear();
-    setOverlay("alerts");
-  }
   function closeOverlay() { if (!showWelcome && !sendingOrder && !alerts.busy && (overlay !== "contact" || !loading)) setOverlay(null); }
 
   return (
@@ -2055,7 +2018,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           {startedAt && !showWelcome && <>
             <div className={styles.day}>{dayLabel(new Date(older ? timeline[0]?.createdAt || startedAt : welcomeAt))}</div>
             {!older && !timeline.some(m=>m.id.startsWith("messenger-")) && <Bubble message={{ id: "welcome", role: "assistant", createdAt: welcomeAt, text: webWelcome(firstName) }} />}
-            {promptButtons}
+            {promptButtons(publicPrompts)}
           </>}
           {expiredMessenger && <p role="status">Este enlace de Messenger venció. Puedes continuar tu consulta en este chat.</p>}
           {linkedQuote&&sessionId&&<FreightRequest initial send={send} busy={busy}/>}
@@ -2101,7 +2064,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
 
       <aside className={styles.sidebar}>{overlay !== "order" && !directMode && order}</aside>
 
-      <AssistantCatalog key={catalogKey} initialFilter={gallery?.filter} initialCodes={gallery?.filter || !gallery?.codes.length ? undefined : gallery.codes} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
+      <AssistantCatalog initialFilter={gallery?.filter} initialCodes={gallery?.filter || !gallery?.codes.length ? undefined : gallery.codes} open={overlay === "catalog"} close={closeOverlay} symbol={currencySymbol}
         resumeChat={initialCatalog && !gallery && messages.length > 0}
         chatBusy={busy || !!incoming || calling}
         consult={gallery ? message => {
@@ -2119,17 +2082,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         {!label&&<button type="button" disabled={busy} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={19}/> Hablar con un asesor</button>}
         <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
-        <button type="button" onClick={() => setOverlay("linkPhone")} disabled={busy}><MessageCircleMore size={19}/> Vincular mi WhatsApp</button>
-        <button type="button" onClick={() => setOverlay("recoverPhone")} disabled={busy}><RotateCcw size={19}/> Recuperar mi chat</button>
         <a href="https://www.tiktok.com/@super_importaciones" target="_blank" rel="noreferrer"><Music2 size={19} /> TikTok</a>
         <a href="https://www.facebook.com/importacionessuperoficial/?locale=es_LA" target="_blank" rel="noreferrer"><Globe2 size={19} /> Facebook</a>
         <a href="https://chat.whatsapp.com/DzC3uepgwGE5vrdMtDpPpF" target="_blank" rel="noreferrer"><MessageCircleMore size={19} /> WhatsApp</a>
-        <button type="button" onClick={() => showAlerts()} disabled={!sessionId}>
-          {alerts.enabled ? <BellRing size={19} /> : <Bell size={19} />} Notificaciones
-        </button>
-        <button type="button" onClick={() => {
-          if (window.confirm("¿Empezar una nueva consulta? Este navegador dejará de abrir el chat actual.")) reset();
-        }} disabled={busy}><RotateCcw size={19} /> Nueva consulta</button>
         <Link href="/"><Store size={19} /> Ir a la tienda</Link>
       </Modal>}
       {overlay === "alerts" && <Modal title="Notificaciones" variant="sheet" close={closeOverlay}>
@@ -2187,7 +2142,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       </Modal>}
       {overlay === "prompts" && <Modal title="Consultas rápidas" variant="sheet" close={closeOverlay}>
         <h2>Consultas rápidas</h2>
-        {promptButtons}
+        {promptButtons(quickPrompts)}
       </Modal>}
       {overlay && typeof overlay === "object" && <PhotoViewer photo={overlay} close={closeOverlay} />}
       {brandPosterOpen && <StoreProfilePhoto close={() => setBrandPosterOpen(false)} />}
