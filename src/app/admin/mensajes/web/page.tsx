@@ -43,7 +43,7 @@ export default async function AdminWebInboxPage({searchParams}:{searchParams:Pro
       </header>
       <div className="messages-inbox-workspace">
         <MessagesWorkspace initialId={initialId} key={initialId} initialChannel="WEB" advisorTargets={advisors}
-          viewer={{ id: session.userId, name: session.name, isMessagingOwner: true, webReplies: canTestAstra(session) }} />
+          viewer={{ id: session.userId, name: session.name, isMessagingOwner: true }} />
       </div>
     </div>
   );

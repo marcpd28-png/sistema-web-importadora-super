@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {Zap,Plus,X,Pencil,Paperclip,Trash2} from "lucide-react";
+import {clipboardFiles} from "@/lib/clipboard-files";
 const api="/asistente/prueba-astra/recursos";
 export const webAccept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm,audio/*,.pdf,.txt,.csv,.docx,.xlsx,.pptx";
 type Attachment = { file: string; label: string };
@@ -132,6 +133,13 @@ export function QuickBook({incoming="",query,disabled,onUse,legacy=[],open,close
     {!onUse?<button type="button" style={action} onClick={()=>setLocal(true)}><Zap size={17} color="#007660"/>Respuestas rápidas</button>:
       !visible&&!!suggestions?.length&&<div style={{display:"flex",gap:6,overflowX:"auto",padding:4}}>{suggestions.map(a=><button type="button" key={a.name} disabled={pending||disabled} style={action} onClick={()=>void insert(a)}><Zap size={15}/>/{a.name}</button>)}</div>}
     <dialog ref={modal} aria-label="Mis respuestas rápidas" onCancel={e=>{e.preventDefault();if(!pending)exit();}}
+      onPaste={event => {
+        if (!draft || pending) return;
+        const files = clipboardFiles(event.clipboardData);
+        if (!files.length) return;
+        event.preventDefault();
+        addFiles(files);
+      }}
       onDragOver={event => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
@@ -159,7 +167,7 @@ export function QuickBook({incoming="",query,disabled,onUse,legacy=[],open,close
           <button type="button" style={action} disabled={pending} onClick={() => fileInput.current?.click()}>
             <Paperclip size={16}/> Seleccionar archivos
           </button>
-          <small>También puedes arrastrar varias imágenes a este editor. Hasta 12 MB por archivo.</small>
+          <small>También puedes pegar o arrastrar varios archivos. Hasta 12 MB por archivo.</small>
           {!!draft.attachments.length && <ul aria-label="Archivos del atajo" style={{ display: "grid", gap: 6, margin: 0, padding: 0, listStyle: "none" }}>
             {draft.attachments.map((attachment, index) => {
               const name = attachment instanceof File ? attachment.name : attachment.label;

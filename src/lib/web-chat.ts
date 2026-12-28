@@ -1,7 +1,6 @@
 import {readMessageReply} from "./message-reply";
 import { webCatalogMessages } from "./web-catalog";
 import { savedGalleryFilter } from "./astra-catalog-search";
-import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {homedir} from "node:os";
 import {join} from "node:path";
@@ -13,7 +12,13 @@ export async function getWebAsset(url:string){
   if(!/^[a-f0-9-]{36}$/.test(key))return;
   try{
     const meta=JSON.parse(await readFile(join(webAssetDir,key+".json"),"utf8"));
-    return {...z.object({name:z.string(),mime:z.string(),chat:z.string(),type:z.enum(["IMAGE","VIDEO","AUDIO","DOCUMENT"])}).parse(meta),key};
+    return {
+      ...z.object({
+        name: z.string(), mime: z.string(), chat: z.string(), ownerId: z.string().optional(),
+        type: z.enum(["IMAGE", "VIDEO", "AUDIO", "DOCUMENT"]),
+      }).parse(meta),
+      key,
+    };
   }catch{return;}
 }
 import type { Conversation, Prisma } from "@prisma/client";
@@ -166,13 +171,15 @@ export async function requireWebSession(id: string, db: Prisma.TransactionClient
 export async function sendWebMessage(id: string, input: {
   requestId: string; content: string; type: string; mediaUrl?: string; replyToMessageId?: string;
 }, agentId: string, onSent?: (messageId: string) => void, authorName?: string) {
-  const owner=process.env.ASTRA_PREVIEW_ENABLED!=="0"&&createHash("sha256").update(agentId).digest("hex")==="6b8d1c68b22a632a72cd7b343d37465eebf67b55f1b6410078862850d77d1f4a";
-  const asset=owner&&input.mediaUrl?await getWebAsset(input.mediaUrl):undefined;
-  if(asset&&(asset.chat!==id||asset.type!==input.type))throw new MessageTransportError("Archivo ajeno a este chat.",403);
+  const asset = input.mediaUrl ? await getWebAsset(input.mediaUrl) : undefined;
+  if (asset && (asset.chat !== id || asset.type !== input.type || (asset.ownerId && asset.ownerId !== agentId))) {
+    throw new MessageTransportError("El archivo no corresponde a este envío.", 403);
+  }
   const code = input.type === "IMAGE" ? catalogPhotoCode(input.mediaUrl) : null;
   const quoteId = input.type === "DOCUMENT" ? quoteDocumentId(input.mediaUrl) : null;
-  if ((!asset && !code && !quoteId && (input.type !== "TEXT" || input.mediaUrl)) || (input.replyToMessageId && (!owner||input.replyToMessageId.length>200)) || input.content.length > 4096) {
-    throw new MessageTransportError("El chat web admite texto, fotos del catálogo y cotizaciones PDF del ERP.", 400);
+  if ((!asset && !code && !quoteId && (input.type !== "TEXT" || input.mediaUrl)) ||
+      (input.replyToMessageId && input.replyToMessageId.length > 200) || input.content.length > 4096) {
+    throw new MessageTransportError("Usa un adjunto del chat, una foto del catálogo o una cotización PDF del ERP.", 400);
   }
   const { message, created } = await prisma.$transaction(async tx => {
     const state = await lockWebChat(tx, id);
@@ -226,7 +233,7 @@ export async function sendWebMessage(id: string, input: {
       ...(code ? { messageType: "IMAGE" as const, mediaUrl: input.mediaUrl } : {}),
       ...(doc ? { messageType: "DOCUMENT" as const, mediaUrl: doc.mediaUrl } : {}),
       content: input.content, status: "sent", createdAt: new Date(),
-      metadata: { agentId, ...(replyTo?{replyTo}:{}), requestId: input.requestId, ...(authorName ? { authorName } : {}), ...doc?.metadata },
+      metadata: { agentId, ...(replyTo?{replyTo}:{}), requestId: input.requestId, ...(authorName ? { authorName } : {}), ...(asset ? { filename: asset.name } : {}), ...doc?.metadata },
     } });
     await tx.conversation.update({
       where: { id }, data: { lastMessageAt: saved.createdAt, status: "ATENDIENDO" },

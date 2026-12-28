@@ -472,7 +472,7 @@ export function SocialInbox({
     } catch (e) { if (version === listVersion.current) setError((e as Error).message); }
   }
   async function send(text: string, mediaFileId?: string) {
-    if (!selected || (!text.trim() && !mediaFileId) || uncertain) throw new Error("Revisa la conversación antes de enviar.");
+    if (!selected || selectedId.current !== selected.id || (!text.trim() && !mediaFileId) || uncertain) throw new Error("Revisa la conversación antes de enviar.");
     // MessageInput normally remains busy, but this synchronous guard also
     // closes the tiny window before React has painted the disabled composer.
     if (sendLock.current) return sendQueue.current;
@@ -608,7 +608,7 @@ export function SocialInbox({
   }
 
   async function upload(file: File) {
-    if (!selected) throw new Error("Selecciona una conversación.");
+    if (!selected || selectedId.current !== selected.id) throw new Error("Selecciona una conversación.");
     setUploading(true);
     try {
     const form = new FormData(); form.append("file", file); form.append("conversationId", selected.id);

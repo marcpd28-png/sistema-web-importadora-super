@@ -242,7 +242,7 @@ export function MessagesWorkspace({
   conversationApiBase?: string;
   readOnly?: boolean;
   uploadEndpoint?: string;
-  viewer: AssignmentViewer & {webReplies?:boolean};
+  viewer: AssignmentViewer;
   advisorTargets: AdvisorTarget[];
 }) {
   const clockNow = useReplyClock(CONVERSATION_POLL_MS);
@@ -293,7 +293,7 @@ export function MessagesWorkspace({
   const visibleMessages = useMemo(() => webChat ? webCatalogInboxMessages(activeMessages) : activeMessages, [activeMessages, webChat]);
   const webOwner = webChat && activeConversation.assignedUserId === viewer.id && !activeConversation.botEnabled;
   const whatsapp = activeConversation?.channel === "WHATSAPP";
-  const privateWeb=!!(webOwner && viewer.webReplies && viewer.isMessagingOwner && !readOnly);
+  const canReplyOnWeb = webOwner && !readOnly;
   const manual = webOwner || (whatsapp && activeConversation.assignedUserId===viewer.id && !activeConversation.botEnabled);
   const historyOnly = readOnly || ((whatsapp||webChat) && !manual);
   const drawer=useRef<HTMLDialogElement>(null);
@@ -614,6 +614,7 @@ export function MessagesWorkspace({
     if (!target) return;
     // Reading a shared thread leaves automation and assignment untouched.
 
+    openId.current = id;
     setQuoteReceipt(undefined);
     setActiveId(id);
     setLoadingOlderMessages(false);
@@ -624,6 +625,7 @@ export function MessagesWorkspace({
   };
 
   const handleBackToConversations = () => {
+    openId.current = undefined;
     setQuoteReceipt(undefined);
     setReplyTo(null);
     setActiveId(undefined);
@@ -633,8 +635,8 @@ export function MessagesWorkspace({
   };
 
   const handleSendMessage = useCallback(async (content: string, mediaUrl?: string, type: string = "TEXT", reply: MessageReply | null = replyTo) => {
-    if (!activeId || assignmentBusy) {
-      return;
+    if (!activeId || openId.current !== activeId || assignmentBusy) {
+      throw new Error("Revisa la conversación activa.");
     }
 
     const now = new Date();
@@ -984,8 +986,8 @@ export function MessagesWorkspace({
                   <MessageBubble
                     key={message.id}
                     message={message}
-                    webReply={privateWeb}
-                    onReply={historyOnly || (webChat && !privateWeb) ? undefined : replyToMessage}
+                    webReply={canReplyOnWeb}
+                    onReply={historyOnly ? undefined : replyToMessage}
                     onRetry={historyOnly ? undefined : retryMessage}
                     onEditQuote={webChat && !historyOnly && !assignmentBusy ? setQuoteReceipt : undefined}
                   />
@@ -1034,15 +1036,19 @@ export function MessagesWorkspace({
                   && lastTurn.status !== "deleted"
                   && (viewer.isMessagingOwner || activeConversation.assignedUserId === viewer.id)
                   ? { channel: whatsapp ? "WHATSAPP" : "WEB", conversationId: activeConversation.id, messageId: lastTurn.id, advisor: !viewer.isMessagingOwner } : undefined}
-                webTools={privateWeb ? { incoming:lastTurn?.direction==="INBOUND"&&lastTurn.senderType==="CUSTOMER"&& lastTurn.status!=="deleted"&&lastTurn.conversationId===activeConversation.id?lastTurn.content||"":"", conversation:activeConversation.id } : undefined}
-                attachmentsEnabled={!webChat || privateWeb}
-                maxFileSizeMB={privateWeb?12:undefined}
+                webTools={canReplyOnWeb ? {
+                  incoming: lastTurn?.direction === "INBOUND" && lastTurn.senderType === "CUSTOMER" &&
+                    lastTurn.status !== "deleted" && lastTurn.conversationId === activeConversation.id ? lastTurn.content : "",
+                } : undefined}
+                maxFileSizeMB={canReplyOnWeb ? 12 : undefined}
                 maxLength={whatsapp || webChat ? 4096 : undefined}
                 disabled={assignmentBusy || whatsappExpired}
                 onSendMessage={handleSendMessage}
                 replyTo={replyTo}
                 onCancelReply={() => setReplyTo(null)}
-                uploadEndpoint={privateWeb?"/asistente/prueba-astra/recursos?chat="+encodeURIComponent(activeConversation.id):uploadEndpoint}
+                uploadEndpoint={canReplyOnWeb
+                  ? "/asistente/prueba-astra/recursos?chat=" + encodeURIComponent(activeConversation.id)
+                  : uploadEndpoint}
               />
             )}
           </div>
