@@ -151,7 +151,7 @@ export function gallerySelection(text: string, allowPlainReferences = false) {
   const canonical = text.startsWith(photoPrefix) ? text.slice(photoPrefix.length).split(", ") : [];
   if (canonical.every(code => !photoRequestDetails.test(code) && /\d/.test(code) && (!/\s/.test(code) ||
       (code === code.toUpperCase() && !/\s[YEO]\s/.test(code)))) && galleryRequest(canonical) === text) return canonical;
-  const subject = /^[¿¡]?(?:(?:mu[eé]strame|env[íi]ame|m[aá]ndame|quiero ver)\s+)?(?:las\s+)?(?:fotos?|im[aá]genes?)\s+(?:de|del)\s+([^\r\n]+)$/i.exec(text)?.[1];
+  const subject = /^[¿¡]?(?:(?:mu[eé]strame|env[íi]ame|m[aá]ndame|quiero ver)\s+)?(?:(?:las?|unas?)\s+)?(?:fotos?|fotograf[ií]as?|im[aá]gen(?:es)?)\s+(?:de|del)\s+([^\r\n]+)$/i.exec(text)?.[1];
   if (!subject) return;
   const codes = subject.replace(/[!?]+$/, "").split(/\s*(?:,|\s+[ye]\s+)\s*/);
   if (validGalleryCodes(codes) && codes.every(code => !photoRequestDetails.test(code) &&

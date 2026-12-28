@@ -533,6 +533,10 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
     assert.ok(browse.customer.length > 0 && browse.customer.every(m => !m.text));
     const price = await ask("Me indica el precio");
     assert.match(price.customer.map(m=>m.text).join("\n"), /S\/ 199\.00/);
+    await prisma.product.update({where:{code:"BT454."},data:{stockUnits:0}});
+    const single = await ask("Muéstrame la foto de BT454.");
+    assert.deepEqual(imageCodes(single), ["BT454."]);
+    assert.ok(single.inbox.every(m => m.messageType === "IMAGE" && m.content === ""));
     const photos = await ask("Muéstrame las fotos de BT454., AU212, BT201, BT20");
     assert.deepEqual(imageCodes(photos), requested);
     assert.ok(photos.inbox.every(m => m.messageType === "IMAGE" && m.content === ""));

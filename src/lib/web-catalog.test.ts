@@ -127,6 +127,20 @@ test("Reconoce una lista de códigos fotográficos sin quitar el punto del SKU",
   assert.equal(gallerySelection("Muéstrame las fotos de BT201 y el precio"), undefined);
 });
 
+test("Reconoce solicitudes de una foto o imagen con el SKU exacto", () => {
+  for (const [message, code] of [
+    ["Muéstrame la foto de BT454.", "BT454."],
+    ["¿Envíame la imagen de O938-NEGRO/BLANCO?", "O938-NEGRO/BLANCO"],
+    ["Quiero ver una foto del Kaperh 220", "Kaperh 220"],
+    ["Mándame una fotografía de BT201", "BT201"],
+    ["Envíame las imágenes de N1434", "N1434"],
+  ]) {
+    assert.deepEqual(gallerySelection(message), [code], message);
+  }
+  assert.deepEqual(gallerySelection("Muéstrame una foto de LANYARD", true), ["LANYARD"]);
+  assert.equal(gallerySelection("Muéstrame la foto de BT454. y el precio"), undefined);
+});
+
 test("La selección estructurada admite SKU sin dígitos y no los escribe en el mensaje", () => {
   assert.equal(validGalleryCodes(["BT454.", "BT454", "Kaperh 220", "O938-NEGRO/BLANCO", "LANYARD"]), true);
   assert.equal(validGalleryCodes(["bt454.", "BT454."]), false);
