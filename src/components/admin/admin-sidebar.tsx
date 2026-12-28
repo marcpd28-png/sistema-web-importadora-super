@@ -1,9 +1,10 @@
 "use client";
 
-import { BookOpenText, FileText, House, Menu, MessageCircle, MessagesSquare, PackageSearch, ShoppingBag, X, type LucideIcon } from "lucide-react";
+import { BookOpenText, FileText, House, Menu, MessagesSquare, PackageSearch, ShoppingBag, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { advisorMobileDayHref } from "@/lib/advisor-navigation";
 
 type SidebarDestination = {
   href: string;
@@ -15,7 +16,7 @@ type SidebarDestination = {
 const defaultDestinations: SidebarDestination[] = [
   { href: "/admin", label: "Inicio", icon: House },
   { href: "/admin/products", label: "Productos", icon: PackageSearch },
-  { href: "/admin/mensajes/whatsapp", label: "WhatsApp", icon: MessageCircle, requiresMessagingAccess: true },
+  { href: "/admin/mensajes", label: "Mensajes", icon: MessagesSquare, requiresMessagingAccess: true },
   { href: "/admin/orders", label: "Pedidos", icon: ShoppingBag },
 ];
 
@@ -77,7 +78,7 @@ export function AdminSidebar({
       }}
     >
       <div className="admin-mobile-header">
-        <span>{mobileLabel}</span>
+        <span>{pathname === "/admin/mensajes" || pathname === "/asesor/mensajes" ? "Mensajes" : mobileLabel}</span>
         <button
           ref={buttonRef}
           type="button"
@@ -106,7 +107,7 @@ export function AdminSidebar({
     <nav className="admin-mobile-dock" aria-label="Accesos frecuentes">
       {destinations.filter(({ requiresMessagingAccess }) => !requiresMessagingAccess || canAccessMessaging).map(({ href, label, icon: Icon }) => {
         const active = pathname === href || (href !== "/admin" && href !== "/asesor" && pathname.startsWith(href + "/"));
-        return <Link key={href} href={href} aria-current={active ? "page" : undefined} onClick={() => setOpenPath(null)}><Icon size={20} aria-hidden="true" /><span>{label}</span></Link>;
+        return <Link key={href} href={href === "/asesor" ? advisorMobileDayHref : href} aria-current={active ? "page" : undefined} onClick={() => setOpenPath(null)}><Icon size={20} aria-hidden="true" /><span>{label}</span></Link>;
       })}
     </nav>
     </>

@@ -23,6 +23,7 @@ import { AstraDraft } from "./AstraDraft";
 import {QuoteTask} from "./QuoteTask";
 import {ChatPaymentReview} from "./WebPaymentReview";
 import { MessageInput } from "./MessageInput";
+import { useMobileInbox } from "./mobile-inbox-context";
 import type { ChatMessage, Conversation, MessageType } from "@/types/messages";
 import { createMessageReply, readMessageReply, type MessageReply } from "@/lib/message-reply";
 import { mergeChatMessages } from "@/lib/message-client-dedupe";
@@ -245,6 +246,7 @@ export function MessagesWorkspace({
   viewer: AssignmentViewer;
   advisorTargets: AdvisorTarget[];
 }) {
+  const mobileInbox = useMobileInbox();
   const clockNow = useReplyClock(CONVERSATION_POLL_MS);
   const [filters, setFilters] = useState<ConversationFilters>({ ...DEFAULT_FILTERS, channel: initialChannel, search: initialSearch });
   const debouncedFilters = useDebouncedValue(filters, 350);
@@ -627,6 +629,7 @@ export function MessagesWorkspace({
   const handleBackToConversations = () => {
     openId.current = undefined;
     setQuoteReceipt(undefined);
+    if (mobileInbox) { mobileInbox.back(); return; }
     setReplyTo(null);
     setActiveId(undefined);
     setActiveMessages([]);
@@ -702,13 +705,17 @@ export function MessagesWorkspace({
       // Only the stored delivery status can end a wait. The optimistic
       // bubble, a failed attempt and a read receipt leave it untouched.
       refreshListNow.current();
-      if (historySignal?.aborted) return;
-      setActiveMessages((current) =>
-        mergeMessages(
-          current.filter((message) => message.id !== tempMessage.id),
-          [savedMessage],
-        ),
-      );
+      if (!historySignal?.aborted) {
+        setActiveMessages((current) =>
+          mergeMessages(
+            current.filter((message) => message.id !== tempMessage.id),
+            [savedMessage],
+          ),
+        );
+      }
+      if (mobileInbox && savedMessage.status === "failed") {
+        throw new Error("El canal rechazó el mensaje. Revisa la conexión e intenta nuevamente.");
+      }
     } catch (error) {
       const reason = error instanceof Error ? error.message : "No se pudo enviar el mensaje.";
       console.error("Send error", { requestId, reason });
@@ -720,7 +727,7 @@ export function MessagesWorkspace({
       );
       throw new Error(reason);
     }
-  }, [activeId, assignmentBusy, replyTo, viewer.name]);
+  }, [activeId, assignmentBusy, mobileInbox, replyTo, viewer.name]);
 
   const replyToMessage = useCallback((message: ChatMessage) => setReplyTo(createMessageReply(message)), []);
   const retryMessage = useCallback((failed: ChatMessage) => {
@@ -1031,6 +1038,8 @@ export function MessagesWorkspace({
             ) : !historyOnly && (
               <MessageInput
                 key={"composer-"+activeId}
+                initialDraft={mobileInbox?.drafts.get(activeConversation.id).text}
+                onDraftChange={mobileInbox ? text => mobileInbox.drafts.set(activeConversation.id, { text, attachment: null }) : undefined}
                 astraDraft={(whatsapp || webChat) && !whatsappExpired && lastTurn?.conversationId === activeConversation.id
                   && lastTurn.direction === "INBOUND" && lastTurn.senderType === "CUSTOMER"
                   && lastTurn.status !== "deleted"

@@ -5,6 +5,9 @@ import { MessagesSidebar } from "@/components/admin/messages/layout/MessagesSide
 import "./messages.css";
 import "./messages-compact.css";
 import "./desk.css";
+import "./mobile-inbox.css";
+import { MobileInboxSurface } from "@/components/admin/messages/MobileInboxSurface";
+import { inboxDraftScope } from "@/lib/inbox-draft-scope";
 
 export const metadata: Metadata = {
   title: "Plataforma Conversacional | Importadora Super",
@@ -17,14 +20,17 @@ export default async function MensajesSaaSLayout({
   children: React.ReactNode;
 }) {
   await requireMessagingOwner();
+  const draftScope = await inboxDraftScope();
 
   return (
-    <div className="messages-app-shell">
-      <MessagesSidebar />
-      <div className="messages-app-content">
-        <AdvisorTools admin/>
-        {children}
+    <MobileInboxSurface base="/admin/mensajes" draftScope={draftScope} key={draftScope}>
+      <div className="messages-app-shell">
+        <MessagesSidebar />
+        <div className="messages-app-content">
+          <AdvisorTools admin />
+          {children}
+        </div>
       </div>
-    </div>
+    </MobileInboxSurface>
   );
 }

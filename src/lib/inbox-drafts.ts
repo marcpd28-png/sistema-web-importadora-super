@@ -16,7 +16,7 @@ export function clearInboxDrafts(storage?: DraftStorage) {
 }
 
 /** Text survives reload in this tab; selected files stay only in memory. */
-export function createInboxDraftStore(scope: string, storage?: DraftStorage, now = Date.now) {
+export function createInboxDraftStore(scope: string, storage?: DraftStorage, now = Date.now, maxTextLength = 1000) {
   const entries = new Map<string, Entry>();
   const key = PREFIX + scope;
   try {
@@ -24,7 +24,7 @@ export function createInboxDraftStore(scope: string, storage?: DraftStorage, now
     if (Array.isArray(saved)) for (const row of saved.slice(-MAX_DRAFTS)) {
       if (Array.isArray(row) && row.length === 2 && typeof row[0] === "string" && row[0].length <= 150) {
         const item = row[1];
-        if (item && typeof item.text === "string" && item.text.length <= 1000 && typeof item.updatedAt === "number" && item.updatedAt <= now() && now() - item.updatedAt < TTL_MS) {
+        if (item && typeof item.text === "string" && item.text.length <= maxTextLength && typeof item.updatedAt === "number" && item.updatedAt <= now() && now() - item.updatedAt < TTL_MS) {
           entries.set(row[0], { text: item.text, attachment: null, updatedAt: item.updatedAt });
         }
       }
@@ -44,7 +44,7 @@ export function createInboxDraftStore(scope: string, storage?: DraftStorage, now
     },
     set(id: string, value: InboxDraft) {
       entries.delete(id);
-      if (value.text || value.attachment) entries.set(id, { ...value, text: value.text.slice(0, 1000), updatedAt: now() });
+      if (value.text || value.attachment) entries.set(id, { ...value, text: value.text.slice(0, maxTextLength), updatedAt: now() });
       while (entries.size > MAX_DRAFTS) entries.delete(entries.keys().next().value!);
       save();
     },

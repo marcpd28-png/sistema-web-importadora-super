@@ -39,7 +39,7 @@ export function WhatsAppUsage() {
   const exhausted = usage?.botPaused;
   const low = usage && usage.remaining <= 100;
   return (
-    <header className={styles.bar} data-state={exhausted ? "empty" : low ? "low" : "normal"}>
+    <header className={styles.bar} data-whatsapp-usage data-state={exhausted ? "empty" : low ? "low" : "normal"}>
       <div className={styles.brand}>
         <MessageCircle size={17} aria-hidden />
         <strong>WhatsApp oficial</strong>

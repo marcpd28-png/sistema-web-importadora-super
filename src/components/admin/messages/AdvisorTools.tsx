@@ -5,6 +5,8 @@ import { Bell, House, MessagesSquare, QrCode, X } from "lucide-react";
 import { SalesReport } from "./SalesReport";
 import { CrmDesk } from "./CrmDesk";
 import { buyingIntent } from "@/lib/advisor-quote";
+import { useAdminMobile } from "@/components/admin/use-admin-mobile";
+import { advisorMobileDayHref } from "@/lib/advisor-navigation";
 import s from "./advisor-tools.module.css";
 
 const url = "/api/admin/conversations/tools";
@@ -65,11 +67,14 @@ export function AdvisorTools({
   chat,
   admin = false,
   day = false,
+  reminderOnly = false,
 }: {
   chat?: Chat;
   admin?: boolean;
   day?: boolean;
+  reminderOnly?: boolean;
 }) {
+  const mobile = useAdminMobile();
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<Mode>("template");
   const [items, setItems] = useState<Entry[]>([]);
@@ -208,7 +213,7 @@ export function AdvisorTools({
     if (!body.trim()) setBody(intent==="Revisar abono"?"Revisar abono en la aplicación bancaria":"Retomar la cotización");
   }
   return (
-    <div className={chat ? s.bar : s.board} data-advisor-chat={chat?.advisor}>
+    <div className={chat ? s.bar : s.board} data-advisor-chat={chat?.advisor} data-inbox-tools={!chat && !day || undefined}>
       {chat ? (
         <>
           {intent && (chat.advisor && intent==="Intención de compra" ?
@@ -233,13 +238,13 @@ export function AdvisorTools({
         </>
       ) : (
         <>
-          {!admin && !day && <Link className={s.home} href="/asesor" aria-label="Volver a Mi día"><House size={16}/><span>Mi día</span></Link>}
-          <CrmDesk admin={admin}/>
+          {!reminderOnly && !admin && !day && <Link className={s.home} href={mobile ? advisorMobileDayHref : "/asesor"} aria-label="Volver a Mi día"><House size={16}/><span>Mi día</span></Link>}
+          {!reminderOnly && <CrmDesk admin={admin}/>}
           <button type="button" onClick={() => open("reminder")}>
             <Bell size={15} /> Seguimientos{" "}
             {due > 0 && <b aria-live="polite">{due} vencidos</b>}
           </button>
-          {admin && <SalesReport admin />}
+          {!reminderOnly && admin && <SalesReport admin />}
           {day && <SalesReport inline/>}
         </>
       )}

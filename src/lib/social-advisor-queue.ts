@@ -1,3 +1,5 @@
+import { Prisma } from '@prisma/client';
+import type { ReplyCounts } from './inbox-wait';
 import { prisma } from './prisma';
 import {inboxSignals} from "./desk-priority";
 import { nextQueueAdvisor } from './advisor-rotation';
@@ -84,7 +86,7 @@ function namePattern(keyword: string) {
 
 // Only the admin route requests team totals. Count conversations before
 // pagination, independently of bot handoff and of the selected team member.
-async function countReplies(channel: SocialChannel, keyword: string, advisorId: string | null) {
+async function countReplies(channel: SocialChannel, keyword: string, advisorId: string | null): Promise<ReplyCounts> {
   const groups = await prisma.$queryRaw<{ advisorId: string | null; count: number }[]>`
     SELECT "advisorId", COUNT(*)::int AS count FROM "SocialAdvisorQueue"
     WHERE "channel"=${channel} AND "needsReply" IS TRUE AND "name" ILIKE ${namePattern(keyword)}
@@ -103,6 +105,7 @@ export async function listAdvisorQueue(
   view: string,
   keyword: string,
   cursor: string | null,
+  mobile?: { mine: string | null; unassigned: boolean; viewer: string; byActivity: boolean },
 ) {
   let offset = 0;
   if (cursor) { if (!/^\d{1,8}$/.test(cursor)) throw new SocialInboxError('Cursor no válido.',400); offset=Number(cursor); }
@@ -110,7 +113,13 @@ export async function listAdvisorQueue(
   const advisorId = typeof scope === 'string' ? scope : 'advisorId' in scope ? scope.advisorId : null;
   const pending = view === 'pending';
   const unanswered = view === 'unanswered';
-  const signals=typeof scope==="string" && channel==="messenger"
+  const mobileOwner = channel === 'tiktok' ? Prisma.sql`o."ownerId"` : Prisma.sql`q."advisorId"`;
+  const ownerJoin = mobile && channel === 'tiktok'
+    ? Prisma.sql`LEFT JOIN "AdvisorTool" o ON o.id = 'desk-owner:tiktok:' || q."conversationId"` : Prisma.empty;
+  const mobileScope = mobile
+    ? Prisma.sql`AND (${mobile.mine}::text IS NULL OR ${mobileOwner} = ${mobile.mine})
+        AND (NOT ${mobile.unassigned} OR ${mobileOwner} IS NULL)` : Prisma.empty;
+  const signals=!mobile && typeof scope==="string" && channel==="messenger"
     ? await inboxSignals("MESSENGER").catch(()=>undefined):undefined;
   const priorities=JSON.stringify(Object.fromEntries(Array.from(signals??[],([id,value])=>[id,value.rank])));
   const [rows, replyCounts] = await Promise.all([
@@ -118,15 +127,26 @@ export async function listAdvisorQueue(
       id: string; name: string; preview: string; botEnabled: boolean; assignedAdvisorName: string | null;
       needsReply: boolean | null; lastActivityAt: Date; pendingSince: Date | null;
     }[]>`SELECT q."conversationId" as id,q."name",q."preview",q."botEnabled",q."needsReply",q."lastActivityAt",
-        q."pendingSince", u."name" AS "assignedAdvisorName"
-      FROM "SocialAdvisorQueue" q LEFT JOIN "User" u ON u.id=q."advisorId"
+        q."pendingSince",
+        ${mobile ? Prisma.sql`CASE WHEN ${mobileOwner} = ${mobile.viewer} THEN 'Yo' ELSE u."name" END` : Prisma.sql`u."name"`} AS "assignedAdvisorName"
+      FROM "SocialAdvisorQueue" q ${ownerJoin}
+      LEFT JOIN "User" u ON u.id = ${mobile ? mobileOwner : Prisma.sql`q."advisorId"`}
       WHERE q."channel"=${channel} AND (${advisorId}::text IS NULL OR q."advisorId"=${advisorId})
+        ${mobileScope}
         AND (NOT ${pending} OR NOT q."botEnabled") AND q."name" ILIKE ${namePattern(keyword)}
         AND (NOT ${unanswered} OR q."needsReply" IS TRUE)
-      ORDER BY CASE WHEN ${unanswered} THEN COALESCE(q."pendingSince", q."lastActivityAt") END ASC,
+      ORDER BY CASE WHEN ${unanswered && !mobile?.byActivity} THEN COALESCE(q."pendingSince", q."lastActivityAt") END ASC,
         CASE WHEN NOT ${unanswered} THEN COALESCE((${priorities}::jsonb ->> q."conversationId")::int,9) END ASC,
         q."lastActivityAt" DESC,q."conversationId" DESC LIMIT 31 OFFSET ${offset}`,
-    countReplies(channel, keyword, typeof scope === 'string' ? scope : null),
+    mobile
+      ? offset > 0 ? Promise.resolve<ReplyCounts>({ total: 0 }) :
+        prisma.$queryRaw<{ total: number }[]>`
+          SELECT COUNT(*)::int AS total FROM "SocialAdvisorQueue" q ${ownerJoin}
+          WHERE q."channel"=${channel} AND q."needsReply" IS TRUE
+            AND (${advisorId}::text IS NULL OR q."advisorId"=${advisorId})
+            AND q."name" ILIKE ${namePattern(keyword)} ${mobileScope}`
+          .then(([count]): ReplyCounts => count)
+      : countReplies(channel, keyword, typeof scope === 'string' ? scope : null),
   ]);
   return {
     replyCounts,
@@ -137,6 +157,15 @@ export async function listAdvisorQueue(
     })),
     nextCursor: rows.length > 30 ? String(offset + 30) : null,
   };
+}
+
+export async function getLinkedTikTokChat(id?: string) {
+  if (typeof id !== "string" || !/^\d{1,32}$/.test(id)) return undefined;
+  const row = await prisma.socialAdvisorQueue.findUnique({
+    where: { channel_conversationId: { channel: "tiktok", conversationId: id } },
+    select: { conversationId: true, name: true, preview: true, botEnabled: true },
+  });
+  return row ? { id: row.conversationId, name: row.name, preview: row.preview, botEnabled: row.botEnabled } : undefined;
 }
 
 export async function markQueueHumanReply(id: string, message: SocialMessage, channel: SocialChannel = 'messenger') {

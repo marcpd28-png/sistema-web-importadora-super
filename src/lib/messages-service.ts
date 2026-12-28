@@ -83,6 +83,8 @@ export type GetConversationsInput = z.infer<typeof getConversationsSchema>;
 export type ConversationAccessScope = {
   /** Set only for an advisor: shared queue plus their own assigned chats. */
   advisorId?: string;
+  mobile?: boolean;
+  byActivity?: boolean;
 };
 
 /**
@@ -339,7 +341,7 @@ export async function getConversations(
 
   const skip = (page - 1) * limit;
 
-  const signals=scope.advisorId && (channel==="WEB"||channel==="WHATSAPP")
+  const signals=!scope.mobile && scope.advisorId && (channel==="WEB"||channel==="WHATSAPP")
     ? await inboxSignals(channel).catch(()=>undefined):undefined;
   const [listTotal, groups, fetchedConversations] = await Promise.all([
     includeTotal && !unanswered ? prisma.conversation.count({ where }) : Promise.resolve(null),
@@ -352,7 +354,7 @@ export async function getConversations(
         contact: true,
         assignedUser: { select: { id: true, name: true, email: true } },
       },
-      orderBy: unanswered
+      orderBy: unanswered && !scope.byActivity
         ? [{ replyPendingSince: "asc" }, { lastMessageAt: "desc" }, { id: "desc" }]
         : [{ lastMessageAt: "desc" }, { id: "desc" }],
       skip,
@@ -405,6 +407,7 @@ export async function getConversations(
       FROM "ChatMessage" WHERE "conversationId" = c.id
         AND NOT (status IS NOT DISTINCT FROM 'deleted' AND "senderType" = 'CUSTOMER'
           AND starts_with(id, 'shop:') AND content = ${legacyWebContactText})
+        ${scope.mobile && unanswered ? Prisma.sql`AND direction = 'INBOUND' AND "senderType" = 'CUSTOMER'` : Prisma.empty}
       ORDER BY "createdAt" DESC, id DESC LIMIT 1
     ) m
     WHERE c.id IN (${Prisma.join(conversations.map(row => row.id))})
@@ -431,7 +434,10 @@ export async function getConversations(
     items: visible.map(withPreview),
     openConversation: open ? withPreview(open) : undefined,
     total: total ?? undefined,
-    replyCounts: page === 1 ? { total: replyTotal, byAdvisor: scope.advisorId ? undefined : byAdvisor } : undefined,
+    replyCounts: page === 1 ? {
+      total: scope.mobile && assignedUserId ? byAdvisor[assignedUserId] ?? 0 : replyTotal,
+      byAdvisor: scope.advisorId || scope.mobile ? undefined : byAdvisor,
+    } : undefined,
     page,
     totalPages: total === null ? undefined : Math.ceil(total / limit),
     hasMore,

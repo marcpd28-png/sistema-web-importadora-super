@@ -35,6 +35,7 @@ import { createInboxSingleFlight } from "@/lib/inbox-single-flight";
 import { createHistoryIntent } from "@/lib/history-intent";
 import { createAdvisorHistory, likelyChats } from "@/lib/advisor-history-client";
 import { createInboxDraftStore, clearInboxDrafts } from "@/lib/inbox-drafts";
+import { useMobileInbox } from "./mobile-inbox-context";
 import { connectInboxEvents, createInboxEventPump } from "@/lib/inbox-realtime-client";
 import type { InboxInvalidation } from "@/lib/inbox-realtime-events";
 
@@ -89,6 +90,7 @@ export function SocialInbox({
   initialPage?: ConversationPage;
   initialChat?: Conversation;
 }) {
+  const mobileInbox = useMobileInbox();
   const [inboxReads] = useState(createInboxSingleFlight);
   const [drafts] = useState(() => {
     let storage: Storage | undefined;
@@ -639,7 +641,7 @@ export function SocialInbox({
         }}/>
     </MessengerCustomerPanel>
   );
-  return <div className={`messages-inbox-page ${styles.mobileInbox} ${wait.scope} ${selected ? styles.chatOpen : ""}`}>
+  return <div className={`messages-inbox-page ${styles.mobileInbox} ${wait.scope} ${selected ? styles.chatOpen : ""}`} data-chat-open={Boolean(selected) || undefined}>
     <header className="messages-page-header"><div><p className="eyebrow">Centro de Mensajes</p><h1>{title}</h1></div>
       <div className={styles.connection}><span className="messages-live-indicator"><i aria-hidden="true" />{authorizedAccounts === null ? "Comprobando conexión…" : connectedAccounts > 0 ? `${connectedAccounts} cuenta conectada · ${realtimeReady ? "En tiempo real" : "Actualización periódica"}` : "Sin conexión"}</span></div>
     </header>
@@ -736,7 +738,10 @@ export function SocialInbox({
           <div className="chat-header">
             <button className="icon-btn chat-header-back" aria-label="Volver a conversaciones"
               disabled={sending || uploading || reactivatingBot}
-              onClick={() => { selectedId.current = null; setSelected(null); }}>
+              onClick={() => {
+                if (mobileInbox) { mobileInbox.back(); return; }
+                selectedId.current = null; setSelected(null);
+              }}>
               <ArrowLeft size={20} />
             </button>
             <div className="chat-header-info">
