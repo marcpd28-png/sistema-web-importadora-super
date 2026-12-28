@@ -2207,8 +2207,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         {count > 0 && <button type="button" className={styles.orderBar} onClick={() => setOverlay("order")}>
           <ShoppingCart size={18} /> Ver pedido ({count}) <b>{money(cartCents / 100, currencySymbol)}</b><ChevronRight size={19} />
         </button>}
-        {readingArchive ? <button type="button" className={styles.orderBar} disabled={loading} onClick={() => void continueArchivedChat()}>Continuar en el chat de mi celular <ChevronRight size={19} /></button> :
-        <Composer key={sessionId} webPick={webPick} initialDraft={initialDraft}
+        {!readingArchive && <Composer key={sessionId} webPick={webPick} initialDraft={initialDraft}
           replyTo={replyTo} onCancelReply={() => setReplyTo(undefined)}
           replyPhoto={replyTo && timeline.find(m => m.id === replyTo.id)?.catalogPhoto}
           send={text => void send(text, false, undefined, undefined, replyTo)} sendVoice={sendVoice}
@@ -2236,7 +2235,12 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         {!label&&<button type="button" disabled={busy} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={19}/> Hablar con un asesor</button>}
-        <button type="button" onClick={showContact} disabled={busy}><UserRound size={19} /> Mis datos de contacto</button>
+        <button type="button" onClick={() => {
+          if (readingArchive) {
+            setOverlay(null);
+            void continueArchivedChat();
+          } else showContact();
+        }} disabled={savingOrRestoring}><UserRound size={19} /> Mis datos de contacto</button>
         <a href="https://www.tiktok.com/@super_importaciones" target="_blank" rel="noreferrer"><Music2 size={19} /> TikTok</a>
         <a href="https://www.facebook.com/importacionessuperoficial/?locale=es_LA" target="_blank" rel="noreferrer"><Globe2 size={19} /> Facebook</a>
         <a href="https://chat.whatsapp.com/DzC3uepgwGE5vrdMtDpPpF" target="_blank" rel="noreferrer"><MessageCircleMore size={19} /> WhatsApp</a>
@@ -2246,7 +2250,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <ChatAlertSettings alerts={alerts} close={closeOverlay} />
       </Modal>}
       {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay} dismissible={!showWelcome || readingArchive}>
-        <h2><UserRound size={22} /> {readingArchive ? "Continuar en el chat de mi celular" : showWelcome ? "Tus datos para iniciar el chat" : "Mis datos de contacto"}</h2>
+        <h2><UserRound size={22} /> {showWelcome && !readingArchive ? "Tus datos para iniciar el chat" : "Mis datos de contacto"}</h2>
         <form ref={contactForm} className={styles.contactForm} onSubmit={event => { event.preventDefault(); void saveContact(event.currentTarget); }}>
           <label>Nombre (obligatorio)
             <input name="name" autoComplete="name" required minLength={2} maxLength={100} placeholder="Tu nombre" defaultValue={profile?.name} />
