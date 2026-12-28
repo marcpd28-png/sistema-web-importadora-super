@@ -946,10 +946,10 @@ function photoPresentation(messages:readonly ChatMessage[]){
     const photos=groups.get(m.id);
     if (photos) {
       const subject = raw.replace(/^(?:hola[,! ]+)?(?:(?:quiero|deseo|necesito|quisiera|dame|me das) )?info(?:rmaci[oó]n)? (?:de|sobre|del) /i,"");
-      const filter = webBrowseFilter(subject);
+      const filter = m.galleryFilter ?? webBrowseFilter(subject);
       const codes = [...photos.keys()];
       const moreModels = /\b(?:m[aá]s|otr[oa]s)\s+(?:modelos|opciones|productos)\b|\bqu[eé] otros\b/i.test(raw);
-      endings.set([...photos.values()].at(-1)!, { codes, complete: !filter, filter, moreModels });
+      endings.set([...photos.values()].at(-1)!, { codes, complete: !!m.galleryFilter || !filter, filter, moreModels });
       labels.set(m.id, "");
       continue;
     }

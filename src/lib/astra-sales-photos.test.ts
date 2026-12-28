@@ -6,6 +6,20 @@ import { prisma } from "./prisma";
 import assert from "node:assert/strict";
 import sharp from "sharp";
 import { relatedModelCodes } from "./astra-sales-photos";
+import { jblSpeakers, matchesFilter, savedGalleryFilter, webBrowseFilter } from "./astra-catalog-search";
+
+test("La galería JBL conserva la marca y la familia de productos", () => {
+  for (const request of ["parlantes JBL", "¿Tienes parlantes de marca JBL?", "catálogo de parlantes JBL"])
+    assert.equal(webBrowseFilter(request), jblSpeakers);
+  assert.equal(webBrowseFilter("parlantes"), "parlante");
+  assert.equal(savedGalleryFilter({ galleryFilter: jblSpeakers }), jblSpeakers);
+  assert.equal(savedGalleryFilter({ galleryFilter: "cualquier texto" }), undefined);
+  assert.ok(matchesFilter({name:"JBL PartyBox Encore Essential 2"}, jblSpeakers));
+  assert.ok(matchesFilter({name:"Parlante Go 5", brand:"JBL"}, jblSpeakers));
+  for (const name of ["Audífonos JBL", "Funda para parlante JBL", "Parlante Sony",
+    "Parlante compatible con JBL", "Parlante tipo JBL"]) assert.equal(matchesFilter({name}, jblSpeakers), false);
+  assert.equal(matchesFilter({name:"Parlante JBL",stock:0}, jblSpeakers), false);
+});
 
 test("Más modelos usa la categoría del último producto y prioriza alternativas", () => {
   const row = (code:string, name:string, category:string) => ({

@@ -133,10 +133,10 @@ function interest(q: string, previous?: string): Inquiry | undefined {
   if (query && catalogFamilyKey(query) === family) return { query, cheap: economy };
 }
 
-export function inFilter(row: { name: string; category?: string | null; technicalSpecs?: string | null }, filter: string) {
+export function inFilter(row: { name: string; brand?: string | null; category?: string | null; technicalSpecs?: string | null }, filter: string) {
   const name = getPublicProductName(row.name);
   return !/\b(?:duplicado|regalo|obsequio|repuesto)\b/.test(words(name)) &&
-    matchesFilter({ name, category: row.category, fanTypes: catalogFanTypes(name, row.technicalSpecs) }, filter);
+    matchesFilter({ name, brand: row.brand, category: row.category, fanTypes: catalogFanTypes(name, row.technicalSpecs) }, filter);
 }
 
 export function briefOptions<T extends CatalogIdentity>(request: Inquiry, available: T[], limit: number) {

@@ -27,7 +27,7 @@ import {fanPower,quoteOnly,shortPriceQuestion,webQuoteRequest} from "./web-quote
 import { gallerySelection } from "./web-catalog";
 import { salesPhotos, webCategoryPhotos, verifiedPhotos, relatedModelPhotos } from "./astra-sales-photos";
 import { catalogPhotoCode } from "./telegram-product-image";
-import { webBrowseFilter, searchLink } from "./astra-catalog-search";
+import { webBrowseFilter, searchLink, jblSpeakers, savedGalleryFilter } from "./astra-catalog-search";
 import { catalogPortalUrl } from "./web-assistant-shortcuts";
 import { photoIntent } from "./astra-photo-request";
 import { isAlbumPrompt } from "./astra-photo-sequence";
@@ -168,11 +168,17 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       where: { conversationId, direction:"OUTBOUND", senderType:"BOT", messageType:"IMAGE",
         status:{in:["sent","read"]}, id:{startsWith:"astra-"}, createdAt:{gte:control.enabledFrom,lt:last.createdAt},
         OR:[{mediaUrl:{startsWith:"/api/catalogo/fotos/"}},{mediaUrl:{startsWith:"/api/telegram/product-image/"}}] },
-      orderBy:[{createdAt:"desc"},{id:"desc"}], select:{mediaUrl:true},
+      orderBy:[{createdAt:"desc"},{id:"desc"}], select:{mediaUrl:true,metadata:true},
     });
     const anchor = latestPhoto && catalogPhotoCode(latestPhoto.mediaUrl);
-    const gallery = anchor ? await relatedModelPhotos(anchor,tx) : picks ? await verifiedPhotos(picks,tx) : category ? await webCategoryPhotos(category,tx) : [];
-    if(moreModels){
+    const galleryFilter = category === jblSpeakers ? category : latestPhoto ? savedGalleryFilter(latestPhoto.metadata) : undefined;
+    const gallery = galleryFilter ? await webCategoryPhotos(galleryFilter,tx,moreModels ? cart.shown : []) :
+      anchor ? await relatedModelPhotos(anchor,tx) : picks ? await verifiedPhotos(picks,tx) : category ? await webCategoryPhotos(category,tx) : [];
+    if (galleryFilter && !gallery.length) {
+      specReply=true;
+      recommendation={kind:"notice",text:"Por ahora no tengo fichas disponibles para esa búsqueda.",cart};
+    }
+    else if(moreModels){
       if (gallery.length) {
         recommendation={kind:"select",text:"Fotos del catálogo",cart:{...cart,choices:gallery.map(photo=>photo.code)}};
       } else {
@@ -301,11 +307,12 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       if(!answer.text || answer.text.length>1800)return false;
       const photos=specReply ? [] : gallery.length && answer===recommendation ? gallery : policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
       const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
-      await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal,photos.length > 0 && !proposal);
+      const scope = photos.length && answer === recommendation && galleryFilter ? { galleryFilter } : {};
+      await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal,photos.length > 0 && !proposal,scope.galleryFilter);
       for(const [index,photo] of photos.entries()){
         const key=outgoingId+"-photo-"+index;
         await tx.chatMessage.create({data:{id:key,externalMessageId:key,conversationId,createdAt,
-          messageType:"IMAGE",mediaUrl:photo.url,content:photo.code,direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true}}});
+          messageType:"IMAGE",mediaUrl:photo.url,content:photo.code,direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true,...scope}}});
       }
       if(answer.kind!=="stop")answer.cart.shown=[...new Set([...(cart.shown??[]),...photos.map(p=>p.url)])].slice(-10);
       if(answer.kind==="technical")await queueAdvisor(tx,{...chat,id,kind:"technical"});
@@ -328,7 +335,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
 }
 
 async function sendText(tx:Prisma.TransactionClient,conversationId:string,id:string,content:string,createdAt:Date,
-  proposal?: ReturnType<typeof storedWebOrder>, photoOnly = false){
+  proposal?: ReturnType<typeof storedWebOrder>, photoOnly = false, galleryFilter?: string){
   await tx.chatMessage.create({data:{conversationId,id,externalMessageId:id,content,createdAt,messageType:"TEXT",
-    direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true,...(proposal ? {proposal} : {}),...(photoOnly ? {photoOnly:true} : {})}}});
+    direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true,...(proposal ? {proposal} : {}),...(photoOnly ? {photoOnly:true} : {}),...(galleryFilter ? {galleryFilter} : {})}}});
 }

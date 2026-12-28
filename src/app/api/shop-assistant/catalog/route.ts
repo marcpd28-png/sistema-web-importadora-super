@@ -24,7 +24,7 @@ export async function GET(request: Request) {
   const rows = await prisma.product.findMany({
     where: buildSellableProductWhere(),
     select: {
-      id: true, code: true, name: true, category: true, categoryRef: { select: { name: true } },
+      id: true, code: true, name: true, brand: true, category: true, categoryRef: { select: { name: true } },
       imageUrl: true, localImageUrl: true, unitPrice: true, wholesalePrice: true, wholesaleMinQty: true,
       stockUnits: true, technicalSpecs: true, media: {
         where: { type: "IMAGE" }, select: { url: true }, orderBy: { sortOrder: "asc" },
@@ -33,7 +33,7 @@ export async function GET(request: Request) {
     orderBy: [{ isFeatured: "desc" }, { stockUnits: "desc" }, { code: "asc" }],
   });
   const products: WebProduct[] = rows.map(row => ({
-    id: row.id, code: row.code, name: getPublicProductName(row.name),
+    id: row.id, code: row.code, name: getPublicProductName(row.name), brand: row.brand,
     fanTypes: catalogFanTypes(row.name, row.technicalSpecs),
     category: getReviewedCategoryName(row) || row.categoryRef?.name.trim() || row.category?.trim() || "Otros productos",
     image: getPreferredProductImageUrl(row), stock: row.stockUnits, price: Number(row.unitPrice),

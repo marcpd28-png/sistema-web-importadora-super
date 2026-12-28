@@ -112,16 +112,18 @@ export async function verifiedPhotos(codes: string[], db: Reader, filter?: strin
 
 // Read only official photos. Recheck the cached candidates against the live
 // inventory and continue past a missing, ambiguous or withdrawn image.
-export async function webCategoryPhotos(filter: string, db: Reader = prisma) {
+export async function webCategoryPhotos(filter: string, db: Reader = prisma, shown: readonly string[] = []) {
   if (catalogFilter(filter) !== filter) return [];
   const { identities } = await import("./astra-catalog-retrieval");
-  return selectWebCategoryPhotos(filter, await identities(), db);
+  return selectWebCategoryPhotos(filter, await identities(), db, shown);
 }
 
-export async function selectWebCategoryPhotos(filter:string, rows:readonly import("./catalog-query").CatalogIdentity[], db:Reader) {
+export async function selectWebCategoryPhotos(filter:string, rows:readonly import("./catalog-query").CatalogIdentity[], db:Reader, shown: readonly string[] = []) {
+  const previous = new Set(shown.map(catalogPhotoCode));
   const candidates = rows.filter(p => p.isVisible && p.stockUnits > 0 &&
     Number(p.unitPrice) > 1 && printableCode(p.code) && !isAdultAssistantProduct(p) && inFilter(p, filter))
-    .sort((a,b) => Number(a.unitPrice) - Number(b.unitPrice) || a.code.localeCompare(b.code));
+    .sort((a,b) => Number(previous.has(a.code)) - Number(previous.has(b.code)) ||
+      Number(a.unitPrice) - Number(b.unitPrice) || a.code.localeCompare(b.code));
   const codes = [...new Set(candidates.map(p => p.code))];
   const found: ProductPhoto[] = [];
   for (let i=0; i<codes.length && found.length<webPreviewSize; i+=32) {

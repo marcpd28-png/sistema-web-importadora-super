@@ -48,6 +48,7 @@ export function photoCategoryKeys(products:readonly {code:string;category?:strin
 }
 
 export type WebProduct = {
+  brand?: string | null;
   fanTypes?: string[];
   id: string; code: string; name: string; category: string; image: string | null;
   stock: number; price: number; wholesale: number | null; min: number;

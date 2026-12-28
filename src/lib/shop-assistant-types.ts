@@ -81,6 +81,7 @@ export type ShopAssistantReply = {
   erpDocument?: string;
   /** Public catalogue JPEG selected by the web adviser. */
   catalogPhoto?: string;
+  galleryFilter?: string;
   chatCode?: string;
   /** Verified matches before slicing a catalogue down to its preview cards. */
   catalogMatchCount?: number;

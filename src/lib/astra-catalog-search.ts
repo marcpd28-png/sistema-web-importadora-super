@@ -23,7 +23,15 @@ export function catalogSpelling(text: string) {
       isCatalogKeyword(word) ? "catalogo" : word);
 }
 
+export const jblSpeakers = "parlante jbl";
+
+export function savedGalleryFilter(metadata: unknown) {
+  if (metadata && typeof metadata === "object" && "galleryFilter" in metadata &&
+      metadata.galleryFilter === jblSpeakers) return jblSpeakers;
+}
+
 const filters = [
+  jblSpeakers,
   "ventilador", "parlante", "audifono", "televisor", "proyector", "robot", "robot inteligente", "tablet", "juguete",
   "camara", "reloj", "smartwatch", "teclado", "mouse", "drone", "consola", "celular", "laptop",
   "microfono", "cargador", "licuadora", "impresora", "freidora", "aspiradora", "hervidor", "cafetera",
@@ -39,6 +47,7 @@ for (const term of filters) {
 
 export function catalogFilter(input: string) {
   const clean = productSpelling(input.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim())
+    .replace(/^(?:parlantes? (?:de (?:la )?marca |marca )?jbl|jbl parlantes?)$/, jblSpeakers)
     .replace(/^robots? inteligentes?$/, "robot inteligente")
     .replace(/^ventiladores? (?:de )?/, "ventilador de ").replace(/^ventilador (techo|pared|mesa|pedestal)$/, "ventilador de $1")
     .replace(/^focos? (?:con )?ventilador(?:es)?$/, "foco ventilador")
@@ -87,8 +96,14 @@ export function catalogRequest(q: string): { general?: boolean; filter?: string;
     return { subject };
 }
 
-export function matchesFilter(product: { name: string; category?: string | null; fanTypes?: string[] }, filter: string) {
+export function matchesFilter(product: { name: string; brand?: string | null; category?: string | null; fanTypes?: string[]; stock?: number }, filter: string) {
   const name = product.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (filter === jblSpeakers) {
+    const identity = name.split(/\b(?:para|compatible|tipo|estilo|imitacion|replica)\b/)[0];
+    return (product.stock === undefined || product.stock > 0) &&
+      matchesCatalogProductFamily(product, "parlante") &&
+      (product.brand?.trim().toLowerCase() === "jbl" || /\bjbl\b/.test(identity));
+  }
   if (filter === "robot inteligente") return /^(?:sq )?(?:mini )?robot inteligente\b/.test(name.trim());
   if (filter === "ecoflow") return /\becoflow\b/.test(name);
   if (filter === "silla gamer") return /\bsilla[s]?\b.*\bgam(?:er|ing)\b/.test(name);

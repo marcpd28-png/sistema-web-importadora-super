@@ -1,5 +1,6 @@
 import {readMessageReply} from "./message-reply";
 import { webCatalogMessages } from "./web-catalog";
+import { savedGalleryFilter } from "./astra-catalog-search";
 import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {homedir} from "node:os";
@@ -104,6 +105,7 @@ export async function readWebAgents(sessionId: string, before?: HistoryBoundary,
           " No vuelvas a pagar."
         : "Ficha de pago cerrada para este pedido.") : content,
       createdAt, role: "assistant" as const, agent: true,
+      galleryFilter: savedGalleryFilter(metadata),
       ...(metadata && typeof metadata === "object" && "photoOnly" in metadata && metadata.photoOnly === true ? { photoOnly: true } : {}),
       ...(reply?{webQuote:reply.content}:{}),
       ...(mediaUrl?.startsWith(webAssetPrefix)?{webFile:{url:mediaUrl,type:messageType}}:{}),
