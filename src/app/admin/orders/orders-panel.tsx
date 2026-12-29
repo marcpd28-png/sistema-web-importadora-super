@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, BadgeCheck, ChevronRight, Clock3, FileText, Inbox,
-  MessageCircle, MessageSquare, Package, Paperclip, ReceiptText } from "lucide-react";
+  History, MessageCircle, MessageSquare, Package, Paperclip, ReceiptText } from "lucide-react";
 import type { getAdminOrders } from "@/lib/orders-service";
 import { proofLink, salesChat } from "@/lib/astra-sales-links";
 import { formatCurrency } from "@/lib/utils";
@@ -59,9 +59,14 @@ export function OrdersPanel({ filter, data, advisor = false }: { advisor?: boole
           <ArrowRight size={16} />
         </Link>}
         {!advisor && !archived && <>
-        <Link className={s.sold} href={ordersHref({status:"REVIEW",view:"sold"})}>
-          <BadgeCheck size={18}/> Vendido
-        </Link>
+        <div className={s.salesLinks}>
+          <Link className={s.sold} href={ordersHref({status:"REVIEW",view:"sold"})}>
+            <BadgeCheck size={18}/> Vendido
+          </Link>
+          <Link className={s.secondary} href={ordersHref({status:"all",view:"history"})}>
+            <History size={18}/> Historial de ventas
+          </Link>
+        </div>
         <Link href={ordersHref({ status: reviewing ? "all" : "REVIEW" })} className={s.secondary}>
           {reviewing ? "Todos los pedidos" : "Abonos por verificar"}
           <b>{reviewing ? stats.all : stats.REVIEW}</b><ArrowRight size={16} />

@@ -8,7 +8,9 @@ export type OrdersFilter = {
   proof?: "with" | "without";
   method?: MethodKey;
   page?: number;
-  view?: SoldView;
+  view?: SoldView | "history";
+  from?: string;
+  to?: string;
   month?: string;
 };
 
@@ -21,6 +23,11 @@ export function parseOrdersFilter(params: Record<string, string | string[] | und
   const status = typeof params.status === "string" && Object.hasOwn(statusLabels, params.status)
     ? params.status as OrdersFilter["status"] : "all";
   const page = typeof params.page === "string" ? Number(params.page) : 1;
+  if (params.view === "history") {
+    return { status: "all", view: "history", page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+      from: typeof params.from === "string" ? params.from : "",
+      to: typeof params.to === "string" ? params.to : "" };
+  }
   if (status === "REVIEW" && (params.view === "sold" || params.view === "astra" || params.view === "unverified")) {
     const month = typeof params.month === "string" && /^20\d{2}-(0[1-9]|1[0-2])$/.test(params.month) ? params.month : undefined;
     return { status, view: params.view, month, page: Number.isSafeInteger(page) && page > 0 ? page : 1 };
@@ -31,8 +38,14 @@ export function parseOrdersFilter(params: Record<string, string | string[] | und
   return { status, ...(status === "REVIEW" && params.incomplete === "1" ? { incomplete: true } : {}), page: Number.isSafeInteger(page) && page > 0 ? page : 1, proof,...(method?{method}:{}) };
 }
 
-export function ordersHref({ status, proof, page,method,view,month,incomplete }: OrdersFilter, id?: string, advisor = false) {
+export function ordersHref({ status, proof, page,method,view,month,incomplete,from,to }: OrdersFilter, id?: string, advisor = false) {
   const params = new URLSearchParams({ status });
+  if (view === "history" && !advisor) {
+    params.delete("status");
+    params.set("view", view);
+    if (from) params.set("from", from);
+    if (to) params.set("to", to);
+  }
   if (status === "REVIEW" && view) {
     params.set("view",view);
     if (month) params.set("month",month);

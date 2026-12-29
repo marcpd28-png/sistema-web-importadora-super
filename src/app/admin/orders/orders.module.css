@@ -143,6 +143,12 @@
 @container (max-width:780px) { .method { margin-left:auto } .amount small {max-width:155px;white-space:normal;overflow-wrap:anywhere} }
 
 .headerLinks,.period,.confirm footer { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.salesLinks { display: flex; align-items: center; gap: 8px; }
+@container (max-width: 720px) {
+  .salesLinks { width: 100%; }
+  .salesLinks .secondary { width: auto; text-align: center; padding-inline: 6px; }
+  .salesLinks .sold { flex-shrink: 0; }
+}
 .panel .sold,.manage,.period button,.confirm button,.panel .awaiting {
   display:inline-flex; align-items:center; justify-content:center; gap:6px; border-radius:10px;
   font:inherit; font-weight:650; font-size:14px; padding:0 12px; min-height:42px;
@@ -165,6 +171,21 @@
 .period input,.period button,.period .secondary { background:var(--paper); color:var(--foreground); padding:0 12px; font:inherit;
   border:1px solid var(--line-soft); border-radius:10px; min-height:42px; min-width:0; }
 .period button { color:white; background:var(--brand-primary); font-weight:600; }
+.dates { align-items: end; gap: 12px; }
+.dates label { display: grid; gap: 5px; min-width: 0; color: var(--hint); font-size: 14px; font-weight: 600; }
+.dates input { font-size: 16px; color: var(--foreground); width: 100%; }
+.historyTotal { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; color: var(--hint); }
+.historyTotal strong { color: var(--foreground); font-size: 21px; }
+.orders.history th:last-child { width: 155px; }
+.orders.history th:nth-child(4) { width: 22%; }
+.history .evidence a { margin: 3px; }
+@container (max-width: 620px) {
+  .dates { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .dates :is(input,button,.secondary) { padding-inline: 4px; font-size: 14px; }
+  .history tr { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .history .evidence a { margin-inline: 0; padding-inline: 3px; gap: 4px; }
+  .history .amount strong { white-space: normal; }
+}
 .reports { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:20px 0 12px; }
 .reports a { padding:16px; border:1px solid var(--line-soft); border-radius:14px; color:var(--hint); display:grid; gap:5px; }
 .reports a strong { color:var(--foreground); font-size:clamp(18px,2.2cqw,26px); overflow-wrap:anywhere; }
