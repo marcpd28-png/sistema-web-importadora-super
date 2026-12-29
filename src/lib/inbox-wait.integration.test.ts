@@ -24,7 +24,7 @@ for (const channel of ["WEB", "WHATSAPP"] as const) {
     const at = (minutes: number) => new Date(start + minutes * 60_000);
     const create = async (index: number, assignedUserId: string | null) => prisma.conversation.create({ data: {
       id: "web_" + prefix + index, channel, unreadCount: 2,
-      webInboxPhone: channel === "WEB" ? "51900000000" : null,
+      webInboxPhone: channel === "WEB" ? "5190000000" + index : null,
       assignedUser: assignedUserId ? { connect: { id: assignedUserId } } : undefined,
       status: index === 1 ? "REQUIERE_ASESOR" : "ATENDIENDO",
       lastMessageAt: at(index), contact: { create: { channel, name: prefix + index, externalId: prefix + index } },

@@ -554,7 +554,7 @@ export async function releaseWebChat(id: string, agentId: string, outcome?: stri
   return finishLocalChat(id, agentId, false, outcome);
 }
 
-async function finishLocalChat(id: string, agentId: string, resume: boolean, outcome?: string, lastMessageAt?: Date | null) {
+async function finishLocalChat(id: string, agentId: string, resume: boolean, outcome?: string, lastMessageAt?: Date) {
   const channel = await prisma.$transaction(async tx => {
     const [chat] = await tx.$queryRaw<{ channel: "WEB" | "WHATSAPP" }[]>`
       SELECT channel FROM "Conversation" WHERE id=${id} AND "assignedUserId"=${agentId}
