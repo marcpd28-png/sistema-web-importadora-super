@@ -60,6 +60,15 @@ export function catalogPhotoCode(url?: string | null) {
   return code && url === TELEGRAM_PRODUCT_IMAGE_PATH_PREFIX + code ? code : null;
 }
 
+// A sent photo can outlive the visible catalogue record. Only retry the exact
+// public mirror embedded in its canonical URL, never a new cover or raw poster.
+export function chatPhotoFallback(url: string) {
+  if (!url.startsWith(galleryPath) || !catalogPhotoCode(url)) return null;
+  const file = url.split("/").at(-1);
+  if (!file || photoView(file)) return null;
+  return "/uploads/products/" + file;
+}
+
 /**
  * Product photos mirrored by the storefront use a deliberately narrow file
  * name grammar. This prevents the image route from becoming a filesystem

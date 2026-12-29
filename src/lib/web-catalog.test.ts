@@ -1,6 +1,34 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { catalogKey, catalogLine, catalogScope, groupWebProducts, galleryGroups, photoCategoryKeys, type WebProduct } from "./web-catalog";
+import { chatPhotoFallback } from "./telegram-product-image";
+
+test("Chat Web recupera el archivo exacto del mensaje aunque la ficha ya no esté publicada", () => {
+  for (const [key, file] of [
+    ["4e32353839", "erp-n2589-ade3677a2bb1.webp"],
+    ["4e32353330", "erp-n2530-0b7e52769c63.webp"],
+    ["412f42", "segunda-vista.jpg"],
+  ]) {
+    const original = chatPhotoFallback("/api/catalogo/fotos/" + key + "/" + file);
+    assert.equal(original, "/uploads/products/" + file);
+    assert.equal(chatPhotoFallback(original), null);
+  }
+});
+
+test("El respaldo excluye adjuntos privados, vistas editadas, rutas ajenas y archivos no válidos", () => {
+  for (const url of [
+    "/api/admin/messages/123/media?preview=1",
+    "/api/admin/social/messenger/attachments/123?preview=1",
+    "https://example.org/api/catalogo/fotos/41/a.jpg",
+    "/api/telegram/product-image/N2530",
+    "/api/catalogo/fotos/4e3838/superbot-n88-ac5a04f80643-v1.jpg",
+    "/api/catalogo/fotos/41/../../otro.jpg",
+    "/api/catalogo/fotos/41/%2e%2e%2fotro.jpg",
+    "/api/catalogo/fotos/41/imagen.jpg?x=1",
+    "/api/catalogo/fotos/41/sin-foto.jpg",
+    "/api/catalogo/fotos/41/doc.pdf",
+  ]) assert.equal(chatPhotoFallback(url), null, url);
+});
 
 const item: WebProduct = {
   id: "1", name: "Audífonos", code: "BT-405", category: "Audio", image: null,

@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Images, Maximize, Minus, Package, Play, Plus, X } from "lucide-react";
 import type { GalleryItem } from "@/lib/web-product-gallery";
+import { useChatPhoto } from "@/components/use-chat-photo";
 import styles from "./product-photo.module.css";
 
 export type PhotoDetails = { src: string; title: string; code: string; ratio: number };
@@ -14,19 +15,18 @@ export function ProductPhoto({ src, title, code, variant, onPreview, hideGallery
   hideGalleryLabel?: boolean;
 }) {
   const image = useRef<HTMLImageElement>(null);
-  const [failed, setFailed] = useState<string>();
+  const { source, onError } = useChatPhoto(src);
   const [local, setLocal] = useState<PhotoDetails>();
-  const available = src && src !== failed;
   function show() {
     const img = image.current;
     if (!src) return;
-    (onPreview ?? setLocal)({ src, title, code, ratio: img?.naturalHeight ? img.naturalWidth / img.naturalHeight : 1 });
+    (onPreview ?? setLocal)({ src: source || src, title, code, ratio: img?.naturalHeight ? img.naturalWidth / img.naturalHeight : 1 });
   }
   return <>
     <button type="button" data-reply-image={variant === "message" || undefined} className={`${styles.photo} ${styles[variant]}`} onClick={show}
       disabled={!src} aria-haspopup="dialog" aria-label={src ? "Ver galería de " + title : "Foto no disponible"}>
-      {available ?
-        <Image ref={image} unoptimized src={src} width={600} height={900} alt={title} onError={() => setFailed(src)} />
+      {source ?
+        <Image ref={image} unoptimized src={source} width={600} height={900} alt={title} onError={onError} />
         : <span><Package size={22} />{variant !== "thumb" && "Foto no disponible"}</span>}
       {src && !hideGalleryLabel && <span><Images size={16} />{variant === "thumb" ? "Galería" : "Ver galería"}</span>}
     </button>
@@ -38,14 +38,14 @@ function GalleryPhoto({ src, title, initialRatio, zoom, change }: {
   src: string; title: string; initialRatio: number; zoom: number; change: (value: number) => void;
 }) {
   const [ratio, setRatio] = useState(initialRatio);
-  const [failed, setFailed] = useState(false);
-  if (failed) return <p role="status">No se pudo cargar esta foto.</p>;
+  const { source, onError } = useChatPhoto(src);
+  if (!source) return <p role="status">No se pudo cargar esta foto.</p>;
   return <button type="button" className={styles.picture} onClick={() => change(zoom === 1 ? 2 : 1)}
     aria-label={zoom === 1 ? "Acercar foto" : "Ver foto completa"} aria-pressed={zoom > 1}
     style={{ width: `min(${100 * zoom}cqw, ${100 * zoom * ratio}cqh)`, aspectRatio: String(ratio) }}>
-    <Image unoptimized fill loading="eager" src={src} alt={title} draggable={false}
+    <Image unoptimized fill loading="eager" src={source} alt={title} draggable={false}
       onLoad={({ currentTarget: img }) => setRatio(img.naturalWidth / img.naturalHeight)}
-      onError={() => setFailed(true)} />
+      onError={onError} />
   </button>;
 }
 
@@ -99,6 +99,10 @@ function useProductGallery(photo: PhotoDetails) {
         const selected = data.items.findIndex(m => m.kind === "photo" &&
           (m.src === photo.src || (file && m.src === "/uploads/products/" + file)));
         if (selected > 0) data.items.unshift(...data.items.splice(selected, 1));
+        // A newer gallery may no longer include the picture in the conversation.
+        if (selected < 0 && photo.src.startsWith("/uploads/products/")) {
+          data.items.unshift({ kind: "photo", src: photo.src });
+        }
         if (data.items.length) setItems(data.items);
         setState("ready");
       } catch {

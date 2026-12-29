@@ -1,5 +1,6 @@
 import { memo, useState } from "react";
 import { useSwipeReply } from "@/components/use-swipe-reply";
+import { useChatPhoto } from "@/components/use-chat-photo";
 import {inboxCase} from "@/lib/after-sales-card";
 import {AfterSalesCard} from "./AfterSalesCard";
 import { VoicePlayer } from "./VoicePlayer";
@@ -47,6 +48,14 @@ function MediaAttachment({ message, onOpen }: { message: ChatMessage; onOpen: ()
   if (message.messageType === "VIDEO") return <div className="message-media-attachment"><video controls preload="none" src={src}>Tu navegador no permite reproducir este video.</video><button className="message-media-open" onClick={onOpen} type="button"><Expand size={14} /> Ver video</button>{message.content && !/^video recibido$/i.test(message.content.trim()) ? <span>{message.content}</span> : null}</div>;
   if (message.messageType === "AUDIO") return <VoicePlayer key={src} src={src}/>;
   return <DocumentAttachment key={src} src={src} originalUrl={message.mediaUrl || src} caption={message.content} metadata={message.metadata} />;
+}
+
+function ExpandedImage({ url, alt }: { url: string; alt: string }) {
+  const { source, onError } = useChatPhoto(url);
+  if (!source) return <p role="status">No se pudo cargar esta imagen.</p>;
+  // Protected attachments require the signed-in browser to fetch the original.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img alt={alt} src={source} onError={onError} />;
 }
 
 const messageTime = new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digit", hour12: true });
@@ -130,9 +139,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
     {isMediaOpen && mediaSource && <div aria-label="Vista ampliada del archivo" aria-modal="true" className="message-media-modal" onClick={() => setIsMediaOpen(false)} role="dialog">
       <div className="message-media-modal-content" onClick={(event) => event.stopPropagation()}>
         <button aria-label="Cerrar vista ampliada" className="message-media-close" onClick={() => setIsMediaOpen(false)} type="button"><X size={20} /></button>
-        {/* Protected attachments require the signed-in browser to fetch the original. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {message.messageType === "IMAGE" && <img alt={message.content || "Imagen enviada"} src={mediaSource} />}
+        {message.messageType === "IMAGE" && <ExpandedImage url={mediaSource} alt={message.content || "Imagen enviada"} />}
         {message.messageType === "VIDEO" && <video autoPlay controls src={mediaSource}>Tu navegador no permite reproducir este video.</video>}
         {message.messageType === "AUDIO" && <audio autoPlay controls src={mediaSource}>Tu navegador no permite reproducir este audio.</audio>}
         {message.messageType === "DOCUMENT" && <a href={mediaSource} rel="noreferrer" target="_blank">Abrir documento en otra pestaña</a>}

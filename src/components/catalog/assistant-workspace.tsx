@@ -6,6 +6,7 @@ import { storeMessageReply, type MessageReply } from "@/lib/message-reply";
 import Link from "next/link";
 import Image from "next/image";
 import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
+import { useChatPhoto } from "@/components/use-chat-photo";
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
   ArrowLeft, ArrowUpRight, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
@@ -545,6 +546,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
   send: (text: string) => void;
   showPrompts?: () => void;
 }) {
+  const replyImage = useChatPhoto(replyPhoto);
   const localAttachment = useRef<HTMLInputElement>(null);
   const attachment = webPick ?? localAttachment;
   const [file,setFile]=useState<File | null>(null);
@@ -601,7 +603,7 @@ function Composer({ busy, send, showPrompts, sendVoice, covered, initialDraft, p
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setEmojisOpen(false); }}>
       {replyTo && <div className={styles.replyPreview} role="status">
         <Quote reply={replyTo} />
-        {replyPhoto && <Image unoptimized width={44} height={44} src={replyPhoto} alt="" />}
+        {replyImage.source && <Image unoptimized width={44} height={44} src={replyImage.source} alt="" onError={replyImage.onError} />}
         <button type="button" aria-label="Cancelar respuesta" onClick={() => {
           onCancelReply?.();
           input.current?.focus({ preventScroll: true });
