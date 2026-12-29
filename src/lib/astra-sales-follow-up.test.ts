@@ -57,6 +57,21 @@ test("Consultar stock de un código agotado no adjunta su foto", async () => {
     assert.deepEqual(answer.evidence.products, []);
   }
 });
+test("Indica primero el modelo agotado y envía las alternativas en el mismo orden que sus precios", async () => {
+  const sold = product("N2589", 'VENTILADOR 3 EN 1 DE 18" CON CONTROL REMOTO FS50-1845', 0);
+  const similar = { ...product("N540", "VENTILADOR INDUSTRIAL DE 18”", 1, "Montaje", "Pared, mesa y pedestal"), unitPrice:169 };
+  const stand = { ...product("N2590", "VENTILADOR DE PIE CON MOTOR DC INNOS"), unitPrice:149 };
+  const items = [sold, stand, similar, product("N493", "VENTILADOR DE CARRO")];
+  for (const channel of channels) {
+    const raw = "Tienes stock de N2589";
+    const answer = await ask(raw, [], items, channel);
+    assert.ok(answer, channel);
+    assert.match(answer.text, /FS50-1845.*agotado.*😔[\s\S]*alternativas[\s\S]*N540.*169\.00[\s\S]*N2590.*149\.00/);
+    assert.doesNotMatch(answer.text, /N493|30\.00/);
+    const photos = await deliveryPhotos(answer.evidence, defaults, raw, answer.text, async () => [card(stand), card(similar)]);
+    assert.deepEqual(photos.map(p => p.code), ["N540","N2590"]);
+  }
+});
 test("Este Eilik después del adjunto informa el agotado y solo envía la foto de la alternativa disponible",async()=>{
   const image=turn("El cliente compartió un adjunto sin contenido verificado. Pide una aclaración breve.",false,
     {id:"previous",media:{kind:"image",id:"photo"}});

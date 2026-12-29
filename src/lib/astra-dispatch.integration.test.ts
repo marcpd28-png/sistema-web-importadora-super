@@ -537,12 +537,12 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
     const sessionId = randomUUID();
     const conversationId = webIdentity(sessionId, "").conversationId;
     await registerTestContact(sessionId);
-    async function ask(userMessage: string, galleryCodes?: string[]) {
+    async function ask(userMessage: string, galleryCodes?: string[], productQuestionCode?: string) {
       if (galleryCodes) {
         const accepted = await askWeb(new Request("https://example.invalid/api/shop-assistant", {method:"POST",
           body:JSON.stringify({message:userMessage,context:{sessionId},galleryCodes})}));
         assert.equal(accepted.status, 200);
-      } else await createShopAssistantLog({sessionId, userMessage});
+      } else await createShopAssistantLog({sessionId, userMessage, productQuestionCode});
       const inbound = await prisma.chatMessage.findFirstOrThrow({where:{conversationId, direction:"INBOUND"}, orderBy:{createdAt:"desc"}});
       assert.equal(await webChatSale(conversationId, inbound.id, inbound.createdAt), true);
       const rows = await prisma.chatMessage.findMany({where:{conversationId, direction:"OUTBOUND", createdAt:{gt:inbound.createdAt}},
@@ -564,8 +564,9 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
     await prisma.product.update({where:{code:"BT454."},data:{stockUnits:0}});
     assert.equal(await prisma.$transaction(tx => lockWebPhotoStock(tx, pending)), false);
     const single = await ask("Muéstrame la foto de BT454.");
-    assert.deepEqual(imageCodes(single), []);
-    assert.match(single.customer[0]?.text ?? "", /agotado.*😔/);
+    assert.deepEqual(imageCodes(single), ["AU212", "BT201"]);
+    assert.match(single.customer[0]?.text ?? "", /BT454\..*agotado.*😔[\s\S]*AU212.*203\.00[\s\S]*BT201.*204\.00/);
+    assert.doesNotMatch(single.customer[0]?.text ?? "", /202\.00/);
     const photos = await ask("Muéstrame las fotos de BT454., AU212, BT201, BT20");
     assert.deepEqual(imageCodes(photos), requested.slice(1));
     assert.match(photos.customer[0]?.text ?? "", /BT454\..*agotado.*😔/);
@@ -576,13 +577,13 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
     const note = partial.inbox.find(m => m.messageType === "TEXT")?.content;
     assert.match(note ?? "", /BT454\..*AU212.*agotados.*😔/);
     const unavailable = await ask("Fotos de BT454.");
-    assert.deepEqual(imageCodes(unavailable), []);
+    assert.deepEqual(imageCodes(unavailable), ["BT201", "BT20"]);
     assert.match(unavailable.customer[0]?.text ?? "", /agotado.*😔/);
     const selected = await ask("Muéstrame las fotos de AU212 y BT454.", ["AU212", "BT454."]);
     const label = "Quiero ver las fotos de los 2 modelos seleccionados.";
     assert.equal(selected.inbound.content, label);
     assert.deepEqual(selected.inbound.metadata, {galleryCodes:["AU212", "BT454."]});
-    assert.deepEqual(imageCodes(selected), []);
+    assert.deepEqual(imageCodes(selected), ["BT201", "BT20"]);
     assert.match(selected.customer[0]?.text ?? "", /agotados.*😔/);
     const history = await webHistory(new Request("https://example.invalid/api/shop-assistant/history", {
       headers:{"x-web-session":sessionId},
@@ -602,7 +603,45 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
     const sold = await ask("Tienes stock de N2530");
     assert.deepEqual(imageCodes(sold), []);
     assert.match(sold.customer[0]?.text ?? "", /agotado.*😔/);
+    assert.doesNotMatch(sold.customer[0]?.text ?? "", /S\//);
+    const substitutes = [
+      {code:"N2590", name:"VENTILADOR DE PIE CON MOTOR DC INNOS", unitPrice:149},
+      {code:"N540", name:"VENTILADOR INDUSTRIAL DE 18” – 5 ASPAS", unitPrice:169, technicalSpecs:"Montaje: pared, mesa y pedestal"},
+      {code:"QA90", name:"VENTILADOR DE PIE 18”", unitPrice:110, localImageUrl:null},
+      {code:"QA91", name:"VENTILADOR DE CARRO 18”", unitPrice:29},
+    ].map(p=>({slug:"qa-stock-"+p.code,isVisible:true,stockUnits:3,localImageUrl:"/uploads/products/"+p.code+".webp",...p}));
+    await prisma.product.createMany({data:substitutes});
+    t.after(async()=>{await prisma.product.deleteMany({where:{slug:{in:substitutes.map(p=>p.slug)}}});});
+    for (const query of ["Tienes ventiladores 3 en 1 de 18 pulgadas", "Fotos de N2589", "¿Tienes stock de N2530?"]) {
+      const reply = await ask(query);
+      assert.deepEqual(imageCodes(reply), ["N540","N2590"], query);
+      const text = reply.customer[0]?.text ?? "";
+      assert.match(text, /agotado.*😔[\s\S]*alternativas.*stock[\s\S]*N540.*S\/ 169\.00[\s\S]*N2590.*S\/ 149\.00/i);
+      assert.ok(text.includes(query.match(/N\d+/)?.[0] ?? "N2530"));
+      assert.doesNotMatch(text, /150\.00|QA90|QA91/);
+      assert.equal(reply.inbox[0]?.content, text);
+    }
+    const mixed = await ask("Fotos de N2589 y N2590");
+    assert.deepEqual(imageCodes(mixed), ["N2590","N540"]);
+    assert.match(mixed.customer[0]?.text ?? "", /N2589.*agotado[\s\S]*N2590.*149\.00[\s\S]*alternativa[\s\S]*N540.*169\.00/);
+    const oldCard = await ask("¿Qué potencia tiene?", undefined, "N2589");
+    assert.deepEqual(imageCodes(oldCard), ["N540","N2590"]);
+    assert.match(oldCard.customer[0]?.text ?? "", /N2589.*agotado[\s\S]*N540.*169\.00/);
+    const textOnly = await ask("Solo texto, sin fotos", undefined, "N2589");
+    assert.deepEqual(imageCodes(textOnly), []);
+    assert.match(textOnly.customer[0]?.text ?? "", /N2589.*agotado/);
+    const { requestedGallery } = await import("./astra-sales-photos");
+    const offer = await requestedGallery(["N2530"], prisma, 2);
+    assert.equal(await prisma.$transaction(tx => lockWebPhotoStock(tx, offer.photos, offer.check)), true);
+    await prisma.product.update({where:{code:"N540"},data:{unitPrice:175}});
+    assert.equal(await prisma.$transaction(tx => lockWebPhotoStock(tx, offer.photos, offer.check)), false);
+    await prisma.product.update({where:{code:"N540"},data:{stockUnits:0}});
+    const refreshed = await ask("Fotos de N2530");
+    assert.deepEqual(imageCodes(refreshed), ["N2590"]);
+    assert.match(refreshed.customer[0]?.text ?? "", /N2530.*agotado[\s\S]*N2590.*149\.00/);
+    const beforeRestock = await requestedGallery(["N2530"], prisma, 2);
     await prisma.product.update({where:{code:"N2530"},data:{stockUnits:2}});
+    assert.equal(await prisma.$transaction(tx => lockWebPhotoStock(tx, beforeRestock.photos, beforeRestock.check)), false);
     const hidden = await ask("Fotos de N2530");
     assert.deepEqual(imageCodes(hidden), []);
     assert.doesNotMatch(hidden.customer[0]?.text ?? "", /agotado/);

@@ -6,6 +6,11 @@ import { isBlockedPublicProductCode } from "./public-product-blocklist";
 import { variantGroupKey } from "./storefront-taxonomy";
 import { normalizeModel } from "./astra-gallery-filter";
 import { words } from "./astra-policy";
+import { catalogFanTypes } from "./astra-attribute-search";
+import { isConvertibleFan } from "./astra-photo-options";
+import { inches } from "./astra-catalog-constraints";
+
+export const maxStockAlternatives = 2;
 
 const safe = (r: Row) => !isBlockedPublicProductCode(r.code) && !isAdultAssistantProduct(r) &&
   !/https?:|www\.|[@\r\n<>]|\bs\s*\/|\bsoles\b/i.test(r.name + r.code);
@@ -55,10 +60,24 @@ export function stockAlternatives(source: Row, rows: Row[]) {
   const size = measurements(source.name);
   const use = purpose(name);
   const group = variantGroupKey(source);
+  const convertible = isConvertibleFan(source);
   const terms = tokens(name.split(" para ")[0]);
   const ranked: { row: Row; score: number }[] = [];
   for (const row of rows) {
     if (row.id === source.id || row.code === source.code || notForSale(row) || !(Number(row.unitPrice) > 1) || !safe(row)) continue;
+    // A stand fan can replace the pedestal use of a 3-in-1. Its own title
+    // must be shown, without inheriting the original's size or features.
+    if (convertible) {
+      const title = words(publicName(row));
+      if (!/^(?:sq )?ventilador\b/.test(title) ||
+          /\b(?:auto|carro|techo|foco|mini|portatil|mano|repuesto|accesorio|sombrero|cuello|solar|soporte|laptop)\b/.test(title)) continue;
+      const sameType = isConvertibleFan(row);
+      const mounts = catalogFanTypes(row.name, row.technicalSpecs) ?? [];
+      if (!sameType && !mounts.includes("pedestal")) continue;
+      const sameSize = inches(source.name) > 0 && inches(row.name) === inches(source.name);
+      ranked.push({ row, score: (sameSize ? 10 : 0) + (sameType ? 5 : 0) + mounts.length });
+      continue;
+    }
     const candidate = normalizeModel(publicName(row));
     const variant = group === variantGroupKey(row);
     if (size !== measurements(row.name) || purpose(candidate) !== use) continue;

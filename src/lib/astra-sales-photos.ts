@@ -20,6 +20,9 @@ import type { ProductPhoto } from "./astra-product-delivery";
 import { Prisma } from "@prisma/client";
 import { inches } from "./astra-catalog-constraints";
 import { isConvertibleFan } from "./astra-photo-options";
+import { maxStockAlternatives, stockAlternatives } from "./astra-stock-alternative";
+import { formatCurrency } from "./utils";
+import type { CatalogIdentity } from "./catalog-query";
 
 // Preserve the ERP identifier exactly, including spaces, parentheses and slash
 // variants. The gallery encodes it as hex. It is never a local file path.
@@ -58,54 +61,113 @@ export async function salesPhotos(answer: Answer, raw: string, prior: Cart, db: 
 }
 
 type Reader = Pick<import("@prisma/client").Prisma.TransactionClient, "product">;
+type StockCheck = { soldOut: string[]; prices: Map<string, number> };
+type GalleryReply = { photos: ProductPhoto[]; text: string; check?: StockCheck };
 
 // A photo request is not a reservation. Keep the inventory stable only while
 // writing the WEB reply, never across a network upload or an AI call.
-export async function lockWebPhotoStock(tx: Prisma.TransactionClient, photos: ProductPhoto[]) {
-  const codes = [...new Set(photos.map(p => p.code))];
+export async function lockWebPhotoStock(tx: Prisma.TransactionClient, photos: ProductPhoto[], check?: StockCheck) {
+  const codes = [...new Set([...photos.map(p => p.code), ...(check?.soldOut ?? [])])];
   if (!codes.length) return true;
-  const rows = await tx.$queryRaw<{code:string}[]>`
-    SELECT code FROM "Product" WHERE code IN (${Prisma.join(codes)})
-      AND "isVisible" AND "stockUnits" > 0 AND "unitPrice" > 1
+  const rows = await tx.$queryRaw<{code:string; stockUnits:number; unitPrice:Prisma.Decimal; isVisible:boolean}[]>`
+    SELECT code, "stockUnits", "isVisible", "unitPrice" FROM "Product" WHERE code IN (${Prisma.join(codes)})
     ORDER BY code FOR SHARE`;
-  return rows.length === codes.length;
+  return rows.length === codes.length && rows.every(row => {
+    if (check?.soldOut.includes(row.code)) return row.stockUnits <= 0 && !photos.some(p => p.code === row.code);
+    const price = Number(row.unitPrice);
+    return row.isVisible && row.stockUnits > 0 && price > 1 && (!check || check.prices.get(row.code) === price);
+  });
 }
 
+const stockFields = {
+  id:true, code:true, name:true, category:true, externalCode:true, brand:true,
+  stockUnits:true, unitPrice:true, isVisible:true,
+} as const;
+
 // Hidden does not mean sold out. Only a confirmed zero permits the notice.
-async function soldOutCodes(codes: string[], db: Reader) {
+async function soldOutProducts(codes: string[], db: Reader) {
   const rows = await db.product.findMany({
     where: { ...salesGuard, code: { in: codes, mode: "insensitive" } },
-    select: { code: true, name: true, category: true, brand: true, stockUnits: true },
+    select: stockFields,
   });
   return codes.flatMap(code => {
     const matches = rows.filter(row => row.code.toUpperCase() === code.toUpperCase());
     const row = matches.find(row => row.code === code) ?? (matches.length === 1 ? matches[0] : undefined);
-    return row && row.stockUnits <= 0 && printableCode(row.code) && !isAdultAssistantProduct(row) ? [row.code] : [];
+    return row && row.stockUnits <= 0 && printableCode(row.code) && !isAdultAssistantProduct(row) ? [row] : [];
   });
 }
 
-function soldOutNotice(empty: string[], withPhotos = false, unconfirmed = false) {
-  const subject = empty.length === 1 ? "El modelo " + empty[0] + " está agotado"
-    : "Los modelos " + empty.join(", ") + " están agotados";
-  const other = unconfirmed ? " No pude confirmar las demás fichas." : "";
-  return subject + " por el momento. 😔" + other +
-    (withPhotos ? " Te envío las fotos de los modelos disponibles. 📷" : " ¿Te muestro otras opciones con stock? 😊");
+function label(row: CatalogIdentity) {
+  const name = getPublicProductName(row.name).replace(/\s+/g, " ").trim();
+  return !name || /https?:|www\.|[@<>]|\bs\s*\/|\bsoles\b/i.test(name) ? row.code : name.slice(0, 90) + " (" + row.code + ")";
 }
 
-export async function exactStockNotice(raw: string, db: Reader) {
+async function soldOutGallery(db: Reader, empty: CatalogIdentity[], requested: ProductPhoto[],
+  limit: number, unconfirmed = false): Promise<GalleryReply> {
+  const soldOut = empty.map(p => p.code);
+  const fans = empty.every(isConvertibleFan);
+  const size = fans && inches(empty[0].name);
+  const subject = fans ? "Los ventiladores 3 en 1" +
+    (size && empty.every(row => inches(row.name) === size) ? " de " + size + " pulgadas" : "") +
+    " (" + soldOut.join(", ") + ")" : "Los modelos " + soldOut.join(", ");
+  const lines = [empty.length === 1 ? "El modelo " + label(empty[0]) + " está agotado por el momento. 😔"
+    : subject + " están agotados por el momento. 😔"];
+  if (unconfirmed) lines.push("No pude confirmar todos los demás modelos.");
+  const prices = new Map<string, number>();
+  const check = { soldOut, prices };
+  if (!limit) return { photos: [], text: lines.join("\n"), check };
+  const catalog = await db.product.findMany({
+    where: { AND: [salesGuard, buildSellableProductWhere()], stockUnits: { gt: 0 }, unitPrice: { gt: 1 },
+      ...(fans && !requested.length ? { name: { contains: "ventilador", mode: "insensitive" as const } } : {}) },
+    select: { ...stockFields, technicalSpecs: empty.some(isConvertibleFan) },
+  });
+  const byCode = new Map(catalog.map(row => [row.code, row]));
+  const originals = requested.filter(p => byCode.has(p.code));
+  const seen = new Set(requested.map(p => p.code));
+  const ranked = empty.map(source => stockAlternatives(source, catalog));
+  // Interleave matches for multiple sold-out items and show a given SKU once.
+  const candidates = new Set<string>();
+  for (let i = 0; i < Math.max(...ranked.map(rows => rows.length)); i++) {
+    for (const rows of ranked) {
+      const code = rows[i]?.code;
+      if (code && printableCode(code) && !seen.has(code)) candidates.add(code);
+    }
+  }
+  const alternatives = (await verifiedPhotos([...candidates], db))
+    .slice(0, Math.min(limit, maxStockAlternatives, webPreviewSize - originals.length));
+  const photos = [...originals, ...alternatives];
+  for (const [i, photo] of photos.entries()) {
+    if (i === 0 && originals.length) lines.push("Estos son los modelos que pediste y que tengo en stock.");
+    if (i === originals.length) lines.push(alternatives.length === 1
+      ? "😊 Te muestro una alternativa similar con stock." : "😊 Te muestro alternativas similares con stock.");
+    const row = byCode.get(photo.code)!;
+    const price = Number(row.unitPrice);
+    prices.set(row.code, price);
+    lines.push((i + 1) + ". " + label(row) + " · " + formatCurrency(price) + " por unidad");
+  }
+  if (!photos.length) lines.push("No encontré una opción similar disponible. ¿Qué característica es la más importante para ti?");
+  else lines.push(photos.length === 1 ? "¿Te interesa este modelo?" : "¿Cuál te interesa?");
+  return { photos, text: lines.join("\n"), check };
+}
+
+export async function exactStockGallery(raw: string, db: Reader, limit: number) {
   // Preserve punctuation in the SKU, including a final period.
   const code = /^[¿¡]?(?:(?:(?:tienes?|tienen|hay|queda)(?: stock)?|stock|precio|cu[aá]nto cuesta|fotos?) (?:de |del |el )?(?:modelo )?)?([a-z][\w.-]*\d[\w.-]{0,48})(?: en stock| disponible)?[?!]*$/i.exec(raw)?.[1];
-  if (!code || !printableCode(code)) return;
-  const empty = await soldOutCodes([code], db);
-  if (empty.length) return soldOutNotice(empty);
+  if (code) return soldOutByCode(code, db, limit);
 }
 
-export async function requestedGallery(codes: string[], db: Reader) {
+export async function soldOutByCode(code: string, db: Reader, limit: number) {
+  if (!printableCode(code)) return;
+  const empty = await soldOutProducts([code], db);
+  if (empty.length) return soldOutGallery(db, empty, [], limit);
+}
+
+export async function requestedGallery(codes: string[], db: Reader, limit: number): Promise<GalleryReply> {
   const photos = await verifiedPhotos(codes, db, { photoRequest: true });
   const missing = codes.filter(code => !photos.some(p => p.code.toUpperCase() === code.toUpperCase()));
   if (!missing.length) return { photos, text: "Fotos del catálogo" };
-  const empty = await soldOutCodes(missing, db);
-  if (empty.length) return { photos, text: soldOutNotice(empty, !!photos.length, empty.length < missing.length) };
+  const empty = await soldOutProducts(missing, db);
+  if (empty.length) return soldOutGallery(db, empty, photos, limit, empty.length < missing.length);
   return { photos, text: photos.length
     ? "Te envío las fichas que pude verificar. Por ahora no tengo fotos disponibles de todos los modelos que pediste."
     : "Por ahora no tengo fotos disponibles de los modelos que pediste." };

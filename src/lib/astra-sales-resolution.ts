@@ -49,7 +49,7 @@ import type { Turn } from "./whatsapp-draft";
 import type { ShopAssistantProductCard as Card } from "./shop-assistant-types";
 import { photoIntent } from "./astra-photo-request";
 import { primaryPhoto } from "./astra-product-delivery";
-import { stockAlternatives, unavailableByName } from "./astra-stock-alternative";
+import { maxStockAlternatives, stockAlternatives, unavailableByName } from "./astra-stock-alternative";
 import { matchesModel, modelCandidates, modelFamily, modelInquiry, pendingModel, variantQuestion, type ModelQuery } from "./astra-model-inquiry";
 import { catalogConstraint, emoModels, inches, measuredOptions, namedRobot } from "./astra-catalog-constraints";
 import { catalogCode, galleryQuery, matchesCode } from "./astra-gallery-filter";
@@ -133,11 +133,9 @@ export async function lessonReply(ref:LessonRef, source:string, policy:Policy, a
     if (cards.length!==1 || !primaryPhoto(cards[0])) return;
   } else if (!selected(policy,"stock")) {
     const options=stockAlternatives(item,catalog).filter(r=>!reviewedArtwork(r)?.conflict && (!noun || modelFamily(r,noun)));
-    const other=(await currentOptions(options)).find(c=>!isAdultAssistantProduct(c) && primaryPhoto(c));
-    if (other) {
-      cards=[other];
-      group.codes=[other.code];
-    }
+    cards=(await currentOptions(options)).filter(c=>!isAdultAssistantProduct(c) && primaryPhoto(c))
+      .slice(0, Math.min(maxStockAlternatives, policy.products));
+    group.codes=cards.map(c=>c.code);
   }
   const evidence:Evidence={
     lesson:ref, writer:"Datos verificados de la tienda",reason:"Producto revisado por administración",history:policy.history,
@@ -590,18 +588,19 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     const prefix = p.visual && p.groups.length > 1 ? "Foto " + (i + 1) + ". " : "";
     if (g.unavailable) {
       const original = g.unavailable;
-      if (!safeTitle(original) || items.length > 1) return;
+      if (!safeTitle(original) || items.length > Math.min(maxStockAlternatives, policy.products)) return;
       const label = verifiedName(original);
       out.push(prefix + (g.kind === "reel" ? "El producto del video es " + label + ". " : label + ". ") +
         (original.soldOut ? "Por ahora está agotado. 😔" : "Por ahora no está disponible."));
       if (p.previousOffer) out.push("No tengo confirmado el precio del video.");
-      const other = items[0];
-      if (other) {
+      if (items.length > 1) out.push("😊 Te muestro estas alternativas con stock.");
+      for (const other of items) {
         if (selected(policy,"stock") || !original.soldOut || other.id === original.id || other.code === original.code ||
-            isAdultAssistantProduct(other) || !primaryPhoto(other) || other.artwork?.conflict ||
+            !safeTitle(other) || isAdultAssistantProduct(other) || !primaryPhoto(other) || other.artwork?.conflict ||
             (p.modelQuery?.noun && !modelFamily(other, p.modelQuery.noun))) return;
-        out.push("Como alternativa tengo en stock " + line(other, "code", !!p.bulk, policy));
-      } else if (original.soldOut) {
+        out.push((items.length === 1 ? "Como alternativa tengo en stock " : "• ") + line(other, "code", !!p.bulk, policy));
+      }
+      if (!items.length && original.soldOut) {
         out.push("¿Qué característica te interesa más? Con ese dato puedo buscar otra opción.");
       }
       continue;
@@ -673,7 +672,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
     !["desktop_robot", "unknown"].includes(p.groups[0].kind) &&
     cards.length
   )
-    out.push(p.groups[0].unavailable ? alternativeQuestion :
+    out.push(p.groups[0].unavailable && cards.length === 1 ? alternativeQuestion :
       cards.length > 1 ? policy.tone === "formal" ? "¿Cuál le interesa para su pedido?" : choiceQuestion :
       closingQuestion(policy,policy.tone === "formal" ? "¿Cuántas unidades le gustaría llevar?" : "¿Cuántas unidades te gustaría llevar?"));
   if (p.screenSizes) {
@@ -1643,12 +1642,13 @@ export async function resolveSales(
         !used.has(r.code) && !reviewedArtwork(r)?.conflict && (!noun || modelFamily(r, noun)));
       if (!candidates.length) continue;
       const options = await io.currentOptions(candidates);
-      const pick = candidates.find(r => options.some(c => c.id === r.id && c.code === r.code &&
-        c.name === r.name && !isAdultAssistantProduct(c) && primaryPhoto(c)));
-      if (!pick) continue;
-      used.add(pick.code);
-      group.codes = [pick.code];
-      rows = [...rows, pick];
+      const limit = plan.groups.length === 1 ? Math.min(maxStockAlternatives, policy.products) : 1;
+      const picks = candidates.filter(r => options.some(c => c.id === r.id && c.code === r.code &&
+        c.name === r.name && safeTitle(c) && !isAdultAssistantProduct(c) && primaryPhoto(c)))
+        .slice(0, Math.min(limit, Math.max(0, 5 - used.size)));
+      group.codes = picks.map(pick => pick.code);
+      for (const pick of picks) used.add(pick.code);
+      rows = [...rows, ...picks];
     }
   }
   if(plan.type==="products" && !plan.recall && plan.groups.length===1 && !plan.groups[0].unavailable && !plan.visual &&

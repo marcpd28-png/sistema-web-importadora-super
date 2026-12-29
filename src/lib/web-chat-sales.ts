@@ -30,7 +30,8 @@ import {fanPower,quoteOnly,shortPriceQuestion,webQuoteRequest} from "./web-quote
 import { galleryIntro, gallerySelection, validGalleryCodes } from "./web-catalog";
 import { approvedLesson } from "./astra-lesson-store";
 import { correctedCatalogSearch } from "./astra-sales-resolution";
-import { salesPhotos, requestedGallery, convertibleFanCodes, relatedModelPhotos, scopedGallery, lockWebPhotoStock, exactStockNotice } from "./astra-sales-photos";
+import { salesPhotos, requestedGallery, convertibleFanCodes, relatedModelPhotos, scopedGallery, lockWebPhotoStock, exactStockGallery, soldOutByCode } from "./astra-sales-photos";
+import type { ProductPhoto } from "./astra-product-delivery";
 import { catalogPhotoCode } from "./telegram-product-image";
 import { webBrowseSubject, savedGalleryFilter } from "./astra-catalog-search";
 import { photoIntent } from "./astra-photo-request";
@@ -93,15 +94,23 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         await tx.astraHandoff.findFirst({where:{...chat,closedAt:null}}) ||
         await tx.astraSale.findFirst({where:{...chat,order:{status:"PENDING"}}}))return false;
       const current={code:meta.productQuestionCode,text:raw,images:policy.images,revision:revision?.revision??0};
-      if(!planned){productQuestion=current;return false;}
-      if(!productAnswer || JSON.stringify(productQuestion)!==JSON.stringify(current))return false;
+      const sold = await soldOutByCode(current.code, tx,
+        policy.images && policy.matchPhoto && photoIntent(raw)!=="avoid" ? policy.products : 0);
+      if(!sold && !planned){productQuestion=current;return false;}
+      if(!sold && (!productAnswer || JSON.stringify(productQuestion)!==JSON.stringify(current)))return false;
+      if(sold && !await lockWebPhotoStock(tx, sold.photos, sold.check))return false;
+      const text = sold?.text ?? productAnswer!;
+      const choices = sold ? sold.photos.map(p => p.code) : [current.code];
+      const kind = sold?.photos.length ? choices.length > 1 ? "select" : "ask" : "notice";
+      const payload = {choices, ...(sold ? {shown:sold.photos.map(p=>p.url)} : {})};
       const createdAt=new Date(Math.max(Date.now(),+last.createdAt+1));
       const outgoingId="astra-web-"+id;
-      await sendText(tx,conversationId,outgoingId,productAnswer,createdAt);
+      await sendText(tx,conversationId,outgoingId,text,createdAt,undefined,sold ? false : undefined);
+      if (sold) await sendPhotos(tx,conversationId,outgoingId,createdAt,sold.photos);
       await tx.conversation.update({where:{id:conversationId},data:{status:"ESPERANDO_CLIENTE",lastMessageAt:createdAt,unreadCount:0}});
-      await tx.astraCheckout.create({data:{...chat,id,messageId,kind:"notice",payload:{choices:[current.code]},
+      await tx.astraCheckout.create({data:{...chat,id,messageId,kind,payload,
         outgoingId,createdAt,status:"accepted"}});
-      saved={kind:"notice",text:productAnswer,cart:{choices:[current.code]}};
+      saved={kind,text,cart:payload};
       return true;
     }
     const confirming=orderConfirmation(raw);
@@ -259,13 +268,15 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     const alternative = correctedCatalog && !correctedCatalog.text
       ? await scoped?.correctedAttribute(correctedCatalog.catalogSearch.corrected) : undefined;
     const galleryFilter=alternative?.filter ?? scoped?.filter;
-    const requested = picks ? await requestedGallery(picks, tx) : undefined;
-    const gallery = alternative?.photos ?? scoped?.photos ?? (anchor ? await relatedModelPhotos(anchor,tx) : requested?.photos ?? []);
-    const stockNotice = !picks && canCheckStock
-      ? await exactStockNotice(raw, tx) : undefined;
-    if (stockNotice) {
-      specReply = true;
-      recommendation = {kind:"notice", text:stockNotice, cart:{}};
+    const requested = picks ? await requestedGallery(picks, tx, policy.products)
+      : canCheckStock ? await exactStockGallery(raw, tx, canBrowse ? policy.products : 0) : undefined;
+    const gallery = requested?.photos ?? alternative?.photos ?? scoped?.photos ?? (anchor ? await relatedModelPhotos(anchor,tx) : []);
+    if (requested) {
+      // Ordinal follow-ups refer to the photos that were actually sent.
+      const choices=[...new Set(gallery.map(photo=>photo.code))];
+      specReply=!choices.length;
+      recommendation={kind:choices.length>1?"select":choices.length?"ask":"notice",text:requested.text,
+        cart:{choices,shown:cart.shown}};
     } else if (galleryFilter && !gallery.length) {
       specReply=true;
       recommendation={kind:"notice",text:correctedCatalog?.text ?? "Por ahora no tengo fichas disponibles para esa búsqueda.",cart};
@@ -277,12 +288,6 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         specReply=true;
         recommendation={kind:"notice",text:"¿De qué producto quieres ver más modelos?",cart};
       }
-    } else if(requested){
-      // Ordinal follow-ups refer to the photos that were actually sent.
-      const choices=[...new Set(gallery.map(photo=>photo.code))];
-      specReply=!choices.length;
-      recommendation={kind:choices.length>1?"select":choices.length?"ask":"notice",text:requested.text,
-        cart:{choices,shown:cart.shown}};
     } else if(galleryFilter && gallery.length){
       // Keep real choices for follow-up questions about the photos.
       recommendation={kind:"select", text:"Fotos del catálogo",
@@ -397,7 +402,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     }else{
       if(!answer.text || answer.text.length>1800)return false;
       const photos=specReply || quantityAnswer ? [] : gallery.length && answer===recommendation ? gallery : policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
-      if (!await lockWebPhotoStock(tx, photos)) return false;
+      if (!await lockWebPhotoStock(tx, photos, answer === recommendation ? requested?.check : undefined)) return false;
       const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
       const scope = answer === recommendation && galleryFilter && !correctedCatalog?.text ? { galleryFilter } : {};
       const photoOnly = photos.length && !proposal
@@ -417,12 +422,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         else if(answer.cart.pendingUnits)commercial.quantity=answer.cart.pendingUnits;
       }
       await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal,photoOnly,scope.galleryFilter,commercial);
-      for(const [index,photo] of photos.entries()){
-        const key=outgoingId+"-photo-"+index;
-        await tx.chatMessage.create({data:{id:key,externalMessageId:key,conversationId,createdAt,
-          messageType:"IMAGE",mediaUrl:photo.url,content:"",direction:"OUTBOUND",senderType:"BOT",status:"sent",
-          metadata:{astra:true,productCode:photo.code,...scope}}});
-      }
+      await sendPhotos(tx,conversationId,outgoingId,createdAt,photos,scope.galleryFilter);
       if(answer.kind!=="stop")answer.cart.shown=[...new Set([...(cart.shown??[]),...photos.map(p=>p.url)])].slice(-10);
       if(answer.kind==="technical")await queueAdvisor(tx,{...chat,id,kind:"technical"});
       else await tx.conversation.update({where:{id:conversationId},data:{status:"ESPERANDO_CLIENTE",lastMessageAt:createdAt,unreadCount:0}});
@@ -445,6 +445,16 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     saved ? "checkout" : "duplicate", saved ? "stored" : "skipped",saved);
   if(handled)notifyWebChat(conversationId);
   return handled;
+}
+
+async function sendPhotos(tx: Prisma.TransactionClient, conversationId: string, outgoingId: string,
+  createdAt: Date, photos: ProductPhoto[], galleryFilter?: string) {
+  for (const [index, photo] of photos.entries()) {
+    const key = outgoingId + "-photo-" + index;
+    await tx.chatMessage.create({data:{id:key,externalMessageId:key,conversationId,createdAt,
+      messageType:"IMAGE",mediaUrl:photo.url,content:"",direction:"OUTBOUND",senderType:"BOT",status:"sent",
+      metadata:{astra:true,productCode:photo.code,...(galleryFilter ? {galleryFilter} : {})}}});
+  }
 }
 
 async function sendText(tx:Prisma.TransactionClient,conversationId:string,id:string,content:string,createdAt:Date,
