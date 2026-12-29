@@ -22,6 +22,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
     }
     const query = new URLSearchParams({ page: params.get("page") || "1", status: params.get("status") || "all", search: (params.get("search") || "").slice(0, 100) });
+    const postId = params.get("postId");
+    if (postId) {
+      if (!/^[0-9_]{1,100}$/.test(postId)) return NextResponse.json({error:"Publicación no válida."},{status:400});
+      query.set("postId",postId);
+    }
     return NextResponse.json(await commentsBridge(`/threads?${query}`), { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return failure(error); }
 }

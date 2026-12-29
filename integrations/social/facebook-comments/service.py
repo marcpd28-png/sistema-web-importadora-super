@@ -147,21 +147,40 @@ class Provider:
         if status not in ("all", "pending", "resolved"):
             raise CommentError("Estado no válido.", 400)
         search = params.get("search", "").strip()[:100]
-        condition = " AND c.\"archivedAt\" IS NULL" if status == "pending" else " AND c.\"archivedAt\" IS NOT NULL" if status == "resolved" else ""
+        post = params.get("postId", "")
+        if post and not re.fullmatch(r"[0-9_]{1,100}", post):
+            raise CommentError("Publicación no válida.", 400)
+        condition = f' AND c."sourceId"={literal(post)}' if post else ""
+        state = {"pending": 'WHERE "archivedAt" IS NULL', "resolved": 'WHERE "archivedAt" IS NOT NULL', "all": ""}[status]
+        match = ""
         if search:
             escaped = search.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            condition += f" AND contact.\"fullName\" ILIKE {literal('%' + escaped + '%')}"
-        data = self.sql(f'''SELECT COALESCE(json_agg(t),'[]'::json) FROM (SELECT c.id::text,
-          c."sourceId" AS "postId",c."archivedAt",c."lastActivityAt",c."botEnabled",
-          COALESCE(contact."fullName",'Cliente de Facebook') AS name,
-          (SELECT m.text FROM "Message" m WHERE m."workspaceId"={self.workspace} AND m."conversationId"=c.id
-            AND m."contactInboxId"=ci.id AND m.type='comment' AND m."messageType"='incoming'
-            AND m."deletedAt" IS NULL ORDER BY m."createdAt" DESC,m.id DESC LIMIT 1) AS preview
+            pattern = literal("%" + escaped + "%")
+            match = f' AND (contact."fullName" ILIKE {pattern} OR c."sourceId" ILIKE {pattern} OR m.text ILIKE {pattern})'
+        # Use the same scoped, non-deleted comments for pagination and counts.
+        result = self.sql(f'''WITH eligible AS (
+          SELECT c.id, c."sourceId" AS "postId", c."archivedAt", c."lastActivityAt", c."botEnabled",
+            ci.id AS inbox, COALESCE(contact."fullName",'Cliente de Facebook') AS name
           {self.binding()} {condition}
-          AND EXISTS (SELECT 1 FROM "Message" m WHERE m."workspaceId"={self.workspace} AND m."conversationId"=c.id
-            AND m."contactInboxId"=ci.id AND m.type='comment')
-          ORDER BY c."lastActivityAt" DESC NULLS LAST,c.id DESC LIMIT 26 OFFSET {(int(page)-1)*25}) t''')
-        return {"data": data[:25], "nextPage": int(page)+1 if len(data) > 25 else None}
+          AND EXISTS (SELECT 1 FROM "Message" m WHERE m."workspaceId"={self.workspace}
+            AND m."conversationId"=c.id AND m."contactInboxId"=ci.id AND m.type='comment'
+            AND m."deletedAt" IS NULL {match})
+        ), paged AS (
+          SELECT * FROM eligible {state}
+          ORDER BY "lastActivityAt" DESC NULLS LAST,id DESC LIMIT 26 OFFSET {(int(page)-1)*25}
+        )
+        SELECT json_build_object('counts',json_build_object('all',count(*),
+          'pending', count(*) FILTER (WHERE "archivedAt" IS NULL), 'resolved',count("archivedAt")),
+          'data',COALESCE((SELECT json_agg(t) FROM (
+          SELECT e.id::text, e."postId",e."archivedAt",e."lastActivityAt",e."botEnabled",e.name,
+            (SELECT left(m.text,300) FROM "Message" m WHERE m."workspaceId"={self.workspace}
+              AND m."conversationId"=e.id AND m."contactInboxId"=e.inbox AND m.type='comment'
+              AND m."messageType"='incoming' AND m."deletedAt" IS NULL
+              ORDER BY m."createdAt" DESC,m.id DESC LIMIT 1) AS preview
+          FROM paged e ORDER BY e."lastActivityAt" DESC NULLS LAST,e.id DESC) t),'[]'::json))
+          FROM eligible''')
+        data = result["data"]
+        return {"counts": result["counts"], "data": data[:25], "nextPage": int(page)+1 if len(data) > 25 else None}
 
     def post(self, cid):
         thread = self.thread(cid)

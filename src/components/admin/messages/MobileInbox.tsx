@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FileText, Inbox, RefreshCw, Search, ShoppingBag, SlidersHorizontal, X } from "lucide-react";
+import { FileText, MessageCircleMore, Inbox, RefreshCw, Search, ShoppingBag, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatReplyWait } from "@/lib/inbox-wait";
 import {
@@ -196,6 +196,7 @@ export function MobileInbox({ active, base, onOpen }: {
             <input aria-label="Buscar cliente" type="search" value={search}
               placeholder="Buscar cliente o código" maxLength={100} onChange={event => setSearch(event.target.value)} />
           </label>
+          {admin && <Link href="/admin/mensajes/facebook-comentarios" className="mobile-inbox-icon" aria-label="Comentarios de Facebook" title="Comentarios de Facebook"><MessageCircleMore size={21}/></Link>}
           <button className="mobile-inbox-icon mobile-inbox-filter" type="button" aria-label="Filtros"
             aria-haspopup="dialog" data-active={Boolean(channel || responsibility !== "all" || order !== "wait")}
             onClick={() => {

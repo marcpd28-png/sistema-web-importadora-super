@@ -59,3 +59,22 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(result["missingPermissions"], ["pages_read_user_content", "pages_manage_engagement"])
         self.assertTrue(result["pageFeedSubscribed"] and result["appFeedSubscribed"])
         self.assertFalse(result["ready"])
+    def test_listing_scopes_search_and_counts_before_pagination(self):
+        rows = [{"id": str(i)} for i in range(26)]
+        self.provider.sql = Mock(return_value={"data": rows, "counts": {"all": 43, "pending": 30, "resolved": 13}})
+        result = self.provider.listing({"status": "pending", "postId": "2_345", "search": "50% d'oro"})
+        self.assertEqual(len(result["data"]), 25)
+        self.assertEqual(result["counts"]["all"], 43)
+        self.assertEqual(result["nextPage"], 2)
+        query = self.provider.sql.call_args.args[0]
+        self.assertIn("""c."sourceId"='2_345'""", query)
+        self.assertIn("m.text ILIKE '%50\\% d''oro%'", query)
+        self.assertIn('m."deletedAt" IS NULL', query)
+        self.assertIn("m.type='comment'", query)
+
+    def test_listing_rejects_invalid_post_before_sql(self):
+        from service import CommentError
+        self.provider.sql = Mock()
+        with self.assertRaises(CommentError):
+            self.provider.listing({"postId": "invalid"})
+        self.provider.sql.assert_not_called()

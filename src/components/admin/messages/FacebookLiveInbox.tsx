@@ -1,190 +1,809 @@
 "use client";
-
 import { useEffect, useRef, useState } from "react";
-import { CircleCheck, CircleDashed, RefreshCw } from "lucide-react";
-import type { FacebookCommentMessage, FacebookCommentPost, FacebookCommentThread, FacebookCommentsStatus } from "@/lib/facebook-comments";
-import styles from "./FacebookCommentsInbox.module.css";
+import {
+  Search,
+  SlidersHorizontal,
+  Check,
+  ChevronRight,
+  ChevronDown,
+  X,
+  Globe2,
+  Send,
+  CheckCheck,
+  Sparkles,
+  RotateCcw,
+  ArrowLeft,
+  Maximize2,
+  Zap,
+  Image as Pic,
+  MessagesSquare,
+  RefreshCw,
+  LockKeyhole,
+  ExternalLink,
+} from "lucide-react";
+import type {
+  FacebookCommentMessage as Message,
+  FacebookCommentPost as Post,
+  FacebookCommentThread as Row,
+  FacebookCommentsStatus,
+} from "@/lib/facebook-comments";
+import { createInboxDraftStore } from "@/lib/inbox-drafts";
+import { facebookQuickReplies, facebookSuggestion } from "@/lib/facebook-suggestion";
+import "./facebook-live.css";
 
+const tabs = ["all", "pending", "resolved"] as const;
+type Filter = (typeof tabs)[number];
+type Counts = Record<Filter, number>;
+type List = { data: Row[]; counts: Counts; nextPage: number | null };
+type Thread = { data: Message[]; nextCursor: string | null };
+type Drafts = ReturnType<typeof createInboxDraftStore>;
+type Modal = "status" | "filter" | "post" | "review" | "";
 const endpoint = "/api/admin/facebook-comments";
-const permissionLabels: Record<string, string> = {
-  pages_read_user_content: "Leer comentarios de clientes",
+const date = new Intl.DateTimeFormat("es-PE", {
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "America/Lima",
+});
+function when(value?: string | null) {
+  return value && Number.isFinite(Date.parse(value)) ? date.format(new Date(value)) : "";
+}
+function errorText(e: unknown) {
+  return e instanceof Error ? e.message : "No se pudo completar la consulta.";
+}
+async function api<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(endpoint + url, { cache: "no-store", ...init });
+  const json = await response.json().catch(() => null);
+  if (!response.ok || !json) throw Error(json?.error || "No se pudo consultar Facebook. Actualiza la bandeja.");
+  return json;
+}
+function useQuery<T>(path: string, revision: number) {
+  const [result, set] = useState<{ path: string; revision: number; data?: T; error?: string }>();
+  useEffect(() => {
+    if (!path) return;
+    const controller = new AbortController();
+    api<T>(path, { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) set({ path, revision, data });
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) set({ path, revision, error: errorText(e) });
+      });
+    return () => controller.abort();
+  }, [path, revision]);
+  const current = result?.path === path ? result : undefined;
+  return { data: current?.data, error: current?.error, loading: !!path && current?.revision !== revision };
+}
+function Avatar({ row }: { row: Row }) {
+  return (
+    <span
+      className={"avatar " + ["peach", "blue", "purple", "green", "rose"][Number(row.id.slice(-2)) % 5]}
+      aria-hidden
+    >
+      {row.name
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((n) => n[0])
+        .join("")
+        .toUpperCase() || "FB"}
+    </span>
+  );
+}
+function Fb() {
+  return (
+    <span className="fb" aria-hidden>
+      f
+    </span>
+  );
+}
+function Dialog({
+  title,
+  close,
+  children,
+  locked = false,
+}: {
+  title: string;
+  close: () => void;
+  children: React.ReactNode;
+  locked?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!locked) close();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current && !locked) close();
+      }}
+    >
+      <article>
+        <button disabled={locked} className="close square" aria-label="Cerrar" onClick={close}>
+          <X />
+        </button>
+        <h2>{title}</h2>
+        {children}
+      </article>
+    </dialog>
+  );
+}
+function Picture({ post }: { post?: Post }) {
+  if (!post?.imageUrl?.startsWith("https://")) return null;
+  // Facebook CDN URLs expire and must not be persisted by the image optimizer.
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      className="art"
+      src={post.imageUrl}
+      alt="Imagen de la publicación"
+      referrerPolicy="no-referrer"
+      onError={(e) => {
+        e.currentTarget.hidden = true;
+      }}
+    />
+  );
+}
+const labels: Record<string, string> = {
+  pages_read_user_content: "Leer directamente desde Facebook",
   pages_manage_engagement: "Responder como página",
   pages_read_engagement: "Consultar publicaciones",
-  pages_manage_metadata: "Recibir eventos de Facebook",
-  pages_show_list: "Seleccionar la página",
+  pages_manage_metadata: "Recibir eventos",
+  pages_show_list: "Vincular página",
 };
-type List = { data: FacebookCommentThread[]; nextPage: number | null };
-type Thread = { data: FacebookCommentMessage[]; nextCursor: string | null };
-async function api<T>(url: string, init?: RequestInit): Promise<T> {
-  const result = await fetch(endpoint + url, { cache: "no-store", ...init });
-  const body = await result.json().catch(() => ({}));
-  if (!result.ok) throw Error(body.error || "No se pudieron consultar los comentarios.");
-  return body as T;
-}
-
-export function FacebookLiveInbox() {
-  const [connection, setConnection] = useState<FacebookCommentsStatus>();
-  const [connectionError, setConnectionError] = useState("");
-  const [checking, setChecking] = useState(true);
-  const [list, setList] = useState<List>();
-  const [filter, setFilter] = useState("all");
-  const [page, setPage] = useState(1);
-  const [selectedId, setSelectedId] = useState("");
-  const [revision, setRevision] = useState(0);
-  const [error, setError] = useState("");
-  const selected = list?.data.find(thread => thread.id === selectedId);
-  useEffect(() => {
-    const controller = new AbortController();
-    void api<FacebookCommentsStatus>("?action=status", { signal: controller.signal })
-      .then(value => { if (!controller.signal.aborted) { setConnection(value); setConnectionError(""); } })
-      .catch(reason => { if (!controller.signal.aborted) setConnectionError(reason.message); })
-      .finally(() => { if (!controller.signal.aborted) setChecking(false); });
-    return () => controller.abort();
-  }, [revision]);
-  useEffect(() => {
-    if (!connection?.ready) return;
-    const controller = new AbortController();
-    void api<List>("?" + new URLSearchParams({ page: String(page), status: filter }), { signal: controller.signal })
-      .then(value => { if (!controller.signal.aborted) { setList(value); setError(""); } })
-      .catch(reason => { if (!controller.signal.aborted) setError(reason.message); });
-    return () => controller.abort();
-  }, [connection?.ready, revision, page, filter]);
-
-  function refresh() { setChecking(true); setRevision(value => value + 1); }
-  return <section className={`${styles.workspace} ${styles.live}`}>
-    <header className={styles.header}><div><h1>Comentarios de Facebook</h1><p>{connection?.pageName ?? "Importaciones Super"}</p></div>
-      <button type="button" className={styles.connectionButton} onClick={refresh} disabled={checking}>
-        <RefreshCw size={16} />{checking ? "Comprobando…" : "Actualizar conexión"}
-      </button>
-    </header>
-    {connectionError && <p className={styles.previewNotice} role="alert">{connectionError}</p>}
-    {connection && !connectionError && !connection.ready && <div className={styles.setup} role="status">
-      <h2>Completa la conexión con Facebook</h2>
-      {!connection.tokenValid && <p>Renueva la autorización de la página.</p>}
-      {connection.missingPermissions.length > 0 && <>
-        <p>Estos permisos faltan en la conexión de {connection.pageName}.</p>
-        <ul>{connection.missingPermissions.map(key => <li key={key}>
-          <strong>{permissionLabels[key] ?? key}</strong> <code>{key}</code>
-        </li>)}</ul>
-      </>}
-      <p className={styles.eventState}>
-        {connection.appFeedSubscribed && connection.pageFeedSubscribed ? <CircleCheck size={18}/> : <CircleDashed size={18}/>}
-        {connection.appFeedSubscribed && connection.pageFeedSubscribed
-          ? "Eventos de comentarios activos en la app y la página."
-          : `Revisa la suscripción a feed en ${[!connection.appFeedSubscribed && "la app", !connection.pageFeedSubscribed && "la página"].filter(Boolean).join(" y ")}.`}
+function Connection({ status, error }: { status?: FacebookCommentsStatus; error?: string }) {
+  if (error) return <p role="alert">{error}</p>;
+  if (!status) return <p role="status">Comprobando conexión…</p>;
+  return (
+    <>
+      <p>
+        {status.pageName} · {status.ready ? "Conexión lista" : "Respuestas públicas bloqueadas"}
       </p>
-      <p>Vuelve a conectar la misma página en Messenger y acepta los permisos. Si no aparecen,
-        revisa el caso de uso de páginas en Meta. Después pulsa «Actualizar conexión».</p>
-      <div>
-        {connection.reconnectUrl.startsWith("https://chatbot.tiendavirtualsuper.com/") &&
-          <a href={connection.reconnectUrl} target="_blank" rel="noreferrer">Reconectar página</a>}
-        {/^[0-9]+$/.test(connection.appId) && <a href={`https://developers.facebook.com/apps/${connection.appId}/`}
-          target="_blank" rel="noreferrer">Revisar app en Meta ↗</a>}
-      </div>
-      <small>Última consulta · {new Date(connection.checkedAt).toLocaleString("es-PE", { timeZone: "America/Lima" })} (Lima)</small>
-    </div>}
-    {!connection && !connectionError && <p role="status">Comprobando conexión…</p>}
-    {error && <p role="alert">{error}</p>}
-    {connection?.ready && !connectionError && <div className={`${styles.inbox} ${selected ? styles.showDetail : ""}`}>
-      <aside className={styles.listPane}>
-        <div className={styles.listControls}><label>Estado <select value={filter} onChange={event => {
-          setFilter(event.target.value); setPage(1); setSelectedId("");
-        }}><option value="all">Todos</option><option value="pending">Pendientes</option><option value="resolved">Atendidos</option></select></label></div>
-        <div className={styles.commentList}>
-          {list?.data.map(thread => <button type="button" key={thread.id} className={styles.commentItem}
-            aria-current={thread.id === selectedId} onClick={() => setSelectedId(thread.id)}>
-            <span className={styles.commentSummary}><strong>{thread.name}</strong><span className={styles.excerpt}>{thread.preview}</span></span>
-          </button>)}
-          {list?.data.length === 0 && <p>No hay comentarios en este filtro.</p>}
-        </div>
-        <div className={styles.listFooter}>
-          <button type="button" disabled={page === 1} onClick={() => { setPage(page - 1); setSelectedId(""); }}>Anterior</button>
-          <button type="button" disabled={!list?.nextPage} onClick={() => { setPage(page + 1); setSelectedId(""); }}>Siguiente</button>
-        </div>
-      </aside>
-      {selected ? <LiveThread key={selected.id} thread={selected} revision={revision}
-        back={() => setSelectedId("")} refresh={refresh} /> : <p className={styles.empty}>Selecciona un comentario.</p>}
-    </div>}
-  </section>;
+      {!status.tokenValid && <p>Renueva la autorización de la página.</p>}
+      {!!status.missingPermissions.length && (
+        <>
+          <b>Permisos pendientes en Meta</b>
+          <ul>
+            {status.missingPermissions.map((key) => (
+              <li key={key}>
+                {labels[key] || key} <code>{key}</code>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p>
+        Eventos en la app {status.appFeedSubscribed ? "activos" : "pendientes"} · Eventos en la página{" "}
+        {status.pageFeedSubscribed ? "activos" : "pendientes"}
+      </p>
+      {!status.ready && (
+        <>
+          <p>
+            Se muestran los comentarios ya recibidos por ChatbotX. Revisa los permisos de la app y vuelve a vincular la
+            misma página en Messenger.
+          </p>
+          {status.reconnectUrl?.startsWith("https://chatbot.tiendavirtualsuper.com/") && (
+            <a href={status.reconnectUrl} target="_blank" rel="noreferrer">
+              Reconectar página
+            </a>
+          )}
+          {/^[0-9]+$/.test(status.appId) && (
+            <p>
+              <a href={`https://developers.facebook.com/apps/${status.appId}/`} target="_blank" rel="noreferrer">
+                Revisar app en Meta
+              </a>
+            </p>
+          )}
+        </>
+      )}
+      <small>Comprobado el {when(status.checkedAt)} · Lima</small>
+    </>
+  );
 }
-
-function LiveThread({ thread, revision, back, refresh }: {
-  thread: FacebookCommentThread; revision: number; back: () => void; refresh: () => void;
-}) {
-  const [messages, setMessages] = useState<Thread>();
-  const [post, setPost] = useState<FacebookCommentPost>();
-  const [target, setTarget] = useState("");
-  const [text, setText] = useState("");
-  const [status, setStatus] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const lock = useRef(false);
-  const query = "?conversationId=" + encodeURIComponent(thread.id);
-  useEffect(() => {
-    const controller = new AbortController();
-    void api<Thread>(query, { signal: controller.signal })
-      .then(value => { if (!controller.signal.aborted) setMessages(value); })
-      .catch(reason => { if (!controller.signal.aborted) setError(reason.message); });
-    void api<FacebookCommentPost>(query + "&action=post", { signal: controller.signal })
-      .then(value => { if (!controller.signal.aborted) setPost(value); }).catch(() => {});
-    return () => controller.abort();
-  }, [query, revision]);
-
-  async function change(body: Record<string, unknown>) {
-    if (lock.current) return;
-    lock.current = true;
-    setBusy(true); setError(""); setStatus("");
+export function FacebookLiveInbox({ scope }: { scope: string }) {
+  const [revision, refresh] = useState(0),
+    [query, search] = useState(""),
+    [term, apply] = useState(""),
+    [postId, filterPost] = useState(""),
+    [status, tab] = useState<Filter>("all"),
+    [page, paginate] = useState(1);
+  const [selected, select] = useState(""),
+    [mobile, detail] = useState(false),
+    [modal, show] = useState<Modal>(""),
+    [notice, notify] = useState("");
+  const [drafts] = useState(() => {
+    let storage: Storage | undefined;
     try {
-      await api("", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...body, conversationId: thread.id, requestId: crypto.randomUUID() }) });
-      if (body.action === "reply") {
-        setText(""); setTarget(""); setStatus("Respuesta enviada para publicación. Actualiza el hilo para comprobar su estado.");
-      }
-      refresh();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Actualiza el hilo antes de reintentar.");
-    } finally { lock.current = false; setBusy(false); }
+      if (scope !== "anonymous" && typeof window !== "undefined") storage = window.sessionStorage;
+    } catch {}
+    return createInboxDraftStore(scope + ":facebook", storage);
+  });
+  useEffect(() => {
+    window.addEventListener("super:inbox-logout", drafts.clear);
+    return () => window.removeEventListener("super:inbox-logout", drafts.clear);
+  }, [drafts]);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      apply(query.trim());
+      paginate(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => notify(""), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  const connection = useQuery<FacebookCommentsStatus>("?action=status", revision);
+  const list = useQuery<List>(
+    "?" + new URLSearchParams({ page: String(page), status, postId, search: term }),
+    revision,
+  );
+  const rows = list.data?.data ?? [],
+    row = rows.find((x) => x.id === selected) ?? (!mobile ? rows[0] : undefined);
+  const ready = !!connection.data?.ready && !connection.loading;
+  function reset() {
+    select("");
+    detail(false);
+    show("");
+    paginate(1);
   }
-  return <>
-    <section className={styles.threadPane}>
-      <div className={styles.threadHeader}>
-        <button type="button" onClick={back} className={styles.mobileBack}>Volver</button>
-        <strong>{thread.name}</strong>
-        <button type="button" className={styles.resolveButton} disabled={busy}
-          onClick={() => void change({ action: "resolve", resolved: !thread.archivedAt })}>
-          {thread.archivedAt ? "Volver a pendientes" : "Marcar atendido"}
-        </button>
-      </div>
-      <div className={styles.threadScroll}>
-        {messages?.nextCursor && <button type="button" onClick={async () => {
-          try {
-            const older = await api<Thread>(query + "&cursor=" + encodeURIComponent(messages.nextCursor!));
-            setMessages(current => current && { ...older, data: [...current.data, ...older.data.filter(row => !current.data.some(item => item.id === row.id))] });
-          } catch { setError("No se pudieron cargar los comentarios anteriores."); }
-        }}>Ver anteriores</button>}
-        {messages?.data.slice().reverse().filter(message => !message.deletedAt).map(message => <article key={message.id}
-          className={message.messageType === "incoming" ? styles.incoming : styles.outgoing}>
-          <div className={styles.bubble}><p>{message.text}</p>
-            {message.sendError && <small role="alert">{message.sendError}</small>}
-            {message.messageType === "incoming" && <button type="button" aria-pressed={target === message.id} onClick={() => setTarget(message.id)}>Responder a este comentario</button>}
+  function byPost(id: string, s: Filter = "all") {
+    reset();
+    filterPost(id);
+    tab(s);
+    search("");
+    apply("");
+  }
+  function update() {
+    refresh((x) => x + 1);
+  }
+  return (
+    <div className="messages-inbox-page fb-live">
+      <div className={mobile && row ? "app detail" : "app"}>
+        <header>
+          <h1>
+            <Fb /> Comentarios de Facebook
+          </h1>
+          <button className={"connection " + (ready ? "ok" : "")} onClick={() => show("status")}>
+            {!ready && <LockKeyhole />}
+            {connection.loading ? "Verificando…" : ready ? "Conectado" : "Sin publicación"}
+          </button>
+          <button
+            className="square"
+            onClick={update}
+            disabled={connection.loading || list.loading}
+            aria-label="Actualizar conexión y comentarios"
+          >
+            <RefreshCw />
+          </button>
+        </header>
+        <main>
+          <aside className="inbox">
+            <div className="tools">
+              <div className="line">
+                <h2>Comentarios</h2>
+                <button
+                  className={"square " + (postId ? "active" : "")}
+                  aria-label="Filtrar por publicación"
+                  onClick={() => show("filter")}
+                >
+                  <SlidersHorizontal />
+                </button>
+              </div>
+              <label>
+                <Search />
+                <input
+                  value={query}
+                  type="search"
+                  maxLength={100}
+                  placeholder="Buscar nombre, texto o ID del post"
+                  aria-label="Buscar comentarios"
+                  onChange={(e) => search(e.target.value)}
+                />
+              </label>
+              {postId && (
+                <button className="tag" onClick={() => byPost("")}>
+                  Publicación · {postId.slice(-9)}
+                  <X />
+                </button>
+              )}
+              <div className="tabs">
+                {tabs.map((s, i) => (
+                  <button
+                    key={s}
+                    aria-pressed={status === s}
+                    onClick={() => {
+                      reset();
+                      tab(s);
+                    }}
+                  >
+                    {["Todos", "Pendientes", "Atendidos"][i]}
+                    {list.data?.counts && <span>{list.data.counts[s]}</span>}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="rows" key={JSON.stringify([page, term, postId, status])} aria-busy={list.loading}>
+              {list.error && (
+                <div className="empty" role="alert">
+                  {list.error}
+                  <button onClick={update}>Reintentar</button>
+                </div>
+              )}
+              {list.loading && !list.data && (
+                <div className="empty" role="status">
+                  Cargando comentarios…
+                </div>
+              )}
+              {rows.map((x) => (
+                <button
+                  key={x.id}
+                  aria-current={row === x}
+                  onClick={() => {
+                    select(x.id);
+                    detail(true);
+                  }}
+                >
+                  <Avatar row={x} />
+                  <div className="summary">
+                    <div className="line">
+                      <b>{x.name}</b>
+                      <time>{when(x.lastActivityAt)}</time>
+                    </div>
+                    <div className="snippet">{x.preview || "Comentario sin texto"}</div>
+                    <small>
+                      <Pic size={15} />
+                      Publicación · {x.postId.slice(-9)}
+                      {x.archivedAt ? (
+                        <CheckCheck size={16} className="done" aria-label="Atendido" />
+                      ) : (
+                        <i aria-label="Pendiente" />
+                      )}
+                    </small>
+                  </div>
+                </button>
+              ))}
+              {list.data && !rows.length && (
+                <div className="empty">
+                  No hay comentarios en esta vista.<button onClick={() => byPost("")}>Ver todos</button>
+                </div>
+              )}
+            </div>
+            {(page > 1 || list.data?.nextPage) && (
+              <div className="pager">
+                <button
+                  aria-label="Anterior"
+                  disabled={page === 1 || list.loading}
+                  onClick={() => {
+                    select("");
+                    paginate(page - 1);
+                  }}
+                >
+                  <ChevronRight style={{ transform: "rotate(180deg)" }} />
+                </button>
+                Página {page}
+                <button
+                  aria-label="Siguiente"
+                  disabled={!list.data?.nextPage || list.loading}
+                  onClick={() => {
+                    select("");
+                    paginate(page + 1);
+                  }}
+                >
+                  <ChevronRight />
+                </button>
+              </div>
+            )}
+          </aside>
+          {row ? (
+            <Conversation
+              key={row.id}
+              {...{ row, revision, drafts, ready, byPost, notify, update }}
+              pageName={connection.data?.pageName}
+              back={() => detail(false)}
+              permissions={() => show("status")}
+              afterResolve={() => {
+                if (status !== "all") {
+                  detail(false);
+                  select("");
+                }
+                update();
+              }}
+            />
+          ) : (
+            <div className="empty blank">
+              {list.error ? "Bandeja no disponible" : list.loading ? "Consultando…" : "Selecciona un comentario"}
+            </div>
+          )}
+        </main>
+        {modal === "status" && (
+          <Dialog title="Conexión con Facebook" close={() => show("")}>
+            <Connection status={connection.data} error={connection.error} />
+            <button
+              className="primary"
+              onClick={() => {
+                update();
+                show("");
+              }}
+            >
+              Actualizar conexión
+            </button>
+          </Dialog>
+        )}
+        {modal === "filter" && (
+          <Dialog title="Filtrar por publicación" close={() => show("")}>
+            <p>Publicaciones de esta página de resultados</p>
+            <button className="option" onClick={() => byPost("")}>
+              Todas las publicaciones
+            </button>
+            {[...new Set(rows.map((x) => x.postId))].map((id) => (
+              <button key={id} className="option" onClick={() => byPost(id)}>
+                <Pic />
+                Publicación · {id.slice(-12)}
+                {postId === id && <Check />}
+              </button>
+            ))}
+          </Dialog>
+        )}
+        {notice && (
+          <div className="toast" role="status">
+            {notice}
           </div>
-        </article>)}
+        )}
       </div>
-      <form className={styles.composerArea} onSubmit={event => {
-        event.preventDefault(); if (target && text.trim()) void change({ action: "reply", messageId: target, text });
-      }}>
-        <label className={styles.composer}>Respuesta pública
-          <textarea maxLength={1000} disabled={!target || busy} value={text} onChange={event => setText(event.target.value)} />
-        </label>
-        <button className={styles.sendButton} type="submit" disabled={busy || !target || !text.trim()}>Publicar respuesta</button>
-        {status && <p role="status">{status}</p>}
-        {error && <p role="alert">{error}</p>}
-      </form>
-    </section>
-    <aside className={styles.contextPane}>
-      <h2>Publicación original</h2>
-      {post && <p>{post.text}</p>}
-      {post?.url?.startsWith("https://") && <a href={post.url} target="_blank" rel="noreferrer">Abrir en Facebook</a>}
-    </aside>
-  </>;
+    </div>
+  );
+}
+type ConversationProps = {
+  row: Row;
+  revision: number;
+  drafts: Drafts;
+  ready: boolean;
+  pageName?: string;
+  byPost: (id: string, s?: Filter) => void;
+  notify: (text: string) => void;
+  update: () => void;
+  back: () => void;
+  permissions: () => void;
+  afterResolve: () => void;
+};
+function Conversation({
+  row,
+  revision,
+  drafts,
+  ready,
+  pageName,
+  byPost,
+  notify,
+  update,
+  back,
+  permissions,
+  afterResolve,
+}: ConversationProps) {
+  const path = "?conversationId=" + encodeURIComponent(row.id);
+  const thread = useQuery<Thread>(path, revision),
+    context = useQuery<Post>(path + "&action=post", revision);
+  const post = context.data;
+  const [older, append] = useState<Thread>(),
+    [loading, load] = useState(false),
+    [target, choose] = useState(""),
+    [modal, show] = useState<Modal>(""),
+    [busy, lock] = useState(false),
+    [menu, open] = useState(false),
+    [dismissed, dismiss] = useState(""),
+    [failure, fail] = useState("");
+  const [review, setReview] = useState<{ messageId: string; text: string; original: string; requestId: string }>();
+  const [queued, mark] = useState(""),
+    [edited, edit] = useState<{ key: string; value: string }>();
+  const submitting = useRef(false),
+    feed = useRef<HTMLDivElement>(null),
+    editor = useRef<HTMLTextAreaElement>(null);
+  const messages = Array.from(
+    new Map([...(thread.data?.data || []), ...(older?.data || [])].map((m) => [m.id, m])).values(),
+  )
+    .filter((m) => !m.deletedAt)
+    .reverse();
+  const canTarget = (m: Message) => m.messageType === "incoming" && !!m.sourceId;
+  const current = target ? messages.find((m) => m.id === target && canTarget(m)) : messages.findLast(canTarget);
+  const cursor = older ? older.nextCursor : thread.data?.nextCursor;
+  const key = row.id + ":" + (current?.id || "");
+  const text = edited?.key === key ? edited.value : drafts.get(key).text;
+  const tip =
+    current && !text && !row.archivedAt && dismissed !== key && queued !== key
+      ? facebookSuggestion(current.text || "")
+      : "";
+  const counts = useQuery<List>("?postId=" + encodeURIComponent(row.postId), revision).data?.counts;
+  const allowed = ready && !thread.loading && !thread.error && !!current;
+  useEffect(() => {
+    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+  }, [thread.data]);
+  function write(value: string) {
+    drafts.set(key, { text: value, attachment: null });
+    edit({ key, value });
+    open(false);
+  }
+  function insert(value: string) {
+    write(text ? text + " " + value : value);
+    editor.current?.focus();
+  }
+  async function previous() {
+    if (!cursor || loading) return;
+    load(true);
+    try {
+      const result = await api<Thread>(path + "&cursor=" + encodeURIComponent(cursor));
+      append({ data: [...(older?.data || []), ...result.data], nextCursor: result.nextCursor });
+    } catch (e) {
+      notify(errorText(e));
+    } finally {
+      load(false);
+    }
+  }
+  function prepare() {
+    if (!allowed || !current || !text.trim()) return;
+    const original = current.text || "";
+    if (review?.messageId !== current.id || review.text !== text.trim() || review.original !== original)
+      setReview({ original, messageId: current.id, text: text.trim(), requestId: crypto.randomUUID() });
+    fail("");
+    open(false);
+    show("review");
+  }
+  const valid =
+    review &&
+    allowed &&
+    review.messageId === current?.id &&
+    review.original === (current.text || "") &&
+    review.text === text.trim();
+  async function submit(reply: boolean) {
+    if (submitting.current || (reply && !valid)) return;
+    submitting.current = true;
+    lock(true);
+    fail("");
+    try {
+      const body = reply
+        ? { action: "reply", messageId: review!.messageId, requestId: review!.requestId, text: review!.text }
+        : { action: "resolve", resolved: !row.archivedAt, requestId: crypto.randomUUID() };
+      const result = await api<{ message?: Message; archivedAt?: string | null }>("", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, conversationId: row.id }),
+      });
+      if (reply) {
+        if (!result.message?.id || result.message.sendError)
+          throw Error(result.message?.sendError || "Revisa el hilo antes de volver a enviar.");
+        write("");
+        mark(key);
+        show("");
+        setReview(undefined);
+        notify("En cola para publicar. Actualiza el hilo para comprobar el resultado.");
+        update();
+      } else {
+        if (!!result.archivedAt === !!row.archivedAt) throw Error("El estado no cambió. Actualiza la bandeja.");
+        notify(row.archivedAt ? "Volvió a pendientes" : "Marcado como atendido");
+        afterResolve();
+      }
+    } catch (e) {
+      if (reply) fail(errorText(e));
+      else notify(errorText(e));
+    } finally {
+      submitting.current = false;
+      lock(false);
+    }
+  }
+  function publication() {
+    return (
+      <>
+        <div className="account">
+          <span className="super">S</span>
+          <div>
+            <b>{pageName || "Página de Facebook"}</b>
+            <small>
+              {when(post?.createdAt)} <Globe2 size={13} />
+            </small>
+          </div>
+          <Fb />
+        </div>
+        {context.loading && !post && <p>Cargando publicación…</p>}
+        {context.error && <p role="status">No se pudo abrir la publicación original. {context.error}</p>}
+        <p className="copy">{post?.text || "Publicación · " + row.postId.slice(-12)}</p>
+        <Picture post={post} />
+        {post?.url?.startsWith("https://") && (
+          <a className="external" href={post.url} target="_blank" rel="noreferrer">
+            Abrir en Facebook <ExternalLink size={15} />
+          </a>
+        )}
+        <button className="related" onClick={() => byPost(row.postId)}>
+          <MessagesSquare />
+          Ver comentarios {counts && <b>{counts.all}</b>}
+          <ChevronRight />
+        </button>
+        {counts && (
+          <div className="stats">
+            <h3>En esta publicación</h3>
+            {(["pending", "resolved"] as const).map((s, i) => (
+              <button key={s} onClick={() => byPost(row.postId, s)}>
+                <i className={i ? "green" : ""} />
+                {i ? "Atendidos" : "Pendientes"}
+                <b>{counts[s]}</b>
+              </button>
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
+  return (
+    <>
+      <section className="chat">
+        <div className="person">
+          <button className="square back" aria-label="Volver" onClick={back}>
+            <ArrowLeft />
+          </button>
+          <Avatar row={row} />
+          <div className="who">
+            <h2>{row.name}</h2>
+            <small>
+              <i className={row.archivedAt ? "green" : ""} />
+              {row.archivedAt ? "Atendido" : "Pendiente"}
+            </small>
+          </div>
+          <button disabled={busy} onClick={() => void submit(false)} className="resolve">
+            {row.archivedAt ? (
+              <>
+                <RotateCcw />
+                Reabrir
+              </>
+            ) : (
+              <>
+                <Check />
+                <span>Marcar como atendido</span>
+                <span className="short">Resolver</span>
+              </>
+            )}
+          </button>
+        </div>
+        <button className="context" onClick={() => show("post")}>
+          <Picture post={post} />
+          <span>
+            <small>Comentó en</small>
+            <b>{post?.text || "Publicación · " + row.postId.slice(-12)}</b>
+          </span>
+          <ChevronRight />
+        </button>
+        <div className="feed" ref={feed}>
+          {cursor && (
+            <button className="previous" onClick={previous} disabled={loading}>
+              {loading ? "Cargando…" : "Ver anteriores"}
+            </button>
+          )}
+          {thread.loading && <p role="status">Cargando comentarios…</p>}
+          {thread.error && <p role="alert">{thread.error}</p>}
+          {thread.data && !messages.length && <p>No hay comentarios visibles en esta página.</p>}
+          {messages.map((m) => (
+            <div key={m.id} className={"turn " + (m.messageType === "incoming" ? "in" : "out")}>
+              <div className="bubble">{m.text || "Comentario sin texto"}</div>
+              <div className="meta">
+                {m.messageType === "incoming" ? row.name : pageName} · {when(m.createdAt)}
+                {canTarget(m) && (
+                  <button
+                    disabled={busy}
+                    aria-pressed={current?.id === m.id}
+                    onClick={() => {
+                      choose(m.id);
+                      open(false);
+                      editor.current?.focus();
+                    }}
+                  >
+                    {current?.id === m.id ? "Seleccionado" : "Responder"}
+                  </button>
+                )}
+                {m.sendError ? <span role="alert">{m.sendError}</span> : m.receipt && <CheckCheck size={16} />}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="bottom">
+          {tip && (
+            <div className="tip">
+              <div className="line">
+                <b>
+                  <Sparkles /> Sugerencia de Astra
+                </b>
+                <button className="square" aria-label="Descartar sugerencia" onClick={() => dismiss(key)}>
+                  <X />
+                </button>
+              </div>
+              <p>{tip}</p>
+              <button className="use" onClick={() => insert(tip)}>
+                Usar y editar <ChevronRight size={15} />
+              </button>
+            </div>
+          )}
+          {!ready && (
+            <button className="blocked" onClick={permissions}>
+              <LockKeyhole />
+              Publicación bloqueada · Ver conexión
+            </button>
+          )}
+          {current && (
+            <div className="compose">
+              <div className="reply">
+                <Globe2 size={15} /> Respuesta pública a {row.name} <span>· {when(current.createdAt)}</span>
+              </div>
+              <textarea
+                ref={editor}
+                aria-label="Respuesta pública"
+                value={text}
+                maxLength={1000}
+                disabled={busy}
+                onChange={(e) => write(e.target.value)}
+                placeholder={ready ? "Escribe una respuesta…" : "Escribe un borrador…"}
+              />
+              <div className="actions">
+                <button className="fast" disabled={busy} aria-expanded={menu} onClick={() => open(!menu)}>
+                  <Zap /> Respuestas rápidas <ChevronDown size={15} />
+                </button>
+                {menu && (
+                  <div className="menu">
+                    {Object.entries(facebookQuickReplies).map(([k, v]) => (
+                      <button key={k} disabled={text.length + v.length + 1 > 1000} onClick={() => insert(v)}>
+                        {k}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <small>{text.length}/1000</small>
+                <button className="primary" disabled={!allowed || !text.trim() || busy} onClick={prepare}>
+                  Revisar <Send size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+      <aside className="post">
+        <div className="line title">
+          <b>Publicación original</b>
+          <button className="square" aria-label="Ampliar publicación" onClick={() => show("post")}>
+            <Maximize2 />
+          </button>
+        </div>
+        {publication()}
+      </aside>
+      {modal === "post" && (
+        <Dialog title="Publicación original" close={() => show("")}>
+          {publication()}
+        </Dialog>
+      )}
+      {modal === "review" && review && (
+        <Dialog title="Revisar respuesta pública" locked={busy} close={() => show("")}>
+          <p>
+            <b>{row.name}</b> · {when(current?.createdAt)}
+          </p>
+          <blockquote>{review.original || "Comentario sin texto"}</blockquote>
+          <b>{pageName}</b>
+          <p className="review">{review.text}</p>
+          <small>Se publicará en Facebook y se desactivará el bot de este hilo.</small>
+          {failure && <p role="alert">{failure}</p>}
+          <footer>
+            <button disabled={busy} onClick={() => show("")}>
+              Editar
+            </button>
+            <button className="primary" disabled={!valid || busy} onClick={() => void submit(true)}>
+              {busy ? "Enviando…" : "Publicar respuesta"}
+            </button>
+          </footer>
+        </Dialog>
+      )}
+    </>
+  );
 }

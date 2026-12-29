@@ -11,13 +11,13 @@ import { MessagesMenuToggle } from "./MessagesMenuToggle";
 const navItems: ChannelLink[] = [
   { label: "Bandeja", href: "/admin/mensajes", icon: Inbox },
   ...messageChannelLinks("admin"),
+  { label: "Comentarios FB", href: "/admin/mensajes/facebook-comentarios", icon: MessageCircleMore },
   { label: "Entrenar Superbot", href: "/admin/mensajes/astra", icon: Sparkles },
   { label: "Automatizaciones", href: "/admin/mensajes/automatizaciones", icon: Zap },
   { label: "Plantillas", href: "/admin/mensajes/plantillas", icon: FileCode2 },
   { label: "Contactos", href: "/admin/mensajes/contactos", icon: Users },
   { label: "Actividad", href: "/admin/mensajes/actividad", icon: Activity },
   { label: "Correcciones", href: "/admin/mensajes/correcciones", icon: ListChecks },
-  { label: "Comentarios de Facebook", href: "/admin/mensajes/facebook-comentarios", icon: MessageCircleMore },
   { label: "Simulador", href: "/admin/mensajes/simulador", icon: Bug },
   { label: "Configuración", href: "/admin/mensajes/configuracion", icon: Settings },
 ];
@@ -46,7 +46,7 @@ export function MessagesSidebar() {
         </div>
       </div>
       <nav aria-label="Secciones del Centro de Mensajes" className="messages-app-sidebar-nav">
-        {navItems.slice(0,5).map((item) => {
+        {navItems.slice(0,6).map((item) => {
           const isActive = pathname === item.href || (item.href !== "/admin/mensajes" && pathname.startsWith(item.href + "/"));
           const count = item.unreadKey ? unread[item.unreadKey] : 0;
 
@@ -72,7 +72,7 @@ export function MessagesSidebar() {
         <div><h2>Herramientas</h2><button type="button" className="btn btn-outline" onClick={()=>tools.current?.close()}>Cerrar</button></div>
         {["Superbot","Administración"].map((name,i)=><section key={name}>
           <h3>{name}</h3>
-          {navItems.slice(5).filter(item=>["astra","automatizaciones","correcciones","simulador"].includes(item.href.split("/").at(-1)!)===(i===0)).map(item=>
+          {navItems.slice(6).filter(item=>["astra","automatizaciones","correcciones","simulador"].includes(item.href.split("/").at(-1)!)===(i===0)).map(item=>
             <Link key={item.href} href={item.href} onClick={()=>tools.current?.close()} aria-current={pathname===item.href?"page":undefined}><item.icon size={18}/>{item.label}</Link>)}
         </section>)}
       </dialog>
