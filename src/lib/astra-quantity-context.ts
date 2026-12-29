@@ -1,6 +1,6 @@
 import { words, type Evidence } from "./astra-policy";
 import { offerQuantity } from "./astra-requests";
-import { windowMs } from "./astra-sales-context";
+import { commercialWindowMs, windowMs } from "./astra-sales-context";
 import type { Turn } from "./whatsapp-draft";
 
 export type QuantityTarget = { id: string; code: string };
@@ -38,13 +38,15 @@ export function pendingUnits(turns: Turn[], history: number) {
   if (!quantity) return;
   for (const turn of turns.slice(1, history + 1)) {
     const age = +buyer.createdAt - +turn.createdAt;
-    if (age < 0 || age > windowMs || !turn.astraReply || turn.direction !== "OUTBOUND" ||
+    if (age < 0 || age >= commercialWindowMs || !turn.astraReply || turn.direction !== "OUTBOUND" ||
         !["accepted", "sent", "delivered", "read"].includes(turn.status ?? "")) return;
     const text = turn.content.trim();
     if (turn.outgoingPhoto && !text.includes("S/") && !asksUnits(text)) continue;
     if (!asksUnits(text)) return;
     const codes = [...text.matchAll(/\(([^()\n]{1,64})\)\s*(?:a |·\s*)?S\/\s*\d/g)].map(m => m[1]);
     const saved = turn.quantityFor;
+    // Do not resurrect an old selection from the wording alone.
+    if (!saved && age > windowMs) return;
     const code = saved?.code ?? codes[0];
     const ambiguous = codes.length > 1 || (saved && codes.length === 1 && codes[0] !== saved.code) ||
       /\b(?:agotado|alternativa|sin stock|pago|comprobante|cajon)\b/.test(words(text));

@@ -188,6 +188,31 @@ test("Conserva preferencias, descartes, cantidad y destino tras cambiar de turno
   assert.equal((await answer(changed,rows))?.evidence.resolution?.commercial,undefined);
 });
 
+test("La memoria comercial caduca a las 96 horas sin extender pedidos ni mezclar chats", async()=>{
+  const limit=96*60*60*1000;
+  for (const channel of ["WHATSAPP","WEB"] as const) {
+    const turns=thread("1","¿Cuántas unidades deseas?");
+    turns[1].commercial={...startCommercial([camera.code],[camera.id])!,budget:30000,destination:"Cusco"};
+    turns[1].quantityFor={id:camera.id,code:camera.code};
+    turns[1].createdAt=new Date(+turns[0].createdAt-limit+1);
+    const quote=await answer(turns,[{...camera,unitPrice:275}],channel);
+    assert.match(quote?.text??"",/O802.*1 unidad.*275\.00[\s\S]*Cusco/);
+    assert.equal(quote?.evidence.photoIntent,"avoid");
+    assert.equal(pendingUnits(turns,12)?.code,camera.code);
+    for(const age of [limit,limit+1]){
+      turns[1].createdAt=new Date(+turns[0].createdAt-age);
+      assert.equal(pendingUnits(turns,12),undefined);
+      assert.equal((await answer(turns,catalog,channel))?.evidence.products.length??0,0);
+    }
+    const back=thread("mi cotización","¡Hola! Soy Superbot","Hola","Oferta");
+    back[3].createdAt=new Date(+back[0].createdAt-72*3600000);
+    back[3].commercial={...turns[1].commercial,quantity:1};
+    assert.match((await answer(back,catalog,channel))?.text??"",/O802.*269\.00[\s\S]*Cusco/);
+    back[1].astraReply=false;
+    assert.equal((await answer(back,catalog,channel))?.evidence.resolution?.commercial,undefined);
+  }
+});
+
 test("Un modelo abreviado conserva su familia y la variante impresa en una foto", async () => {
   assert.deepEqual(photoCandidates(photo, catalog).map(p => p.code), ["O802"]);
   assert.deepEqual(photoCandidates({ ...photo, sku: "O810" }, catalog), []);

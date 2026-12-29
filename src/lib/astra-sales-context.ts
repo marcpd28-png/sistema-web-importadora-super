@@ -6,6 +6,9 @@ import { catalogInstructions,catalogPortalUrl } from "./web-assistant-shortcuts"
 import { catalogRequest, catalogSpelling, productSpelling } from "./astra-catalog-search";
 
 export const windowMs = 15 * 60_000;
+// Only for recovering shopping preferences and quantities on a new customer turn.
+// Delivery, order confirmation and grouping of incoming messages keep their own clocks.
+export const commercialWindowMs = 4 * 24 * 60 * 60_000;
 
 // Only these clarification prompts leave a product inquiry pending.
 export const productQuestions = {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { words, type Policy } from "./astra-policy";
-import { windowMs } from "./astra-sales-context";
+import { commercialWindowMs } from "./astra-sales-context";
 import { unitReply } from "./astra-quantity-context";
 import { briefText, deliveryDestination } from "./astra-brief-offer";
 import { priceForQuantity } from "./astra-question";
@@ -24,6 +24,7 @@ export function startCommercial(options:string[],ids?:string[]):Commercial|undef
 function intent(raw:string){
   if(raw.length>64||/[+@<>%\-]|\d[.,/]\d/.test(raw))return;
   const q=words(raw);
+  if (/^(?:y )?(?:el precio|precio|cuanto cuesta|cuanto sale|mi cotizacion anterior|que habia elegido)$/.test(q)) return {q};
   const budget=/^(?:mi )?(?:hasta|maximo|máximo|presupuesto(?: es| de)?|tengo)\s*(?:s\/\.?\s*)?([1-9]\d{0,4})(?: soles)?$/i.exec(raw.trim());
   if(budget)return {budget:Number(budget[1])*100};
   const shade=/^(?:(?:lo |la )?(?:quiero|prefiero|mejor) )?(?:en |de color |color )?(azul|roj[oa]|negr[oa]|blanc[oa]|verde|gris|rosad[oa]|rosa|celeste|morad[oa]|amarill[oa])$/.exec(q);
@@ -44,17 +45,17 @@ export function recallCommercial(turns:Turn[],history:number){
   let question=false;
   for(const t of turns.slice(1,history+1)){
     const age=+buyer.createdAt- +t.createdAt;
-    if(age<0||age>windowMs||t.media||t.unverifiedAttachment||t.status==="failed"||t.status==="deleted")return;
+    if(age<0||age>=commercialWindowMs||t.media||t.unverifiedAttachment||t.status==="failed"||t.status==="deleted")return;
     if(question){
       if(t.direction!=="INBOUND"||t.senderType!=="CUSTOMER"||t.productContextCode||
-         !/^(?:gracias|horario|horarios|que horario tienen|donde estan|direccion|hacen envios|muchas gracias)$/.test(words(t.content)))return;
+         !/^(?:hola|buenos dias|buenas tardes|buenas noches|gracias|horario|horarios|que horario tienen|donde estan|direccion|hacen envios|muchas gracias)$/.test(words(t.content)))return;
       question=false;
       continue;
     }
     if(!t.astraReply||t.direction!=="OUTBOUND"||!["sent","read","accepted","delivered"].includes(t.status??""))return;
     if(t.commercial)return t.commercial;
     if(t.outgoingPhoto&&!t.content.includes("S/"))continue;
-    if(!/^(?:atendemos|nuestro horario|estamos en|nos ubicamos|si hacemos envios|de nada|con gusto)\b/.test(words(t.content)))return;
+    if(!/^(?:hola|soy superbot|aqui estoy|atendemos|nuestro horario|estamos en|nos ubicamos|si hacemos envios|de nada|con gusto)\b/.test(words(t.content)))return;
     question=true;
   }
 }

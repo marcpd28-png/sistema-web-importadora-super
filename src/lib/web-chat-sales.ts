@@ -21,7 +21,7 @@ import { quoteReply } from "./astra-quote-reply";
 import { technicalReply } from "./astra-negotiation";
 import { defaults,policySchema,words } from "./astra-policy";
 import { matchRule } from "./astra-training";
-import { normalizeRequest,protectedInquiry,priceRequest,windowMs } from "./astra-sales-context";
+import { normalizeRequest,protectedInquiry,priceRequest,windowMs,commercialWindowMs } from "./astra-sales-context";
 import { recentCompanion } from "./astra-catalog-context";
 import { provinceQuestion } from "./astra-brief-offer";
 import {colorReply} from "./astra-quote-context";
@@ -164,6 +164,13 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         request={clarification:"Para identificar el ventilador de "+request.watts+" W de las fotos, ¿qué marca o modelo figura en la etiqueta?"};
       }
     }
+    // Resume an older offer through live catalog validation, never the checkout receipt.
+    if (!burst && !selectedCodes && before?.senderType==="BOT" && before.direction==="OUTBOUND" &&
+        before.createdAt>=control.enabledFrom && +last.createdAt- +before.createdAt>=windowMs &&
+        +last.createdAt- +before.createdAt<commercialWindowMs && commercialIntent(raw) &&
+        before.metadata && typeof before.metadata==="object" &&
+        (!("proposal" in before.metadata) || +last.createdAt- +before.createdAt>=hour) &&
+        ("commercial" in before.metadata || "quantityFor" in before.metadata))return false;
     const bot=before?.senderType==="BOT" && before.direction==="OUTBOUND" && ["sent","read"].includes(before.status ?? "") &&
       before.id.startsWith("astra-") && before.messageType==="TEXT" && before.createdAt>=control.enabledFrom &&
       +last.createdAt- +before.createdAt<hour?before:undefined;
@@ -385,14 +392,18 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       const photoOnly = photos.length && !proposal
         ? answer.text === "Fotos del catálogo" || galleryIntro(raw, answer.text, photos.map(photo => photo.code), answer.cart.quantity)
         : undefined;
-      const commercial= !proposal && !answer.cart.box && !answer.cart.technicalChoice && !answer.cart.detailChoice &&
+      // Retain only the item and count for a later quote, never an order number or consent.
+      const quoted=proposal?.items.length===1 && proposal.items[0].mode==="unit" ? proposal.items[0] : undefined;
+      const commercial= quoted ? startCommercial([quoted.code]) :
+        !proposal && !answer.cart.box && !answer.cart.technicalChoice && !answer.cart.detailChoice &&
         !answer.cart.cameraChoice && !answer.cart.compare && ["select","ask"].includes(answer.kind)
         ? startCommercial(answer.cart.choices??[]) : undefined;
       if(commercial){
         if(answer.cart.destination)commercial.destination=answer.cart.destination;
         if(answer.cart.budgetCents)commercial.budget=answer.cart.budgetCents;
         else if(ceiling(raw))commercial.budget=Math.round(ceiling(raw)!*100);
-        if(answer.cart.pendingUnits)commercial.quantity=answer.cart.pendingUnits;
+        if(quoted)commercial.quantity=quoted.quantity;
+        else if(answer.cart.pendingUnits)commercial.quantity=answer.cart.pendingUnits;
       }
       await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal,photoOnly,scope.galleryFilter,commercial);
       for(const [index,photo] of photos.entries()){

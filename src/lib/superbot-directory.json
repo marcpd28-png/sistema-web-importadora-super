@@ -661,7 +661,7 @@
   {
     "topic": "Búsqueda y productos",
     "title": "Preferencias de compra",
-    "description": "Dentro de la selección reciente recuerda color, presupuesto para productos, descartes, cantidad y destino. Revisa precio y stock al cotizar. El envío se cotiza por separado.",
+    "description": "Durante 4 días desde la última selección o cotización guardada recuerda modelo, color, presupuesto, descartes, cantidad y destino dentro del historial del canal. Revisa precio y stock al cotizar. El envío se cotiza por separado.",
     "example": "«Descarta la tercera», «hasta 300», «en azul» y «envío a Cusco» acotan una misma selección.",
     "edit": "Aquí",
     "sources": [
