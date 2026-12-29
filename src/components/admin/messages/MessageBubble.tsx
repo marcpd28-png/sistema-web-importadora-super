@@ -7,7 +7,8 @@ import { ChatThumbnail } from "./SocialImageAttachment";
 import { chatAuthor } from "@/lib/message-author";
 import { MessageAuthor } from "./MessageAuthor";
 import { DeliveryReceipt } from "./DeliveryReceipt";
-import { Expand, X, ChevronDown, ChevronRight, Reply, FilePenLine } from "lucide-react";
+import { Expand, X, ChevronDown, Reply } from "lucide-react";
+import { EditOrderQuoteButton } from "./EditOrderQuoteButton";
 import { readMessageReply } from "@/lib/message-reply";
 import type { ChatMessage } from "@/types/messages";
 import { DocumentAttachment } from "./DocumentAttachment";
@@ -105,12 +106,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
       {afterSales?<AfterSalesCard data={afterSales} name={message.caseProduct}/>:order ? <>
         {!message.externalMessageId?.startsWith("shop:order-") && <span>{message.content}</span>}
         {message.orderLabel && <strong style={{display:"block"}}>{message.orderLabel}</strong>}
-        {onEditQuote && message.canEditOrderQuote && !["deleted", "failed"].includes(message.status ?? "") &&
-          <button className="message-edit-quote" type="button" aria-haspopup="dialog" onClick={() => onEditQuote(message.id)}>
-            <FilePenLine size={17} aria-hidden="true" />
-            Editar cotización
-            <ChevronRight size={16} aria-hidden="true" />
-          </button>}
+        <EditOrderQuoteButton message={message} orderNumber={order.number} onEditQuote={onEditQuote} />
         <WebOrderReceipt order={order} />
       </> : isTextLike ? <span>{message.content}</span> : null}
       {isBot && message.externalMessageId?.startsWith("shop:") && <WebProducts metadata={message.metadata} />}

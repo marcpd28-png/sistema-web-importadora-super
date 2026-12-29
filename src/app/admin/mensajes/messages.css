@@ -1280,7 +1280,11 @@
   box-shadow: 0 2px 4px #00685425;
 }
 
-.messages-app-shell .message-bubble .message-edit-quote:focus-visible {
+.web-recent-order + div.web-recent-order { border-top: 1px solid var(--line); }
+.web-recent-order .message-edit-quote { width: 100%; }
+.web-recent-order details:not([open]) + .message-edit-quote { margin-top: 0; }
+
+.messages-app-shell .message-edit-quote:focus-visible {
   outline: 2px solid var(--web-chat-text, #006854);
   outline-offset: 3px;
 }

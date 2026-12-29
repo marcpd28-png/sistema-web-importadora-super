@@ -8,6 +8,7 @@ import { WebOrderReceipt } from "@/components/catalog/web-order-receipt";
 import { messageChannelLabel } from "@/lib/message-channel-label";
 import { ProductContextCard } from "./ProductContextCard";
 import { CustomerEditor } from "./CustomerEditor";
+import { EditOrderQuoteButton } from "./EditOrderQuoteButton";
 
 export function CustomerInfo({contact,channel,status,assignedUser}:{
   contact:{name:string;phone?:string|null;phoneNormalized?:string|null;location?:string|null;tags:string[]};
@@ -58,16 +59,17 @@ interface Props {
   children?: React.ReactNode;
   conversation: Conversation;
   messages?: ChatMessage[];
+  onEditQuote?: (receiptId: string) => void;
 }
 
-export function CustomerPanel({ conversation, messages, children }: Props) {
+export function CustomerPanel({ conversation, messages, children, onEditQuote }: Props) {
   const { contact, channel, status, assignedUser, productContext } = conversation;
   const orders = useMemo(() => {
     if (channel !== "WEB" || !messages) return [];
     return messages.filter(item => item.conversationId === conversation.id && item.senderType === "CUSTOMER" &&
       item.externalMessageId?.startsWith("shop:") && item.direction==="INBOUND").reverse().flatMap(item => {
       const order = storedWebOrder(item.metadata);
-      return order ? [{...order,label:item.orderLabel}] : [];
+      return order ? [{ order, message: item }] : [];
     }).slice(0,3);
   }, [channel, conversation.id, messages]);
   const chat={channel,conversationId:conversation.id};
@@ -88,13 +90,16 @@ export function CustomerPanel({ conversation, messages, children }: Props) {
       <div className="panel-section">
         <h4 className="panel-section-title">Pedidos y posventa</h4>
         {(channel==="WEB"||channel==="WHATSAPP")&&<CrmDesk chat={chat}/>}
-        {orders.map(order => (
-          <details key={order.number} className="web-recent-order">
-            <summary>{order.number} · {webMoney(order.totalCents, order.currency)}
-              {order.label && <div>{order.label}</div>}
-            </summary>
-            <WebOrderReceipt order={order} />
-          </details>
+        {orders.map(({ order, message }) => (
+          <div key={message.id} className="web-recent-order">
+            <details>
+              <summary>{order.number} · {webMoney(order.totalCents, order.currency)}
+                {message.orderLabel && <div>{message.orderLabel}</div>}
+              </summary>
+              <WebOrderReceipt order={order} />
+            </details>
+            <EditOrderQuoteButton message={message} orderNumber={order.number} onEditQuote={onEditQuote} />
+          </div>
         ))}
       </div>
       }/>

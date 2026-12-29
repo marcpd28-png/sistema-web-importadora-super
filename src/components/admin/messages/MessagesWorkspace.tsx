@@ -903,7 +903,13 @@ export function MessagesWorkspace({
       blockedReason={catalogReason} disabled={catalogBlocked} uploadEndpoint={uploadEndpoint}
       send={advisorSend} />
   );
-  const panel=activeConversation && <CustomerPanel key={activeConversation.id} conversation={activeConversation} messages={webChat ? activeMessages : undefined}>{products}</CustomerPanel>;
+  const onEditQuote = webChat && !historyOnly && !assignmentBusy ? setQuoteReceipt : undefined;
+  const panel = activeConversation && (
+    <CustomerPanel key={activeConversation.id} conversation={activeConversation}
+      messages={webChat ? activeMessages : undefined} onEditQuote={onEditQuote}>
+      {products}
+    </CustomerPanel>
+  );
   const showAdvisorTools = !historyOnly && commercialChannel;
   const suggestionOpen = Boolean(activeConversation && suggestionChat === activeConversation.id);
   const incomingTurn = activeConversation && lastTurn?.conversationId === activeConversation.id &&
@@ -1044,7 +1050,7 @@ export function MessagesWorkspace({
                     webReply={canReplyOnWeb}
                     onReply={historyOnly || assignmentBusy || whatsappExpired ? undefined : replyToMessage}
                     onRetry={historyOnly ? undefined : retryMessage}
-                    onEditQuote={webChat && !historyOnly && !assignmentBusy ? setQuoteReceipt : undefined}
+                    onEditQuote={onEditQuote}
                   />
               )} />
 
