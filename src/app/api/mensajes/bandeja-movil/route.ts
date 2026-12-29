@@ -64,7 +64,7 @@ export async function GET(request: NextRequest) {
       if (!process.env.SOCIAL_INBOX_API_TOKEN) {
         return NextResponse.json({ error: "El canal no está conectado." }, { status: 503, headers });
       }
-      const scope = channel === "tiktok" ? { shared: "tiktok" as const }
+      const scope = channel === "tiktok" ? { shared: "tiktok" as const, viewer: advisorId }
         : advisorId ?? { admin: true as const, advisorId: mine };
       const result = await listAdvisorQueue(scope, pending ? "unanswered" : "inbox", q,
         page === 1 ? null : String((page - 1) * limit),

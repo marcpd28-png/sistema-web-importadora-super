@@ -36,7 +36,7 @@ function backup(directory, major) {
 
   process.umask(0o077);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const prefixName = process.argv[3] === "--before-web-inbox" ? "before-web-inbox-" : "before-corrections-";
+  const prefixName = process.argv[3] === "--before-shared-queue" ? "before-shared-queue-" : process.argv[3] === "--before-web-inbox" ? "before-web-inbox-" : "before-corrections-";
   const file = join(directory, prefixName + Date.now() + ".dump");
   function run(args, mode) {
     const fd = openSync(file, mode, 0o600);
@@ -116,7 +116,7 @@ async function prepare() {
 }
 
 try {
-  if (process.argv[3] === "--before-web-inbox") {
+  if (["--before-web-inbox", "--before-shared-queue"].includes(process.argv[3])) {
     // The new server runs migrate deploy at startup, after the old writer stops.
     const [info] = await db.$queryRaw`SELECT current_setting('server_version_num')::int / 10000 AS major,
       to_regclass('"WebHistoryBinding"') IS NOT NULL AND EXISTS (

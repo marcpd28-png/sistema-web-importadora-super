@@ -6,10 +6,18 @@ El filtro **Por responder** ordena las esperas de mayor a menor y cuenta todos l
 
 | Canal | Particularidad |
 | --- | --- |
-| Messenger | Conserva la rotación de asesoras, los permisos de la cola, la atención manual y su ventana de envío. |
-| TikTok | Comparte la bandeja y muestra un total común. Una respuesta manual conserva la automatización del canal. |
+| Messenger | Comparte chats libres y conserva los propios, la atención manual y su ventana de envío. |
+| TikTok | Comparte chats libres. Al tomar se pausa el bot y se reserva la conversación. |
 | WhatsApp | La espera termina al recibir `sent`, `delivered` o `read`. Una entrega fallida vuelve a calcular la espera. La ventana de envío se cuenta desde el último mensaje entrante. |
 | Chat Web | El bot puede responder en el mismo milisegundo que la pregunta. Las dos partes del mismo registro de tienda se reconocen por sus identificadores. |
+
+## Atención compartida
+
+Abrir un chat libre o supervisarlo como administrador conserva el responsable, los no leídos y la espera. Tomar chat reserva la conversación hasta una transferencia, la finalización o la devolución a Superbot. Los siguientes mensajes mantienen a la misma persona. Una llamada web permite tomar el chat y atenderla en una acción explícita.
+
+Una solicitud comercial abierta, un borrador web pendiente de emisión o una cotización pendiente o en revisión impiden finalizar o devolver. Los documentos ya emitidos se conservan como historial. Finalizar deja el bot en pausa. Devolver reactiva la automatización según el canal. Ninguna de estas acciones envía una respuesta al cliente.
+
+El despliegue de la cola compartida respalda PostgreSQL, detiene el proceso anterior y aplica la migración 20261229210000_shared_advisor_queue. Conserva las atenciones manuales y libera las asignaciones automáticas de Messenger sin intervención ni trabajo comercial registrado. El nuevo proceso sincroniza las conversaciones sin repartirlas. Para revertir, usar la versión anterior de web y cola juntas y revisar la distribución antes de reactivar el reparto antiguo.
 
 ## Puesta en servicio
 

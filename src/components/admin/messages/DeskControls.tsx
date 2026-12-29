@@ -28,8 +28,8 @@ export function DeskControl({manual,automatic,busy,owner,onTake,onReturn,onFinis
     <div role="status"><strong>{manual?"Tú atiendes":owner?"Atiende "+owner:automatic?"Superbot activo":"Requiere atención"}</strong>
       <small>{manual?"Superbot en pausa":owner?"Revisa la asignación":automatic?"Toma el chat para responder tú.":"La respuesta automática está en pausa."}</small></div>
     {manual && onFinish && <button type="button" className="btn btn-outline" disabled={busy} onClick={onFinish}>Finalizar atención</button>}
-    <button type="button" className={manual?"btn btn-outline":"btn btn-primary"} disabled={busy} onClick={manual?onReturn:onTake}>
-      {manual?<Undo2 size={16}/>:<Hand size={16}/>}{busy?"Espera…":manual?"Devolver a Superbot":"Tomar chat"}
+    <button type="button" className={manual?"btn btn-outline":"btn btn-primary"} disabled={busy || !!owner} onClick={manual?onReturn:onTake}>
+      {manual?<Undo2 size={16}/>:<Hand size={16}/>}{busy?"Espera…":manual?"Devolver a Superbot":owner?"En atención":"Tomar chat"}
     </button>
   </div>;
 }

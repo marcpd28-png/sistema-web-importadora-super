@@ -1,16 +1,12 @@
 import { assertSocialOwner } from "@/lib/social-control";
-import { socialListPage, listAdvisorQueue, requireSocialQueueAccess, markQueueHumanReply } from "@/lib/social-advisor-queue";
+import { listAdvisorQueue, requireSocialQueueAccess, markQueueHumanReply } from "@/lib/social-advisor-queue";
 import { NextRequest, NextResponse } from "next/server";
 import { getMessageCenterSession } from "@/lib/auth";
 import {
   parseSocialChannel,
-  refreshSocialConversationProfiles,
   sendSocialReply,
   socialConnectionStatus,
-  socialRequest,
   SocialInboxError,
-  type SocialConversation,
-  type SocialPage,
 } from "@/lib/social-inbox";
 import { z } from "zod";
 import { socialConversationHistory } from "@/lib/social-inbox-history";
@@ -55,10 +51,8 @@ export async function GET(request: NextRequest, context: Context) {
     }
     const id = request.nextUrl.searchParams.get("conversationId");
     const cursor = request.nextUrl.searchParams.get("cursor");
-    const query = new URLSearchParams({ perPage: "50" });
     if (cursor) {
       if (cursor.length > 2000) throw new SocialInboxError("Cursor no válido.", 400);
-      query.set("cursor", cursor);
     }
     if (id) {
       const started = performance.now();
@@ -109,17 +103,8 @@ export async function GET(request: NextRequest, context: Context) {
       throw new SocialInboxError("Vista de conversaciones no válida.", 400);
     }
     const keyword = request.nextUrl.searchParams.get("keyword")?.slice(0, 100) || "";
-    if (channel === "messenger" || view === "unanswered") {
-      return NextResponse.json(await listAdvisorQueue(channel === "tiktok" ? { shared: channel } : session.userId, view, keyword, cursor),
-        { headers: { "Cache-Control": "no-store" } });
-    }
-    query.set("channel", channel);
-    query.set("botCategory", "all");
-    if (keyword) query.set("keyword", keyword);
-    const page = await socialRequest<SocialPage<SocialConversation>>(`/conversations?${query}`);
-    const conversations = await refreshSocialConversationProfiles(page.data, channel);
-    const visible = conversations.filter(c => view === "pending" ? !c.botEnabled : c.botEnabled);
-    return NextResponse.json(await socialListPage(channel, visible, page.nextCursor, keyword),
+    const scope = channel === "tiktok" ? { shared: channel, viewer: session.userId } as const : session.userId;
+    return NextResponse.json(await listAdvisorQueue(scope, view, keyword, cursor),
       { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return failure(error);

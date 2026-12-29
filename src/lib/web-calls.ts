@@ -1,3 +1,4 @@
+import { assignOpenWork } from "./shared-attention";
 import { createHmac, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -226,6 +227,7 @@ export async function signal(input: z.infer<typeof signalSchema>, actor: { sessi
       call.agent = agent;
       call.agentTab = input.tab;
       call.agentSeen = Date.now();
+      await assignOpenWork(tx, "WEB", [call.chat], agent);
       await tx.webCallAttempt.updateMany({ where: { id: call.id }, data: { answeredAt: new Date() } });
       await tx.conversation.update({ where: { id: call.chat }, data: {
         assignedUserId: agent, botEnabled: false, status: "ATENDIENDO",

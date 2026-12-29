@@ -44,7 +44,7 @@ export async function POST(
       : input.action === "release"
       ? await releaseWebChat(id, session.userId, input.outcome)
       : input.action === "claim"
-      ? await claimConversation(id, session.userId, { canReassign: isMessagingOwner })
+      ? await claimConversation(id, session.userId, { admin: isMessagingOwner })
       : await transferConversation(id, input.advisorId, {
         id: session.userId,
         isMessagingOwner,

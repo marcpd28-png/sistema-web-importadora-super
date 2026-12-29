@@ -106,7 +106,7 @@ export async function flagPickup(tx: Tx, chat: Chat, text: string, at: Date) {
     destination,
   });
   const row = await tx.astraHandoff.findUnique({ where: { id } });
-  if (!row?.advisorId || row.closedAt) return;
+  if (!row?.advisorId || row.closedAt) return true;
   await tx.advisorTool.upsert({
     where: { id },
     update: {},

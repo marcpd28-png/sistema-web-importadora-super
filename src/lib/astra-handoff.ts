@@ -1,5 +1,4 @@
 import type { Prisma } from "@prisma/client";
-import { nextQueueAdvisor } from "./advisor-rotation";
 import type { AstraChannel } from "./astra-policy";
 import { cartonPrompt } from "./astra-commerce";
 import {policySchema} from "./astra-policy";
@@ -23,7 +22,14 @@ export async function queueAdvisor(tx: Tx, request: Request) {
   const existing = await tx.astraHandoff.findFirst({
     where: { OR: [{ id }, { channel, conversationId, kind, closedAt: null, orderId: orderId ?? null }] },
   });
-  if (existing && (existing.id !== id || existing.closedAt || existing.advisorId)) return;
+  if (existing) return;
+  // Claim and release serialize on the same row. A handoff never picks a user.
+  if (channel === "MESSENGER") {
+    await tx.$executeRaw`SELECT 1 FROM "SocialAdvisorQueue"
+      WHERE channel='messenger' AND "conversationId"=${conversationId} FOR UPDATE`;
+  } else {
+    await tx.$executeRaw`SELECT 1 FROM "Conversation" WHERE id=${conversationId} FOR UPDATE`;
+  }
   const key = { channel: "messenger", conversationId };
   const local =
     channel !== "MESSENGER"
@@ -33,17 +39,8 @@ export async function queueAdvisor(tx: Tx, request: Request) {
     channel === "MESSENGER"
       ? await tx.socialAdvisorQueue.findUnique({ where: { channel_conversationId: key } })
       : null;
-  const owner = local?.assignedUserId ?? queue?.advisorId;
+  const advisorId = local?.assignedUserId ?? queue?.advisorId ?? null;
   const now = new Date();
-  const advisors = await tx.user.findMany({
-    where: { role: "ASESOR" },
-    select: { id: true, email: true, createdAt: true },
-  });
-  const previous = await tx.astraHandoff.findFirst({
-    where: { advisorId: { not: null } },
-    orderBy: { createdAt: "desc" },
-  });
-  const advisorId = owner || nextQueueAdvisor(advisors, previous?.advisorId ?? null)?.id || null;
   await tx.astraHandoff.upsert({
     where: { id },
     create: { id, channel, conversationId, kind, orderId, advisorId, ...("destination" in request?{destination:request.destination}:{}) },
@@ -51,11 +48,9 @@ export async function queueAdvisor(tx: Tx, request: Request) {
   });
   if (channel === "MESSENGER") {
     const data = {
-      advisorId,
       botEnabled: false,
       needsReply: true,
       pendingSince: queue?.pendingSince ?? now,
-      assignedAt: queue?.assignedAt ?? now,
       lastActivityAt: now,
     };
     await tx.socialAdvisorQueue.upsert({
@@ -67,7 +62,6 @@ export async function queueAdvisor(tx: Tx, request: Request) {
     await tx.conversation.update({
       where: { id: conversationId },
       data: {
-        assignedUserId: advisorId,
         botEnabled: false,
         status: advisorId ? "ATENDIENDO" : "REQUIERE_ASESOR",
         unreadCount: Math.max(1, local.unreadCount),

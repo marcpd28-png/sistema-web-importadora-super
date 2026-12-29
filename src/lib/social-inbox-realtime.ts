@@ -40,7 +40,7 @@ export async function resolveRealtimeMember(identity: RealtimeIdentity): Promise
   return member;
 }
 
-/** Reuse the existing serialized rotation; its regular worker remains a fallback. */
+/** Reuse the existing serialized index refresh; its regular worker remains a fallback. */
 export async function reconcileRealtimeQueue(ids: readonly string[], channel: SocialChannel) {
   // Coalesce copies received by different advisers. Bound bulk events to avoid
   // turning a single notification into an unbounded provider scan.

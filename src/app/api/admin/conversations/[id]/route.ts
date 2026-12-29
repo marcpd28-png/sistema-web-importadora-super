@@ -12,8 +12,6 @@ export const dynamic = "force-dynamic";
 
 const advisorConversationUpdateSchema = z
   .object({
-    status: z.enum(["ATENDIENDO", "CERRADO"]).optional(),
-    botEnabled: z.literal(false).optional(),
     markAsRead: z.literal(true).optional(),
     contactName: z.string().trim().min(1).max(180).optional(),
     tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
@@ -68,10 +66,7 @@ export async function PATCH(
     const body = await request.json();
     const advisorUpdate = session.role === "ASESOR" ? advisorConversationUpdateSchema.parse(body) : body;
     const conversation = await updateConversation(
-      id,
-      session.role === "ASESOR" && advisorUpdate.status === "ATENDIENDO"
-        ? { ...advisorUpdate, assignedUserId: session.userId, botEnabled: false }
-        : advisorUpdate,
+      id, advisorUpdate, session.role === "ASESOR" ? session.userId : undefined,
     );
 
     return NextResponse.json(conversation);

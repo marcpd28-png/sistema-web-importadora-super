@@ -566,20 +566,29 @@ export function SocialInbox({
     return ()=>{controlVersion.current++};
   },[activeConversationId,channel]);
   const manual=!!selected && !selected.botEnabled && owned?.id===selected.id && owned.mine;
-  async function changeControl(resume:boolean) {
+  async function changeControl(resume:boolean, finish = false) {
     if (!selected || reactivatingBot || sendLock.current) return;
+    if (finish && !window.confirm("¿Finalizar la atención y dejar el chat disponible para el equipo?")) return;
     ++controlVersion.current;
     const id = selected.id;
     setControlError(undefined);
     setReactivatingBot(true);
     setError("");
     try {
-      const result=await socialControl({channel,id,action:resume?"resume":"take"});
+      const result=await socialControl({channel,id,action:finish?"finish":resume?"resume":"take"});
       if (selectedId.current !== id) return;
       if ("error" in result)throw new Error(result.error);
       messageVersion.current++;
       setMessageLoading(false);
       setOwned({id,mine:result.mine,other:false});
+      void latestRefresh.current(true);
+      if (finish || resume) {
+        if (mobileInbox) mobileInbox.back();
+        selectedId.current = null;
+        setSelected(null);
+        setMessages([]);
+        return;
+      }
       setSelected(current => current?.id === id ? { ...current, botEnabled: resume } : current);
       setConversations(current => current.map(conversation => conversation.id === id ? { ...conversation, botEnabled: resume } : conversation));
       void loadMessages(id, undefined, true).catch(error => setError((error as Error).message));
@@ -683,7 +692,7 @@ export function SocialInbox({
       <aside className="messages-sidebar" aria-label="Conversaciones">
         <div className="messages-sidebar-header">
           <div className={styles.toolbar}>
-            <strong>{canManageBot ? "Conversaciones" : "Mi cola"}</strong>
+            <strong>{canManageBot ? "Conversaciones" : "Bandeja compartida"}</strong>
             <div className={styles.queueActions}>
               <button className="icon-btn" aria-label="Actualizar conversaciones" onClick={() => void refresh()}><RefreshCw size={17} /></button>
               {channel === "messenger" && !canManageBot && !selecting && (
@@ -722,11 +731,11 @@ export function SocialInbox({
         </div>}
         {channel === "tiktok" && view === "unanswered" && <span role="status" className={wait.orderNote}>Mayor tiempo de espera primero</span>}
         <div className="messages-list">
-          {loading ? <p className="messages-list-loader">Cargando…</p> : visibleConversations.length === 0 ? <p className="messages-list-hint">{view === "unanswered" ? "No hay conversaciones por responder." : view === "pending" ? "No hay conversaciones en atención." : canManageBot ? "No hay conversaciones para esta búsqueda." : "Los chats nuevos asignados aparecerán aquí."}</p> : visibleConversations.map(c => {
+          {loading ? <p className="messages-list-loader">Cargando…</p> : visibleConversations.length === 0 ? <p className="messages-list-hint">{view === "unanswered" ? "No hay conversaciones por responder." : view === "pending" ? "No hay conversaciones en atención." : canManageBot ? "No hay conversaciones para esta búsqueda." : "Aquí aparecerán los chats disponibles y los tuyos."}</p> : visibleConversations.map(c => {
             const overdue = isReplyOverdue(c, now);
             return selecting ? <label className="conversation-item" key={c.id} data-overdue={overdue || undefined}>
               <input type="checkbox" aria-label={`Seleccionar conversación con ${c.name}`} checked={checked.includes(c.id)}
-                disabled={transferring || (!checked.includes(c.id) && checked.length >= 60)}
+                disabled={transferring || (!canManageBot && !c.assignedAdvisorName) || (!checked.includes(c.id) && checked.length >= 60)}
                 onChange={e => setChecked(current => e.target.checked ? [...current, c.id] : current.filter(id => id !== c.id))} />
               <span className="conversation-name">{c.name}</span>
               <WaitTime chat={c} now={now} />
@@ -756,7 +765,7 @@ export function SocialInbox({
                 <div className="conversation-preview"><span className="conversation-last-msg">{c.preview}</span></div>
                 <span className={wait.owner}>
                   {!canManageBot&&channel==="messenger"&&<SalesBadge brief={c.brief} text={c.needsReply?c.preview:""}/>}
-                  {channel === "tiktok" ? (c.botEnabled ? "Bot activo" : "Pendiente") : c.assignedAdvisorName ? <strong className={wait.advisor}>{c.assignedAdvisorName}</strong> : "Messenger"}
+                  {c.assignedAdvisorName ? <strong className={wait.advisor}>{c.assignedAdvisorName}</strong> : "Disponible"}
                   {c.needsReply ? <WaitTime chat={c} now={now} /> : channel === "messenger" && <span>· {c.botEnabled?"Superbot":"Atención manual"}</span>}
                 </span>
               </div>
@@ -795,6 +804,7 @@ export function SocialInbox({
               onAdvisorTool={channel === "messenger" && manual ? tool => tools.current?.open(tool) : undefined}
               onSuggestion={manual && draftTarget ? () => setSuggestionChat(suggestionOpen ? undefined : selected.id) : undefined}
               suggestionOpen={suggestionOpen}
+              onFinish={manual ? () => void changeControl(false, true) : undefined}
               onReturn={manual ? () => void changeControl(true) : undefined}
               busy={socialBusy}
               extra={<>{saleTools}{brief}</>}>
@@ -824,9 +834,9 @@ export function SocialInbox({
           {controlError?.id===selected.id && <p role="alert" className="desk-error">{controlError.message}</p>}
           {(!compactChat || !manual) && <div className="desk-line">
             <DeskControl manual={manual} automatic={selected.botEnabled}
-              owner={!selected.botEnabled&&owned?.id===selected.id&&owned.other?"otra persona":undefined}
+              owner={owned?.id===selected.id&&owned.other?"otra persona":undefined}
               busy={socialBusy}
-              onTake={()=>void changeControl(false)} onReturn={()=>void changeControl(true)}/>
+              onFinish={()=>void changeControl(false, true)} onTake={()=>void changeControl(false)} onReturn={()=>void changeControl(true)}/>
           </div>}
           {uncertain && <p className={styles.notice}>Comprueba el envío antes de repetirlo. <button className="btn btn-outline" onClick={async () => { try { await loadMessages(selected.id); setUncertain(false); setError(""); } catch (e) { setError((e as Error).message); } }}>Revisar conversación</button></p>}
           {manual&&<>

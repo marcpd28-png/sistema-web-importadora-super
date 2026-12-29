@@ -12,7 +12,7 @@ export default async function AdvisorMessengerPage({searchParams}:{searchParams:
   const session = await requireAdvisor();
   if (!canUseMessageCenter(session)) redirect("/asesor");
   const {chat}=await searchParams;
-  const row=chat&&/^\d{1,32}$/.test(chat)?await prisma.socialAdvisorQueue.findFirst({where:{channel:"messenger",conversationId:chat,advisorId:session.userId}}):null;
+  const row=chat&&/^\d{1,32}$/.test(chat)?await prisma.socialAdvisorQueue.findFirst({where:{channel:"messenger",conversationId:chat,OR:[{advisorId:null},{advisorId:session.userId}]}}):null;
   const initialChat=row?{id:row.conversationId,name:row.name,preview:row.preview,botEnabled:row.botEnabled}:undefined;
   const [draftScope, advisors, initialPage] = await Promise.all([
     inboxDraftScope(),

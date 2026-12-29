@@ -1,3 +1,4 @@
+import { assignOpenWork, hasPendingWork, pendingWorkMessage } from "./shared-attention";
 import { notifyWebChat, requireWebSession, sendWebMessage } from "./web-chat";
 import { webDisplayName, webName } from "./web-contact";
 import { activeCustomerChats, legacyWebContactText, withoutLegacyWebContact } from "./web-inbox";
@@ -445,7 +446,7 @@ export async function getConversations(
     openConversation: open ? withPreview(open) : undefined,
     total: total ?? undefined,
     replyCounts: page === 1 ? {
-      total: scope.mobile && assignedUserId ? byAdvisor[assignedUserId] ?? 0 : replyTotal,
+      total: (scope.mobile || scope.advisorId) && assignedUserId ? byAdvisor[assignedUserId] ?? 0 : replyTotal,
       byAdvisor: scope.advisorId || scope.mobile ? undefined : byAdvisor,
     } : undefined,
     page,
@@ -506,28 +507,27 @@ function requireCustomerConversation<T extends { contact: { externalId: string |
 export async function claimConversation(
   id: string,
   advisorId: string,
-  { canReassign = false }: { canReassign?: boolean } = {},
+  { admin = false }: { admin?: boolean } = {},
 ) {
   const existing = requireCustomerConversation(await assignmentConversation(id));
   const web = existing.channel === "WEB";
   if (existing.assignedUserId === advisorId && !existing.botEnabled) return existing;
-  if (web && !canReassign && existing.assignedUserId !== advisorId && !await isAdvisorConversationAccessible(id,advisorId,"WEB")) {
+  if (!web && existing.channel !== "WHATSAPP") throw new ConversationAssignmentError("Canal no disponible.");
+  if (existing.assignedUserId && existing.assignedUserId !== advisorId) {
+    throw new ConversationAssignmentError("Otra persona acaba de tomar esta conversación.", 409);
+  }
+  if (web && !admin && !await isAdvisorConversationAccessible(id, advisorId, "WEB"))
     throw new ConversationAssignmentError("Chat web no disponible.");
-  }
-  if (existing.assignedUserId && existing.assignedUserId !== advisorId && !canReassign) {
-    throw new ConversationAssignmentError("Otro asesor acaba de tomar esta conversación.", 409);
-  }
 
   if (web) await requireWebSession(id);
-  const claimed = await prisma.conversation.updateMany({
-    where: { id, assignedUserId: existing.assignedUserId, ...(web ? { status: existing.status } : {}),
-      ...(web && !canReassign ? { AND: [advisorConversationScope(advisorId)] } : {}) },
-    data: {
-      ...((web || existing.channel==="WHATSAPP") ? { botEnabled: false, status: "ATENDIENDO" as const } : {}),
-      assignedUserId: advisorId,
-      unreadCount: 0,
-      lastReadAt: new Date(),
-    },
+  const claimed = await prisma.$transaction(async tx => {
+    const result = await tx.conversation.updateMany({
+      where: { id, assignedUserId: existing.assignedUserId, ...(web ? { status: existing.status } : {}),
+        ...(web && !admin ? { AND: [advisorConversationScope(advisorId)] } : {}) },
+      data: { botEnabled: false, status: "ATENDIENDO", assignedUserId: advisorId, unreadCount: 0, lastReadAt: new Date() },
+    });
+    if (result.count) await assignOpenWork(tx, web ? "WEB" : "WHATSAPP", [id], advisorId);
+    return result;
   });
 
   if (!claimed.count) {
@@ -547,22 +547,28 @@ export async function resumeChat(id:string,agentId:string) {
   const required = chat.channel==="WEB" ? ["WEB"] : ["WHATSAPP","WHATSAPP_VENTAS"];
   const active = await prisma.astraDeliveryChannel.count({where:{channel:{in:required},enabledFrom:{lte:new Date()}}});
   if (active!==required.length) throw new ConversationAssignmentError("Activa primero Superbot para este canal en el centro de entrenamiento.",409);
-  const result = await prisma.conversation.updateMany({
-    where:{id,channel:chat.channel,assignedUserId:agentId,botEnabled:false,lastMessageAt:chat.lastMessageAt},
-    data:{assignedUserId:null,botEnabled:true,status:"ESPERANDO_CLIENTE"}
-  });
-  if(!result.count)throw new ConversationAssignmentError("El chat cambió. Revísalo antes de devolverlo.",409);
-  if(chat.channel==="WEB") notifyWebChat(id);
-  return {id,assignedUser:null,assignedUserId:null,botEnabled:true,status:"ESPERANDO_CLIENTE"};
+  return finishLocalChat(id, agentId, true);
 }
 
 export async function releaseWebChat(id: string, agentId: string, outcome?: string) {
-  await prisma.$transaction(async tx => {
+  return finishLocalChat(id, agentId, false, outcome);
+}
+
+async function finishLocalChat(id: string, agentId: string, resume: boolean, outcome?: string) {
+  const channel = await prisma.$transaction(async tx => {
+    const [chat] = await tx.$queryRaw<{ channel: "WEB" | "WHATSAPP" }[]>`
+      SELECT channel FROM "Conversation" WHERE id=${id} AND "assignedUserId"=${agentId}
+        AND channel IN ('WEB','WHATSAPP') AND NOT "botEnabled" FOR UPDATE`;
+    if (!chat) throw new ConversationAssignmentError("Ya no tienes asignado este chat.", 409);
+    if (await hasPendingWork(tx, chat.channel, id))
+      throw new ConversationAssignmentError(pendingWorkMessage, 409);
     const result = await tx.conversation.updateMany({
-      where: { id, channel: "WEB", assignedUserId: agentId, botEnabled: false },
-      data: { assignedUserId: null, botEnabled: false, status: "ESPERANDO_CLIENTE" },
+      where: { id, assignedUserId: agentId, botEnabled: false,
+        messages: { none: { direction: "OUTBOUND", senderType: "AGENT", status: { in: ["pending", "sending"] } } } },
+      data: { assignedUserId: null, botEnabled: resume, status: "ESPERANDO_CLIENTE" },
     });
-    if (!result.count) throw new ConversationAssignmentError("Ya no tienes asignado este chat.", 409);
+    if (!result.count) throw new ConversationAssignmentError("Espera a que termine el envío antes de finalizar.", 409);
+    await assignOpenWork(tx, chat.channel, [id], null);
     if (outcome) await tx.$executeRaw`
       UPDATE "ChatContact" AS contact
       SET tags = array_append(contact.tags, ${outcome}), "updatedAt" = NOW()
@@ -570,10 +576,10 @@ export async function releaseWebChat(id: string, agentId: string, outcome?: stri
       WHERE chat.id = ${id} AND chat."contactId" = contact.id
         AND NOT (${outcome} = ANY(contact.tags))
     `;
+    return chat.channel;
   });
-  notifyWebChat(id);
-  // The advisor loses access on release. Do not send another owner's data.
-  return { id, assignedUser: null, assignedUserId: null, botEnabled: false, status: "ESPERANDO_CLIENTE" };
+  if (channel === "WEB") notifyWebChat(id);
+  return { id, assignedUser: null, assignedUserId: null, botEnabled: resume, status: "ESPERANDO_CLIENTE" };
 }
 
 export async function getAssignableAdvisors() {
@@ -612,7 +618,8 @@ export async function transferConversation(
   if (existing.assignedUserId === targetAdvisorId) return existing;
 
   if (existing.channel === "WEB") await requireWebSession(id);
-  const transferred = await prisma.conversation.updateMany({
+  const transferred = await prisma.$transaction(async tx => {
+    const result = await tx.conversation.updateMany({
     where: {
       id,
       assignedUserId: existing.assignedUserId,
@@ -626,11 +633,14 @@ export async function transferConversation(
     },
     data: {
       assignedUserId: targetAdvisorId,
-      ...(existing.channel === "WEB" ? { botEnabled: false, status: "ATENDIENDO" as const } : {}),
+      botEnabled: false, status: "ATENDIENDO",
       // The recipient sees the handoff as work awaiting review.
       unreadCount: Math.max(existing.unreadCount, 1),
       lastReadAt: null,
     },
+    });
+    if (result.count) await assignOpenWork(tx, existing.channel === "WEB" ? "WEB" : "WHATSAPP", [id], targetAdvisorId);
+    return result;
   });
 
   if (!transferred.count) {
@@ -705,7 +715,7 @@ export async function transferConversations(
         },
       },
       data: {
-        assignedUserId: targetAdvisorId,
+        assignedUserId: targetAdvisorId, botEnabled: false, status: "ATENDIENDO",
         lastReadAt: null,
       },
     });
@@ -713,9 +723,8 @@ export async function transferConversations(
       throw new ConversationAssignmentError("Una conversación cambió o tiene un mensaje en envío. Actualiza la bandeja.", 409);
     }
 
-    if (webIds.length) await tx.conversation.updateMany({
-      where: { id: { in: webIds } }, data: { botEnabled: false, status: "ATENDIENDO" },
-    });
+    await assignOpenWork(tx, "WEB", webIds, targetAdvisorId);
+    await assignOpenWork(tx, "WHATSAPP", changing.filter(row => row.channel === "WHATSAPP").map(row => row.id), targetAdvisorId);
     await tx.conversation.updateMany({
       where: { id: { in: changing.map(({ id }) => id) }, unreadCount: 0 },
       data: { unreadCount: 1 },
@@ -885,15 +894,12 @@ const updateConversationSchema = z.object({
 
 export type UpdateConversationInput = z.infer<typeof updateConversationSchema>;
 
-export async function updateConversation(id: string, input: UpdateConversationInput) {
+export async function updateConversation(id: string, input: UpdateConversationInput, readerId?: string) {
   const parsed = updateConversationSchema.parse(input);
   const { markAsRead, contactName, tags, ...conversationChanges } = parsed;
   const existing = await prisma.conversation.findUniqueOrThrow({ where: { id } });
-  if (existing.channel === "WEB" && Object.keys(conversationChanges).length) {
-    throw new ConversationAssignmentError("Usa Tomar chat o Finalizar atención para cambiar la atención web.", 409);
-  }
-  if (existing.channel === "WHATSAPP" && (parsed.botEnabled || parsed.status === "AUTOMATICO")) {
-    throw new ConversationAssignmentError("WhatsApp está configurado para atención manual.", 409);
+  if ((existing.channel === "WEB" || existing.channel === "WHATSAPP") && Object.keys(conversationChanges).length) {
+    throw new ConversationAssignmentError("Usa Tomar chat o Finalizar atención para cambiar la atención.", 409);
   }
   if (existing.channel === "TELEGRAM") {
     throw new ConversationAssignmentError("Canal desconectado.", 404);
@@ -921,12 +927,15 @@ export async function updateConversation(id: string, input: UpdateConversationIn
     });
   }
 
-  return prisma.conversation.update({
+  // A stale tab or an administrator inspecting the queue cannot consume
+  // someone else's unread indicator. A read never changes the pending timer.
+  if (markAsRead && readerId) await prisma.conversation.updateMany({
+    where: { id, assignedUserId: readerId, botEnabled: false },
+    data: { unreadCount: 0, lastReadAt: new Date() },
+  });
+  if (Object.keys(data).length) await prisma.conversation.update({ where: { id }, data });
+  return prisma.conversation.findUniqueOrThrow({
     where: { id },
-    data: {
-      ...data,
-      ...(markAsRead ? { unreadCount: 0, lastReadAt: new Date() } : {}),
-    },
     include: {
       contact: true,
       assignedUser: { select: { name: true, email: true } },

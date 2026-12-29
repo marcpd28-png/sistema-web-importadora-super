@@ -162,7 +162,7 @@ export function AdvisorCalls({ onAnswer }: { onAnswer: (chat: string) => void })
         setError("");
       } catch { setError("No se pudo rechazar la llamada."); }
     }}><PhoneOff size={22} /></button>
-    <button type="button" className={styles.accept} aria-label="Atender llamada" title="Atender y tomar el chat" onClick={() => {
+    <button type="button" className={styles.accept} aria-label="Tomar chat y atender llamada" title="Tomar chat y atender llamada" onClick={() => {
       setPending([]); setError(""); setInvite(first);
     }}>{first.video ? <Video size={22} /> : <Phone size={22} />}</button>
   </aside>;

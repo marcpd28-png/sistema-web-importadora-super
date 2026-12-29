@@ -216,7 +216,7 @@ export function MobileInbox({ active, base, onOpen }: {
       <div ref={list} className="mobile-inbox-list" aria-label="Conversaciones">
         <div className="mobile-inbox-list-head">
           <span>{channel ? mobileChannels[channel] : "Todos los canales"}
-            {view !== "mine" && responsibility !== "all" && <small>{responsibility === "mine" ? "Mis chats" : "Sin asignar"}</small>}
+            {view !== "mine" && responsibility !== "all" && <small>{responsibility === "mine" ? "Mis chats" : "Disponibles"}</small>}
           </span>
           <span>{view === "pending" && order === "wait" ? "Mayor espera primero" : "Actividad reciente"}</span>
           <button className="mobile-inbox-icon" type="button" disabled={busy} aria-label="Actualizar mensajes"
@@ -241,7 +241,7 @@ export function MobileInbox({ active, base, onOpen }: {
             <span className="mobile-inbox-chat-copy">
               <strong>{row.name || mobileChannels[row.channel]}</strong>
               <span>{row.preview || "Conversación"}</span>
-              <small>{row.phone || mobileChannels[row.channel]} · {row.assignee ?? "Sin asignar"}</small>
+              <small>{row.phone || mobileChannels[row.channel]} · {row.assignee ?? "Disponible"}</small>
             </span>
             {wait && <span className="mobile-inbox-wait" aria-label={"En espera " + wait}
               data-overdue={now - (row.pendingSince ?? now) >= 86400000 || undefined}>{wait}</span>}
@@ -288,7 +288,7 @@ export function MobileInbox({ active, base, onOpen }: {
           {view !== "mine" && <label>Responsable <select name="responsibility" defaultValue={responsibility}>
             <option value="all">Todos los autorizados</option>
             <option value="mine">Mis chats</option>
-            <option value="unassigned">Sin asignar</option>
+            <option value="unassigned">Disponibles</option>
           </select></label>}
           {view === "pending" && <label>Orden <select name="order" defaultValue={order}>
             <option value="wait">Mayor espera primero</option>

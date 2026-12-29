@@ -13,19 +13,14 @@ async function tick(channel: SocialChannel) {
   // Overlap protects activity changes while the provider is paging the inbox.
   const since = new Date(Math.max(state.startedAt.getTime(), (state.lastSyncedAt?.getTime() || state.startedAt.getTime()) - 120000));
   let cursor:string|null = null;
-  const batch:QueueSource[] = [];
   const seen = new Set<string>();
   for (let pageNumber=0;pageNumber<200;pageNumber++) {
     const params = new URLSearchParams({channel,botCategory:'all',perPage:'50'});
     if(cursor) params.set('cursor',cursor);
     const page = await socialRequest<SocialPage<QueueSource>>(`/conversations?${params}`);
-    // TikTok has no rotation ordering constraint. Commit its historical
-    // backlog one page at a time instead of holding a long transaction.
-    if (channel === 'tiktok') await syncQueueConversations(page.data, channel);
-    else batch.push(...page.data);
+    await syncQueueConversations(page.data, channel);
     const oldest = page.data.at(-1);
     if (!page.nextCursor || !oldest || Date.parse(oldest.lastActivityAt || oldest.createdAt)<since.getTime()) {
-      if (channel === 'messenger') await syncQueueConversations(batch, channel);
       await prisma.$executeRaw`UPDATE "SocialAdvisorQueueState" SET "lastSyncedAt"=GREATEST(COALESCE("lastSyncedAt",${started}),${started}) WHERE channel=${channel}`;
       return;
     }
@@ -35,7 +30,7 @@ async function tick(channel: SocialChannel) {
   throw new Error('Queue sync exceeded page limit; watermark preserved');
 }
 
-// Keep history lookups independent of the five-second assignment loop.
+// Keep history lookups independent of the five-second sync loop.
 async function checkWaits(channel: SocialChannel) {
   let cursor = '';
   while (running) {

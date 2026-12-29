@@ -359,6 +359,8 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.match(sent.at(-1)!, /cancelado/);
   assert.match(await step("kiero 2 cajones de VM120"), /asesora.*cajón/);
   const chat = { channel: "MESSENGER" as const, conversationId: messenger };
+  await assert.rejects(pendingQuote(chat, advisor));
+  await db.socialAdvisorQueue.update({where:{channel_conversationId:{channel:"messenger",conversationId:messenger}},data:{advisorId:advisor.userId}});
   const carton = await pendingQuote(chat, advisor);
   assert.equal(carton?.kind, "carton");
   assert.equal((await salesAttention("MESSENGER")).open, 1);
@@ -480,6 +482,8 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.match(calls.at(-1)?.text?.body || "", /asesora.*envío/);
   assert.equal(calls.filter((x) => x.image?.id === "999").length, 1);
   const key = { channel: "WHATSAPP" as const, conversationId: job.conversationId };
+  await assert.rejects(pendingQuote(key, advisor));
+  await (await import("./messages-service")).claimConversation(key.conversationId,advisor.userId);
   const task = await pendingQuote(key, advisor);
   assert.equal(task?.subtotal, 10000);
   assert.equal(

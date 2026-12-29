@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { PrismaClient } from '@prisma/client';
 
 async function main() {
+  const target = new URL(process.env.DATABASE_URL!);
+  assert.equal(target.hostname, "127.0.0.1");
   const schema = `messenger_queue_test_${Date.now()}`;
   assert.match(schema,/^messenger_queue_test_\d+$/);
   const admin = new PrismaClient();
@@ -16,6 +18,12 @@ async function main() {
       const sql = await readFile(`prisma/migrations/${migration}/migration.sql`, 'utf8');
       for(const statement of sql.split(';').filter(s=>s.trim())) await prisma.$executeRawUnsafe(statement);
     }
+    const base = target.searchParams.get("schema") || "public";
+    assert.match(base, /^[a-zA-Z0-9_]+$/);
+    for (const table of ["AdvisorTool","AstraHandoff","AstraSale","Order","OrderItem","AstraProof"])
+      await prisma.$executeRawUnsafe(`CREATE TABLE "${table}" (LIKE "${base}"."${table}" INCLUDING ALL)`);
+    await prisma.$executeRawUnsafe(`CREATE TYPE "OrderStatus" AS ENUM ('PENDING','PAID','FAILED','CANCELED','SHIPPED','DELIVERED')`);
+    await prisma.$executeRawUnsafe(`ALTER TABLE "Order" ALTER COLUMN status DROP DEFAULT, ALTER COLUMN status TYPE "OrderStatus" USING status::text::"OrderStatus"`);
     await prisma.$executeRawUnsafe(`INSERT INTO "User" VALUES ('c','candy@importadora.com','Candy','ASESOR','2020-01-01'),('k','kimberlin@importadora.com','Kimberlin','ASESOR','2020-01-01'),('g','geydy@importadora.com','Geydy','ASESOR','2020-01-01')`);
     await prisma.$executeRaw`UPDATE "SocialAdvisorQueueState" SET "startedAt"='2026-12-04T00:00:00Z' WHERE channel='messenger'`;
     const q = await import('../src/lib/social-advisor-queue');
@@ -23,9 +31,14 @@ async function main() {
     const batch = Array.from({length:10},(_,i)=>make(i+1));
     await Promise.all([q.syncQueueConversations([...batch].reverse()),q.syncQueueConversations(batch)]);
     const rows=await prisma.$queryRaw<{conversationId:string;advisorId:string}[]>`SELECT "conversationId","advisorId" FROM "SocialAdvisorQueue" ORDER BY "conversationId"::int`;
-    assert.deepEqual(rows.map(r=>r.advisorId),['c','k','g','c','k','g','c','k','g','c']);
+    assert.deepEqual(rows.map(r=>r.advisorId),Array(10).fill(null));
     await q.syncQueueConversations([make(99,'2020-01-01T00:00:00Z')]);
-    assert.equal((await q.listAdvisorQueue('c','inbox','',null)).data.length,4);
+    for (const userId of ['c','k','g']) {
+      assert.equal((await q.listAdvisorQueue(userId,'inbox','',null)).data.length,10);
+      await q.requireSocialQueueAccess({role:'ASESOR',userId},'messenger','1');
+    }
+    // Seed the manual claim for the transfer and wait-time cases below.
+    await prisma.$executeRaw`UPDATE "SocialAdvisorQueue" SET "advisorId"='c', "assignedAt"=now() WHERE "conversationId"='1'`;
     await assert.rejects(q.requireSocialQueueAccess({role:'ASESOR',userId:'k'},'messenger','1'),/no está asignada/);
     await q.requireSocialQueueAccess({role:'ADMIN',userId:'admin'},'messenger','1');
     const revision = () => q.requireSocialQueueAccess({role:'ASESOR',userId:'c'},'messenger','1');
@@ -41,8 +54,16 @@ async function main() {
     await prisma.$executeRawUnsafe(`INSERT INTO "User" VALUES ('n','new@example.test','New','ASESOR','2026-12-04')`);
     await q.syncQueueConversations([make(11),make(12),make(13)]);
     const added=await prisma.$queryRaw<{advisorId:string}[]>`SELECT "advisorId" FROM "SocialAdvisorQueue" WHERE "conversationId"::int>10 ORDER BY "conversationId"::int`;
-    assert.deepEqual(added.map(r=>r.advisorId),['k','g','n']);
-    const firstRow = async (advisorId = 'c') => (await q.listAdvisorQueue(advisorId, 'inbox', 'Test 1', null)).data.find(row => row.id === '1');
+    assert.deepEqual(added.map(r=>r.advisorId),[null,null,null]);
+    const firstRow = async (advisorId = 'c') => {
+      let cursor: string | null = null;
+      do {
+        const page = await q.listAdvisorQueue(advisorId, 'inbox', 'Test 1', cursor);
+        const hit = page.data.find(row => row.id === '1');
+        if (hit) return hit;
+        cursor = page.nextCursor;
+      } while (cursor);
+    };
     const incoming = {
       id: '101', text: 'Consulta', messageType: 'incoming', contactInboxId: '1',
       createdAt: '2026-12-05T00:01:00Z', deletedAt: null, sendError: null,
@@ -82,7 +103,7 @@ async function main() {
     assert.equal((await firstRow())?.needsReply, true);
     assert.equal((await firstRow())?.preview, newer.text);
     await q.syncQueueConversations(batch);
-    assert.equal((await q.listAdvisorQueue('c','inbox','',null)).data.length,4);
+    assert.equal((await q.listAdvisorQueue('c','inbox','',null)).data.length,13);
     await q.transferQueueConversations(['1'], 'c', 'k');
     assert.equal(await firstRow(), undefined);
     assert.equal((await firstRow('k'))?.assignedAdvisorName, 'Kimberlin');
@@ -135,7 +156,9 @@ async function main() {
     assert.deepEqual(selected.replyCounts, page1.replyCounts);
     assert.equal(selected.data.length, selected.replyCounts.byAdvisor?.k);
     assert.ok(selected.data.every(row => row.assignedAdvisorName === 'Kimberlin'));
-    assert.deepEqual((await mine('k')).data, selected.data);
+    assert.equal((await mine('k')).replyCounts.total,37);
+    assert.equal((await mine('c')).replyCounts.total,36);
+    assert.equal(page1.replyCounts.byAdvisor?.unassigned,36);
     assert.equal(selected.data.at(-1)?.id, '1');
     assert.equal((await team(null, 'test 12')).replyCounts.total, 10);
     assert.equal((await team(null, '%')).replyCounts.total, 0);
@@ -170,7 +193,7 @@ async function main() {
     await assert.rejects(readInboxResponse(new Response('<!DOCTYPE html>',{status:504,headers:{'content-type':'text/html'}})),/tardó demasiado/);
     await assert.rejects(readInboxResponse(Response.json({}, {status:403})),/sesión/);
     await assert.rejects(readInboxResponse(new Response('{',{headers:{'content-type':'application/json'}})),/incompleta/);
-    console.log('PASS: Messenger rotation and permissions, shared TikTok, waits, reply counts, pagination, HTML/auth/JSON recovery');
+    console.log('PASS: shared Messenger and permissions, shared TikTok, waits, reply counts, pagination, HTML/auth/JSON recovery');
   } finally {
     await prisma.$disconnect();
     await admin.$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);

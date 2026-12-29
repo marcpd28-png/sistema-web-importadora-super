@@ -259,6 +259,13 @@ jobs:
             test "$(active_release)" = "$previous"
           fi
 
+          if [[ ! -f "$previous/prisma/migrations/20261229210000_shared_advisor_queue/migration.sql" ]]; then
+            node --env-file=.env scripts/prepare-corrections-release.mjs "$release_root/.backups" --before-shared-queue
+          fi
+          queue=importadora-messenger-queue
+          start_queue() {
+            pm2 start "$(command -v node)" --interpreter none --name "$queue" --cwd "$1" -- --env-file=.env --import tsx scripts/social-advisor-queue-worker.ts
+          }
           start_release() {
             if [[ -f "$1/scripts/deploy-erp-worker.sh" ]]; then
               ERP_SYNC_EXTERNAL=1 pm2 start /usr/bin/npm --name importadora --cwd "$1" -- start
@@ -274,7 +281,8 @@ jobs:
               systemctl disable --now importadora-erp.service || true
             fi
             pm2 delete importadora >/dev/null 2>&1 || true
-            start_release "$previous" && pm2 save
+            pm2 delete "$queue" >/dev/null 2>&1 || true
+            start_release "$previous" && start_queue "$previous" && pm2 save
           }
 
           bash scripts/deploy-erp-worker.sh prepare "$release_root" "$previous"
@@ -282,6 +290,8 @@ jobs:
           assert_active_revision
           pm2 delete importadora
           trap restore_previous ERR
+          # Stop the old rotating worker before the migration frees shared chats.
+          if pm2 describe "$queue" >/dev/null 2>&1; then pm2 delete "$queue"; fi
           start_release "$release"
           healthy=false
           for attempt in {1..45}; do
@@ -293,6 +303,12 @@ jobs:
           done
           test "$healthy" = true
           test "$(active_release)" = "$release"
+          start_queue "$release"
+          sleep 4
+          queue_pid=$(pm2 pid "$queue")
+          [[ "$queue_pid" =~ ^[1-9][0-9]*$ ]]
+          test "$(readlink -e "/proc/$queue_pid/cwd")" = "$release"
+          pm2 ls --no-color | grep -E 'importadora( |-|$)'
           test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/admin/bot-corrections)" = 403
           test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' 'http://127.0.0.1:4000/api/admin/bot-studio?suggestions=1')" = 403
           test "$(curl -s --max-time 10 -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/asesor/sugerencias)" = 403

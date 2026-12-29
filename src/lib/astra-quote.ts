@@ -22,7 +22,7 @@ async function ownerOf(tx: Tx, chat: ChatKey, actor: Actor) {
           })
         )?.advisorId
       : (await tx.conversation.findFirst({ where: { id: conversationId, channel } }))?.assignedUserId;
-  if (actor.role !== "ADMIN" && (actor.role !== "ASESOR" || owner !== actor.userId))
+  if (!["ADMIN", "ASESOR"].includes(actor.role) || owner !== actor.userId)
     throw new WebOrderConflict("Este chat no está asignado a tu cuenta.");
   return owner ?? null;
 }

@@ -112,7 +112,7 @@ export function ConversationItem({ conversation, isActive, now, isSelected = fal
   const { contact, channel, unreadCount, status, botEnabled, lastMessageAt } = conversation;
   const ChannelIcon = channel === "WEB" ? Globe : MessageSquare;
   const OwnerIcon = botEnabled ? Bot : UserRound;
-  const ownerLabel = botEnabled ? "Superbot" : conversation.assignedUser?.name || "Sin asignar";
+  const ownerLabel = conversation.assignedUser?.name || (botEnabled ? "Disponible · Superbot" : "Disponible");
   const pending = localReplyWait(conversation.replyPendingSince);
   const overdue = isReplyOverdue(pending, now);
   const displayName = channel === "WEB" ? webDisplayName(contact.name) : contact.name;

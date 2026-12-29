@@ -313,7 +313,7 @@ export function MessagesWorkspace({
   const whatsappExpired = whatsapp && (!activeConversation.whatsappLastInboundAt ||
     clockNow - new Date(activeConversation.whatsappLastInboundAt).getTime() >= 86_400_000);
   const confirmRead = useCallback(async (id: string) => {
-    if (document.visibilityState !== "visible") return;
+    if (viewer.isMessagingOwner || !manual || document.visibilityState !== "visible") return;
     const response = await fetch(`/api/admin/conversations/${id}`, {
       body: JSON.stringify({ markAsRead: true }),
       headers: { "Content-Type": "application/json" },
@@ -322,7 +322,7 @@ export function MessagesWorkspace({
     if (!response.ok) throw new Error("No se pudo marcar la conversación como leída.");
     setConversations(current => current.map(chat => chat.id === id ? { ...chat, unreadCount: 0 } : chat));
     window.dispatchEvent(new Event(unreadChanged));
-  }, []);
+  }, [viewer.isMessagingOwner, manual]);
   const debouncedConversationKey = useMemo(() => JSON.stringify(debouncedFilters), [debouncedFilters]);
 
   useEffect(() => {
@@ -784,7 +784,7 @@ export function MessagesWorkspace({
     }
     const claimed = await claimConversation(activeId);
     if (claimed) {
-      if (webChat) handleFiltersChange({ status: "", unreadOnly: false, assignedUserId: "" });
+      if (webChat || whatsapp) handleFiltersChange({ status: "", unreadOnly: false, assignedUserId: "" });
       setAssignmentAnnouncement(`Conversación asignada a ${viewer.name}.`);
     }
   };
@@ -799,7 +799,7 @@ export function MessagesWorkspace({
 
   const finishDialog = useRef<HTMLDialogElement>(null);
   const handleReleaseWebChat = async (outcome?: string) => {
-    if (!activeId || !webOwner || assignmentBusy) return;
+    if (!activeId || !manual || assignmentBusy) return;
     if (await claimConversation(activeId, "release", outcome)) {
       finishDialog.current?.close();
       if (!viewer.isMessagingOwner) handleBackToConversations();
@@ -915,7 +915,7 @@ export function MessagesWorkspace({
     } : undefined;
   const adminSuggestion = activeConversation && webChat && !webOwner && !readOnly && viewer.isMessagingOwner && incomingTurn &&
     <AstraDraft key={incomingTurn.id} channel="WEB" conversationId={activeConversation.id} messageId={incomingTurn.id} />;
-  const openFinish = webOwner ? () => {
+  const openFinish = manual ? () => {
     finishDialog.current?.querySelector("form")?.reset();
     finishDialog.current?.showModal();
   } : undefined;
@@ -928,7 +928,7 @@ export function MessagesWorkspace({
     {!viewer.isMessagingOwner && (webOwner || (whatsapp && activeConversation.assignedUserId === viewer.id)) &&
       <ChatPaymentReview channel={whatsapp ? "WHATSAPP" : "WEB"} key={"payment-" + activeConversation.id}
         conversationId={activeConversation.id} lastId={activeMessages.at(-1)?.id} />}
-    {!readOnly && <QuoteTask key={"quote-" + activeConversation.id} channel={whatsapp ? "WHATSAPP" : "WEB"}
+    {!readOnly && manual && <QuoteTask key={"quote-" + activeConversation.id} channel={whatsapp ? "WHATSAPP" : "WEB"}
       conversationId={activeConversation.id} />}
   </>;
   return (
@@ -940,6 +940,7 @@ export function MessagesWorkspace({
           const tag = new FormData(event.currentTarget).get("outcome");
           void handleReleaseWebChat(typeof tag === "string" && tag ? tag : undefined);
         }}>
+          {controlError?.id === activeId && controlError && <p role="alert">{controlError.message}</p>}
           <label>Resultado de la atención
             <select className="input" name="outcome" disabled={assignmentBusy} defaultValue="">
               <option value="">Sin clasificación</option>
@@ -1060,7 +1061,7 @@ export function MessagesWorkspace({
             {commercialChannel && !readOnly && (!compactChat || !manual) && <div className="desk-line">
               {narrow && !compactChat && <button className="btn btn-outline desk-open" type="button" onClick={() => drawer.current?.showModal()} aria-haspopup="dialog">Productos y ficha</button>}
               <DeskControl manual={manual} automatic={activeConversation.botEnabled}
-                owner={!manual ? activeConversation.assignedUser?.name : undefined}
+                owner={!manual && activeConversation.assignedUserId && activeConversation.assignedUserId !== viewer.id ? activeConversation.assignedUser?.name || "otra persona" : undefined}
                 busy={assignmentBusy} onTake={handleTakeConversation} onReturn={handleResume} onFinish={openFinish} />
             </div>}
             {!compactChat && saleTools}

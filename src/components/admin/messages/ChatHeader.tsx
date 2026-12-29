@@ -116,7 +116,7 @@ export function ChatHeader({
         chat={conversation.id} name={displayName}
         disabled={assignmentBusy || botEnabled || conversation.assignedUserId !== viewer.id} />
     )}
-    {!readOnly && conversation.channel !== "WEB" ? <div className="chat-header-actions">
+    {!readOnly && conversation.channel !== "WEB" && conversation.channel !== "WHATSAPP" ? <div className="chat-header-actions">
       {canManageBot && botEnabled ? (
         <button className="btn btn-outline" disabled={assignmentBusy} onClick={onToggleBot} type="button">
           <StopCircle size={14} /> Pausar Bot
@@ -127,7 +127,7 @@ export function ChatHeader({
         </button>
       ) : null}
 
-      {viewer.isMessagingOwner && !isCurrentAdvisor && conversation.channel !== "WHATSAPP" ? (
+      {viewer.isMessagingOwner && !isCurrentAdvisor ? (
         <button className="btn btn-primary" disabled={assignmentBusy} onClick={onTakeConversation} type="button">
           <UserPlus size={14} /> Tomar
         </button>
