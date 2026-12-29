@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { chatOrderCode } from "./chat-order-code";
-import { districts, storePickup } from "./delivery-quote";
+import { districts, shalomFee, shalomFreeFromCents, shalomTransferCents, storePickup } from "./delivery-quote";
 
 // Amounts crossing the chat boundary use integer minor units.
 // A district without a rate requires a quote. Shalom collects its own freight.
@@ -69,6 +69,8 @@ const receipt = z.object({
   pickupByCourier: z.literal(true).optional(),
   shalom: shalomDelivery.optional(),
   lima: limaDelivery.optional(),
+  // Absent on receipts issued before the warehouse transfer was introduced.
+  shalomTransfer: z.literal(true).optional(),
   dispatchDay: z.string().max(80).optional(),
   items: z.array(orderItem.extend({
     unitCents: cents.optional(), wholesaleCents: cents.optional(), wholesaleMin: quantity.optional(),
@@ -77,10 +79,12 @@ const receipt = z.object({
   shippingPending: z.boolean().optional(), subtotalCents: cents, shippingCents: cents, totalCents: cents,
 }).refine(o => {
   if (o.pickupByCourier && (o.delivery !== "pickup" || o.shippingCents || o.shippingPending)) return false;
+  if (o.shalomTransfer && !o.shalom) return false;
   if (!o.shalom && !o.lima) return true;
   if (o.delivery !== "delivery" || o.items.some(i => i.mode !== "unit") ||
     o.totalCents !== o.subtotalCents + o.shippingCents) return false;
-  if (o.shalom) return !o.lima && o.shippingPending === false && !o.shippingCents;
+  if (o.shalom) return !o.lima && o.shippingPending === false &&
+    o.shippingCents === (o.shalomTransfer ? shalomFee(o.subtotalCents) : 0);
   return o.shippingPending === true ? !o.shippingCents : o.shippingPending === false;
 });
 
@@ -109,6 +113,13 @@ export function quotedOrder(order: WebOrder | undefined, quote?: {shippingCents:
   return {...order, shippingPending: false, shippingCents:quote.shippingCents, totalCents:order.subtotalCents + quote.shippingCents};
 }
 
+export function shalomTransferMessage(order: WebOrder) {
+  if (!order.shalomTransfer) return "";
+  return order.shippingCents
+    ? `📦 Incluimos S/ ${order.shippingCents / 100} por llevar tu pedido del almacén a Shalom.`
+    : `🎁 ¡Traslado del almacén a Shalom gratis desde S/ ${shalomFreeFromCents / 100}! Ahorras S/ ${shalomTransferCents / 100}.`;
+}
+
 export function webOrderText(order: WebOrder) {
   const money = (n: number) => webMoney(n, order.currency);
   return [
@@ -122,7 +133,8 @@ export function webOrderText(order: WebOrder) {
     ...(order.lima ? [limaAddress(order.lima), order.lima.recipient + " · " + order.lima.phone,
       ...(order.dispatchDay ? ["Salida prevista · " + order.dispatchDay] : [])] : []),
     ...(order.shalom ? [shalomAddress(order.shalom), order.shalom.recipient + " · " + order.shalom.phone,
-      "Pago a Super " + money(order.totalCents) + ". El envío se paga a Shalom al recoger."] :
+      ...(order.shalomTransfer ? [shalomTransferMessage(order)] : []),
+      "Pago a Super " + money(order.totalCents) + ". El flete se paga a Shalom al recoger."] :
       order.shippingPending ? ["Envío por cotizar con una asesora. Espera el total antes de pagar."] : [
       order.delivery === "delivery" ? "Envío " + money(order.shippingCents) : (order.pickupByCourier ? courierPickupLabel : "Recojo en tienda") + " · Gratis · " + storePickup.address,
       "Total " + money(order.totalCents),

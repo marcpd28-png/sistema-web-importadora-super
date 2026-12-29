@@ -1,5 +1,5 @@
 import {salesGuard} from "./astra-eligibility";
-import { dispatchDay, districts, quoteDelivery } from "./delivery-quote";
+import { dispatchDay, districts, quoteDelivery, shalomFee } from "./delivery-quote";
 import { shalomOffices } from "./shalom-directory";
 import { reserveChatOrderCode } from "./chat-order-series";
 import {webHandoff} from "./astra-handoff";
@@ -20,12 +20,12 @@ import {
 
 export class WebOrderConflict extends Error {}
 
-export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebOrderInput, "delivery" | "note" | "items" | "totalCents" | "pickupByCourier" | "shalom" | "lima">, number: string, approvedFreight?: number): Promise<WebOrder> {
+export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebOrderInput, "delivery" | "note" | "items" | "totalCents" | "pickupByCourier" | "shalom" | "lima"> | WebOrder, number: string, approvedFreight?: number): Promise<WebOrder> {
   if (input.lima && (input.shalom || input.delivery !== "delivery" || input.items.some(i => i.mode !== "unit") ||
     !districts.some(row => row.name === input.lima?.district))) {
     throw new WebOrderConflict("Revisa el distrito y la modalidad de entrega.");
   }
-  if (input.shalom && (input.delivery !== "delivery" || approvedFreight || input.items.some(i => i.mode !== "unit"))) {
+  if (input.shalom && (input.delivery !== "delivery" || input.items.some(i => i.mode !== "unit"))) {
     throw new WebOrderConflict("El envío se paga directamente a Shalom al recoger.");
   }
   const codes = [...new Set(input.items.map(item => item.code))];
@@ -71,7 +71,14 @@ export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebO
   const districtFee = input.lima ? quoteDelivery(subtotalCents, {mode:"lima", ...input.lima}).fee : null;
   if (districtFee !== null && approvedFreight !== undefined && districtFee !== approvedFreight)
     throw new WebOrderConflict("El envío no coincide con la tarifa del distrito.");
-  const shippingCents = input.delivery === "delivery" ? (districtFee ?? approvedFreight ?? webDeliveryCents) : 0;
+  // Only a previously stored receipt may retain the old zero fee. New requests
+  // are strict WebOrderInput objects and never supply the receipt number.
+  const legacyShalom = input.shalom && approvedFreight === 0 && "number" in input &&
+    input.number === number && !input.shalomTransfer;
+  const transfer = input.shalom && !legacyShalom ? shalomFee(subtotalCents) : null;
+  if (transfer !== null && approvedFreight !== undefined && approvedFreight !== transfer)
+    throw new WebOrderConflict("El traslado a Shalom no coincide con el subtotal del pedido.");
+  const shippingCents = input.delivery === "delivery" ? (transfer ?? districtFee ?? approvedFreight ?? webDeliveryCents) : 0;
   const totalCents = subtotalCents + shippingCents;
   if (!Number.isSafeInteger(totalCents) || totalCents <= 0 || totalCents > 999999999999)
     throw new WebOrderConflict("Revisa el importe del pedido.");
@@ -83,7 +90,7 @@ export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebO
     number, currency: store?.currencySymbol || "S/", items, delivery: input.delivery, note: input.note,
     ...(input.pickupByCourier ? {pickupByCourier: true} : {}),
     ...(input.lima ? {lima:input.lima, shippingPending:districtFee === null && approvedFreight === undefined}
-      : input.shalom ? { shalom: input.shalom, shippingPending: false }
+      : input.shalom ? { shalom: input.shalom, shippingPending: false, ...(!legacyShalom && { shalomTransfer: true as const }) }
       : input.delivery === "delivery" ? {shippingPending: approvedFreight===undefined} : {}),
     subtotalCents, shippingCents, totalCents,
   };

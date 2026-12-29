@@ -1,3 +1,4 @@
+import { shalomTransferOffer } from "./delivery-quote";
 import type { ShopAssistantReply } from "./shop-assistant-types";
 import { slugify } from "./utils";
 import { catalogRequest, catalogFilter } from "./astra-catalog-search";
@@ -9,7 +10,7 @@ export const shippingPaymentMenu = {
   intent: "web-shipping-payment",
   text: [
     "🛵 Motorizado en Lima y Callao.",
-    "📦 Shalom en Lima y provincias. Pagas el flete al recoger.",
+    "📦 Lima y provincias. " + shalomTransferOffer + " Pagas el flete al recoger.",
     "🏬 Recoge en tienda o envía a tu motorizado.",
     "💳 Yape o Plin con el QR. Confirma el total antes de pagar.",
   ].join("\n"),
@@ -98,7 +99,7 @@ export function salesChannelMessage(reminder: boolean, inquiry = "", verifiedCod
     if(/^(?:precio|presio|cuanto cuesta|cuanto sale)$/.test(q))
       return "¿Qué producto quieres cotizar? En nuestro chat de ventas puedes enviar una foto, el modelo o el código para revisar el precio.\n"+salesChannelUrl;
     if(key==="hacer-pedido")return "Para comprar, indica el producto, la cantidad y si prefieres recojo o envío. Revisa el total antes de confirmar. ¿Qué producto te interesa? Cuéntanos en el chat de ventas.\n"+salesDraftUrl+key;
-    if(key==="envio-provincia")return "Sí, hacemos envíos a provincia por Shalom. Pagas el producto por adelantado y el flete al recogerlo en la agencia. ¿En qué ciudad lo recibirías? Indícala en el chat de ventas.\n"+salesDraftUrl+key;
+    if(key==="envio-provincia")return "Sí, hacemos envíos a provincia por Shalom. 📦 " + shalomTransferOffer + " Pagas el flete al recoger en la agencia. ¿En qué ciudad lo recibirías? Indícala en el chat de ventas.\n"+salesDraftUrl+key;
     if(key==="ver-catalogo")return "Tenemos tecnología, audio, artículos para el hogar y más. Abre el chat de ventas y pulsa Enviar para ver el catálogo con precios. ¿Qué producto buscas?\n"+salesDraftUrl+key;
     if(/^(?:(?:hacen|asen|realizan|tienen) envios?|envian) (?:internacionales?|a (?:otro pais|otros paises|el extranjero)|al extranjero|fuera de(?:l)? peru)$/.test(q))
       return "Tengo confirmados los envíos dentro de Perú. Para otro país, indica el destino y el producto en el chat de ventas para consultar la cobertura.\n"+salesChannelUrl;

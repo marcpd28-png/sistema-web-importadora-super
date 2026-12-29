@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle, Clock, Package, Truck, XCircle } from "lucide-react";
+import { PaymentBalance } from "../payment-balance";
 import { OrderActions } from "../order-actions";
 import { isSimulation } from "@/lib/order-scope";
 import { ordersHref, parseOrdersFilter } from "../filters";
@@ -136,6 +137,8 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
               marginTop: 12, padding: 14, borderRadius: 10, background: "#fff4dc", color: "#744508" }}>
               <strong>Abono por verificar · {paymentEvidence(order.astraSale).label}</strong>
               <p>{paymentEvidence(order.astraSale).detail}</p>
+              <strong>Total del pedido · S/ {total.toFixed(2)}</strong>
+              <PaymentBalance total={total} proofs={order.astraSale.proofs} quotePending={quotePending} />
               <p>El cliente avisó el {order.astraSale.paymentReportedAt.toLocaleString("es-PE", { timeZone: "America/Lima" })}.
                 Comprueba en la app de la tienda que el movimiento corresponde a este pedido antes de marcarlo como pagado.</p>
               <Link href="/admin/orders?status=REVIEW">Ver abonos por verificar</Link>
@@ -180,7 +183,8 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
               </div>
               {quotePending && <p>La asesora debe cotizar el envío en la conversación antes del cobro.</p>}
               {shipping > 0 && <div style={{display:"flex", justifyContent:"space-between"}}>
-                <span>{order.astraSale?.handoff ? "Envío cotizado":"Envío estimado"}</span><span>S/ {shipping.toFixed(2)}</span>
+                <span>{order.customerAddress?.startsWith("Shalom · ") ? "Traslado a Shalom" :
+                  order.astraSale?.handoff ? "Envío cotizado":"Envío estimado"}</span><span>S/ {shipping.toFixed(2)}</span>
               </div>}
               {discount > 0 && (
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, marginBottom: 6, color: "#10b981" }}>
@@ -222,6 +226,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
             </div>
 
             <OrderActions
+              totalCents={Math.round(total * 100)}
               quotePending={quotePending}
               linked={!!order.astraSale}
               orderId={order.id}

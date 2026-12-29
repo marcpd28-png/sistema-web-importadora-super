@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { prisma } from "./prisma";
+import { receiptBalance } from "./payment-balance";
 import { getAdminOrders } from "./orders-service";
 
 const db = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -20,7 +21,8 @@ test("Abonos por verificar ordena por fecha de aviso y conserva el listado al ba
         conversationId:ref,receiptId:ref,shippingCents:0,webOffer:false,hadAgent:false,
         paymentReportedAt:at(Math.floor(i/2)),reportedMethod:i%2 ? "Yape" : "Plin",
         proofs:i%3 ? undefined : {create:{id:ref,channel:"WEB",conversationId:ref,
-          messageId:ref,attachmentId:ref,kind:"IMAGE",receivedAt:at(i)}}
+          messageId:ref,attachmentId:ref,kind:"IMAGE",receivedAt:at(i),
+          receiptDetails:{amountCents:750,operation:"123456",bank:null,date:null,time:null,store:true}}}
       }}
     }});
   };
@@ -34,6 +36,8 @@ test("Abonos por verificar ordena por fecha de aviso y conserva el listado al ba
   const recent=Array.from({length:27},(_,i)=>27-i);
   const first=await getAdminOrders(input);
   assert.equal(first.totalResults,27);
+  const latest = first.orders[0];
+  assert.equal(receiptBalance(Math.round(Number(latest.total)*100),latest.astraSale!.proofs)?.differenceCents,250);
   assert.deepEqual(rows(first),recent.slice(0,10).map(id));
   assert.deepEqual(rows(await getAdminOrders({...input,page:2})),recent.slice(0,20).map(id));
   assert.deepEqual(rows(await getAdminOrders({...input,page:3})),recent.map(id));

@@ -16,7 +16,8 @@ import {
 import { getPublicProductName } from "@/lib/product-name";
 import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-assistant-types";
 import { orderUnitPrice as linePrice, limaDelivery, shalomDelivery, type WebOrder } from "@/lib/web-order";
-import { storePickup, type Destination } from "@/lib/delivery-quote";
+import { ShalomTransfer } from "./entrega/ShalomTransfer";
+import { shalomFee, storePickup, type Destination } from "@/lib/delivery-quote";
 import dynamic from "next/dynamic";
 const ShalomCheckout = dynamic(() => import("./entrega/ShalomCheckout"));
 const DistrictCheckout = dynamic(() => import("./entrega/LocalCheckout").then(m => m.DistrictCheckout));
@@ -1715,7 +1716,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const carton = selectedLines.some(i=>i.mode==="box");
   const usingShalom = mode === "shalom" && !carton;
   const usingLima = mode === "lima" && !carton;
-  const totalCents = subtotal + (usingLima ? localDistrict?.price ?? 0 : 0);
+  const transferCents = usingShalom ? shalomFee(subtotal) : 0;
+  const totalCents = subtotal + (usingLima ? localDistrict?.price ?? 0 : transferCents);
   const lima = usingLima ? limaDelivery.safeParse({
     district:localDistrict?.name, address, reference, recipient, phone,
   }).data : undefined;
@@ -2060,15 +2062,18 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   );
 
   const returnToOrder = () => setOverlay(overlay === "proposalShalom" ? "shalom" : "order");
-  const deliveryFields = usingShalom ? <div className={styles.shalomSummary}>
-    <div><strong>{agency || "Agencia de recojo"}</strong>
-      <small>{shipping ? [district?.name, recipient, phone].join(" · ") : "Completa los datos de recojo para continuar."}</small>
-      {shipping && <small>El envío se paga en la agencia.</small>}
+  const deliveryFields = usingShalom ? <>
+    <div className={styles.shalomSummary}>
+      <div><strong>{agency || "Agencia de recojo"}</strong>
+        <small>{shipping ? [district?.name, recipient, phone].join(" · ") : "Completa los datos de recojo para continuar."}</small>
+        <small>El flete se paga a Shalom al recoger.</small>
+      </div>
+      <button type="button" onClick={() => setOverlay(direct ? "proposalShalom" : "cartShalom")}>
+        {shipping ? "Editar" : "Completar datos"}
+      </button>
     </div>
-    <button type="button" onClick={() => setOverlay(direct ? "proposalShalom" : "cartShalom")}>
-      {shipping ? "Editar" : "Completar datos"}
-    </button>
-  </div> :
+    <ShalomTransfer subtotal={subtotal} fee={transferCents} />
+  </> :
     usingLima ? <DistrictCheckout place={localDistrict} subtotal={subtotal} onPick={value => {
       setLocalDistrict(value);
       setAddress("");

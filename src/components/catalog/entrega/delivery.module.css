@@ -858,7 +858,39 @@
     font-size: 13px;
   }
 }
-/* Collect merchandise at checkout and freight at the destination agency. */
+.transfer {
+  margin: 6px 0;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid #dce4ef;
+  color: #243e5b;
+  background: #f4f8fd;
+  font: 600 14px/1.35 Roboto, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.transfer[data-free="true"] {
+  background: #eaf9f2;
+  color: #065e4b;
+  border-color: #bde7d8;
+}
+.transferLine, .transferLine span {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.transferLine { flex-wrap: wrap; justify-content: space-between; }
+.transferLine > :last-child { margin-left: auto; white-space: nowrap; }
+.transferLine s { color: #49665f; font-weight: 500; }
+.transferLine span b {
+  border-radius: 6px;
+  color: white;
+  background: #007660;
+  font-size: 12px;
+  padding: 3px 7px;
+  letter-spacing: .03em;
+}
+.transfer p { margin: 5px 0 0; font-size: 13px; font-weight: 450; color: inherit; }
+
 .paySplit {
   margin: 14px 0;
   border: 1px solid var(--line);

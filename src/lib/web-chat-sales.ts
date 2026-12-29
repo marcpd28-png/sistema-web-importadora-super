@@ -1,3 +1,4 @@
+import { shalomTransferOffer } from "./delivery-quote";
 import { ceiling } from "./store-consultation";
 import {useWebTools, webToolPlan, verifyWebPlan, type Inquiry} from "./astra-web-tools";
 import { technicalTopic } from "./astra-product-facts";
@@ -316,7 +317,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     if(request && !recommendation)answer=verifiedQuote;
     if(burst && !answer && !destination)return false;
     if(!answer && destination && !cart.webOrder && !cart.box) {
-      const reply=policy.shipping || "Enviamos a provincia por Shalom. Pagas el producto por adelantado y el flete al recoger en la agencia.";
+      const reply=policy.shipping || "Enviamos a provincia por Shalom. 📦 " + shalomTransferOffer + " Pagas el flete al recoger en la agencia.";
       answer={kind:"notice",text:reply+" Para "+destination+", "+
         (cart.choices?.length||offered.length ? "¿qué distrito o agencia prefieres?" : "¿qué producto y cuántas unidades necesitas?"),
         cart:offered.length?{...cart,choices:offered}:cart};

@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { Building2, ChevronRight, MapPin, Search, Truck } from "lucide-react";
-import type { Destination } from "@/lib/delivery-quote";
+import { shalomFee, shalomTransferOffer, type Destination } from "@/lib/delivery-quote";
 import { agencySearchKey, isMetroDistrict, shalomOffices } from "@/lib/shalom-directory";
 import { webMoney } from "@/lib/web-order";
+import { ShalomTransfer } from "./ShalomTransfer";
 import { DestinationPicker } from "./DestinationPicker";
 import s from "./delivery.module.css";
 
@@ -23,6 +24,7 @@ type Props = {
 export default function ShalomCheckout({
   district, setDistrict, agency, setAgency, recipient, setRecipient, phone, setPhone, amount,
 }: Props) {
+  const fee = shalomFee(amount);
   const [query,setQuery] = useState("");
   const place = district ? [...new Set([district.name, ...district.area.split(" · ")])].join(" · ") : "";
   const offices = district ? shalomOffices(district.name,district.area) : [];
@@ -42,7 +44,7 @@ export default function ShalomCheckout({
         }}>{selected ? "Cambiar agencia" : "Cambiar destino"}</button>}
       </div>
       {!district ? <>
-        <small>Adelantas solo los productos. El envío se paga en la agencia.</small>
+        <small>📦 {shalomTransferOffer} El flete se paga al recoger.</small>
         <DestinationPicker local={false} onPick={setDistrict} />
       </> : <div className={s.ship}>
         <div className={s.carrierRoute}><Truck size={18}/> Desde Lima a <b>{place}</b></div>
@@ -74,13 +76,14 @@ export default function ShalomCheckout({
         </label>
         {(!/\p{L}/u.test(recipient) || recipient.trim().length < 2 || !/^9\d{8}$/.test(phone)) &&
           <small>Completa el nombre y un celular peruano de 9 dígitos que empiece por 9.</small>}
+        <ShalomTransfer subtotal={amount} fee={fee} />
         <div className={s.paySplit} aria-label="Forma de pago">
           <div><span><Building2 size={18}/></span>
-            <div><strong>Ahora a Importaciones Super</strong><small>Solo por los productos</small></div>
-            <b>{webMoney(amount,"S/")}</b>
+            <div><strong>Pago a Super</strong><small>Productos · {webMoney(amount,"S/")}</small></div>
+            <b>{webMoney(amount + fee,"S/")}</b>
           </div>
           <div><span><Truck size={18}/></span>
-            <div><strong>Al recoger en Shalom</strong><small>Pagas el envío en la agencia. Shalom define el costo según el paquete.</small></div>
+            <div><strong>Al recoger en Shalom</strong><small>Pagas el flete según el tamaño y peso del paquete.</small></div>
           </div>
         </div>
       </>}

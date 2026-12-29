@@ -6,6 +6,7 @@ import { z } from "zod";
 import { incompleteAction } from "./payment-queues";
 import { isSimulation } from "./order-scope";
 import {fieldsSchema} from "./receipt-fields";
+import { receiptBalance } from "./payment-balance";
 import {paymentEvidence} from "./payment-evidence";
 import {operationKey} from "./astra-settlement";
 
@@ -128,7 +129,8 @@ export async function listChatPayments(db: PrismaClient, actorId: string, conver
         localDelivery:channel === "WEB" && row.order.customerAddress?.startsWith("Delivery · ") ?
           {address:row.order.customerAddress, freight:(row.shippingCents/100).toFixed(2),
             subtotal:((Math.round(Number(row.order.total)*100)-row.shippingCents)/100).toFixed(2)} : undefined,
-        ...(channel==="WEB" && row.order.customerAddress?.startsWith("Shalom · ") ? {shalom:row.order.customerAddress} : {}),
+        ...(channel==="WEB" && row.order.customerAddress?.startsWith("Shalom · ") ? {shalom:row.order.customerAddress, shalomTransferCents:row.shippingCents} : {}),
+        balance:receiptBalance(Math.round(Number(row.order.total)*100),row.proofs),
         method:evidence.key==="conflict"?null:proof.detectedMethod,
         evidence,details:details?{...details,duplicate}:null};
     }));

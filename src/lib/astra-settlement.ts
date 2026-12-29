@@ -107,7 +107,7 @@ export async function confirmSale(tx: Tx, order: LinkedOrder, details: z.infer<t
   }
   const change=order.deliveryType==="PICKUP"&&await tx.astraHandoff.findFirst({where:{channel:sale.channel,conversationId:sale.conversationId,kind:"pickup_shipping",OR:[{orderId:sale.orderId},{orderId:null,closedAt:null}]}});
   await updateReceipt(tx, sale, "Pago confirmado por " + webMoney(cents, "S/") + " para tu pedido " +
-    order.orderNumber + ". " + (saved.shalom ? "Pagaste los productos. El envío se paga a Shalom al recoger en " +
+    order.orderNumber + ". " + (saved.shalom ? "El flete se paga a Shalom al recoger en " +
       saved.shalom.agency + ". Espera la confirmación del despacho." :
       saved.lima ? "Incluye el envío a " + saved.lima.district + ". Te avisaremos cuando salga tu pedido." :
       change ? "Coordina el envío y su costo con la asesora." :

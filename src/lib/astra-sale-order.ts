@@ -63,7 +63,7 @@ export async function createChatOrder(tx:Prisma.TransactionClient,order:WebOrder
     customerPhone: order.lima?.phone ?? order.shalom?.phone ?? input.phone,
     ...(order.lima ? {customerAddress:"Delivery · " + limaAddress(order.lima)}
       : order.pickupByCourier ? {customerAddress: courierPickupLabel + " · " + storePickup.address}
-      : order.shalom ? {customerAddress: shalomAddress(order.shalom) + " · Envío al recoger"} : {}),
+      : order.shalom ? {customerAddress: shalomAddress(order.shalom) + " · Flete al recoger"} : {}),
     deliveryType: order.delivery.toUpperCase(), total: (order.totalCents / 100).toFixed(2),
     createdAt, items: { create: order.items.map(line => ({
       code: line.code, name: Array.from(line.name).slice(0, 180).join(""), quantity: line.quantity,

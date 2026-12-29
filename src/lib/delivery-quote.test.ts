@@ -80,7 +80,7 @@ test("Nombres abreviados y sin tildes no cambian el distrito elegido", () => {
   }
   assert.equal(quoteDelivery(7700, { mode: "lima", district: "Otro", address: "" }).total, null);
 });
-test("Solo el recojo ofrece costo cero y la dirección de la tienda", () => {
+test("El recojo ofrece costo cero y la dirección de la tienda", () => {
   assert.deepEqual(quoteDelivery(7700, { mode: "pickup" }), { total: 7700, fee: 0, review: false });
   assert.ok(storePickup.address.includes("Abancay 752"));
   assert.ok(storePickup.map.includes("Abancay+752"));
@@ -98,7 +98,7 @@ test("El pago de Super excluye el flete, incluso si vence o cambia la tarifa de 
     readAt: Date.now(),
   } as const;
   const request = { mode: "shalom" as const, destination: "Huánuco", agency: q.agency, quantity: 1, quote: q };
-  assert.deepEqual(quoteDelivery(7700, request), { total: 7700, fee: null, atAgency: 1600, review: false });
+  assert.deepEqual(quoteDelivery(7700, request), { total: 8700, fee: 1000, atAgency: 1600, review: false });
   for (const quote of [
     null,
     { ...q, agency: "OTRA" },
@@ -109,13 +109,23 @@ test("El pago de Super excluye el flete, incluso si vence o cambia la tarifa de 
     { ...q, readAt: Date.now() - quoteValidity },
   ]) {
     assert.deepEqual(quoteDelivery(7700, { ...request, quote }), {
-      total: 7700,
-      fee: null,
+      total: 8700,
+      fee: 1000,
       atAgency: null,
       review: false,
     });
   }
 });
+test("El traslado a Shalom se cobra una sola vez por debajo de S/ 300 en Lima y provincias", () => {
+  for (const [destination, agency] of [["Villa María del Triunfo", "PESQUERO"], ["Huánuco", "JR MAYRO"]]) {
+    const choice = { mode: "shalom", destination, agency, quantity: 4, quote: null } as const;
+    for (const [subtotal, fee] of [[29999, 1000], [30000, 0], [30001, 0]]) {
+      assert.deepEqual(quoteDelivery(subtotal, choice), { total: subtotal + fee, fee, atAgency: null, review: false });
+    }
+  }
+  assert.equal(quoteDelivery(30000, { mode: "lima", district: "Ate", address: "" }).total, 31200);
+});
+
 test("Despacho al día siguiente del pedido en Lima, incluso a fin de mes o año", () => {
   assert.match(dispatchDay(new Date("2026-12-25T04:59:59Z")), /25 de diciembre/);
   assert.match(dispatchDay(new Date("2026-12-25T05:00:00Z")), /26 de diciembre/);
@@ -136,7 +146,7 @@ test("El L84 no admite el importe del paquete simulado ni una segunda caja", () 
   } as const;
   assert.deepEqual(quoteDelivery(34500, { ...choice, quote: q }), {
     total: 34500,
-    fee: null,
+    fee: 0,
     atAgency: 2200,
     review: false,
   });
@@ -154,7 +164,7 @@ test("Sin medidas, se permite pagar el producto solo al elegir una agencia", () 
     code: "N2564",
     quote: null,
   } as const;
-  assert.deepEqual(quoteDelivery(20100, choice), { total: 20100, fee: null, atAgency: null, review: false });
+  assert.deepEqual(quoteDelivery(20100, choice), { total: 21100, fee: 1000, atAgency: null, review: false });
   for (const change of [{ destination: "" }, { agency: " " }, { quantity: 0 }, { quantity: 1.5 }]) {
     const result = quoteDelivery(20100, { ...choice, ...change });
     assert.equal(result.total, null);

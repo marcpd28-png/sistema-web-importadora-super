@@ -5,7 +5,7 @@ import { asksWallet, paymentNotice, walletReply } from "./astra-wallet";
 import { recentOrders } from "./astra-payment-review";
 import { confirmation, sheetPrefix } from "./astra-payment-sheet";
 import { normalizeRequest } from "./astra-sales-context";
-import { courierPickupLabel, storedWebOrder, webMoney, type WebOrder } from "./web-order";
+import { courierPickupLabel, shalomTransferMessage, storedWebOrder, webMoney, type WebOrder } from "./web-order";
 import type { Turn } from "./whatsapp-draft";
 import { prisma } from "./prisma";
 import { currentOptions, identities } from "./astra-catalog-retrieval";
@@ -90,7 +90,7 @@ export async function orderAnswer(order: WebOrder, topic: Topic,
     if (card.stockUnits < item.quantity) return "Del " + item.code + " solo hay " + units(card.stockUnits) +
       " en este momento. ¿Te sirve esa cantidad?";
     const next = order.lima ? "Elegiste envío a " + order.lima.district + "." :
-      order.shalom ? "Elegiste Shalom en " + order.shalom.agency + ". El envío se paga al recoger." :
+      order.shalom ? "Elegiste Shalom en " + order.shalom.agency + ". El flete se paga al recoger." :
       order.delivery === "pickup" ? "¿Qué día te gustaría recogerlo?" : "¿En qué distrito o ciudad lo recibirías?";
     return "Sí, hay stock para " + units(item.quantity) + " del " + item.code +
       " de tu carrito. Aún no está reservado. " + next;
@@ -109,8 +109,9 @@ export function receiptReply(order: WebOrder, topic: Exclude<Topic, "box" | "pan
   const delivery = order.delivery === "pickup" ? (order.pickupByCourier ? courierPickupLabel + " en " : "Recojo sin costo en ") + storePickup.address + "." :
     order.lima ? "Envío a " + order.lima.district + " por " + money(order.shippingCents) + "." :
     order.shippingPending===false ? "Envío de "+money(order.shippingCents)+"." : "Envío estimado de " + money(order.shippingCents) + ".";
-  const summary = order.shalom ? (paid ? "Productos pagados por " : "Solo productos a Super por ") +
-    money(order.totalCents) + ". Pagas el envío a Shalom al recoger en " + order.shalom.agency + "." :
+  const summary = order.shalom ? (paid ? "Pagaste a Super " : "Pago a Super ") +
+    money(order.totalCents) + ". " + (order.shalomTransfer ? shalomTransferMessage(order) + " " : "") +
+    "Pagas el flete a Shalom al recoger en " + order.shalom.agency + "." :
     "Subtotal de " + money(order.subtotalCents) + ". " + delivery +
     (paid ? " Total pagado de " : (sheet && order.delivery === "pickup" || order.shippingPending===false) ? " Total de " : " Total estimado de ") + money(order.totalCents) + ".";
   const lines = [topic === "received" ? "¡Gracias por enviarme tu pedido! Recibí tu solicitud " + order.number + "." :

@@ -17,7 +17,7 @@ const shalom = { district:"Huánuco", area:"Huánuco", agency:"JR MAYRO", recipi
 const line = { code:"QA5820", mode:"unit", priceCents:3900, quantity:3, unitsPerBox:null };
 const draft = {
   delivery:"delivery", confirmOrder:true, shalom, sessionId: randomUUID(), requestId: randomUUID(),
-  items:[line], totalCents:11700,
+  items:[line], totalCents:12700,
 };
 
 test("Shalom requiere agencia, destinatario, celular, unidades y confirmación, sin un flete del navegador", () => {
@@ -25,12 +25,12 @@ test("Shalom requiere agencia, destinatario, celular, unidades y confirmación, 
   for (const changes of [
     {delivery:"pickup"}, {confirmOrder:undefined}, {items:[{...line,mode:"box"}]},
     {shalom:{...shalom,phone:"1234"}}, {shalom:{...shalom,recipient:" "}}, {shalom:{...shalom,agency:""}},
-    {shalom:{...shalom,amount:2500}}, {shippingCents:500},
+    {shalom:{...shalom,amount:2500}}, {shippingCents:500}, {shalomTransfer:false}, {number:"P123"},
   ]) assert.equal(webOrderInput.safeParse({...draft,...changes}).success,false);
 });
 
 test("El motorizado propio recoge en tienda y queda identificado en el pedido", () => {
-  const request = { ...draft, delivery: "pickup", shalom: undefined, pickupByCourier: true };
+  const request = { ...draft, totalCents: 11700, delivery: "pickup", shalom: undefined, pickupByCourier: true };
   assert.ok(webOrderInput.safeParse(request).success);
   assert.equal(webOrderInput.safeParse({ ...request, delivery: "delivery" }).success, false);
   const raw = { number: "P123", currency: "S/", delivery: "pickup", pickupByCourier: true, note: "",
@@ -86,25 +86,43 @@ test("Shalom valida el catálogo y la agencia, conserva el resumen del chat y ev
   });
   await createShopAssistantLog({sessionId:sessions[0],userMessage:"Compartí mis datos de contacto."},
     testWebContact(sessions[0]));
-  const cart = webOrderInput.parse({...draft,items:[line,{...line,code:codes[1],priceCents:4500,quantity:1}],totalCents:16200});
+  const lima = { ...shalom, district:"Villa María del Triunfo", area:"Lima", agency:"PESQUERO" };
+  const high = webOrderInput.parse({...draft,shalom:lima,items:[{...line,quantity:5},{...line,code:codes[1],quantity:3}],totalCents:31200});
+  const free = await verifyOrder(prisma, high, "P123");
+  assert.equal(free.shippingCents,0);
+  assert.match(sheetCaption(free),/gratis desde S\/ 300/);
+  assert.equal(storedWebOrder({webOrder:free})?.totalCents,31200);
+  await assert.rejects(verifyOrder(prisma,{...high,totalCents:32200},"P123"),/total/);
+  const cart = webOrderInput.parse({...draft,items:[line,{...line,code:codes[1],priceCents:4500,quantity:1}],totalCents:17200});
   await assert.rejects(submitWebOrder({...cart,shalom:{...shalom,agency:"No existe"}}),/agencia/);
   await assert.rejects(submitWebOrder({...cart,shalom:{...shalom,agency:"AV PARRA 379"}}),/agencia/);
   await assert.rejects(submitWebOrder({...cart,totalCents:18400}),/total/);
   await assert.rejects(submitWebOrder({...cart,items:[{...cart.items[0],quantity:6}]}),/Stock/);
   const {message:{webOrder:order}} = await submitWebOrder(cart);
-  assert.equal(order.totalCents,16200);
-  assert.equal(order.shippingCents,0);
+  assert.equal(order.subtotalCents,16200);
+  assert.equal(order.totalCents,17200);
+  assert.equal(order.shippingCents,1000);
   assert.equal(order.shippingPending,false);
   assert.equal(order.items[0].wholesale,true);
   assert.equal(storedWebOrder({webOrder:{...order,shippingCents:1}}),undefined);
   assert.match(webOrderText(order),/JR MAYRO/);
-  assert.match(sheetCaption(order),/solo S\/ 162.00/);
+  assert.match(sheetCaption(order),/Pago a Super S\/ 172.00/);
+  assert.match(sheetCaption(order),/Incluimos S\/ 10/);
+  assert.equal((await verifyOrder(prisma,order,order.number,1000)).totalCents,17200);
+  await assert.rejects(verifyOrder(prisma,order,order.number,0),/Shalom/);
+  await assert.rejects(verifyOrder(prisma,{...cart,totalCents:16200},order.number),/total/);
+  const legacy = storedWebOrder({webOrder:{...order, shalomTransfer:undefined,shippingCents:0,totalCents:16200}});
+  assert.ok(legacy);
+  assert.equal((await verifyOrder(prisma,legacy,order.number,0)).totalCents,16200);
+  assert.doesNotMatch(sheetCaption(legacy),/Incluimos|gratis/);
   await assert.rejects(verifyOrder(prisma,order,order.number,100),/Shalom/);
   assert.equal((await submitWebOrder(cart)).message.webOrder.number,order.number);
   assert.equal(lookup.mock.callCount(),0);
   await assert.rejects(submitWebOrder({...cart,shalom:{...shalom,recipient:"Otra persona"}}),/procesado/);
   const saved = await prisma.order.findUniqueOrThrow({where:{orderNumber:order.number},
     include:{astraSale:{include:{handoff:true}}}});
+  assert.equal(Number(saved.total),172);
+  assert.equal(saved.astraSale?.shippingCents,1000);
   assert.equal(saved.customerName,shalom.recipient);
   assert.equal(saved.customerPhone,shalom.phone);
   assert.match(saved.customerAddress!,/Shalom.*Huánuco/);
@@ -124,6 +142,7 @@ test("Shalom valida el catálogo y la agencia, conserva el resumen del chat y ev
   const input = webOrderInput.parse({...draft,sessionId,summaryId:summary.id});
   await assert.rejects(submitWebOrder({...input,items:[{...input.items[0],code:codes[1]}]}),/resumen/);
   const fromChat = await submitWebOrder(input);
+  assert.equal(fromChat.message.webOrder.totalCents,12700);
   assert.equal(fromChat.message.webOrder.number,summary.proposal.number);
   await assert.rejects(submitWebOrder({...input,requestId:randomUUID()}),/resumen/);
 });

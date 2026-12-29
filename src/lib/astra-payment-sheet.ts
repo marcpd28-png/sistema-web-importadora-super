@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Prisma } from "@prisma/client";
 import { policySchema, defaults } from "./astra-policy";
-import { courierPickupLabel, quotedOrder, storedWebOrder, webMoney, type WebOrder } from "./web-order";
+import { courierPickupLabel, quotedOrder, shalomTransferMessage, storedWebOrder, webMoney, type WebOrder } from "./web-order";
 import { storePickup } from "./delivery-quote";
 import { chatOrderPattern } from "./chat-order-code";
 
@@ -23,8 +23,9 @@ export async function paymentJPEG() {
 }
 
 export function sheetCaption(order: WebOrder) {
-  const amount = order.shalom ? "Paga a Super solo " + webMoney(order.totalCents, "S/") +
-    " por los productos. El envío lo pagas a Shalom al recoger en " + order.shalom.agency + "." :
+  const amount = order.shalom ? "Pago a Super " + webMoney(order.totalCents, "S/") +
+    (order.shalomTransfer ? "\n" + shalomTransferMessage(order) : "") +
+    "\n🚚 Pagas el flete a Shalom al recoger en " + order.shalom.agency + "." :
     order.delivery === "pickup" ? "Total para recojo " + webMoney(order.totalCents, "S/") + "." :
     order.shippingPending !== false ? "Envío por confirmar. Espera el total final antes de pagar." :
     "Productos " + webMoney(order.subtotalCents,"S/") + " · Envío " + webMoney(order.shippingCents,"S/") + " · Total " + webMoney(order.totalCents,"S/") + ".";

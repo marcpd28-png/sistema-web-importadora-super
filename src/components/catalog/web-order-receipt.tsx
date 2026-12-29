@@ -1,5 +1,6 @@
 import { ShoppingBag } from "lucide-react";
 import { courierPickupLabel, limaAddress, shalomAddress, webMoney, type WebOrder } from "@/lib/web-order";
+import { ShalomTransfer } from "./entrega/ShalomTransfer";
 import { storePickup } from "@/lib/delivery-quote";
 import styles from "./web-order-receipt.module.css";
 
@@ -22,8 +23,11 @@ export function WebOrderReceipt({ order }: { order: WebOrder }) {
         {order.shalom ? <>
           <b>{shalomAddress(order.shalom)}</b>
           <span>{order.shalom.recipient} · {order.shalom.phone}</span>
-          <small>Pagas el envío a Shalom al recoger el paquete.</small>
-          <div className={styles.row}><strong>Productos a Super</strong><strong>{money(order.totalCents)}</strong></div>
+          <div className={styles.row}><span>Productos</span><span>{money(order.subtotalCents)}</span></div>
+          {order.shalomTransfer && <ShalomTransfer subtotal={order.subtotalCents} fee={order.shippingCents} confirmed />}
+          <small>🚚 Pagas el flete a Shalom al recoger.</small>
+          {order.shippingCents > 0 && <small>El PDF cotiza solo los productos.</small>}
+          <div className={styles.row}><strong>Total a Super</strong><strong>{money(order.totalCents)}</strong></div>
         </> : <>
         {order.lima && <>
           <strong>{limaAddress(order.lima)}</strong>

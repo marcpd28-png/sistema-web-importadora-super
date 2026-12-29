@@ -172,10 +172,18 @@ export function validRate(
     now - q.readAt < quoteValidity
   );
 }
+export const shalomTransferCents = 1000;
+export const shalomFreeFromCents = 30000;
+export const shalomTransferOffer = `Traslado a Shalom por S/ ${shalomTransferCents / 100}, gratis desde S/ ${shalomFreeFromCents / 100}.`;
+
+export function shalomFee(subtotalCents: number) {
+  return subtotalCents > 0 && subtotalCents < shalomFreeFromCents ? shalomTransferCents : 0;
+}
+
 export function quoteDelivery(subtotal: number, choice: Selection) {
   if (!Number.isSafeInteger(subtotal) || subtotal < 0) throw new RangeError("Revisa el subtotal");
   if (choice.mode === "shalom") {
-    // Only merchandise is payable to Super. A carrier estimate is never part of our receivable.
+    // Super collects the warehouse transfer. The carrier collects its freight separately.
     const ready =
       subtotal > 0 &&
       !!choice.destination.trim() &&
@@ -186,7 +194,8 @@ export function quoteDelivery(subtotal: number, choice: Selection) {
       ready && validRate(choice.quote, choice.agency, choice.quantity, undefined, choice.code)
         ? choice.quote!.amount
         : null;
-    return { total: ready ? subtotal : null, fee: null, atAgency, review: !ready };
+    const fee = ready ? shalomFee(subtotal) : null;
+    return { total: fee === null ? null : subtotal + fee, fee, atAgency, review: !ready };
   }
   const fee = choice.mode === "pickup" ? 0 : (districts.find((d) => d.name === choice.district)?.price ?? null);
   return { fee, total: fee === null ? null : subtotal + fee, review: fee === null };

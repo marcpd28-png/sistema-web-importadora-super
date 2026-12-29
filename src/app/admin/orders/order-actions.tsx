@@ -11,9 +11,10 @@ type Props = {
   isTest?: boolean;
   linked?: boolean;
   quotePending?:boolean;
+  totalCents: number;
 };
 
-export function OrderActions({ orderId, status, initialNotes, isTest = false, linked,quotePending }: Props) {
+export function OrderActions({ orderId, status, initialNotes, isTest = false, linked,quotePending,totalCents }: Props) {
   const [method, setMethod] = useState("");
   const [reference, setReference] = useState("");
   const [amount, setAmount] = useState("");
@@ -81,6 +82,10 @@ export function OrderActions({ orderId, status, initialNotes, isTest = false, li
           <option value="TRANSFERENCIA">Otra transferencia</option>
         </select>
         <label>Importe recibido en soles <input inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} /></label>
+        {amountCents > 0 && <strong role="status">
+          Total S/ {(totalCents / 100).toFixed(2)} · {amountCents === totalCents ? "Importe exacto" :
+            (amountCents < totalCents ? "Falta S/ " : "Exceso S/ ") + (Math.abs(totalCents - amountCents) / 100).toFixed(2)}
+        </strong>}
         <label>Número de operación <input autoComplete="off" maxLength={64} value={reference} onChange={e => setReference(e.target.value)} /></label>
         <small>Verifica el ingreso en la cuenta de la tienda. Usa la operación completa de 6 a 64 caracteres. Al confirmar se actualizará el chat y se registrará la revisión humana.</small>
       </fieldset>}
@@ -89,7 +94,7 @@ export function OrderActions({ orderId, status, initialNotes, isTest = false, li
         {status === "PENDING" && !isTest && (
           <button
             className="button button-primary"
-            disabled={isPending || quotePending || (!!linked && (!method || !amountCents || !reference.trim()))}
+            disabled={isPending || quotePending || (!!linked && (!method || !amountCents || amountCents !== totalCents || !reference.trim()))}
             onClick={() => run(() => approveOrderAction(orderId, notes, linked ? { method, reference, amountCents } : undefined))}
             style={{ background: "#10b981", borderColor: "#10b981", display: "flex", alignItems: "center", gap: 6 }}
           >

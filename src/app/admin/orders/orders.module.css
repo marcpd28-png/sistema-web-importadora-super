@@ -57,6 +57,24 @@
 .orders small { font-size: 14px; color: var(--hint); display: block; margin-top: 4px; }
 .number a:hover, .evidence a:hover, .empty a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .amount strong { white-space: nowrap; }
+.balance { font-variant-numeric: tabular-nums; }
+.balance small { display: block; margin-top: 3px; }
+.discrepancy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.35;
+  background: #ffebdf;
+  color: #a22e0b;
+}
+.discrepancy svg { flex-shrink: 0; }
+@container (max-width: 870px) {
+  .amount .balance { max-width: 155px; margin-left: auto; }
+}
 .evidence :is(a,span) { padding: 0 10px; font-size: 14px; font-weight: 600; }
 .evidence a { background: var(--tint); }
 .evidence span { background: var(--subtle); min-height: 32px; color: var(--hint); }

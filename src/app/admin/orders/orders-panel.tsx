@@ -6,6 +6,7 @@ import { proofLink, salesChat } from "@/lib/astra-sales-links";
 import { formatCurrency } from "@/lib/utils";
 import { PaymentTools } from "./payment-tools";
 import { incompleteAction, managedAction } from "@/lib/managed-orders";
+import { PaymentBalance } from "./payment-balance";
 import { ManageButton } from "./manage-button";
 import { OlderReviews, ReviewRefresh } from "./review-refresh";
 import {paymentEvidence,methodLabels,type MethodKey} from "@/lib/payment-evidence";
@@ -131,6 +132,8 @@ export function OrdersPanel({ filter, data, advisor = false }: { advisor?: boole
               </td>
               <td className={s.amount}>
                 <strong>{formatCurrency(Number(order.total), order.currencySymbol === "PEN" ? "S/" : order.currencySymbol)}</strong>
+                {reviewing && sale && <PaymentBalance total={Number(order.total)} proofs={sale.proofs}
+                  quotePending={sale.handoff?.kind === "shipping" && !sale.handoff.closedAt} />}
                 {evidence?<><span className={s.method} data-method={evidence.key}>{evidence.label}</span>
                   <small>{evidence.detail}</small></>:
                   <small>{order.status==="PENDING"?sale?.reportedMethod||order.paymentMethod||`${order.itemCount} unid.`:order.paymentMethod||`${order.itemCount} unid.`}</small>}
