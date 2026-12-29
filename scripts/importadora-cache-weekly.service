@@ -1,0 +1,22 @@
+[Unit]
+Description=Retirar entradas antiguas de TSX y descargas de FFmpeg duplicadas
+After=network.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/local/sbin/importadora-cache-weekly.py --apply
+UMask=0077
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=20%
+MemoryMax=384M
+TimeoutStartSec=45min
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=-/tmp/tsx-0 -/root/.cache/ffmpeg-static-nodejs
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost

@@ -1,0 +1,9 @@
+[Unit]
+Description=Limpieza semanal limitada de cachés de Importadora
+[Timer]
+OnCalendar=Sun *-*-* 03:20:00 America/Lima
+AccuracySec=1min
+Persistent=true
+Unit=importadora-cache-weekly.service
+[Install]
+WantedBy=timers.target
