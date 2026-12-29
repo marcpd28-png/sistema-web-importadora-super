@@ -2,11 +2,12 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, BadgeCheck, ChevronRight, Clock3, FileText, Inbox,
   History, MessageCircle, MessageSquare, Package, Paperclip, ReceiptText } from "lucide-react";
 import type { getAdminOrders } from "@/lib/orders-service";
-import { proofLink, salesChat } from "@/lib/astra-sales-links";
+import { salesChat } from "@/lib/astra-sales-links";
 import { formatCurrency } from "@/lib/utils";
 import { PaymentTools } from "./payment-tools";
 import { incompleteAction, managedAction } from "@/lib/managed-orders";
-import { PaymentBalance } from "./payment-balance";
+import { receiptBreakdown } from "@/lib/payment-balance";
+import { PaymentBalance, PaymentProofs } from "./payment-balance";
 import { ManageButton } from "./manage-button";
 import { OlderReviews, ReviewRefresh } from "./review-refresh";
 import {paymentEvidence,methodLabels,type MethodKey} from "@/lib/payment-evidence";
@@ -50,7 +51,7 @@ export function OrdersPanel({ filter, data, advisor = false }: { advisor?: boole
           <span className={s.eyebrow}><ReceiptText size={16} /> Órdenes y pagos</span>
           <h1>{archived ? "Pagos no completados" : reviewing ? "Abonos por verificar" : "Pedidos"}</h1>
           <p>{archived ? "Restaura un aviso para volver a verificarlo. El pedido conserva su estado de pago." : reviewing
-            ? "Comprueba el ingreso en la cuenta de la tienda antes de confirmar un abono."
+            ? "Los importes se leen de los comprobantes. Verifica los abonos en la cuenta de la tienda antes de confirmar."
             : "Los abonos por verificar están incluidos en pendientes. Se excluyen pruebas y simulaciones."}</p>
         </div>
         <div className={s.headerLinks}>
@@ -111,13 +112,14 @@ export function OrdersPanel({ filter, data, advisor = false }: { advisor?: boole
           {totalResults ? `${start}–${start + orders.length - 1} de ${totalResults}` : "0 pedidos"}</span>
       </div>
       {orders.length ? (
-        <table className={s.orders}>
+        <table className={s.orders} data-notices={reviewing}>
           <thead><tr>
             <th>Pedido</th><th>Cliente</th><th>Total del pedido</th>
-            <th>{reviewing ? "Comprobante" : "Estado"}</th><th>Acciones</th>
+            <th>{reviewing ? "Comprobantes" : "Estado"}</th><th>Acciones</th>
           </tr></thead>
           <tbody>{orders.map(order => {
             const sale = order.astraSale;
+            const breakdown = reviewing && sale ? receiptBreakdown(Math.round(Number(order.total) * 100), sale.proofs) : null;
             const evidence=reviewing&&sale?paymentEvidence(sale):null;
             const chat = sale && salesChat(sale, advisor);
             const incomplete = order.reviews.find(r => r.action === incompleteAction);
@@ -136,18 +138,17 @@ export function OrdersPanel({ filter, data, advisor = false }: { advisor?: boole
                 {incomplete && <small className={s.reasonText}>{incomplete.note} · {date.format(incomplete.createdAt)}</small>}
               </td>
               <td className={s.amount}>
+                {reviewing && <small className={s.totalLabel}>Total del pedido</small>}
                 <strong>{formatCurrency(Number(order.total), order.currencySymbol === "PEN" ? "S/" : order.currencySymbol)}</strong>
-                {reviewing && sale && <PaymentBalance total={Number(order.total)} proofs={sale.proofs}
+                {breakdown && sale && <PaymentBalance balance={breakdown.balance}
                   quotePending={sale.handoff?.kind === "shipping" && !sale.handoff.closedAt} />}
                 {evidence?<><span className={s.method} data-method={evidence.key}>{evidence.label}</span>
                   <small>{evidence.detail}</small></>:
                   <small>{order.status==="PENDING"?sale?.reportedMethod||order.paymentMethod||`${order.itemCount} unid.`:order.paymentMethod||`${order.itemCount} unid.`}</small>}
               </td>
               <td className={s.evidence}>
-                {reviewing && sale?.proofs.length ? sale.proofs.map((attachment, i) =>
-                  <a key={attachment.id} href={proofLink(attachment)} target="_blank" rel="noopener noreferrer">
-                    <Paperclip size={15} /> Ver {attachment.kind === "PDF" ? "PDF" : "imagen"}{sale.proofs.length > 1 ? " " + (i + 1) : ""}{attachment.detectedMethod&&" · "+attachment.detectedMethod}
-                  </a>) : reviewing ? <span><MessageSquare size={15} /> Solo aviso</span> :
+                {breakdown && sale?.proofs.length ?
+                  <PaymentProofs proofs={sale.proofs} entries={breakdown.entries} number={number} /> : reviewing ? <span><MessageSquare size={15} /> Solo aviso</span> :
                   incomplete ? <Link href={ordersHref({status:"REVIEW",incomplete:true})}>No completado</Link> :
                   reported ? <Link href={href}>Por verificar</Link> :
                   <span data-state={order.status}>{orderState[order.status]}</span>}

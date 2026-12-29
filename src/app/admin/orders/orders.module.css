@@ -72,6 +72,34 @@
   color: #a22e0b;
 }
 .discrepancy svg { flex-shrink: 0; }
+.discrepancy[data-complete] { background: #def7ec; color: #066349; }
+.orders .totalLabel { display: none; }
+.orders[data-notices=true] th:first-child { width: 13%; }
+.orders[data-notices=true] th:nth-child(2) { width: 17%; }
+.orders[data-notices=true] th:nth-child(4) { width: 23%; }
+.proofs { list-style: none; display: grid; gap: 6px; padding: 0; margin: 0; font-variant-numeric: tabular-nums; }
+.proofs li { min-width: 0; }
+.proofs li a {
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 8px;
+  min-height: 50px; padding: 7px 10px; text-align: left; line-height: 1.25; border-radius: 10px;
+  background: var(--tint, #edf2ff); color: var(--accent, #3038a5); font-size: 14px; text-decoration: none;
+}
+.proofs a:hover { outline: 1px solid currentColor; }
+.proofs b { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--paper, white); font-size: 12px; }
+.proofs a strong { color: var(--foreground, #172443); }
+.proofs a small, .proofs li > small { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: inherit; }
+.proofs li > small { color: var(--hint, #774610); }
+@container (max-width: 870px) {
+  .orders[data-notices=true] tr { grid-template-areas: "number amount" "customer amount" "evidence evidence" "actions actions"; gap: 8px; }
+  .orders[data-notices=true] .customer { align-self: start; }
+  .orders[data-notices=true] .evidence { text-align: left; }
+  .orders .amount .totalLabel { display: block; margin: 0; }
+  .proofs { grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr)); }
+}
+@container (max-width: 400px) {
+  .proofs a svg { display: block; }
+  .proofs a div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; }
+}
 @container (max-width: 870px) {
   .amount .balance { max-width: 155px; margin-left: auto; }
 }
@@ -216,10 +244,8 @@
   .bar { flex-wrap:wrap; }
 }
 
-.orders:has(.quoteButtons) th:last-child { width: 40%; }
-.orders:has(.quoteButtons) th:first-child { width: 13%; }
-.orders:has(.quoteButtons) th:nth-child(2) { width: 17%; }
-.orders:has(.quoteButtons) th:nth-child(4) { width: 15%; }
+.orders:has(.quoteButtons) th:last-child { width: 36%; }
+.orders:has(.quoteButtons) th:nth-child(4) { width: 18%; }
 .actions[data-review=true] > div { gap: 6px; align-items: stretch; }
 .actions[data-review=true] :is(.chat,.open,.manage), .quoteButtons button, .move, .reviewButton {
   font: inherit; font-size: 14px; font-weight: 650; gap: 5px; padding: 0 9px;

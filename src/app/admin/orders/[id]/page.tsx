@@ -1,11 +1,12 @@
-import { salesChat, proofLink } from "@/lib/astra-sales-links";
+import { salesChat } from "@/lib/astra-sales-links";
 import {paymentEvidence} from "@/lib/payment-evidence";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, CheckCircle, Clock, Package, Truck, XCircle } from "lucide-react";
-import { PaymentBalance } from "../payment-balance";
+import { receiptBreakdown } from "@/lib/payment-balance";
+import { PaymentBalance, PaymentProofs } from "../payment-balance";
 import { OrderActions } from "../order-actions";
 import { isSimulation } from "@/lib/order-scope";
 import { ordersHref, parseOrdersFilter } from "../filters";
@@ -46,7 +47,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   const order = await prisma.order.findUnique({
     where: { id },
     include: {
-      astraSale: { include: { handoff:true,referral: true, proofs:{orderBy:{receivedAt:"asc"}} } },
+      astraSale: { include: { handoff:true,referral: true, proofs:{orderBy:[{receivedAt:"asc"},{id:"asc"}]} } },
       reviews: { orderBy: { createdAt: "desc" }, take: 100 },
       items: {
         include: { product: { select: { id: true, name: true } } },
@@ -62,6 +63,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   const cfg = STATUS_CONFIG[order.status as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.PENDING;
   const Icon = cfg.icon;
   const total = Number(order.total);
+  const breakdown = receiptBreakdown(Math.round(total * 100), order.astraSale?.proofs ?? []);
   const discount = Number(order.discountAmount);
   const commission = Number(order.commissionAmount);
   const quotePending = order.astraSale?.handoff?.kind==="shipping" && !order.astraSale.handoff.closedAt && order.status==="PENDING";
@@ -128,17 +130,14 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
 
           {order.astraSale && <article className="panel">
             <strong>Pedido del chat {salesChat(order.astraSale).label}</strong>
-            {order.astraSale.proofs.map((proof,i)=><p key={proof.id}>
-              <a href={proofLink(proof)} rel="noopener noreferrer" target="_blank">Ver adjunto {i+1} · {proof.kind==="PDF"?"PDF":"Imagen"} ↗</a>
-              {proof.detectedMethod&&" · Posible "+proof.detectedMethod}
-              {" · "}<Link href={salesChat(proof).href}>Ir al chat</Link></p>)}
+            <PaymentProofs proofs={order.astraSale.proofs} entries={breakdown.entries} number={order.orderNumber || id.slice(-8)} />
             {incomplete && <p>Pago no completado · {incomplete.note} · <Link href="/admin/orders?status=REVIEW&incomplete=1">Ver pagos no completados</Link></p>}
             {!incomplete && order.status === "PENDING" && order.astraSale.paymentReportedAt && <div role="status" style={{
               marginTop: 12, padding: 14, borderRadius: 10, background: "#fff4dc", color: "#744508" }}>
               <strong>Abono por verificar · {paymentEvidence(order.astraSale).label}</strong>
               <p>{paymentEvidence(order.astraSale).detail}</p>
               <strong>Total del pedido · S/ {total.toFixed(2)}</strong>
-              <PaymentBalance total={total} proofs={order.astraSale.proofs} quotePending={quotePending} />
+              <PaymentBalance balance={breakdown.balance} quotePending={quotePending} />
               <p>El cliente avisó el {order.astraSale.paymentReportedAt.toLocaleString("es-PE", { timeZone: "America/Lima" })}.
                 Comprueba en la app de la tienda que el movimiento corresponde a este pedido antes de marcarlo como pagado.</p>
               <Link href="/admin/orders?status=REVIEW">Ver abonos por verificar</Link>

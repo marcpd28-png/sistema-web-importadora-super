@@ -67,7 +67,7 @@ export async function getAdminOrders(input: { advisorId?: string; incomplete?: b
         items: { select: { quantity: true } },
         astraSale: { select: { conversationId: true, channel: true, receiptId: true, paymentReportedAt: true, reportedMethod: true,
           handoff: { select: { kind: true, closedAt: true } },
-          proofs: { orderBy: { receivedAt: "desc" }, select: {
+          proofs: { orderBy: [{ receivedAt: "asc" }, { id: "asc" }], select: {
             receiptDetails: input.status === "REVIEW",
             id: true, conversationId: true, channel: true, messageId: true, attachmentId: true, kind: true,detectedMethod:true,
           } },

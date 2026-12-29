@@ -1,26 +1,54 @@
-import { AlertTriangle } from "lucide-react";
-import { receiptBalance } from "@/lib/payment-balance";
+import { AlertTriangle, CheckCircle2, ExternalLink } from "lucide-react";
+import { proofLink } from "@/lib/astra-sales-links";
+import type { receiptBreakdown } from "@/lib/payment-balance";
 import { formatCurrency } from "@/lib/utils";
 import s from "./orders.module.css";
 
-export function PaymentBalance({ total, proofs, quotePending }: {
-  total: number;
-  proofs: readonly { receiptDetails: unknown }[];
-  quotePending?: boolean;
+type Breakdown = ReturnType<typeof receiptBreakdown>;
+type Attachment = Parameters<typeof proofLink>[0] & {
+  id: string; kind: string; detectedMethod: string | null;
+};
+const money = (cents: number) => formatCurrency(cents / 100);
+
+export function PaymentProofs({ proofs, entries, number }: {
+  proofs: readonly Attachment[]; entries: Breakdown["entries"]; number: string;
 }) {
-  if (quotePending) return <small>Envío por cotizar</small>;
-  const balance = receiptBalance(Math.round(total * 100), proofs);
-  if (!balance) return null;
-  if (balance.review) return <small>{proofs.length > 1 ? "Revisar importes" : "Importe por verificar"}</small>;
-  const { detectedCents, differenceCents, repeated } = balance;
-  return (
-    <div className={s.balance}>
-      <small>Detectado {formatCurrency(detectedCents / 100)}</small>
-      {differenceCents !== 0 && <b className={s.discrepancy}>
+  if (!proofs.length) return null;
+  return <ol className={s.proofs} aria-label={"Comprobantes del pedido " + number}>
+    {proofs.map((proof, i) => {
+      const entry = entries[i];
+      const amount = entry.amountCents === null ? "Importe por leer" : money(entry.amountCents);
+      const file = proof.kind === "PDF" ? "PDF" : "imagen";
+      return <li key={proof.id}>
+        <a href={proofLink(proof)} target="_blank" rel="noopener noreferrer"
+          aria-label={`Ver ${file} ${i + 1} del pedido ${number} · ${amount}`}>
+          <b>{i + 1}</b>
+          <div>
+            <strong>{amount}</strong>
+            <small>Ver {file}{proof.detectedMethod && " · " + proof.detectedMethod}</small>
+          </div>
+          <ExternalLink size={14} aria-hidden />
+        </a>
+        {entry.duplicateOf && <small>Repite el n.º {entry.duplicateOf} · No suma</small>}
+        {entry.needsReview && entry.amountCents !== null && <small>Revisar operación</small>}
+      </li>;
+    })}
+  </ol>;
+}
+
+export function PaymentBalance({ balance, quotePending }: {
+  balance: Breakdown["balance"]; quotePending?: boolean;
+}) {
+  if (!balance) return quotePending ? <small>Envío por cotizar</small> : null;
+  if (balance.review) return <small>Revisar comprobantes · Saldo por verificar</small>;
+  const { detectedCents, differenceCents } = balance;
+  return <div className={s.balance}>
+    <small>Total abonado <strong>{money(detectedCents)}</strong></small>
+    {quotePending ? <small>Envío por cotizar</small> : differenceCents === 0 ?
+      <b className={s.discrepancy} data-complete="true"><CheckCircle2 size={15} aria-hidden /> Monto completo</b>
+      : <b className={s.discrepancy}>
         <AlertTriangle size={15} aria-hidden />
-        {differenceCents > 0 ? "Falta " : "Exceso "}{formatCurrency(Math.abs(differenceCents) / 100)}
+        {differenceCents > 0 ? "Falta " : "Exceso "}{money(Math.abs(differenceCents))}
       </b>}
-      {repeated && <small>Operación repetida · Contada una vez</small>}
-    </div>
-  );
+  </div>;
 }

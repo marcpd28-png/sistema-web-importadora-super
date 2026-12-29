@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { prisma } from "./prisma";
-import { receiptBalance } from "./payment-balance";
+import { receiptBalance, receiptBreakdown } from "./payment-balance";
 import { getAdminOrders } from "./orders-service";
 
 const db = new URL(process.env.DATABASE_URL || "http://invalid");
@@ -38,6 +38,16 @@ test("Abonos por verificar ordena por fecha de aviso y conserva el listado al ba
   assert.equal(first.totalResults,27);
   const latest = first.orders[0];
   assert.equal(receiptBalance(Math.round(Number(latest.total)*100),latest.astraSale!.proofs)?.differenceCents,250);
+  await prisma.astraProof.create({data:{
+    id:base+"extra", orderId:latest.id, conversationId:latest.id, channel:"WEB",
+    messageId:base+"second", attachmentId:"", kind:"IMAGE", receivedAt:at(28), detectedMethod:"Yape",
+    receiptDetails:{amountCents:250,operation:"654321",bank:null,date:null,time:null,store:true}
+  }});
+  const updated = (await getAdminOrders(input)).orders[0];
+  const details = receiptBreakdown(1000,updated.astraSale!.proofs);
+  assert.deepEqual(details.entries.map(e=>e.amountCents),[750,250]);
+  assert.equal(details.balance?.differenceCents,0);
+  assert.equal(updated.status,"PENDING");
   assert.deepEqual(rows(first),recent.slice(0,10).map(id));
   assert.deepEqual(rows(await getAdminOrders({...input,page:2})),recent.slice(0,20).map(id));
   assert.deepEqual(rows(await getAdminOrders({...input,page:3})),recent.map(id));
