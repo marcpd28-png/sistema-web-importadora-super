@@ -8,6 +8,8 @@ import "../../admin/mensajes/desk.css";
 import "../../admin/mensajes/mobile-inbox.css";
 import { MobileInboxSurface } from "@/components/admin/messages/MobileInboxSurface";
 import { inboxDraftScope } from "@/lib/inbox-draft-scope";
+import { DeskPanelPreferences } from "@/components/admin/messages/DeskControls";
+import { isDeskPanelCollapsed } from "@/lib/desk-panel-preference";
 
 export default async function AdvisorMessagesLayout({ children }: { children: React.ReactNode }) {
   const session = await requireAdvisor();
@@ -16,14 +18,16 @@ export default async function AdvisorMessagesLayout({ children }: { children: Re
     redirect("/asesor");
   }
 
-  const draftScope = await inboxDraftScope();
+  const [draftScope, collapsed] = await Promise.all([inboxDraftScope(), isDeskPanelCollapsed(session.userId)]);
   return (
     <MobileInboxSurface base="/asesor/mensajes" draftScope={draftScope} key={draftScope}>
       <div className="messages-app-shell">
         <div className="messages-app-content">
           <AdvisorMessageChannelNav />
           <AdvisorTools />
-          {children}
+          <DeskPanelPreferences viewerId={session.userId} initiallyCollapsed={collapsed}>
+            {children}
+          </DeskPanelPreferences>
         </div>
       </div>
     </MobileInboxSurface>

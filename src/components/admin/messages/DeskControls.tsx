@@ -3,13 +3,62 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { Bot, Hand, Minus, Package, Plus, ShoppingCart, UserRound, Undo2 } from "lucide-react";
 
-const PanelContext = createContext<{ collapsed: boolean; toggle: () => void } | null>(null);
+type PanelState = {
+  collapsed: boolean;
+  saving: boolean;
+  failed: boolean;
+  toggle: () => void;
+  dismiss: () => void;
+};
+const PreferenceContext = createContext<PanelState | null>(null);
+const PanelContext = createContext<PanelState | null>(null);
 
-// Keep the desktop preference outside the panel keyed by conversation.
-export function DeskSidePanel({ children }: { children: ReactNode }) {
-  const [collapsed, setCollapsed] = useState(false);
+export function DeskPanelPreferences({ viewerId, initiallyCollapsed, children }: {
+  viewerId: string;
+  initiallyCollapsed: boolean;
+  children: ReactNode;
+}) {
+  const [collapsed, setCollapsed] = useState(initiallyCollapsed);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function toggle() {
+    if (saving) return;
+    setSaving(true);
+    setFailed(false);
+    setCollapsed(!collapsed);
+    try {
+      const response = await fetch("/api/admin/conversations/tools", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "customer-panel", viewerId, collapsed: !collapsed }),
+        keepalive: true,
+      });
+      if (!response.ok || !(await response.json()).ok) throw Error();
+    } catch {
+      setCollapsed(collapsed);
+      setFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <PanelContext.Provider value={{ collapsed, toggle: () => setCollapsed(value => !value) }}>
+    <PreferenceContext.Provider value={{ collapsed, saving, failed, toggle, dismiss: () => setFailed(false) }}>
+      {children}
+    </PreferenceContext.Provider>
+  );
+}
+
+// Only the desktop rail inherits the preference. The mobile dialog always opens expanded.
+export function DeskSidePanel({ children }: { children: ReactNode }) {
+  const panel = useContext(PreferenceContext);
+  return (
+    <PanelContext.Provider value={panel}>
+      {panel?.failed && <div className="messages-workspace-alert" role="alert">
+        <span>No se pudo guardar la vista del panel. Inténtalo de nuevo.</span>
+        <button type="button" className="icon-btn" aria-label="Cerrar aviso" onClick={panel.dismiss}>×</button>
+      </div>}
       {children}
     </PanelContext.Provider>
   );
@@ -43,7 +92,7 @@ export function DeskTabs(content: Record<Tab, ReactNode>) {
       ))}
       {panel && (
         <button type="button" className="desk-panel-toggle" aria-expanded={!collapsed}
-          aria-label={label} title={label} onClick={panel.toggle}>
+          aria-label={label} title={label} aria-disabled={panel.saving} aria-busy={panel.saving} onClick={panel.toggle}>
           <ToggleIcon size={18} aria-hidden />
         </button>
       )}

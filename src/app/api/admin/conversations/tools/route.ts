@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getMessageCenterSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { saveDeskPanelCollapsed } from "@/lib/desk-panel-preference";
 import { isAdvisorConversationAccessible } from "@/lib/messages-service";
 import { requireSocialQueueAccess } from "@/lib/social-advisor-queue";
 import {
@@ -98,6 +99,7 @@ const chat = z.object({
   conversationId: id,
 });
 const action = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("customer-panel"), viewerId: z.string(), collapsed: z.boolean() }).strict(),
   z.object({ kind: z.literal("delete"), id }),
   z.object({
     kind: z.literal("template"),
@@ -122,6 +124,12 @@ export async function POST(request: Request) {
   if (!input.success) return fail("Revisa los datos.");
   const a = input.data,
     ownerId = session.userId;
+  if (a.kind === "customer-panel") {
+    // A tab left open before switching accounts must not change the new user's preference.
+    if (a.viewerId !== ownerId) return fail("La sesión ha cambiado.", 403);
+    await saveDeskPanelCollapsed(ownerId, a.collapsed);
+    return reply({ ok: true });
+  }
   if (a.kind === "delete")
     return reply(
       await prisma.advisorTool.deleteMany({ where: { ownerId, id: a.id } }),

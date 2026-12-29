@@ -9,9 +9,26 @@ import {listAdvisorQueue,requireSocialQueueAccess} from "./social-advisor-queue"
 import {sendInternalMessage,releaseWebChat,claimConversation,updateConversation,resumeChat,isAdvisorConversationAccessible,getConversations,getConversationsSchema} from "./messages-service";
 import {createShopAssistantLog} from "./shop-assistant-log";
 import {webIdentity} from "./web-inbox";
+import { isDeskPanelCollapsed, saveDeskPanelCollapsed } from "./desk-panel-preference";
 
 const url=new URL(process.env.DATABASE_URL||"https://invalid");
 const local=url.hostname==="127.0.0.1"&&url.searchParams.get("schema")==="desk_control_test";
+test("La vista del panel se recupera por asesora y se puede volver a abrir", { skip: !local }, async t => {
+  const a = randomUUID(), b = randomUUID();
+  t.after(async () => {
+    await db.advisorTool.deleteMany({ where: { ownerId: { in: [a, b] }, kind: "customer-panel" } });
+  });
+  assert.equal(await isDeskPanelCollapsed(a), false);
+  await saveDeskPanelCollapsed(a, true);
+  await saveDeskPanelCollapsed(a, true);
+  assert.equal(await isDeskPanelCollapsed(a), true);
+  assert.equal(await isDeskPanelCollapsed(b), false);
+  await saveDeskPanelCollapsed(b, true);
+  await saveDeskPanelCollapsed(a, false);
+  assert.equal(await isDeskPanelCollapsed(a), false);
+  assert.equal(await isDeskPanelCollapsed(b), true);
+});
+
 test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales",{skip:!local},async t=>{
   const a={role:"ASESOR",userId:randomUUID()},b={role:"ASESOR",userId:randomUUID()};
   const sessionId=randomUUID(),uid=String(Date.now()),real=global.fetch;
