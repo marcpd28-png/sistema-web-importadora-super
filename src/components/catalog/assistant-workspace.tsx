@@ -36,7 +36,7 @@ import { savedWebSession, webSession, webChatReadyKey } from "@/lib/web-assistan
 import { webContactSchema, contactHint } from "@/lib/web-contact";
 import { readStoreVisitorProfile, saveStoreVisitorProfile, type StoreVisitorProfile } from "@/lib/store-visitor-profile";
 import { catalogPhotoCode } from "@/lib/telegram-product-image";
-import { galleryGroups, galleryIntro, gallerySelectionLabel } from "@/lib/web-catalog";
+import { galleryGroups, galleryIntro, gallerySelectionLabel, withoutGalleryClosing } from "@/lib/web-catalog";
 import { webPreviewSize, webBrowseFilter } from "@/lib/astra-catalog-search";
 import { catalogDraft, isShippingPaymentMenu, shippingPaymentMenu, webPrompts, webBotName as customerBotName, webFirstName, webWelcome, visibleWebMessages } from "@/lib/web-assistant-shortcuts";
 import { STORE_ORDER_HASH } from "./cart-events";
@@ -1056,7 +1056,7 @@ function photoPresentation(messages:readonly ChatMessage[]){
     if(!raw)continue;
     const cards=m.products?.length&&m.products.every(p=>p.imageUrl)?m.products:undefined;
     if(!cards)continue;
-    const text=m.text.replace(/\r/g,"").trim();
+    const text=withoutGalleryClosing(m.text.replace(/\r/g,"").trim());
     // Older replies can mix product cards and a transaction or stock notice.
     // Preserve those notices even when the remaining lines look like a gallery.
     if (/\b(?:pedidos?|pagos?|pagar|abonos?|subtotal|total|confirm\w*|reservas?|reclamos?|comprobantes?|transfiere|monto|transferencias?|dep[oó]sitos?|env[ií]os?|asesor(?:a|es|as)?|direcci[oó]n|devoluci[oó]n|no hay|sin stock|no disponible[s]?|no queda[n]?)\b|×/i.test(text)) continue;

@@ -127,6 +127,25 @@ test("En una búsqueda solo se muestran las fotos verificadas, nunca se oculta e
   assert.equal(galleryIntro("Quiero dos ventiladores", choices, ["VM120","VM121"], 2), false);
   assert.equal(galleryIntro("Ventiladores", choices, ["VM120","VM121"], 1), true);
 });
+test("La consulta de drones muestra las dos fichas sin listado ni pregunta de cierre", () => {
+  const codes = ["N157", "N907"];
+  const list = "Drone E88 E88 PRO (N157) a S/ 45.00.\nDrone E99 PRO (N907) a S/ 45.00.";
+  for (const closing of ["¿Cuál te interesa para tu pedido?", "¿Cuál le interesa para su pedido?"]) {
+    const text = list + "\n" + closing;
+    const photoOnly = galleryIntro("¿Tienen drones?", text, codes);
+    assert.equal(photoOnly, true);
+    const id = "astra-" + "d".repeat(64);
+    const photos = codes.map((code, i) => ({
+      id: id + "-photo-" + i, agent: true, text: code, catalogPhoto: "/api/telegram/product-image/" + code,
+    }));
+    const messages = webCatalogMessages([{id, agent:true, text, photoOnly}, ...photos]);
+    assert.deepEqual(messages.map(m => m.text), ["", "", ""]);
+    assert.equal(galleryIntro("Drones", text, []), false);
+    assert.equal(galleryIntro("Drones", "Tu pedido está listo.\n" + text, codes), false);
+    assert.equal(galleryIntro("Cotízame los drones", text, codes), false);
+  }
+});
+
 test("Chat Web conserva respuestas con texto y recupera avisos de stock de galerías anteriores", () => {
   const id = "astra-web-" + "a".repeat(64);
   const notice = "No tengo stock confirmado de EMO Go Home. Estas son alternativas de compañía.";

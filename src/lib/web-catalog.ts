@@ -158,6 +158,12 @@ export function gallerySelection(text: string, allowPlainReferences = false) {
     (allowPlainReferences || (/\d/.test(code) && (/^\S*\d/.test(code) || /^[a-z]{1,16} \d[\w./-]*$/i.test(code)))))) return codes;
 }
 
+// The standard model selector mentions "pedido" even when no order exists.
+// Ignore only that final line when checking for transaction or stock notices.
+export function withoutGalleryClosing(text: string) {
+  return text.replace(/\r?\n¿Cuál (?:te interesa para tu|le interesa para su) pedido\?\s*$/i, "");
+}
+
 // Only suppress the introduction when the rendered reply contains actual product
 // images. Keep the original message in history for follow-up questions.
 export function galleryIntro(raw: string, text: string, codes: string[], quantity?: number) {
@@ -168,7 +174,7 @@ export function galleryIntro(raw: string, text: string, codes: string[], quantit
   const normalize = (s:string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
   const request = normalize(raw);
   if (/\b(?:prec[iy]o\w*|presio\w*|costos?|a como|valor|cuant\w*|cuesta\w*|compar\w*|diferenc\w*|especific\w*|incluye|caracteristic\w*|stock|disponibilidad|garantia|cotiz\w*|pedido|pago|envio\w*|descuento|reserva|asesor\w*|sin fotos|por mayor|mayorista|unidad(?:es)?|unds?)\b/.test(request)) return false;
-  const body = normalize(text).replace(/https:\/\/tiendavirtualsuper\.com\/catalogo(?:\?buscar=[a-z0-9%+._-]+)?(?=\s|$)/g,"");
+  const body = normalize(withoutGalleryClosing(text)).replace(/https:\/\/tiendavirtualsuper\.com\/catalogo(?:\?buscar=[a-z0-9%+._-]+)?(?=\s|$)/g,"");
   if (/\b(?:no esta[n]? disponible\w*|sin disponibilidad|no pude|no puedo|te refieres|se refiere|es este el modelo|es el modelo|que version|que modelo|que variante|puedes aclarar)\b/.test(body)) return false;
   if (/https?:|×|\b(?:confirm\w*|pedido\w*|pago\w*|pagar|abono|total|subtotal|deposito|reserva|reclamo|direccion|asesor\w*|comprobante|transfiere|monto|transferencia|envio\w*|agotad\w*|sin stock|no hay|no tengo|no queda\w*|no disponible\w*|no encontr\w*|devolucion|garantia|advertencia)\b/.test(body)) return false;
   const listed = codes.filter(code=>text.includes("("+code+")") || text.includes(code+" ·")).length;
