@@ -133,6 +133,26 @@ body[data-admin-theme="dark"] .message-quoted-reply span { color: #e2eee9; }
 .desk-tabs{position:sticky;top:0;z-index:5;padding:5px 8px 0;background:var(--surface-strong);border-bottom:1px solid var(--line);gap:3px}
 .desk-tabs button{color:var(--muted);cursor:pointer;min-height:46px;border:0;border-bottom:3px solid transparent;background:none;flex:auto;padding:8px 3px;justify-content:center;gap:4px;font-size:13px;font-weight:650}
 .desk-tabs button[aria-pressed=true]{color:var(--desk-blue);border-color:currentColor}
+.desk-tabs .desk-panel-toggle {
+  flex: none;
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--desk-soft);
+  color: var(--desk-blue);
+}
+.desk-tabs .desk-panel-toggle:hover { border-color: currentColor; }
+.desk-tabs button:focus-visible { outline: 2px solid var(--desk-blue); outline-offset: -2px; }
+.messages-workspace > .messages-customer-panel:has(.desk-panel-toggle[aria-expanded="false"]) {
+  width: 46px;
+}
+.desk-tabs:has(.desk-panel-toggle[aria-expanded="false"]) {
+  padding: 10px 0;
+  justify-content: center;
+  border-bottom: 0;
+}
 .desk-drawer,.desk-settings{width:min(96vw,440px);max-height:95dvh;border:1px solid var(--line);border-radius:18px;padding:16px;background:var(--surface-strong);color:var(--foreground);margin:auto}
 .desk-drawer::backdrop,.desk-settings::backdrop{background:#10193b60;backdrop-filter:blur(3px)}
 .desk-drawer>.messages-customer-panel{display:block!important;width:100%;height:calc(92dvh - 76px);border:0}

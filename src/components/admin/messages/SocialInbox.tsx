@@ -21,7 +21,7 @@ import {MessengerCustomerPanel} from "./MessengerCustomerPanel";
 import {socialControl} from "@/app/admin/mensajes/social-control";
 import {SalesBadge,ChatBrief} from "./SalesBrief";
 import {salesCue,type SalesBrief} from "@/lib/sales-brief";
-import {DeskControl} from "./DeskControls";
+import { DeskControl, DeskSidePanel } from "./DeskControls";
 import { AdvisorTools, type AdvisorChatTools } from "./AdvisorTools";
 import { MobileCategoryCatalog, MobileChatTools } from "./MobileChatTools";
 import { useAdminMobile } from "@/components/admin/use-admin-mobile";
@@ -870,7 +870,7 @@ export function SocialInbox({
         <dialog key={selected?.id} ref={drawer} className={styles.customerDrawer} aria-label="Productos y notas">
           <button className="btn btn-outline" type="button" onClick={()=>drawer.current?.close()}>Volver al chat</button>
           {customerPanel}
-        </dialog>:customerPanel)}
+        </dialog>:<DeskSidePanel>{customerPanel}</DeskSidePanel>)}
     </div></div>
   </div>;
 }

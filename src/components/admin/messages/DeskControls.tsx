@@ -1,21 +1,56 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { Bot, Hand, Package, ShoppingCart, UserRound, Undo2 } from "lucide-react";
+import { createContext, useContext, useState, type ReactNode } from "react";
+import { Bot, Hand, Minus, Package, Plus, ShoppingCart, UserRound, Undo2 } from "lucide-react";
 
-export function DeskTabs({products,sale,customer}:{products:ReactNode;sale:ReactNode;customer:ReactNode}){
-  const [tab,setTab]=useState(products?0:1);
+const PanelContext = createContext<{ collapsed: boolean; toggle: () => void } | null>(null);
+
+// Keep the desktop preference outside the panel keyed by conversation.
+export function DeskSidePanel({ children }: { children: ReactNode }) {
+  const [collapsed, setCollapsed] = useState(false);
+  return (
+    <PanelContext.Provider value={{ collapsed, toggle: () => setCollapsed(value => !value) }}>
+      {children}
+    </PanelContext.Provider>
+  );
+}
+
+const tabs = [
+  { id: "customer", label: "Cliente", Icon: UserRound },
+  { id: "products", label: "Productos", Icon: Package },
+  { id: "sale", label: "Venta", Icon: ShoppingCart },
+] as const;
+
+type Tab = typeof tabs[number]["id"];
+
+export function DeskTabs(content: Record<Tab, ReactNode>) {
+  const panel = useContext(PanelContext);
+  const [tab, setTab] = useState<Tab>("customer");
+  const collapsed = panel?.collapsed ?? false;
+  const ToggleIcon = collapsed ? Plus : Minus;
+  const label = collapsed ? "Mostrar panel del cliente" : "Ocultar panel del cliente";
+  const active = tab === "products" && !content.products ? "customer" : tab;
+
   return <>
     <nav className="desk-tabs" aria-label="Herramientas del cliente">
-      {[Package,ShoppingCart,UserRound].map((Icon,index)=>index===0&&!products?null:
-        <button key={index} type="button" aria-pressed={tab===index} onClick={e=>{
-          setTab(index);
-          e.currentTarget.closest(".messages-customer-panel")?.scrollTo(0,0);
-        }}><Icon size={16} aria-hidden/>{["Productos","Venta","Cliente"][index]}</button>)}
+      {!collapsed && tabs.map(({ id, label, Icon }) => id === "products" && !content.products ? null : (
+        <button key={id} type="button" aria-pressed={active === id} onClick={event => {
+          setTab(id);
+          event.currentTarget.closest(".messages-customer-panel")?.scrollTo(0, 0);
+        }}>
+          <Icon size={16} aria-hidden />{label}
+        </button>
+      ))}
+      {panel && (
+        <button type="button" className="desk-panel-toggle" aria-expanded={!collapsed}
+          aria-label={label} title={label} onClick={panel.toggle}>
+          <ToggleIcon size={18} aria-hidden />
+        </button>
+      )}
     </nav>
-    <div hidden={tab!==0}>{products}</div>
-    <div hidden={tab!==1}>{sale}</div>
-    <div hidden={tab!==2}>{customer}</div>
+    {tabs.map(({ id }) => (
+      <div key={id} hidden={collapsed || active !== id}>{content[id]}</div>
+    ))}
   </>;
 }
 

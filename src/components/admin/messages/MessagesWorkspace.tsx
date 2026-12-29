@@ -6,7 +6,7 @@ import { ChatTimeline } from "./ChatTimeline";
 import { AdvisorCalls } from "@/components/web-call";
 import { HISTORY_WINDOW_SIZE } from "@/lib/history-window";
 import { createInboxPoller } from "@/lib/inbox-poller";
-import { DeskControl } from "./DeskControls";
+import { DeskControl, DeskSidePanel } from "./DeskControls";
 import { ChatHeader } from "./ChatHeader";
 import { ChatBrief } from "./SalesBrief";
 import { salesCue } from "@/lib/sales-brief";
@@ -1128,7 +1128,7 @@ export function MessagesWorkspace({
           {narrow?<dialog ref={drawer} key={activeConversation.id} className="desk-drawer" aria-label="Productos, venta y cliente">
             <button className="btn btn-outline" type="button" onClick={()=>drawer.current?.close()}>Volver al chat</button>
             {panel}
-          </dialog>:panel}
+          </dialog>:<DeskSidePanel>{panel}</DeskSidePanel>}
         </>
       ) : (
         <div className="messages-main messages-empty-main">
