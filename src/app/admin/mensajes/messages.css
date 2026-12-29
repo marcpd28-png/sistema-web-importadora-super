@@ -913,8 +913,8 @@
   max-width: 100%;
   padding-inline: 4px;
   border-radius: 5px;
-  background: rgb(var(--brand-tint-strong-rgb));
-  color: var(--brand-ink);
+  background: hsl(var(--advisor-hue) 90% 88%);
+  color: hsl(var(--advisor-hue) 85% 19%);
   font-size: 12px;
   font-weight: 750;
   line-height: 15px;
@@ -928,8 +928,8 @@
 }
 
 body[data-admin-theme="dark"] .conversation-advisor {
-  background: #394683;
-  color: #fff;
+  background: hsl(var(--advisor-hue) 62% 22%);
+  color: hsl(var(--advisor-hue) 95% 88%);
 }
 
 .messages-main {

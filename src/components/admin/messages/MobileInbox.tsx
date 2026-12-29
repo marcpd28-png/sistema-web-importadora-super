@@ -244,7 +244,7 @@ export function MobileInbox({ active, base, onOpen }: {
               <span>{row.preview || "Conversación"}</span>
               <small>
                 {row.phone || mobileChannels[row.channel]}
-                {row.assignee ? <AdvisorBadge name={row.assignee} /> : " · Disponible"}
+                {row.assignee ? <AdvisorBadge name={row.assignee} hue={row.assigneeHue} /> : " · Disponible"}
               </small>
             </span>
             {wait && <span className="mobile-inbox-wait" aria-label={"En espera " + wait}

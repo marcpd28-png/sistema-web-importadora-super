@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getMessageCenterSession } from "@/lib/auth";
+import { advisorHue } from "@/lib/advisor-color";
 import { webDisplayName } from "@/lib/web-contact";
 import type { MobileChannelPage } from "@/lib/mobile-inbox";
 import { getConversations, UNASSIGNED_ADVISOR_FILTER } from "@/lib/messages-service";
@@ -79,6 +80,11 @@ export async function GET(request: NextRequest) {
         pendingCount: result.replyCounts.total,
         next: result.nextCursor && page < 10000 ? page + 1 : null,
       };
+    }
+    // Los cuatro canales sustituyen el nombre propio por «Yo».
+    const viewerHue = advisorHue(session.name);
+    for (const row of data.rows) {
+      if (row.assignee === "Yo") row.assigneeHue = viewerHue;
     }
     return NextResponse.json(data, { headers });
   } catch (error) {

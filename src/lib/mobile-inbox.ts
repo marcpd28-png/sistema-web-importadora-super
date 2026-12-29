@@ -17,6 +17,7 @@ export type MobileChatRow = {
   phone?: string;
   preview: string;
   assignee: string | null;
+  assigneeHue?: number;
   pendingSince: number | null;
   activityAt: number;
 };
