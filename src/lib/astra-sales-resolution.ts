@@ -939,6 +939,8 @@ export async function resolveSales(
       history: policy.history, photoIntent: "avoid", products: [],
     };
     const item = units.code && offeredItem(units.code, await io.identities());
+    // Ambiguous legacy aliases (e.g. BT23 and (BT23)) require review.
+    if (units.code && !units.id && !item) return;
     if (item && (!units.id || (units.id === item.id && units.code === item.code)) &&
         sellable(item) && !isAdultAssistantProduct(item)) {
       const { id, code, name } = item;
