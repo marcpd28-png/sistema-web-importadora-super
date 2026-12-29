@@ -15,6 +15,25 @@ test("WhatsApp adjunta únicamente imágenes al buscar y conserva el texto de la
   assert.deepEqual(whatsappCards(body, [], true), [{text:body, photo:undefined}]);
 });
 
+test("WhatsApp asocia la pregunta de cantidad al producto aun si se envía sin foto", async () => {
+  const since = new Date(Date.now()-60000), at = new Date(Date.now()-8000);
+  const target = {id:"producto-2", code:"O802"};
+  const question = "¿Cuántas unidades deseas?";
+  const state = await whatsappDelivery("chat","msg",at,since,question,[],async()=>true,async()=>{},{
+    read:async()=>({lastId:"msg",enabled:true,hadAgent:false,incoming:[{messageId:"msg"}]} as Thread),
+    controls:async()=>["WHATSAPP","WHATSAPP_VENTAS"].map(channel=>({channel,enabledFrom:since})),
+    blocked:async()=>false,
+    store:async()=>assert.fail("No hay galería que guardar"),
+    upload:async()=>assert.fail("No se pidió una imagen"),
+    send:async(thread,text)=>{
+      assert.deepEqual(thread.quantityFor,target);
+      assert.equal(text,question);
+      return "enviado";
+    },
+  },false,target);
+  assert.equal(state,"accepted");
+});
+
 test("WhatsApp detiene las fotos si una asesora interviene o cambia el turno",async ()=>{
   const since=new Date(Date.now()-60000), at=new Date(Date.now()-8000);
   let stored=0;

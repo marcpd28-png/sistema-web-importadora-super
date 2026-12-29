@@ -10,7 +10,8 @@ import { technicalReply } from "./astra-negotiation";
 import { affirmative, continueNegotiation } from "./astra-affirmative";
 import { photoIntent } from "./astra-photo-request";
 import {purchaseDetails,resumeQuote} from "./astra-brief-offer";
-import { astraGreeting, isGreeting } from "./astra-sales-context";
+import { astraGreeting, isGreeting, windowMs } from "./astra-sales-context";
+import { asksUnits, unitReply } from "./astra-quantity-context";
 import { salesLessons, chooseStep, learnedClosing } from "./astra-coaching";
 import { followQuantity } from "./astra-sales-followup";
 import { normalizeRequest, priceRequest, quoteSubject, modelClarification, tradeOffer, protectedInquiry, splitStockQuery } from "./astra-sales-context";
@@ -184,6 +185,12 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
       where: { ...chat, order: { status: "PENDING" } }, select: { orderId: true },
     });
     if (!pendingSale) {
+      // Let the verified draft resolver handle the immediate reply before a channel referral.
+      if (channel === "WHATSAPP" && policy.config.history && policy.config.interpretNames &&
+          thread.incoming.length === 1 && !latest.files.length && !thread.hadAgent &&
+          thread.previousBot && thread.previousAt && +thread.previousAt >= since &&
+          latest.receivedAt >= thread.previousAt && +latest.receivedAt - +thread.previousAt <= windowMs &&
+          asksUnits(thread.previousText) && unitReply(raw)) return false;
       if(thread.incoming.length===1 && await productBeforeReferral(latest,policy.config))return false;
       const reminder=thread.previousText.includes(salesChannelUrl) || thread.previousText.includes(salesDraftUrl);
       const prior=thread.incoming[1];

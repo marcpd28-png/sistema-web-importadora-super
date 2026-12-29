@@ -1,4 +1,5 @@
 import { selected } from "./astra-options";
+import { pendingUnits } from "./astra-quantity-context";
 import { approvedLesson } from "./astra-lesson-store";
 import { eligibleLesson, type LessonRef } from "./astra-learning";
 import { loadCatalogIdentities } from "./catalog-query";
@@ -89,7 +90,7 @@ export type SalesPlan = {
   writtenOnly?: WrittenTopic;
   previousOffer?: boolean;
   poolSize?: boolean;
-  clarifyProduct?: "inches" | "panel" | "brand" | "delivery" | "promotion" | "screenPorts" | "variant" | "unknownModel";
+  clarifyProduct?: "inches" | "panel" | "brand" | "delivery" | "promotion" | "screenPorts" | "variant" | "unknownModel" | "quantityModel";
   clarifyPhoto?: "label" | "several" | "conflict" | "fan" | "robot" | "camera" | "woofer";
   comparedWith?: { id: string; code: string; name: string; price: number };
   contents?: Contents | "clarify" | "choose";
@@ -442,6 +443,8 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   if (p.type === "ask" && p.clarifyProduct) {
     if (!policy.interpretNames || cards.length || ev.products.length) return;
     if (p.clarifyProduct === "variant") return variantQuestion;
+    if (p.clarifyProduct === "quantityModel")
+      return "¿Me confirmas el modelo o código para calcular el total de esa cantidad?";
     if (p.clarifyProduct === "unknownModel")
       return "No pude verificar esa versión en el catálogo. ¿Me confirmas el modelo completo?";
     if (p.clarifyProduct === "brand")
@@ -899,6 +902,28 @@ export async function resolveSales(
   }
   const q = normalizeRequest(raw);
   const plain = policy.interpretNames && !formal && batch.length > 0 && batch.every(t => !t.media && !t.productContextCode);
+  // A reply to a quantity question must never open a new product search.
+  const units = plain && batch.length === 1 ? pendingUnits(turns, policy.history) : undefined;
+  if (units) {
+    const evidence: Evidence = {
+      writer: "Datos verificados de la tienda", reason: "Cantidad del modelo seleccionado",
+      history: policy.history, photoIntent: "avoid", products: [],
+    };
+    const item = units.code && offeredItem(units.code, await io.identities());
+    if (item && (!units.id || (units.id === item.id && units.code === item.code)) &&
+        sellable(item) && !isAdultAssistantProduct(item)) {
+      const { id, code, name } = item;
+      const quote = await refreshResolution({
+        ...evidence, products: [{ id, code, name, price: "", photo: null }],
+        resolution: { type: "products", groups: [{ kind: "code", codes: [code] }],
+          brief: { query: code, quantity: units.quantity, ...(units.shipping ? { fulfillment: "shipping" } : {}) } },
+      }, policy, io.currentOptions);
+      if (quote) return { status: 200 as const, ...quote };
+    }
+    evidence.resolution = { type: "ask", groups: [], clarifyProduct: "quantityModel" };
+    const text = resolutionText(evidence, [], policy);
+    return text ? { status: 200 as const, text, evidence } : undefined;
+  }
   if (io===sources && plain && batch.length===1 && !batch[0].unverifiedAttachment) {
     const learned=await approvedLesson(channel,sourceText,policy);
     if (learned) return lessonReply(learned,sourceText,policy);

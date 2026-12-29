@@ -7,9 +7,11 @@ import { webBrowseSubject } from "./astra-catalog-search";
 import { resolveGalleryScope } from "./web-gallery-scope";
 import { catalogPhotoUrls } from "./telegram-product-image";
 import { mapAssistantProduct } from "./shop-assistant";
-import { normalizeRequest } from "./astra-sales-context";
+import { inquiryDigest, normalizeRequest } from "./astra-sales-context";
 import { deliveryPhotos } from "./astra-product-delivery";
 import { modelInquiry } from "./astra-model-inquiry";
+import { quoteMatch, previousOption } from "./astra-product-quote";
+import { pendingUnits, quantityTarget, readQuantityTarget } from "./astra-quantity-context";
 import { prisma } from "./prisma";
 import type { Turn } from "./whatsapp-draft";
 
@@ -70,6 +72,20 @@ test("Una respuesta breve nunca abre la galería de un artículo cuyo nombre con
   assert.equal(resolveGalleryScope("Baseus", catalog, new Set()), "marca|baseus|");
 });
 for (const channel of channels) {
+  test(channel + " mantiene el segundo modelo al responder 1 a la pregunta de cantidad", async () => {
+    const menu = "1. Scooter (O1009)\nS/ 3199.00 por unidad\n\n2. Cámara (O802)\nS/ 269.00 por unidad\n¿Cuál prefieres?";
+    assert.equal(previousOption("2", [{ role:"assistant", text:menu }]), camera.code);
+    const selected = quoteMatch(card(camera), {
+      history: 12, writer: "Astra", reason: "Modelo elegido", selected: true, products: [],
+    }, defaults);
+    for (const [raw,total] of [["1","269.00"],["2","538.00"],["3","735.00"],["una","269.00"]]) {
+      const result = await answer(thread(raw, selected.text, "2", menu), catalog, channel);
+      assert.deepEqual(result?.evidence.products.map(p=>p.code), [camera.code], selected.text);
+      assert.ok(result?.text.includes("Total S/ "+total), result?.text);
+      assert.equal(result.evidence.photoIntent, "avoid");
+      assert.deepEqual(await deliveryPhotos(result.evidence,defaults,raw,result.text,async()=>[card(camera)]), []);
+    }
+  });
   test(channel + " cotiza el modelo exacto y conserva cantidad, precio y foto", async () => {
     const first = await answer(thread(cameraQuery), catalog, channel);
     assert.deepEqual(first?.evidence.products.map(p => p.code), ["O802"]);
@@ -99,6 +115,51 @@ for (const channel of channels) {
     }
   });
 }
+test("Usa la selección guardada aunque la pregunta no repita el código y vuelve a validar precio y stock", async () => {
+  const prompt = "¿Cuántas unidades deseas?";
+  const turns = thread("1", prompt, "la segunda");
+  const chosen = quoteMatch(card(camera), {
+    history: 12, writer: "Astra", reason: "Modelo elegido", selected: true, products: [],
+  }, defaults);
+  const target = quantityTarget(prompt, chosen.evidence);
+  assert.deepEqual(target, {id: camera.id, code: camera.code});
+  turns[1].quantityFor = readQuantityTarget(JSON.parse(JSON.stringify(target)));
+  const quote = await answer(turns, catalog, "WHATSAPP");
+  assert.ok(quote);
+  assert.match(quote.text, /O802.*1 unidad.*269\.00/);
+  assert.equal(quote.evidence.products[0].photo, null);
+  const refreshed = await refreshResolution(quote.evidence, defaults, async()=>[card({...camera,unitPrice:275})]);
+  assert.match(refreshed?.text ?? "", /Total S\/ 275\.00/);
+  assert.equal(refreshed?.evidence.products[0].photo, null);
+  assert.equal(await refreshResolution(quote.evidence, defaults, async()=>[card(other)]), undefined);
+  const digest = inquiryDigest(turns, 12, quote.evidence);
+  turns[1].quantityFor = {id: "otro", code: camera.code};
+  assert.notEqual(inquiryDigest(turns, 12, quote.evidence),digest);
+  for (const history of [turns, thread("1", prompt), thread("1", "A (O802) a S/ 269.00.\nB (O810) a S/ 255.00.\n"+prompt)]) {
+    const unclear = await answer(history, catalog, "WHATSAPP");
+    assert.match(unclear?.text ?? "", /confirmas el modelo/);
+    assert.deepEqual(unclear?.evidence.products, []);
+  }
+  turns[1].quantityFor = target;
+  turns[0].content = "5 unidades";
+  assert.match((await answer(turns, catalog, "WHATSAPP"))?.text ?? "", /Solo quedan 4 unidades/);
+});
+
+test("La cantidad no atraviesa asesores, mensajes fallidos, cambios de tema ni menús", () => {
+  const question = "Cámara (O802) · S/ 269.00 por unidad.\n¿Cuántas unidades deseas?";
+  for (const change of [{ astraReply: false }, { status: "failed" }, { status: "deleted" },
+    {createdAt:new Date(Date.now()-16*60000)}, {content:"Elige el número de opción."}]) {
+    const turns = thread("1", question);
+    Object.assign(turns[1], change);
+    assert.equal(pendingUnits(turns,12), undefined);
+  }
+  for (const raw of ["-1", "1.5", "1/2", "la primera", "1 foto", "quiero otro", "O810", "ya pagué"]) {
+    assert.equal(pendingUnits(thread(raw, question),12), undefined, raw);
+  }
+  assert.equal(pendingUnits(thread("1", question),0), undefined);
+  assert.equal(pendingUnits(thread("1", "¿Cuál prefieres?", "otro modelo", question),12), undefined);
+});
+
 test("Un modelo abreviado conserva su familia y la variante impresa en una foto", async () => {
   assert.deepEqual(photoCandidates(photo, catalog).map(p => p.code), ["O802"]);
   assert.deepEqual(photoCandidates({ ...photo, sku: "O810" }, catalog), []);

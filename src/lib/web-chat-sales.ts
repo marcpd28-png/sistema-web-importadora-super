@@ -33,6 +33,7 @@ import { salesPhotos, verifiedPhotos, relatedModelPhotos, scopedGallery } from "
 import { catalogPhotoCode } from "./telegram-product-image";
 import { webBrowseSubject, savedGalleryFilter } from "./astra-catalog-search";
 import { photoIntent } from "./astra-photo-request";
+import { asksUnits, readQuantityTarget, unitReply } from "./astra-quantity-context";
 import { isAlbumPrompt } from "./astra-photo-sequence";
 import {behavior} from "./astra-training";
 
@@ -174,10 +175,23 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       request=undefined;
     }
     if(confirming && (!prior || prior.kind!=="summary" || !storedWebOrder(cart)))return false;
-    if(!prior && !burst && await approvedLesson("WEB",raw,policy,tx))return false;
+    const quantityAnswer = bot && !burst && !selectedCodes && asksUnits(bot.content) && unitReply(raw);
+    // Keep existing carts in checkout. Let the verified quote resolver handle
+    // missing or conflicting selections instead of picking a gallery position.
+    if (quantityAnswer && !cart.webOrder && !cart.box) {
+      if (prior && cart.choices?.length !== 1) return false;
+      if (!prior && +last.createdAt - +bot.createdAt >= windowMs) return false;
+    }
+    if(!prior && !burst && !quantityAnswer && await approvedLesson("WEB",raw,policy,tx))return false;
     const offered=bot && !prior && +last.createdAt- +bot.createdAt<900000 && /S\//.test(bot.content) &&
       !/\b(?:agotado|alternativa|pedido|pago)\b/.test(words(bot.content)) ?
       [...new Set([...bot.content.matchAll(/\(([A-Z0-9_-]{2,36})\)(?=\s*(?:a|·)?\s*S\/)/gi)].map(m=>m[1]))]:[];
+    if (quantityAnswer && !prior) {
+      const target = readQuantityTarget(bot.metadata && typeof bot.metadata === "object" &&
+        "quantityFor" in bot.metadata ? bot.metadata.quantityFor : undefined);
+      if (offered.length !== 1 || (target && (target.code !== offered[0] ||
+          !await tx.product.findFirst({ where: { id: target.id, code: target.code }, select: { id: true } })))) return false;
+    }
     // Leave questions, ambiguous references and multimedia to the verified
     // resolver. Start a cart only for commercial intent or an existing offer.
     // A follow-up may arrive several minutes after an unrecognised photo.
@@ -191,7 +205,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         })));
     let recommendation:Answer|undefined;
     let specReply=false;
-    const canBrowse = !burst && !request?.place && !request?.clarification && !request?.watts && !request?.modelName && !confirming && !cart.webOrder && !cart.box &&
+    const canBrowse = !quantityAnswer && !burst && !request?.place && !request?.clarification && !request?.watts && !request?.modelName && !confirming && !cart.webOrder && !cart.box &&
       !cart.pendingUnits && !cart.quantity && !cart.technicalChoice && !cart.detailChoice && !cart.cameraChoice &&
       before?.senderType!=="AGENT" && behavior(policy).clarification!=="review" &&
       policy.catalog!=="advisor" && policy.images && policy.matchPhoto &&
@@ -356,7 +370,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       sentId="astra-handoff-"+id;
     }else{
       if(!answer.text || answer.text.length>1800)return false;
-      const photos=specReply ? [] : gallery.length && answer===recommendation ? gallery : policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
+      const photos=specReply || quantityAnswer ? [] : gallery.length && answer===recommendation ? gallery : policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
       const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
       const scope = answer === recommendation && galleryFilter && !correctedCatalog?.text ? { galleryFilter } : {};
       const photoOnly = photos.length && !proposal

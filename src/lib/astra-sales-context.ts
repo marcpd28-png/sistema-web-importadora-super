@@ -104,7 +104,8 @@ export function inquiryDigest(turns: Turn[], history: number, evidence?: Evidenc
         content: JSON.stringify([t.direction, t.senderType, t.status, !!t.astraReply, !!t.outgoingPhoto, t.content,
             ...(t.unverifiedAttachment ? ["attachment", t.attachmentRefs] : []),
           ...(alternatives || evidence.resolution?.contents ? [t.createdAt, t.shopping, t.webCodes] : []),
-          ...(evidence.resolution?.contents ? [t.productContextCode] : [])]),
+          ...(evidence.resolution?.contents ? [t.productContextCode] : []),
+          ...(t.quantityFor ? [t.quantityFor.id,t.quantityFor.code,t.createdAt] : [])]),
       })),
     );
   }

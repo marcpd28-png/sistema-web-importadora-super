@@ -25,6 +25,7 @@ import { writtenTopic } from "./astra-sales-continuity";
 import { orderContext } from "./astra-web-order";
 import { prepareCatalogUpload, type CatalogUpload } from "./astra-catalog-upload";
 import { photoIntent } from "./astra-photo-request";
+import { quantityTarget } from "./astra-quantity-context";
 import { matchesCode } from "./astra-gallery-filter";
 import { deliveryPhotos, galleryCaptions, verifiedGallery } from "./astra-product-delivery";
 import { whatsappDelivery } from "./astra-whatsapp-delivery";
@@ -503,6 +504,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     }
     if (!(await io.enabled())) return;
     const photos = answer && raw ? await deliveryPhotos(ev, policy.config, raw, answer) : [];
+    const quantityFor = quantityTarget(text, ev);
     const bareImage = ev.medium==="image" && ev.mediaQuote && initial?.[0]?.media?.kind==="image" &&
       !plainCustomer(initial[0]).trim() && !pair;
     const photoOnly = galleryIntro(bareImage ? "foto de producto" : raw, text, photos.map(photo => photo.code));
@@ -522,7 +524,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
         async () => {
           await prisma.astraDispatch.update({ where, data: { state: "sending" } });
           status = "unknown";
-        }, undefined, photoOnly);
+        }, undefined, photoOnly, quantityFor);
       return;
     }
     if (channel === "WEB") {
@@ -586,7 +588,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
             senderType: "BOT",
             status: "sent",
             content: text,
-            metadata: { astra: true, ...(photos.length ? { photoOnly } : {}) },
+            metadata: { astra: true, ...(quantityFor ? { quantityFor } : {}), ...(photos.length ? { photoOnly } : {}) },
           },
         });
         for (const [i, { code, url, reference }] of photos.entries()) {

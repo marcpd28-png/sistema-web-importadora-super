@@ -10,6 +10,7 @@ import { orderMessage } from "./astra-web-order";
 import { storedWebOrder } from "./web-order";
 import { withoutLegacyWebContact } from "./web-inbox";
 import { draftServices, whatsappDraft, type Turn } from "./whatsapp-draft";
+import { readQuantityTarget } from "./astra-quantity-context";
 import { socialConversationHistory } from "./social-inbox-history";
 import { socialAttachmentKind, type SocialMessage } from "./social-inbox";
 
@@ -159,7 +160,7 @@ export async function reviewThread(target: DraftTarget, history = 0,
          (m.messageType==="AUDIO" && /^shop:voice-[a-f0-9]{64}:0$/.test(m.id))))) && m.direction === "INBOUND" && m.status !== "deleted" &&
         (m.messageType === "IMAGE" || m.messageType === "AUDIO") && caption !== "Sticker"
         ? { kind: m.messageType === "IMAGE" ? "image" as const : "audio" as const, id: m.id } : undefined,
-      webCodes,
+      webCodes, quantityFor: m.direction === "OUTBOUND" && m.senderType === "BOT" ? readQuantityTarget(meta?.quantityFor) : undefined,
       webOrder: channel === "WEB" && orderMessage.test(m.id) && m.senderType === "CUSTOMER" &&
         m.direction === "INBOUND" ? storedWebOrder(meta) : undefined,
       productContextCode: typeof meta?.productContextCode === "string" ? meta.productContextCode : undefined,
