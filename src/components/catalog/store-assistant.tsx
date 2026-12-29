@@ -224,8 +224,9 @@ export function StoreAssistantPanel({ businessName, open, onClose, initialPrompt
           <span className={styles.speaker}>{message.role === "user" ? "Tú" : message.agent && !message.id.startsWith("astra-") ? "Asesor" : "Superbot"}</span>
           {message.agent && message.erpDocument && webId ?
             <QuoteFile session={webId} id={message.id} number={message.erpDocument}/> :
-            message.agent && message.paymentSheet && webId ?
-            <PaymentSheet session={webId} number={message.paymentSheet} caption={message.text}
+            message.agent && (message.proofFor || message.paymentSheet) && webId ?
+            <PaymentSheet session={webId} number={(message.proofFor || message.paymentSheet)!} caption={message.text}
+              additional={message.id.startsWith("astra-balance-")}
               reported={message.paymentReported} requestErpQuote={message.requestErpQuote} busy={loading} /> :
             <MessageText text={message.text} photo={message.agent ? message.catalogPhoto : undefined} />}
           {message.role === "assistant" && <>

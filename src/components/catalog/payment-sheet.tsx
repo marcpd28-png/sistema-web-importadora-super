@@ -9,7 +9,7 @@ import { storePickup } from "@/lib/delivery-quote";
 import { shippingPaymentMenu } from "@/lib/web-assistant-shortcuts";
 
 type Props = {
-  session: string; number: string; caption: string; reported?: boolean; requestErpQuote?: boolean; busy: boolean;
+  session: string; number: string; caption: string; reported?: boolean; additional?: boolean; requestErpQuote?: boolean; busy: boolean;
 };
 export function PaymentSheet(props:Props) {
   const [retry,setRetry]=useState(0);
@@ -17,10 +17,11 @@ export function PaymentSheet(props:Props) {
     return <OrderQuote key={props.number} {...props} />;
   return <PaymentCard key={JSON.stringify([props.session,props.number,retry])} {...props} retry={()=>setRetry(n=>n+1)}/>;
 }
-function PaymentCard({ session, number, caption, reported, busy, retry }:Props & {retry:()=>void}) {
-  const proof = <PaymentProof session={session} number={number} busy={busy} />;
+function PaymentCard({ session, number, caption, reported, additional, busy, retry }:Props & {retry:()=>void}) {
+  const proof = <PaymentProof session={session} number={number} busy={busy} additional={additional} />;
   if (reported) return <section className={styles.card} aria-label={"Comprobante del pedido " + number}>
-    <p>Registramos tu aviso de pago para {number}. Adjunta el comprobante para que el equipo verifique el abono.</p>
+    {additional ? <p role="status">{caption}</p> :
+      <p>Registramos tu aviso de pago para {number}. Adjunta el comprobante para que el equipo verifique el abono.</p>}
     {proof}
   </section>;
   return <PaymentImage session={session} orderNumber={number} caption={caption} retry={retry}>{proof}</PaymentImage>;
@@ -137,7 +138,7 @@ function OrderQuote(props: Props) {
   </section>;
 }
 
-function PaymentProof({ session, number, busy }: Pick<Props, "session" | "number" | "busy">) {
+function PaymentProof({ session, number, busy, additional }: Pick<Props, "session" | "number" | "busy" | "additional">) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState("");
@@ -177,7 +178,9 @@ function PaymentProof({ session, number, busy }: Pick<Props, "session" | "number
   }
   if (state === "sent") return <p role="status">Comprobante enviado. El equipo verificará el abono antes de confirmar el pedido.</p>;
   if (!open) return <div className={styles.actions}>
-    <button type="button" disabled={busy} onClick={() => setOpen(true)}>Ya pagué</button>
+    <button type="button" disabled={busy} onClick={() => setOpen(true)}>
+      {additional ? "Adjuntar otro comprobante" : "Ya pagué"}
+    </button>
   </div>;
   return <form className={styles.proof} onSubmit={event => { event.preventDefault(); void upload(event.currentTarget); }}>
     <p>Adjunta una foto legible del comprobante de {number}.</p>
@@ -189,7 +192,7 @@ function PaymentProof({ session, number, busy }: Pick<Props, "session" | "number
           <option value="Deposito">Depósito en cuenta</option>
         </select>
       </label>
-      <label>Comprobante<input name="proof" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
+      <label>Comprobante<input name="proof" type="file" onChange={() => { requestId.current = ""; }} accept="image/jpeg,image/png,image/webp" required /></label>
       <div className={styles.actions}>
         <button type="submit">{state === "sending" ? "Enviando…" : "Enviar comprobante"}</button>
         <button type="button" onClick={() => { setOpen(false); setError(""); }}>Cancelar</button>

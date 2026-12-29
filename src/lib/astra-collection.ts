@@ -30,7 +30,7 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
     !labeled &&
     text &&
     !chatOrderCode.test(text.trim().toUpperCase().replace(/[.!]$/,"")) &&
-    !/^(?:Imagen|Foto de producto|Documento|[^/]+\.pdf|aqu[ií] est[aá]|listo|enviado|ah[ií] va)[.!]?$/i.test(
+    !/^(?:Imagen|Foto de producto|Documento|[^/]+\.pdf|aqu[ií] est[aá]|listo|enviado|(?:aqu[ií] (?:est[aá]|va) )?(?:el |lo )?(?:saldo|resto|faltante|que faltaba|que falta)|ah[ií] va)[.!]?$/i.test(
       text.trim(),
     )
   )
@@ -109,12 +109,9 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
     data: { paymentReportedAt: receivedAt, reportedMethod: notice?.method ?? null },
   });
   return {
-    text:
-      "Recibí tu " +
-      (files.length ? "archivo" : "aviso") +
-      " del pedido " +
-      pending.order.orderNumber +
-      ". El equipo verificará el abono en la cuenta. No vuelvas a pagar.",
+    text: files.length
+      ? "📎 Recibí tu archivo del pedido " + pending.order.orderNumber + ". El equipo verificará el abono en la cuenta."
+      : "Recibí tu aviso del pedido " + pending.order.orderNumber + ". El equipo verificará el abono en la cuenta. No repitas el mismo abono.",
     orderId: pending.orderId,
   };
 }

@@ -485,6 +485,7 @@ function Bubble({ message, sessionId, onPreview, onReply, latest, busy }: {
       {message.agent&&message.webFile&&sessionId&&<SentWebFile path={message.webFile.url} session={sessionId}/>}
       {message.agent && paymentNumber && sessionId && <PaymentSheet session={sessionId}
         number={paymentNumber} caption={message.text} reported={message.paymentReported}
+        additional={message.id.startsWith("astra-balance-")}
         requestErpQuote={message.requestErpQuote} busy={!!busy} />}
       {message.photoId && sessionId && <CustomerPhoto session={sessionId} id={message.photoId} />}
       {message.webOrder ? <WebOrderReceipt order={message.webOrder} /> : null}

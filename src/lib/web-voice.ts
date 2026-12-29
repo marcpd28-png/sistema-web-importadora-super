@@ -77,11 +77,21 @@ export async function saveWebAttachment(sessionId:string,requestId:string,bytes:
           await tx.chatMessage.update({where:{id:messageId},data:{content:log.userMessage}});
           const revision=auto && await tx.astraPolicy.findFirst({where:{channel:"WEB"},orderBy:{revision:"desc"}});
           const policy=revision?policySchema.safeParse(revision.config).data:defaults;
-          if(payment || (auto && policy?.enabled && process.env.SUPER_BOT_LIVE_AI_ENABLED==="true" &&
+          // An explicit payment pauses the sales bot. A follow-up sent with
+          // the chat paperclip can still answer the same pending balance.
+          const followUp = !payment && !state?.assignedUserId && proof.orderId &&
+            await tx.chatMessage.findFirst({
+              where: { conversationId, senderType: "BOT", id: { startsWith: "astra-balance-" },
+                status: { in: ["sent", "read"] },
+                AND: [{ metadata: { path: ["balanceOrderId"], equals: proof.orderId } },
+                  { metadata: { path: ["partial"], equals: true } }] },
+              select: { id: true },
+            });
+          if(payment || followUp || (auto && policy?.enabled && process.env.SUPER_BOT_LIVE_AI_ENABLED==="true" &&
             (await tx.storeSettings.findUnique({where:{id:1}}))?.botMasterSwitch)){
             const ack="astra-proof-"+id;
             await tx.chatMessage.create({data:{id:ack,externalMessageId:ack,conversationId,createdAt:new Date(+log.createdAt+1),
-              direction:"OUTBOUND",senderType:"BOT",messageType:"TEXT",status:"sent",content:proof.text,metadata:{astra:true}}});
+              direction:"OUTBOUND",senderType:"BOT",messageType:"TEXT",status:"sent",content:proof.text,metadata:{astra:true,proofOrderId:proof.orderId ?? null}}});
           }
         }
       }

@@ -140,7 +140,7 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
     const additions = current.messages.filter(m => !known.has(m.id));
     // A restored payment image must disappear as soon as a report, payment
     // or cancellation arrives, including in a second open tab.
-    const originals = messages.map(m => !m.id.startsWith("astra-payment-") ? m :
+    const originals = messages.map(m => !m.id.startsWith("astra-payment-") && !m.id.startsWith("astra-balance-") ? m :
       current.messages.find(fresh => fresh.id === m.id) ?? m);
     return [...originals, ...additions].sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
   }, [messages, current]);

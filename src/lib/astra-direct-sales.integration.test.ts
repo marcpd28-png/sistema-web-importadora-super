@@ -351,7 +351,26 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal(sale.proofs.length, 1);
   assert.equal(salesChat(sale).href, "/admin/mensajes/messenger?chat=" + messenger);
   assert.match(proofLink(sale.proofs[0]), /messenger\/attachments\/1234567\/in/);
-  const other = { ...ms.incoming[0], conversationId: "9911", text: "comprobante " + order.orderNumber };
+  const originalPhoto = ms.incoming[0];
+  const {publishReceiptNotice} = await import("./astra-receipt-balance");
+  const demoReceipt = (await import("./receipt-fields")).extractReceipt("Yapeaste S/ 110.00 Operación QA001124")!;
+  const setPartial = async (orderId:string, channel:string, conversationId:string) => {
+    await db.astraProof.updateMany({where:{orderId},data:{receiptDetails:demoReceipt.details}});
+    await Promise.all([1,2].map(()=>publishReceiptNotice(orderId,channel,conversationId)));
+    assert.equal(await db.astraCheckout.count({where:{conversationId,kind:"balance",status:"queued"}}),1);
+  };
+  await setPartial(order.id,"MESSENGER",messenger);
+  await notifySales(io);
+  await notifySales(io);
+  assert.equal(sent.filter(text=>text.includes("Faltan S/ 10.00")).length,1);
+  assert.match(sent.at(-1)!,/otro comprobante/);
+  assert.match(await step("Aquí está el saldo",true),/verificará/);
+  const rest=(await import("./receipt-fields")).extractReceipt("Yapeaste S/ 10.00 Operación QA000076")!;
+  await db.astraProof.updateMany({where:{orderId:order.id,messageId:ms.incoming[0].messageId},data:{receiptDetails:rest.details}});
+  await publishReceiptNotice(order.id,"MESSENGER",messenger);
+  await notifySales(io);
+  assert.match(sent.at(-1)!,/cubren el total de S\/ 120.00/);
+  const other = { ...originalPhoto, conversationId: "9911", text: "comprobante " + order.orderNumber };
   await db.$transaction((tx) => collectProof(tx, other));
   assert.equal(await db.astraProof.count({ where: { orderId: null } }), 1);
   await reviewOrder(db, { orderId: order.id, actorId, action: "CANCELED", note: "Prueba" });
@@ -452,6 +471,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.match(proofLink(row.astraSale!.proofs[0]), /\/messages\/.+\/media/);
   assert.equal(salesChat(row.astraSale!).href, "/admin/mensajes/whatsapp?chat=" + job.conversationId);
   assert.equal(row.status, "PENDING");
+  await setPartial(row.id,"WHATSAPP",job.conversationId);
   const payment = { method: "YAPE", amountCents: 12000, reference: "TEST0001" };
   const check = { actorId, orderId: row.id, action: "PAYMENT_CONFIRMED" as const, payment };
   await assert.rejects(reviewOrder(db, { ...check, payment: { ...payment, amountCents: 100 } }));
@@ -460,6 +480,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   await notifySales(wa);
   await notifySales(wa);
   assert.match(calls.at(-1)?.text?.body ?? "", /Pago confirmado/);
+  assert.ok(!calls.some(c=>c.text?.body.includes("Faltan S/")));
   assert.equal(calls.filter((c) => c.text?.body.includes("Pago confirmado")).length, 1);
   const done = await salesReport(db, "todas", 1);
   assert.equal(done.closed, 1);

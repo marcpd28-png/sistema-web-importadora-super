@@ -20,6 +20,7 @@ import { queueAdvisor, deliveryReply } from "./astra-handoff";
 import { disableSocialBot } from "./social-inbox";
 import type { AstraDraft, Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
+import { publishReceiptNotice, receiptNotice } from "./astra-receipt-balance";
 import { collectProof, receiptKey } from "./astra-collection";
 import { ownsPaymentChat } from "./advisor-payment";
 import { orderConfirmation, planCart, type Answer, type Cart, type DirectChannel } from "./astra-chat-cart";
@@ -161,9 +162,11 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   const latest = thread?.incoming[0];
   if (!thread || !latest || latest.messageId !== messageId || +latest.receivedAt < since) return false;
   let answer: Answer | undefined;
+  let proofOrderId: string | undefined;
   for (const msg of thread.incoming.slice().reverse()) {
     if (+msg.receivedAt < since || +msg.receivedAt < +latest.receivedAt - 120000) continue;
     const proof = await prisma.$transaction((tx) => collectProof(tx, msg));
+    if (proof?.orderId && msg.files.length) proofOrderId = proof.orderId;
     if (proof) answer = { kind: "notice", text: proof.text, cart: {} };
   }
   if (
@@ -295,7 +298,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
           "Ya hay un pedido pendiente en este chat, " +
           pending.order.orderNumber +
           (pending.paymentReportedAt
-            ? ". Estamos revisando el abono. No vuelvas a pagar."
+            ? ". Estamos revisando el abono. Si ya completaste el saldo, envía aquí el comprobante."
             : ". Si ya pagaste, envía el comprobante aquí. No repitas el pago."),
       };
     else if (!isLast || previous.kind !== "summary" || thread.incoming.length !== 1)
@@ -618,19 +621,20 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     if ((needsQuote || kind === "carton" || kind==="technical") && channel === "MESSENGER" && io === salesIO)
       await disableSocialBot("messenger", conversationId, "super-bot:" + id).catch(() => undefined);
   }
+  if (proofOrderId && outgoingId) await publishReceiptNotice(proofOrderId, channel, conversationId);
   return true;
 }
 
 export async function notifySales(io = salesIO) {
   const rows = await prisma.astraCheckout.findMany({
-    where: { status: "queued", kind: { in: ["paid", "cancel"] } },
+    where: { status: "queued", kind: { in: ["paid", "cancel", "balance"] } },
     orderBy: { createdAt: "asc" },
     take: 5,
   });
   for (const row of rows) {
     const { channel, conversationId, id } = row;
     if (channel !== "MESSENGER" && channel !== "WHATSAPP") continue;
-    const payload = row.payload as { orderId: string; content: string; advisorId?: string };
+    const payload = row.payload as { orderId: string; content: string; advisorId?: string; proofId?: string; ackId?: string };
     const claimed = await prisma.astraCheckout.updateMany({
       where: { id, status: "queued" },
       data: { status: "checking" },
@@ -651,6 +655,16 @@ export async function notifySales(io = salesIO) {
       const thread = await io.read({ channel, conversationId });
       const advisorId = row.kind==="paid" && id==="shop-status-paid-"+payload.orderId ? payload.advisorId : undefined;
       if (!thread || (!advisorId && !thread.canNotify) || !thread.lastCustomer || Date.now() - +thread.lastCustomer >= day) continue;
+      if (row.kind === "balance") {
+        if (!payload.ackId || thread.lastId !== payload.ackId || id !== "shop-status-balance-" + receiptKey(payload.orderId, payload.proofId ?? "")) continue;
+        const notice = await receiptNotice(payload.orderId, channel, conversationId);
+        if (!notice || notice.latest.id !== payload.proofId || notice.content !== payload.content ||
+            +notice.latest.receivedAt < since || Date.now() - +notice.latest.receivedAt > 600000) continue;
+        status = "unknown";
+        outgoingId = await io.post(thread, notice.content, id);
+        if (outgoingId) status = "accepted";
+        continue;
+      }
       const valid = await prisma.order.findFirst({
         where: {
           id: payload.orderId,

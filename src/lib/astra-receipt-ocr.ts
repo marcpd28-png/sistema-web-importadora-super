@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import sharp from "sharp";
 import { downloadIncoming } from "./astra-media-files";
+import { publishReceiptNotice } from "./astra-receipt-balance";
 import { prisma } from "./prisma";
 
 import {extractReceipt,compareScans,blockedReceipt} from "./receipt-fields";
@@ -61,10 +62,15 @@ export async function inspectReceipt(read:(bytes:Buffer,pdf:boolean)=>Promise<st
   const bytes=await receiptBytes(f);
   if(!bytes)return;
   const evidence=await read(bytes,f.kind==="PDF");
-  if(evidence)await prisma.astraProof.updateMany({
+  if(!evidence)return;
+  const saved=await prisma.astraProof.updateMany({
     where:{id:f.id,channel,conversationId,messageId},
     data:typeof evidence==="string"?{detectedMethod:evidence}:{detectedMethod:evidence.method,receiptDetails:evidence.details}
   });
+  if (saved.count && typeof evidence !== "string") {
+    const linked = await prisma.astraProof.findUnique({ where: { id: f.id }, select: { orderId: true } });
+    if (linked?.orderId) await publishReceiptNotice(linked.orderId, channel, conversationId);
+  }
 }
 
 export async function receiptBytes(f:Pick<AstraProof,"channel"|"conversationId"|"messageId"|"attachmentId"|"kind">){

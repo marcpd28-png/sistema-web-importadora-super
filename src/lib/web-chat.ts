@@ -106,15 +106,26 @@ export async function readWebAgents(sessionId: string, before?: HistoryBoundary,
     select: { id: true, content: true, createdAt: true, senderType: true, messageType: true, mediaUrl: true, metadata: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }], take,
   });
+  const balanceInfo = (row: typeof rows[number]) => row.id.startsWith("astra-balance-")
+    ? (row.metadata as { balanceOrderId?: string; partial?: boolean; total?: number } | null) : null;
   const sheetIds = rows.filter(m => m.id.startsWith(sheetPrefix)).map(m => m.id.slice(sheetPrefix.length));
-  const sheets = sheetIds.length ? await prisma.astraSale.findMany({ where: { conversationId, orderId: { in: sheetIds } },
+  for (const row of rows) {
+    const orderId = balanceInfo(row)?.balanceOrderId;
+    if (typeof orderId === "string") sheetIds.push(orderId);
+  }
+  const sheets = sheetIds.length ? await prisma.astraSale.findMany({ where: { channel: "WEB", conversationId, orderId: { in: sheetIds } },
     select: { orderId: true, paymentReportedAt: true, confirmedAt: true, requestErpQuote: true,
-      proofs:{where:{kind:"IMAGE"},orderBy:{receivedAt:"desc"},take:1,select:{detectedMethod:true}},
-      order: { select: { orderNumber: true, status: true, isTest: true } } },
+      proofs:{where:{channel:"WEB",conversationId,kind:"IMAGE"},orderBy:[{receivedAt:"desc"},{id:"desc"}],take:1,select:{id:true,detectedMethod:true}},
+      order: { select: { orderNumber: true, status: true, isTest: true, total: true } } },
   }) : [];
   const attached = new Set(rows.filter(m => m.messageType === "DOCUMENT" && m.id.startsWith("astra-quote-"))
     .map(m => m.id.slice("astra-quote-".length)));
-  const messages = rows.reverse().map(({ id, content, createdAt, senderType, messageType, mediaUrl, metadata }) => {
+  const messages = rows.reverse().map(row => {
+    const { id, content, createdAt, senderType, messageType, mediaUrl, metadata } = row;
+    const info = balanceInfo(row);
+    const current = info && sheets.find(s => s.orderId === info.balanceOrderId &&
+      !s.confirmedAt && !s.order.isTest && s.order.status === "PENDING" &&
+      Math.round(Number(s.order.total) * 100) === info.total && id === "astra-balance-" + s.proofs[0]?.id);
     const reply=readMessageReply(metadata);
     const catalogCode = messageType === "IMAGE" ? catalogPhotoCode(mediaUrl) : null;
     const advisorPhotoOnly = senderType === "AGENT" && !reply && catalogCode &&
@@ -128,11 +139,11 @@ export async function readWebAgents(sessionId: string, before?: HistoryBoundary,
     const number = sale && !sale.proofs.length && !sale.confirmedAt && !sale.order.isTest &&
       sale.order.status === "PENDING" ? sale.order.orderNumber : undefined;
     return {
-      id, text: number && sale?.paymentReportedAt ? "Adjunta el comprobante de " + number + ". No vuelvas a pagar." :
+      id, text: info && !current ? "El saldo de este aviso se actualizó." :
+        number && sale?.paymentReportedAt ? "Adjunta el comprobante de " + number + ". No vuelvas a pagar." :
         sheet && !number ? (sale?.paymentReportedAt && sale.order.status === "PENDING"
         ? "Abono en revisión para el pedido " + sale.order.orderNumber + "." +
-          (sale.proofs[0]?.detectedMethod?" La foto parece de "+sale.proofs[0].detectedMethod+".":"")+
-          " No vuelvas a pagar."
+          (sale.proofs[0]?.detectedMethod?" La foto parece de "+sale.proofs[0].detectedMethod+".":"")
         : "Ficha de pago cerrada para este pedido.") : content,
       createdAt, role: "assistant" as const, agent: true,
       ...(!sheet && (messageType === "TEXT" || messageType === "IMAGE") ? { replyKind: messageType, senderType } : {}),
@@ -146,6 +157,10 @@ export async function readWebAgents(sessionId: string, before?: HistoryBoundary,
         row.id === "shop-status-cancel-" + sale.orderId ||
         (row.id.startsWith("astra-proof-") && sale.order.orderNumber && row.content.includes(sale.order.orderNumber) &&
           sale.proofs.length && !sale.proofs[0]?.detectedMethod)) ? {replacedSheet:true} : {}),
+      ...(info && !current ? { replacedSheet: true } : {}),
+      ...(current?.order.orderNumber && info?.partial ? {
+        proofFor: current.order.orderNumber, paymentReported: true,
+      } : {}),
       ...(number ? {
         paymentSheet: sale?.paymentReportedAt ? undefined : number,
         proofFor: sale?.paymentReportedAt ? number : undefined,

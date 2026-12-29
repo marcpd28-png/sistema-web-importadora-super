@@ -52,6 +52,7 @@ test("Shalom valida el catálogo y la agencia, conserva el resumen del chat y ev
   const conversations = sessions.map(id => webIdentity(id,"").conversationId);
   const codes = [line.code,"QA5830"];
   t.after(async () => {
+    await prisma.astraProof.deleteMany({where:{conversationId:{in:conversations}}});
     await prisma.astraCheckout.deleteMany({where:{conversationId:{in:conversations}}});
     await prisma.order.deleteMany({where:{astraSale:{conversationId:{in:conversations}}}});
     await prisma.chatContact.deleteMany({where:{externalId:{in:sessions.map(id=>webIdentity(id,"").externalId)}}});
@@ -129,6 +130,49 @@ test("Shalom valida el catálogo y la agencia, conserva el resumen del chat y ev
   assert.equal(saved.status,"PENDING");
   assert.equal(saved.astraSale?.handoff,null);
   assert.equal(saved.astraSale?.confirmedAt,null);
+  await t.test("Astra avisa el saldo con traslado y admite más abonos, sin duplicar ni confirmar", async t => {
+    const {saveWebAttachment}=await import("./web-voice");
+    const {inspectReceipt}=await import("./astra-receipt-ocr");
+    const {extractReceipt}=await import("./receipt-fields");
+    const {mkdtemp,rm}=await import("node:fs/promises");
+    const {tmpdir}=await import("node:os");
+    const {join}=await import("node:path");
+    const dir=await mkdtemp(join(tmpdir(),"shalom-proof-"));
+    const oldDir=process.env.WEB_VOICE_DIR;
+    process.env.WEB_VOICE_DIR=dir;
+    t.after(async()=>{
+      if(oldDir)process.env.WEB_VOICE_DIR=oldDir;else delete process.env.WEB_VOICE_DIR;
+      await rm(dir,{recursive:true,force:true});
+    });
+    const send=async (text:string, viaChat=false) => {
+      const id=randomUUID();
+      const upload=()=>saveWebAttachment(sessions[0],id,Buffer.from(text),true,viaChat?undefined:{number:order.number,method:"Yape"});
+      await upload();
+      await upload();
+      assert.ok(!(await readWebAgents(sessions[0])).some(m=>m.proofFor));
+      await inspectReceipt(async bytes=>extractReceipt(bytes.toString()));
+      return readWebAgents(sessions[0]);
+    };
+    const partial="Yapeaste S/ 162.00 Operación QA123456";
+    const first=(await send(partial)).filter(m=>m.proofFor);
+    assert.equal(first.length,1);
+    assert.equal(first[0].proofFor,order.number);
+    assert.match(first[0].text,/162\.00 de S\/ 172\.00.*\n.*Faltan S\/ 10\.00/);
+    assert.doesNotMatch(first[0].text,/QA123456/);
+    assert.ok(!(await readWebAgents(sessions[2])).some(m=>m.proofFor));
+    const repeated=(await send(partial)).filter(m=>m.proofFor);
+    assert.equal(repeated.length,1);
+    assert.match(repeated[0].text,/una sola vez.*\n.*Faltan S\/ 10\.00/);
+    const next=await send("Yapeaste S/ 6.75 Operación QA456789",true);
+    assert.match(next.find(m=>m.proofFor)!.text,/Faltan S\/ 3\.25/);
+    const done=await send("Yapeaste S/ 3.25 Operación QA456788");
+    assert.ok(!done.some(m=>m.proofFor||m.text.includes("Faltan S/")));
+    assert.ok(done.some(m=>m.text.includes("cubren el total de S/ 172.00")));
+    assert.equal(await prisma.astraProof.count({where:{orderId:saved.id}}),4);
+    assert.equal((await prisma.order.findUniqueOrThrow({where:{id:saved.id}})).status,"PENDING");
+    const invalid=await send("Imagen ilegible");
+    assert.ok(!invalid.some(m=>m.proofFor||m.text.includes("cubren el total")));
+  });
   const sessionId = sessions[1], conversationId = conversations[1];
   await createShopAssistantLog({sessionId,userMessage:"Compartí mis datos de contacto."},testWebContact(sessionId));
   await createShopAssistantLog({sessionId,userMessage:"Quiero 3 "+line.code});

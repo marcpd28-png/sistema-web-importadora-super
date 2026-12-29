@@ -1,3 +1,4 @@
+import { receiptNotice } from "./astra-receipt-balance";
 import {quotedOrder} from "./web-order";
 import {storePickup} from "./delivery-quote";
 import { validCustomer } from "./astra-conversation";
@@ -164,8 +165,11 @@ export async function refreshOrder(ref: OrderReference) {
     return "Hay varios pedidos en este chat. Escribe «Ya pagué» seguido del código del pedido que pagaste. No vuelvas a pagar.";
   if (sale.order.status === "CANCELED") return "Tu pedido " + ref.number + " figura cancelado. Si hiciste un abono, el equipo debe revisarlo.";
   if (sale.order.status === "PENDING" && !sale.confirmedAt) {
-    if (sale.paymentReportedAt && (ref.topic === "payment" || ref.topic === "methods"))
+    if (sale.paymentReportedAt && (ref.topic === "payment" || ref.topic === "methods")) {
+      const notice = await receiptNotice(sale.orderId, "WEB", ref.conversationId);
+      if (notice) return notice.content;
       return "Recibimos tu aviso del pedido " + ref.number + ". El equipo verificará el abono en la cuenta de la tienda. No vuelvas a pagar. Te avisaremos aquí.";
+    }
     if(sale.handoff?.kind==="pickup_shipping")return "Tu pedido "+ref.number+" figura para recojo y solicitaste envío. Coordina el flete por separado con la asesora en este chat. Si ya pagaste, no repitas el abono.";
     const attached = ref.topic !== "payment" && !!(await prisma.chatMessage.findFirst({ where: {
       id: sheetPrefix + sale.orderId, conversationId: ref.conversationId, status: { in: ["sent", "read"] }, senderType: "BOT",
