@@ -18,8 +18,9 @@ export function StoreAssistantLauncher({ businessName }: { businessName: string 
   return (
     <Link href={storeChatHref(hasItems)} prefetch={false}
       className="store-side-action store-side-action-assistant"
-      aria-label={"Abrir Chat Web de " + businessName} title="Chatea con Super Bot">
-      <WhatsAppIcon />
+      aria-label={"Abrir Chat Web de " + businessName} title="Abrir Chat Web">
+      <WhatsAppIcon size={24} />
+      <span>Chat</span>
     </Link>
   );
 }
