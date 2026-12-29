@@ -244,6 +244,8 @@ model Product {
   unitsPerBox            Int?
   stockUnits             Int                    @default(0)
   isVisible              Boolean                @default(true)
+  /// Operator who hid this product from the inbox. Cleared on explicit republication.
+  catalogHiddenBy        String?
   isFeatured             Boolean                @default(false)
   externalSource         String?                @db.VarChar(80)
   externalId             String?                @db.VarChar(120)

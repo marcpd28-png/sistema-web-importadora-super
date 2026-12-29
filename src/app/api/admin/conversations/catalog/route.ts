@@ -1,4 +1,6 @@
 import { getMessageCenterSession } from "@/lib/auth";
+import { z } from "zod";
+import { revalidateProductVisibility } from "@/lib/revalidate-product-visibility";
 import { prisma } from "@/lib/prisma";
 import {
   buildSellableProductWhere,
@@ -7,6 +9,34 @@ import {
 } from "@/lib/store-shared";
 import { getPublicProductName } from "@/lib/product-name";
 import { catalogPhotoUrls } from "@/lib/telegram-product-image";
+
+const hideProduct = z.strictObject({
+  action: z.literal("hide"),
+  id: z.string().min(1).max(128),
+  code: z.string().min(1).max(64),
+});
+
+export async function PATCH(request: Request) {
+  const origin = URL.parse(request.headers.get("origin") ?? "");
+  if (!origin || origin.host !== request.headers.get("host") ||
+      !["https:", "http:"].includes(origin.protocol) ||
+      request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
+    return new Response(null, { status: 403 });
+  const session = await getMessageCenterSession();
+  if (!session) return new Response(null, { status: 403 });
+  const payload = hideProduct.safeParse(await request.json().catch(() => null));
+  if (!payload.success) return new Response(null, { status: 400 });
+
+  const { id, code } = payload.data;
+  // The exact pair also protects against an old tab after a code was reassigned.
+  const result = await prisma.product.updateMany({
+    where: { ...buildSellableProductWhere(), id, code },
+    data: { isVisible: false, catalogHiddenBy: session.userId },
+  });
+  if (!result.count) return new Response(null, { status: 409 });
+  revalidateProductVisibility();
+  return new Response(null, { status: 204 });
+}
 
 export async function GET(request: Request) {
   if (!(await getMessageCenterSession()))
@@ -50,6 +80,7 @@ export async function GET(request: Request) {
       ...(codes.length ? { code: { in: codes } } : {}),
     },
     select: {
+      id: true,
       code: true,
       name: true,
       brand: true,
@@ -82,6 +113,7 @@ export async function GET(request: Request) {
         min = p.wholesaleMinQty,
         bulk = Number(p.wholesalePrice);
       return {
+        id: p.id,
         code: p.code,
         name: getPublicProductName(p.name),
         brand: p.brand,

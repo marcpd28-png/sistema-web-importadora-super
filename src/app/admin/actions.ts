@@ -5,6 +5,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import QRCode from "qrcode";
 import { preserveProductCoverInGallery } from "@/lib/product-editor-media";
+import { revalidateProductVisibility } from "@/lib/revalidate-product-visibility";
 
 function invalidateAdminCaches() {
   revalidatePath("/admin", "layout");
@@ -277,6 +278,7 @@ export async function updateProductFormAction(
       where: { id: productId },
       data: {
         ...data,
+        ...(data.isVisible ? { catalogHiddenBy: null } : {}),
         ...category,
         slug: slugify(`${data.name}-${data.code}`),
         media: {
@@ -293,9 +295,8 @@ export async function updateProductFormAction(
     return mapProductActionError(error, values, "No se pudo actualizar el producto.");
   }
 
-  revalidatePath("/");
-  revalidatePath("/admin");
-  invalidateAdminCaches();
+  revalidateProductVisibility();
+  revalidatePath("/admin", "layout");
   redirect(`/admin/products/${productId}?status=updated`);
 }
 
@@ -452,12 +453,11 @@ export async function toggleProductVisibilityAction(formData: FormData) {
 
   await prisma.product.update({
     where: { id: productId },
-    data: { isVisible: nextValue },
+    data: { isVisible: nextValue, ...(nextValue ? { catalogHiddenBy: null } : {}) },
   });
 
-  revalidatePath("/");
-  revalidatePath("/admin/products");
-  invalidateAdminCaches();
+  revalidateProductVisibility();
+  revalidatePath("/admin", "layout");
 }
 
 export async function deleteProductAction(formData: FormData) {

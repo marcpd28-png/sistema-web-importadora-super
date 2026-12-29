@@ -19,7 +19,7 @@ export async function GET(request: Request) {
       return Response.json({ photos: [] }, { status: 400 });
     const { webCategoryPhotos } = await import("@/lib/astra-sales-photos");
     return Response.json({ photos: await webCategoryPhotos(preview) },
-      { headers: { "Cache-Control": "public, max-age=30, s-maxage=60" } });
+      { headers: { "Cache-Control": "no-store" } });
   }
   const rows = await prisma.product.findMany({
     where: buildSellableProductWhere(),
@@ -39,5 +39,5 @@ export async function GET(request: Request) {
     image: getPreferredProductImageUrl(row), stock: row.stockUnits, price: Number(row.unitPrice),
     wholesale: row.wholesalePrice === null ? null : Number(row.wholesalePrice), min: row.wholesaleMinQty,
   }));
-  return Response.json({ products }, { headers: { "Cache-Control": "public, max-age=30, s-maxage=60" } });
+  return Response.json({ products }, { headers: { "Cache-Control": "no-store" } });
 }

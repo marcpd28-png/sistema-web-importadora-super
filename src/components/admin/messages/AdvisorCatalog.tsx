@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Search, Check, ChevronDown, Copy, Layers, Send, ShoppingBag, X, ZoomIn } from "lucide-react";
+import { Search, Check, ChevronDown, Copy, Eye, EyeOff, Layers, Send, ShoppingBag, X, ZoomIn } from "lucide-react";
 import styles from "./advisor-catalog.module.css";
 import { advisorQuote } from "@/lib/advisor-quote";
 import { catalogKey, groupWebProducts, type WebProduct } from "@/lib/web-catalog";
@@ -8,6 +8,7 @@ import { catalogPortalUrl } from "@/lib/web-assistant-shortcuts";
 import { QuoteDocuments, type QuoteChat } from "./QuoteDocuments";
 
 type Product = {
+  id: string;
   code: string;
   name: string;
   brand: string | null;
@@ -82,10 +83,14 @@ async function imageFile(url: string, signal: AbortSignal) {
   return new File([jpg], "producto.jpg", { type: "image/jpeg" });
 }
 
-export function ShareCategoryCatalog({ disabled, blockedReason, send, expanded = false }:
-  Pick<Props, "disabled" | "blockedReason" | "send"> & { expanded?: boolean }) {
-  const [categories, setCategories] = useState<{ name: string; count: number }[]>();
-  const [selected, setSelected] = useState<string[]>([]);
+export function ShareCategoryCatalog({ disabled, blockedReason, send, expanded = false, hiddenIds }:
+  Pick<Props, "disabled" | "blockedReason" | "send"> & { expanded?: boolean; hiddenIds?: ReadonlySet<string> }) {
+  const [groups, setGroups] = useState<{ name: string; ids: string[] }[]>();
+  const [choices, setSelected] = useState<string[]>([]);
+  const categories = useMemo(() => groups?.map(({ name, ids }) => ({
+    name, count: hiddenIds?.size ? ids.filter(id => !hiddenIds.has(id)).length : ids.length,
+  })).filter(category => category.count > 0), [groups, hiddenIds]);
+  const selected = choices.filter(name => categories?.some(category => category.name === name));
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [loadError, setLoadError] = useState(false);
@@ -101,10 +106,10 @@ export function ShareCategoryCatalog({ disabled, blockedReason, send, expanded =
     setLoading(true);
     setLoadError(false);
     try {
-      const response = await fetch("/api/shop-assistant/catalog", { signal: AbortSignal.timeout(15_000) });
+      const response = await fetch("/api/shop-assistant/catalog", { signal: AbortSignal.timeout(15_000), cache: "no-store" });
       if (!response.ok) throw Error();
       const data: { products: WebProduct[] } = await response.json();
-      setCategories(groupWebProducts(data.products).map(({ name, items }) => ({ name, count: items.length }))
+      setGroups(groupWebProducts(data.products).map(({ name, items }) => ({ name, ids: items.map(p => p.id) }))
         .sort((a, b) => a.name.localeCompare(b.name, "es")));
     } catch { setLoadError(true); }
     finally { setLoading(false); }
@@ -190,6 +195,10 @@ export function AdvisorCatalog({
   send,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const confirmHide = useRef<HTMLDialogElement>(null);
+  const [target, setTarget] = useState<Product>();
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set());
+  const [hideError, setHideError] = useState("");
   const [query, setQuery] = useState("");
   const [ready, setReady] = useState(false);
   const [selected, setSelected] = useState<Picked[]>([]);
@@ -311,6 +320,43 @@ export function AdvisorCatalog({
         : [...old, { p, url }],
     );
   }
+  async function hideProduct() {
+    if (!target || busy || lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setHideError("");
+    const { id, code } = target;
+    try {
+      const result = await fetch(endpoint, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "hide", id, code }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (result.status === 403) {
+        setHideError("Revisa tu sesión y tus permisos para ocultar productos.");
+        return;
+      }
+      if (result.status !== 204 && result.status !== 409) throw Error();
+      setRows(current => current.filter(p => p.id !== id));
+      setSelected(current => current.filter(item => item.p.id !== id));
+      setCounts(current => {
+        const next = { ...current };
+        delete next[code];
+        return next;
+      });
+      setHiddenIds(current => new Set(current).add(id));
+      confirmHide.current?.close();
+      setStatus(result.status === 204
+        ? `${code} se ocultó de la tienda y los catálogos.`
+        : `${code} ya no está disponible en este catálogo.`);
+    } catch {
+      setHideError("No se pudo confirmar el cambio. Vuelve a intentarlo.");
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
   async function submit() {
     if (disabled || lock.current || !selected.length) return;
     if (!quoting && !photosAvailable) return;
@@ -430,7 +476,7 @@ export function AdvisorCatalog({
           </button>
         )}
       </div>
-      {!preview && <ShareCategoryCatalog disabled={disabled || busy} blockedReason={blockedReason} send={send} />}
+      {!preview && <ShareCategoryCatalog disabled={disabled || busy} blockedReason={blockedReason} send={send} hiddenIds={hiddenIds} />}
       {!preview && <QuoteDocuments chat={chat} customer={customer} disabled={disabled}
         send={send} upload={upload} setBusy={setBusy}/>}
       {!preview && (
@@ -543,7 +589,20 @@ export function AdvisorCatalog({
                 const photos = web ? p.webImages ?? [] : p.images;
                 return (
                 <article className={styles.item} key={p.code}>
-                  <strong>{p.name}</strong>
+                  <div className={styles.productTitle}>
+                    <strong>{p.name}</strong>
+                    <button type="button" className={styles.hideProduct} disabled={busy}
+                      title="Ocultar de la tienda y los catálogos"
+                      aria-label={`Ocultar ${p.code} de la tienda y los catálogos`}
+                      aria-haspopup="dialog"
+                      onClick={() => {
+                        setTarget(p);
+                        setHideError("");
+                        confirmHide.current?.showModal();
+                      }}>
+                      <Eye size={18} aria-hidden="true" />
+                    </button>
+                  </div>
                   <div className={styles.head}>
                     <b>{p.code}</b>
                     <small>
@@ -661,6 +720,20 @@ export function AdvisorCatalog({
         </div>
       )}
       <div role="status">{status}</div>
+      <dialog ref={confirmHide} className={styles.confirmHide} aria-label="Ocultar producto"
+        onCancel={event => { if (busy) event.preventDefault(); }}
+        onClose={() => setTarget(undefined)}>
+        <h2><EyeOff size={19} aria-hidden="true" /> ¿Ocultar producto?</h2>
+        <strong>{target?.code} · {target?.name}</strong>
+        <p>Dejará de aparecer en la tienda, en este menú y en los catálogos por categoría. Un administrador podrá volver a mostrarlo.</p>
+        {hideError && <p role="alert">{hideError}</p>}
+        <div>
+          <button type="button" disabled={busy} onClick={() => confirmHide.current?.close()}>Cancelar</button>
+          <button type="button" className={styles.primary} disabled={busy} onClick={() => void hideProduct()}>
+            {busy ? "Ocultando…" : "Ocultar"}
+          </button>
+        </div>
+      </dialog>
       <dialog
         className={styles.lightbox}
         aria-label="Foto ampliada"

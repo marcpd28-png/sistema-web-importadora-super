@@ -106,6 +106,49 @@
 .row {
   white-space: pre-line;
 }
+.productTitle {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.panel .hideProduct {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin: -5px -5px 0 0;
+  padding: 0;
+}
+@media (pointer: coarse) {
+  .panel .hideProduct { width: 44px; height: 44px; }
+}
+.panel .hideProduct:focus-visible, .confirmHide button:focus-visible {
+  outline: 2px solid #3731ba;
+  outline-offset: 2px;
+}
+.confirmHide {
+  margin: auto;
+  width: min(92vw, 370px);
+  border: 0;
+  border-radius: 16px;
+  padding: 20px;
+  font: 14px/1.5 system-ui;
+  color: #1b2750;
+  background: white;
+  overflow-wrap: anywhere;
+}
+.confirmHide::backdrop { background: #0b124a77; }
+.confirmHide h2, .confirmHide > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.confirmHide h2 { margin: 0 0 12px; font-size: 17px; }
+.confirmHide p { margin: 10px 0 16px; color: #536284; }
+.confirmHide [role="alert"] { color: #ba3427; }
+.confirmHide > div { justify-content: flex-end; }
+.confirmHide button { min-height: 44px; }
 .item:has(.photos .thumb:only-child img),
 .row:has(img) {
   grid-template-columns: 82px minmax(0, 1fr);

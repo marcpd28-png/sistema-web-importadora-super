@@ -3,6 +3,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { buildMissingProductPhotoWhere } from "@/lib/product-photo-policy";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth";
+import { revalidateProductVisibility } from "@/lib/revalidate-product-visibility";
 
 type BulkProductsPayload = {
   action?: string;
@@ -92,7 +93,7 @@ export async function POST(request: Request) {
   } else if (action === "show") {
     const result = await prisma.product.updateMany({
       where: { id: { in: productIds } },
-      data: { isVisible: true },
+      data: { isVisible: true, catalogHiddenBy: null },
     });
     updatedCount = result.count;
   } else if (action === "feature") {
@@ -109,10 +110,13 @@ export async function POST(request: Request) {
     updatedCount = result.count;
   }
 
-  revalidatePath("/");
-  revalidateTag("admin-product-stats", { expire: 0 });
+  if (action === "show" || action === "hide" || action === "hide-without-photo") {
+    revalidateProductVisibility();
+  } else {
+    revalidatePath("/");
+    revalidateTag("admin-product-stats", { expire: 0 });
+  }
   revalidatePath("/admin", "layout");
-  revalidatePath("/admin/products");
 
   return NextResponse.json({
     action,
