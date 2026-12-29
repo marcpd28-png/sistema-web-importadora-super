@@ -132,76 +132,20 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_RELEASES_PATH: ${{ vars.VPS_RELEASES_PATH }}
-          VPS_RELEASES_TO_KEEP: ${{ vars.VPS_RELEASES_TO_KEEP }}
         run: |
-          # Reclaim only reproducible build output before even allocating the
-          # upload directory. A failed build never reaches post-deploy cleanup.
-          ssh "$VPS_USER@$VPS_HOST" "bash -s -- '${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}' '${VPS_RELEASES_TO_KEEP:-3}'" <<'PREFLIGHT'
+          # Retention is handled separately, after a verified backup. Never
+          # delete an existing build to make room for an incoming one.
+          ssh "$VPS_USER@$VPS_HOST" "bash -s -- '${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}'" <<'PREFLIGHT'
           set -euo pipefail
-          step="check release directory"
-          trap 'echo "Preflight stopped at: $step (line $LINENO)" >&2' ERR
           root=$(realpath -e "$1")
-          keep=$2
-          [[ "$root" =~ ^/[a-zA-Z0-9_./-]+$ && "$root" != / ]]
-          [[ "$keep" =~ ^[1-9][0-9]*$ ]] || { echo "Using default retention for build artifacts"; keep=3; }
-          free_mb() { df -Pm "$root" | awk 'END {print $4}'; }
-          echo "Free space before build cleanup (MiB): $(free_mb)"
-          step="identify active builds"
-          # Only consider a completed build if BOTH services can be located.
-          # Incomplete builds never reached the process switch or ERP activation.
-          web_dir() { readlink -e "/proc/$(pm2 pid importadora </dev/null)/cwd"; }
-          erp_dir() { readlink -e "/proc/$(systemctl show importadora-erp.service -p MainPID --value)/cwd"; }
-          erp_target() { realpath -e "$root/.erp/current"; }
-          web=$(web_dir || true)
-          erp=$(erp_dir || true)
-          target=$(erp_target || true)
-          verified=false
-          if [[ -f "$web/package.json" && -f "$erp/prisma/erp-sync-scheduler.ts" && -f "$target/prisma/erp-sync-scheduler.ts" ]]; then
-            verified=true
-          else
-            echo "Service check incomplete. Preserving every completed build."
-            [[ -f "$web/package.json" ]] || echo "Web directory not confirmed"
-            [[ -f "$erp/prisma/erp-sync-scheduler.ts" ]] || echo "ERP process directory not confirmed"
-            [[ -f "$target/prisma/erp-sync-scheduler.ts" ]] || echo "ERP link not confirmed"
-          fi
-          # Reserve one slot for the incoming build. Exclude unfinished builds
-          # when counting rollback candidates. Never remove a release itself.
-          retained=0
-          reclaimed=0
-          step="check inactive builds"
-          mapfile -t candidates < <(find "$root" -mindepth 1 -maxdepth 1 -type d -name 'github-*' -printf '%T@ %f\n' | sort -nr | cut -d' ' -f2-)
-          for name in "${candidates[@]}"; do
-            [[ "$name" =~ ^github-[0-9a-f]{40}-[0-9]+-[0-9]+$ ]] || continue
-            dir="$root/$name"
-            [[ ! -L "$dir" && -f "$dir/package-lock.json" && -f "$dir/package.json" ]] || continue
-            if [[ -e "$dir/.next/BUILD_ID" || -e "$dir/.next/standalone/server.js" ]]; then
-              retained=$((retained+1))
-              [[ "$verified" == true ]] && (( retained >= keep )) || continue
-            fi
-            [[ "$dir" != "$web" && "$dir" != "$erp" && "$dir" != "$target" ]] || continue
-            [[ -d "$dir/node_modules" || -d "$dir/.next" ]] || continue
-            [[ ! -L "$dir/node_modules" && ! -L "$dir/.next" ]] || continue
-            # Skip any build still used by a process, including a long-running sync.
-            if { readlink /proc/[0-9]*/cwd 2>/dev/null || true; } | awk -v p="$dir" '$0==p || index($0,p"/")==1 {busy=1} END{exit !busy}'; then
-              continue
-            fi
-            if [[ "$verified" == true ]]; then
-              test "$(web_dir)" = "$web"
-              test "$(erp_dir)" = "$erp"
-              test "$(erp_target)" = "$target"
-            fi
-            stamp=$(stat -c %y "$dir")
-            rm -rf --one-file-system -- "$dir/.next" "$dir/node_modules"
-            # The normal retention pass orders releases by directory mtime.
-            touch -d "$stamp" "$dir"
-            reclaimed=$((reclaimed+1))
-          done
-          echo "Removed generated artifacts from $reclaimed inactive builds."
-          echo "Free space before upload (MiB): $(free_mb)"
+          [[ "$root" == */IMPORTADORA-releases ]]
+          free=$(df -Pm "$root" | awk 'END {print $4}')
+          echo "Free space before upload (MiB): $free"
+          (( free >= 8192 )) || { echo "Insufficient disk reserve. Check release backups and retention."; exit 1; }
           PREFLIGHT
           release="${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}/github-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          ssh "$VPS_USER@$VPS_HOST" "test ! -e '$release' && mkdir -p '$release'"
-          rsync -az --delete \
+          ssh "$VPS_USER@$VPS_HOST" "test ! -e '$release' && mkdir '$release'"
+          rsync -az \
             --exclude=.git --exclude=.github --exclude=node_modules --exclude=.next \
             --exclude=.env --exclude=.env.local --exclude=public/uploads \
             ./ "$VPS_USER@$VPS_HOST:$release/"
@@ -212,15 +156,13 @@ jobs:
           VPS_RELEASES_PATH: ${{ vars.VPS_RELEASES_PATH }}
           VPS_ENV_FILE: ${{ vars.VPS_ENV_FILE }}
           VPS_SHARED_UPLOADS_PATH: ${{ vars.VPS_SHARED_UPLOADS_PATH }}
-          VPS_RELEASES_TO_KEEP: ${{ vars.VPS_RELEASES_TO_KEEP }}
         run: |
-          ssh "$VPS_USER@$VPS_HOST" "VPS_RELEASES_PATH='${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}' VPS_ENV_FILE='${VPS_ENV_FILE:-/home/IMPORTADORA/.env}' VPS_SHARED_UPLOADS_PATH='${VPS_SHARED_UPLOADS_PATH:-/home/IMPORTADORA-shared/uploads}' VPS_RELEASES_TO_KEEP='${VPS_RELEASES_TO_KEEP:-3}' VPS_ACTIVE_REVISION='$VPS_ACTIVE_REVISION' RELEASE_NAME='github-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}' bash -s" <<'REMOTE'
+          ssh "$VPS_USER@$VPS_HOST" "VPS_RELEASES_PATH='${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}' VPS_ENV_FILE='${VPS_ENV_FILE:-/home/IMPORTADORA/.env}' VPS_SHARED_UPLOADS_PATH='${VPS_SHARED_UPLOADS_PATH:-/home/IMPORTADORA-shared/uploads}' VPS_ACTIVE_REVISION='$VPS_ACTIVE_REVISION' RELEASE_NAME='github-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}' bash -s" <<'REMOTE'
           set -euo pipefail
           release_root="${VPS_RELEASES_PATH:-/home/IMPORTADORA-releases}"
           release="$release_root/$RELEASE_NAME"
           env_file="${VPS_ENV_FILE:-/home/IMPORTADORA/.env}"
           uploads="${VPS_SHARED_UPLOADS_PATH:-/home/IMPORTADORA-shared/uploads}"
-          keep="${VPS_RELEASES_TO_KEEP:-3}"
           assert_active_revision() {
             if [[ "$(bash "$release/scripts/active-vps-revision.sh")" != "$VPS_ACTIVE_REVISION" ]]; then
               echo "The active VPS revision changed during deployment." >&2
@@ -241,21 +183,15 @@ jobs:
 
           cd "$release"
           # Give live chat workers priority while compiling the next release.
-          # A failed build is never activated. Reclaim its own generated
-          # files immediately, before a full disk can affect the running app.
-          trap 'rm -rf --one-file-system -- "$release/.next" "$release/node_modules"' ERR
           nice -n 10 ionice -c 2 -n 7 npm ci
           # The VPS has less RAM than the GitHub builder. Capping Node's heap
           # prevents the kernel OOM killer from taking down the release build.
           NEXT_SKIP_TYPECHECK=1 NODE_OPTIONS="--max-old-space-size=1024" nice -n 10 ionice -c 2 -n 7 npm run build
-          trap - ERR
 
           # Private persistent vectors, shared across releases. Only the active draft worker writes.
           install -d -m 700 "$release_root/.astra-index"
           ln -s "$release_root/.astra-index" "$release/.astra-index"
 
-          # Webpack can regenerate this build cache. The server uses .next/standalone.
-          rm -rf -- "$release/.next/cache/webpack"
           test "$(active_release)" = "$previous"
 
           # The suggestions migration is additive. Back up and verify it while
@@ -396,23 +332,11 @@ jobs:
           })().catch(() => { process.exitCode = 1; }).finally(() => prisma.$disconnect());
           CHECK
 
-          # Remove only CI-created releases, never manually named releases.
-          mapfile -t old_releases < <(find "$release_root" -maxdepth 1 -mindepth 1 -type d -name 'github-*' -printf '%T@ %f\n' |
-            grep -E ' github-[0-9a-f]{40}-[0-9]+-[0-9]+$' | sort -nr | tail -n +$((keep + 1)) | cut -d' ' -f2-)
-          # A long sync may still own a much older release. Defer cleanup if
-          # systemd is switching and the worker directory cannot be confirmed.
-          worker_pid=$(systemctl show importadora-erp.service -p MainPID --value)
-          worker_release=$(readlink -e "/proc/$worker_pid/cwd" || true)
-          if [[ -f "$worker_release/prisma/erp-sync-scheduler.ts" ]]; then
-            for name in "${old_releases[@]}"; do
-              old="$release_root/$name"
-              if [[ "$old" != "$worker_release" && "$old" != "$release" && "$old" != "$previous" ]]; then
-                [[ -d "$old" && ! -L "$old" ]] || continue
-                if { readlink /proc/[0-9]*/cwd 2>/dev/null || true; } | awk -v p="$old" '$0==p || index($0,p"/")==1 {busy=1} END{exit !busy}'; then
-                  continue
-                fi
-                rm -rf --one-file-system -- "$old"
-              fi
-            done
+          # The timer also runs independently. A busy or unavailable timer
+          # must not roll back an otherwise healthy deployment.
+          if systemctl is-active --quiet importadora-retention.timer; then
+            systemctl start --no-block importadora-retention.service || echo "Check retention timer"
+          else
+            echo "Retention not installed. Preserving all releases."
           fi
           REMOTE
