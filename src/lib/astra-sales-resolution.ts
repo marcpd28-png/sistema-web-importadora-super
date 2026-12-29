@@ -1,5 +1,6 @@
 import { selected } from "./astra-options";
 import { pendingUnits } from "./astra-quantity-context";
+import { advanceCommercial, commercialText, recallCommercial, type Commercial } from "./astra-commercial-memory";
 import { approvedLesson } from "./astra-lesson-store";
 import { eligibleLesson, type LessonRef } from "./astra-learning";
 import { loadCatalogIdentities } from "./catalog-query";
@@ -67,6 +68,7 @@ type Row = Awaited<ReturnType<typeof identities>>[number];
 type Kind = "camera" | "carSpeaker" | "speakers" | "panel" | "code" | "reel" | Observation["category"];
 type Group = { kind: Kind; codes: string[]; unavailable?: ReelProduct & { soldOut?: boolean } };
 export type SalesPlan = {
+  commercial?: Commercial;
   type: "catalog" | "catalogSearch" | "categories" | "greeting" | "ask" | "products" | "delay" | "dispatchFollowUp" | "alternatives" | "webOrder";
   catalogSearch?: { requested: string; corrected: string };
   order?: OrderReference;
@@ -397,6 +399,12 @@ function line(c: Card, kind: Kind, volume: boolean, policy?:Policy) {
 export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
   const p = ev.resolution;
   if (!p || !policy.enabled || p.guidance) return;
+  if (p.commercial) {
+    if (p.type !== "products" || cards.length !== ev.products.length || ev.photoIntent !== "avoid" ||
+        cards.some((c,i)=>c.id!==ev.products[i].id || c.code!==ev.products[i].code || c.name!==ev.products[i].name ||
+          !safeTitle(c) || isAdultAssistantProduct(c) || c.stockUnits<1 || !(c.unitPriceValue>1))) return;
+    return commercialText(p.commercial,cards,policy);
+  }
   if(p.recall){
     const codes=p.groups[0]?.codes;
     if(!policy.interpretNames || !policy.history || p.type!=="products" || p.groups.length!==1 ||
@@ -859,7 +867,10 @@ export async function resolveSales(
     } as Evidence};
     return;
   }
-  const info = !batch.some((t) => t.media) &&
+  const plain = policy.interpretNames && !formal && batch.length > 0 && batch.every(t => !t.media && !t.productContextCode);
+  const memory = plain && batch.length===1 && policy.training?.behavior?.clarification!=="review"
+    ? recallCommercial(turns,policy.history) : undefined;
+  const info = !memory && !batch.some((t) => t.media) &&
     (channel === "WHATSAPP" ? shoppingInquiry(raw, policy) : serviceInquiry(raw, policy));
   if (info)
     return {
@@ -901,7 +912,25 @@ export async function resolveSales(
     };
   }
   const q = normalizeRequest(raw);
-  const plain = policy.interpretNames && !formal && batch.length > 0 && batch.every(t => !t.media && !t.productContextCode);
+  if(memory){
+    const inventory=await io.identities();
+    const candidates=memory.options.flatMap((code,i)=>{
+      const item=offeredItem(code,inventory);
+      return item && item.code===code && (!memory.ids || memory.ids[i]===item.id) &&
+        sellable(item) && !isAdultAssistantProduct(item) ? [item] : [];
+    });
+    const cards=(await io.currentOptions(candidates)).filter(c=>!c.artwork?.conflict);
+    const next=advanceCommercial(memory,raw,cards);
+    if(next){
+      const shown=cards.filter(c=>next.visible.includes(c.code));
+      const evidence:Evidence={writer:"Datos verificados de la tienda",reason:"Continuación de la selección comercial",
+        history:policy.history,photoIntent:"avoid",resolution:{type:"products",commercial:next,
+          groups:shown.length?[{kind:"code",codes:next.visible}]:[]},
+        products:shown.map(({id,code,name,unitPrice,stockUnits})=>({id,code,name,price:unitPrice,stock:stockUnits,photo:null}))};
+      const text=resolutionText(evidence,shown,policy);
+      if(text)return {status:200 as const,text,evidence};
+    }
+  }
   // A reply to a quantity question must never open a new product search.
   const units = plain && batch.length === 1 ? pendingUnits(turns, policy.history) : undefined;
   if (units) {

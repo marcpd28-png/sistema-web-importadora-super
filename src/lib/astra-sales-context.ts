@@ -105,6 +105,7 @@ export function inquiryDigest(turns: Turn[], history: number, evidence?: Evidenc
             ...(t.unverifiedAttachment ? ["attachment", t.attachmentRefs] : []),
           ...(alternatives || evidence.resolution?.contents ? [t.createdAt, t.shopping, t.webCodes] : []),
           ...(evidence.resolution?.contents ? [t.productContextCode] : []),
+          ...(t.commercial ? [t.commercial,t.createdAt] : []),
           ...(t.quantityFor ? [t.quantityFor.id,t.quantityFor.code,t.createdAt] : [])]),
       })),
     );

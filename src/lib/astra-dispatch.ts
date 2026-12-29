@@ -26,6 +26,7 @@ import { orderContext } from "./astra-web-order";
 import { prepareCatalogUpload, type CatalogUpload } from "./astra-catalog-upload";
 import { photoIntent } from "./astra-photo-request";
 import { quantityTarget } from "./astra-quantity-context";
+import { startCommercial } from "./astra-commercial-memory";
 import { matchesCode } from "./astra-gallery-filter";
 import { deliveryPhotos, galleryCaptions, verifiedGallery } from "./astra-product-delivery";
 import { whatsappDelivery } from "./astra-whatsapp-delivery";
@@ -301,7 +302,7 @@ export async function verifiedText(ev: Evidence, p: Policy, raw: string, now = D
     if(ev.approvedViews && !await viewsStillActive(card,ev.approvedViews,p))return;
     return quoteMatch(card,{medium:ev.medium,products:[],writer:ev.writer,history:0,reason:ev.reason},p).text;
   }
-  const info = !ev.medium && serviceInquiry(raw, p);
+  const info = !ev.resolution?.commercial && !ev.medium && serviceInquiry(raw, p);
   if (info) return info;
   if (ev.resolution) {
     if (protectedInquiry(raw)) return;
@@ -505,6 +506,15 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     if (!(await io.enabled())) return;
     const photos = answer && raw ? await deliveryPhotos(ev, policy.config, raw, answer) : [];
     const quantityFor = quantityTarget(text, ev);
+    const commercial = ev.resolution?.commercial ?? (answer && !ev.bundle && !ev.sequence && !ev.resolution?.groups.some(g=>g.unavailable) &&
+      ev.products.every(p=>p.id && (answer.includes("("+p.code+")") || p.code===quantityFor?.code))
+      ? startCommercial(ev.products.map(p=>p.code),ev.products.map(p=>p.id!)) : undefined);
+    if(commercial && !ev.resolution?.commercial && ev.shopping?.max && ev.shopping.max>0)
+      commercial.budget=Math.round(ev.shopping.max*100);
+    if(commercial && !ev.resolution?.commercial && ev.resolution?.brief?.quantity && commercial.selected){
+      commercial.quantity=ev.resolution.brief.quantity;
+      if(ev.resolution.brief.destination)commercial.destination=ev.resolution.brief.destination;
+    }
     const bareImage = ev.medium==="image" && ev.mediaQuote && initial?.[0]?.media?.kind==="image" &&
       !plainCustomer(initial[0]).trim() && !pair;
     const photoOnly = galleryIntro(bareImage ? "foto de producto" : raw, text, photos.map(photo => photo.code));
@@ -524,7 +534,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
         async () => {
           await prisma.astraDispatch.update({ where, data: { state: "sending" } });
           status = "unknown";
-        }, undefined, photoOnly, quantityFor);
+        }, undefined, photoOnly, quantityFor, commercial);
       return;
     }
     if (channel === "WEB") {
@@ -588,7 +598,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
             senderType: "BOT",
             status: "sent",
             content: text,
-            metadata: { astra: true, ...(quantityFor ? { quantityFor } : {}), ...(photos.length ? { photoOnly } : {}) },
+            metadata: { astra: true, ...(commercial ? {commercial} : {}), ...(quantityFor ? { quantityFor } : {}), ...(photos.length ? { photoOnly } : {}) },
           },
         });
         for (const [i, { code, url, reference }] of photos.entries()) {

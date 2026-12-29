@@ -12,6 +12,7 @@ import { photoIntent } from "./astra-photo-request";
 import {purchaseDetails,resumeQuote} from "./astra-brief-offer";
 import { astraGreeting, isGreeting, windowMs } from "./astra-sales-context";
 import { asksUnits, unitReply } from "./astra-quantity-context";
+import { commercialIntent, recallCommercial } from "./astra-commercial-memory";
 import { salesLessons, chooseStep, learnedClosing } from "./astra-coaching";
 import { followQuantity } from "./astra-sales-followup";
 import { normalizeRequest, priceRequest, quoteSubject, modelClarification, tradeOffer, protectedInquiry, splitStockQuery } from "./astra-sales-context";
@@ -185,6 +186,12 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
       where: { ...chat, order: { status: "PENDING" } }, select: { orderId: true },
     });
     if (!pendingSale) {
+      if(channel==="WHATSAPP" && policy.config.history && policy.config.interpretNames &&
+         thread.incoming.length===1 && !latest.files.length && !thread.hadAgent && commercialIntent(raw)){
+        const {reviewThread}=await import("./astra-review");
+        const turns=await reviewThread({...chat,messageId},policy.config.history);
+        if(turns?.[0]?.id===messageId && recallCommercial(turns,policy.config.history))return false;
+      }
       // Let the verified draft resolver handle the immediate reply before a channel referral.
       if (channel === "WHATSAPP" && policy.config.history && policy.config.interpretNames &&
           thread.incoming.length === 1 && !latest.files.length && !thread.hadAgent &&

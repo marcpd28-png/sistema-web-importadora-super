@@ -22,7 +22,8 @@ export async function whatsappDelivery(
   conversationId:string, messageId:string, receivedAt:Date, since:Date,
   text:string, photos:ProductPhoto[], verify:(first:boolean)=>Promise<boolean>,
   markSending:()=>Promise<void>, provider=io, photoOnly=false,
-  quantityFor?: import("./astra-quantity-context").QuantityTarget
+  quantityFor?: import("./astra-quantity-context").QuantityTarget,
+  commercial?: import("./astra-commercial-memory").Commercial
 ) {
   const channel = "WHATSAPP" as const;
   const chat = {channel,conversationId};
@@ -49,7 +50,7 @@ export async function whatsappDelivery(
     if (!i) await markSending();
     else key=receiptKey(id,"option",String(i+1));
     const outgoing = quantityFor && cards.length === 1 && card.text === text ? { ...target, quantityFor } : target;
-    const sent=await provider.send(outgoing,card.text,key,uploads[i]);
+    const sent=await provider.send(commercial && i===cards.length-1 ? {...outgoing,commercial} : outgoing,card.text,key,uploads[i]);
     if (!sent) return i ? "partial" : "unknown";
     lastId=sent;
   }

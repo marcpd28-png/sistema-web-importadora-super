@@ -15,6 +15,7 @@ import type { Incoming, ProofPart } from "./astra-collection";
 
 export type Destination = { channel: DirectChannel; conversationId: string };
 export type Thread = Destination & {
+  commercial?: import("./astra-commercial-memory").Commercial;
   quantityFor?: import("./astra-quantity-context").QuantityTarget;
   previousOptionKey?: string;
   lastId: string;
@@ -270,6 +271,7 @@ export async function sendSalesAnswer(
           astra: true,
           author: "Astra",
           checkout: key,
+          ...(thread.commercial ? {commercial:thread.commercial} : {}),
           ...(thread.quantityFor ? { quantityFor: thread.quantityFor } : {}),
           paymentSheet: !!attachment && !attachment.products,
           ...(attachment?.products
@@ -325,6 +327,7 @@ export async function sendSalesAnswer(
           author: "Astra",
           checkout: key,
           astra: true,
+          ...(thread.commercial ? {commercial:thread.commercial} : {}),
           ...(thread.quantityFor ? { quantityFor: thread.quantityFor } : {}),
           paymentSheet: !!attachment && !attachment.products,
           ...(attachment?.products

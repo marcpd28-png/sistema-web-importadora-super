@@ -12,6 +12,7 @@ import { deliveryPhotos } from "./astra-product-delivery";
 import { modelInquiry } from "./astra-model-inquiry";
 import { quoteMatch, previousOption } from "./astra-product-quote";
 import { pendingUnits, quantityTarget, readQuantityTarget } from "./astra-quantity-context";
+import { startCommercial, readCommercial } from "./astra-commercial-memory";
 import { prisma } from "./prisma";
 import type { Turn } from "./whatsapp-draft";
 
@@ -158,6 +159,33 @@ test("La cantidad no atraviesa asesores, mensajes fallidos, cambios de tema ni m
   }
   assert.equal(pendingUnits(thread("1", question),0), undefined);
   assert.equal(pendingUnits(thread("1", "¿Cuál prefieres?", "otro modelo", question),12), undefined);
+});
+
+test("Conserva preferencias, descartes, cantidad y destino tras cambiar de turno",async()=>{
+  const rows=[camera,{...other,name:other.name+" AZUL"},scooter];
+  let state=startCommercial(rows.map(p=>p.code),rows.map(p=>p.id));
+  const run=async(raw:string,bridge=false)=>{
+    const turns=bridge?thread(raw,"Atendemos de lunes a sábado","Horario","Oferta"):thread(raw,"Oferta");
+    turns.at(-1)!.commercial=readCommercial(JSON.parse(JSON.stringify(state)));
+    const result=await answer(turns,rows,"WHATSAPP");
+    assert.ok(result?.evidence.resolution?.commercial,raw);
+    state=result.evidence.resolution.commercial;
+    assert.equal(result.evidence.photoIntent,"avoid");
+    assert.equal((await refreshResolution(result.evidence,defaults,async refs=>refs.map(r=>card(rows.find(p=>p.id===r.id)!))))?.text,result.text);
+    return result.text;
+  };
+  assert.doesNotMatch(await run("descarta la tercera"),/O1009/);
+  assert.match(await run("hasta 300"),/O802/);
+  assert.match(await run("en azul"),/O810/);
+  await run("envío a Cusco");
+  assert.match(await run("1",true),/O810.*1 unidad.*255\.00[\s\S]*Cusco/);
+  assert.doesNotMatch(await run("mejor 2"),/O802|O1009|Total S/);
+  assert.match(await run("sin presupuesto"),/Solo queda 1 unidad/);
+  assert.doesNotMatch(await run("mejor recojo"),/Cusco/);
+  assert.match(await run("1"),/recogerlo en tienda/);
+  const changed=thread("1","Atendemos de lunes a sábado","quiero otro producto","Oferta");
+  changed[3].commercial=state;
+  assert.equal((await answer(changed,rows))?.evidence.resolution?.commercial,undefined);
 });
 
 test("Un modelo abreviado conserva su familia y la variante impresa en una foto", async () => {

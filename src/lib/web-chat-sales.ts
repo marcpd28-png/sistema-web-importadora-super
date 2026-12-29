@@ -34,6 +34,7 @@ import { catalogPhotoCode } from "./telegram-product-image";
 import { webBrowseSubject, savedGalleryFilter } from "./astra-catalog-search";
 import { photoIntent } from "./astra-photo-request";
 import { asksUnits, readQuantityTarget, unitReply } from "./astra-quantity-context";
+import { commercialIntent, readCommercial, startCommercial, type Commercial } from "./astra-commercial-memory";
 import { isAlbumPrompt } from "./astra-photo-sequence";
 import {behavior} from "./astra-training";
 
@@ -176,6 +177,14 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     }
     if(confirming && (!prior || prior.kind!=="summary" || !storedWebOrder(cart)))return false;
     const quantityAnswer = bot && !burst && !selectedCodes && asksUnits(bot.content) && unitReply(raw);
+    if(bot && !burst && !selectedCodes && !cart.webOrder && !cart.box && !cart.technicalChoice &&
+        !cart.detailChoice && !cart.cameraChoice && !cart.pendingUnits && !cart.compare &&
+        +last.createdAt- +bot.createdAt<windowMs && commercialIntent(raw) &&
+        bot.metadata && typeof bot.metadata==="object" && "commercial" in bot.metadata){
+      const memory=readCommercial(bot.metadata.commercial);
+      if(memory && (!quantityAnswer || memory.budget || memory.destination || memory.pickup || memory.color ||
+          memory.rejected.length || memory.quantity))return false;
+    }
     // Keep existing carts in checkout. Let the verified quote resolver handle
     // missing or conflicting selections instead of picking a gallery position.
     if (quantityAnswer && !cart.webOrder && !cart.box) {
@@ -376,7 +385,16 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       const photoOnly = photos.length && !proposal
         ? answer.text === "Fotos del catálogo" || galleryIntro(raw, answer.text, photos.map(photo => photo.code), answer.cart.quantity)
         : undefined;
-      await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal,photoOnly,scope.galleryFilter);
+      const commercial= !proposal && !answer.cart.box && !answer.cart.technicalChoice && !answer.cart.detailChoice &&
+        !answer.cart.cameraChoice && !answer.cart.compare && ["select","ask"].includes(answer.kind)
+        ? startCommercial(answer.cart.choices??[]) : undefined;
+      if(commercial){
+        if(answer.cart.destination)commercial.destination=answer.cart.destination;
+        if(answer.cart.budgetCents)commercial.budget=answer.cart.budgetCents;
+        else if(ceiling(raw))commercial.budget=Math.round(ceiling(raw)!*100);
+        if(answer.cart.pendingUnits)commercial.quantity=answer.cart.pendingUnits;
+      }
+      await sendText(tx,conversationId,outgoingId,answer.text,createdAt,proposal,photoOnly,scope.galleryFilter,commercial);
       for(const [index,photo] of photos.entries()){
         const key=outgoingId+"-photo-"+index;
         await tx.chatMessage.create({data:{id:key,externalMessageId:key,conversationId,createdAt,
@@ -408,7 +426,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
 }
 
 async function sendText(tx:Prisma.TransactionClient,conversationId:string,id:string,content:string,createdAt:Date,
-  proposal?: ReturnType<typeof storedWebOrder>, photoOnly?: boolean, galleryFilter?: string){
+  proposal?: ReturnType<typeof storedWebOrder>, photoOnly?: boolean, galleryFilter?: string, commercial?:Commercial){
   await tx.chatMessage.create({data:{conversationId,id,externalMessageId:id,content,createdAt,messageType:"TEXT",
-    direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true,...(proposal ? {proposal} : {}),...(photoOnly !== undefined ? {photoOnly} : {}),...(galleryFilter ? {galleryFilter} : {})}}});
+    direction:"OUTBOUND",senderType:"BOT",status:"sent",metadata:{astra:true,...(commercial?{commercial}:{}),...(proposal ? {proposal} : {}),...(photoOnly !== undefined ? {photoOnly} : {}),...(galleryFilter ? {galleryFilter} : {})}}});
 }
