@@ -49,6 +49,7 @@ const DEFAULT_FILTERS: ConversationFilters = {
   status: "",
   unreadOnly: false,
   unanswered: false,
+  withoutHuman: false,
 };
 
 type ConversationsResponse = {
@@ -122,6 +123,7 @@ function buildConversationParams(filters: ConversationFilters, page: number, inc
   appendParam(params, "status", filters.status || undefined);
   appendParam(params, "unreadOnly", filters.unreadOnly);
   appendParam(params, "unanswered", filters.unanswered);
+  appendParam(params, "withoutHuman", filters.withoutHuman);
   appendParam(params, "webArchive", !!filters.webArchive);
   appendParam(params, "assignedUserId", filters.assignedUserId);
   if (!includeTotal) params.set("includeTotal", "false");
@@ -382,11 +384,11 @@ export function MessagesWorkspace({
       try {
         const signal = controller.signal;
         const data = await fetchConversationsPage(filtersSnapshot, 1, conversationApiBase,
-          { includeTotal: filtersSnapshot.unanswered, signal, openId: openId.current });
+          { includeTotal: filtersSnapshot.unanswered || filtersSnapshot.withoutHuman, signal, openId: openId.current });
         if (signal.aborted || version !== revision) return;
         let merged = data.items;
         let hasMore = data.hasMore;
-        if (filtersSnapshot.unanswered) {
+        if (filtersSnapshot.unanswered || filtersSnapshot.withoutHuman) {
           // A reply can move every subsequent page up one position.
           let page = 1;
           while (hasMore && page < loadedPages.current) {
@@ -970,7 +972,7 @@ export function MessagesWorkspace({
       </dialog>
       {!readOnly && (initialChannel === "WEB" || !initialChannel) && (
         <AdvisorCalls onAnswer={id => {
-          handleFiltersChange({ channel: "WEB", status: "", unreadOnly: false, unanswered: false, assignedUserId: "" });
+          handleFiltersChange({ channel: "WEB", status: "", unreadOnly: false, unanswered: false, withoutHuman: false, assignedUserId: "" });
           void handleSelectConversation(id);
           setRefreshNonce(value => value + 1);
         }} />

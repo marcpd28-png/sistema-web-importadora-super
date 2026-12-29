@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
 const querySchema = z.object({
   channel: z.enum(["whatsapp", "web", "messenger", "tiktok"]),
-  view: z.enum(["pending", "all", "mine"]).default("pending"),
+  view: z.enum(["pending", "all", "mine", "withoutHuman"]).default("pending"),
   responsibility: z.enum(["all", "mine", "unassigned"]).default("all"),
   order: z.enum(["wait", "activity"]).default("wait"),
   q: z.string().trim().max(100).default(""),
@@ -42,6 +42,7 @@ export async function GET(request: NextRequest) {
         channel: channel === "web" ? "WEB" : "WHATSAPP",
         search: q || undefined,
         unanswered: pending,
+        withoutHuman: view === "withoutHuman",
         assignedUserId,
         includeTotal: false,
         page,
@@ -67,7 +68,7 @@ export async function GET(request: NextRequest) {
       }
       const scope = channel === "tiktok" ? { shared: "tiktok" as const, viewer: advisorId }
         : advisorId ?? { admin: true as const, advisorId: mine };
-      const result = await listAdvisorQueue(scope, pending ? "unanswered" : "inbox", q,
+      const result = await listAdvisorQueue(scope, pending ? "unanswered" : view === "withoutHuman" ? view : "inbox", q,
         page === 1 ? null : String((page - 1) * limit),
         { mine, unassigned, viewer: session.userId, byActivity });
       data = {

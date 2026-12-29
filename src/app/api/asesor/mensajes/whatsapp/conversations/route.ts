@@ -27,6 +27,7 @@ export async function GET(request: NextRequest) {
       includeTotal: searchParams.get("includeTotal") || undefined,
       unreadOnly: searchParams.get("unreadOnly") || undefined,
       unanswered: searchParams.get("unanswered") || undefined,
+      withoutHuman: searchParams.get("withoutHuman") || undefined,
       openConversationId: searchParams.get("openConversationId") || undefined,
       botEnabled: searchParams.get("botEnabled") || undefined,
       page: searchParams.get("page") || undefined,

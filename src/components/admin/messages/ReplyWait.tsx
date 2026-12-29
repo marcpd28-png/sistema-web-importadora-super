@@ -44,15 +44,22 @@ export function replyCount(counts: ReplyCounts | undefined, id: string) {
   return id ? counts.byAdvisor?.[id] ?? 0 : counts.total;
 }
 
-export function ReplyFilter({ active, count, onClick }: {
+export function ReplyFilter({ active, count, onClick, withoutHuman, onWithoutHuman }: {
   active: boolean; count: number | string; onClick: () => void;
+  withoutHuman: boolean; onWithoutHuman: () => void;
 }) {
-  return <button type="button" aria-pressed={active}
-    className={`messages-filter-btn messages-view-tab ${styles.replyFilter} ${active ? "active" : ""}`}
-    onClick={onClick}>
-    <Reply size={16} aria-hidden="true" />Por responder
-    <span className={styles.replyCount}>{count}</span>
-  </button>;
+  const button = (selected: boolean) =>
+    `messages-filter-btn messages-view-tab ${styles.replyFilter} ${selected ? "active" : ""}`;
+  return <div className={styles.replyViews}>
+    <button type="button" aria-pressed={active} className={button(active)} onClick={onClick}>
+      <Reply size={16} aria-hidden="true" />Por responder
+      <span className={styles.replyCount}>{count}</span>
+    </button>
+    <button type="button" aria-pressed={withoutHuman} className={button(withoutHuman)}
+      title="Sin respuesta del equipo, aunque haya respondido el bot" onClick={onWithoutHuman}>
+      Sin atención humana
+    </button>
+  </div>;
 }
 
 export function ReplyAdvisorFilters({ advisors, counts, disabled, selected, onSelect }: {

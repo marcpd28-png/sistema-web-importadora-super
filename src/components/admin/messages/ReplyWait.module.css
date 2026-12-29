@@ -73,7 +73,13 @@
 .scope [data-overdue] .waitTime { color: var(--overdue-text); }
 .chatIdentity { min-width: 0; }
 .chatIdentity :global(.chat-header-meta) { flex-wrap: wrap; gap: 3px 6px; white-space: normal; }
-.scope .replyFilter { grid-column: 1 / -1; gap: 6px; color: var(--foreground); font-weight: 700; }
+.replyViews {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.scope .replyViews .replyFilter { min-width: 0; white-space: normal; line-height: 1.25; gap: 4px; color: var(--foreground); font-weight: 700; }
 .replyCount {
   padding: 2px 7px;
   min-width: 24px;
@@ -109,7 +115,7 @@
 .replyAdvisors button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .replyAdvisors button strong { font-size: 14px; font-variant-numeric: tabular-nums; }
 .replyAdvisors button:hover { border-color: var(--primary); }
-.scope .replyFilter[aria-pressed="true"], .replyAdvisors button[aria-pressed="true"] {
+.scope .replyViews .replyFilter[aria-pressed="true"], .replyAdvisors button[aria-pressed="true"] {
   background: var(--primary);
   border-color: var(--primary);
   color: white;

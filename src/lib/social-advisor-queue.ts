@@ -21,12 +21,21 @@ export async function syncQueueConversations(conversations: QueueSource[], chann
     const [state] = await tx.$queryRaw<QueueState[]>`SELECT * FROM "SocialAdvisorQueueState" WHERE "channel"=${channel} FOR UPDATE`;
     if (!state) throw new Error(channel + ' queue has not been initialized');
     const ordered = [...conversations].sort((a,b) => Date.parse(a.createdAt)-Date.parse(b.createdAt) || (BigInt(a.id)<BigInt(b.id)?-1:1));
+    const staff: Prisma.SocialMessageAuthorCreateManyInput[] = [];
     for (const conversation of ordered) {
       const createdAt = new Date(conversation.createdAt);
       const { preview, needsReply, activityAt, pendingSince } = socialPreview(conversation, channel);
       const activity = new Date(activityAt || conversation.createdAt);
       if (!Number.isFinite(createdAt.getTime()) || !Number.isFinite(activity.getTime()) || createdAt < state.startedAt) continue;
       if (!conversation.contactInboxes.some(i => i.channel === channel)) continue;
+      // A provider user can reply outside the desk. Keep that evidence after
+      // the next customer message replaces the preview. Never infer it from an API echo.
+      for (const message of conversation.messages ?? []) {
+        if (message.senderType !== "user" || !messengerTurn([message]).lastReplyAt ||
+            !conversation.contactInboxes.some(i => i.channel === channel && i.id === message.contactInboxId)) continue;
+        staff.push({ workspaceId: process.env.SOCIAL_INBOX_WORKSPACE_ID || "", channel,
+          conversationId: conversation.id, messageId: message.id, authorName: "Equipo" });
+      }
       const name = socialConversationDisplayName(conversation, channel);
       const since = needsReply && pendingSince ? new Date(pendingSince) : null;
       await tx.$executeRaw`INSERT INTO "SocialAdvisorQueue" AS q
@@ -50,6 +59,7 @@ export async function syncQueueConversations(conversations: QueueSource[], chann
           OR (q."lastActivityAt" = EXCLUDED."lastActivityAt"
             AND NOT (q."needsReply" IS TRUE AND EXCLUDED."needsReply" IS FALSE))`;
     }
+    if (staff.length) await tx.socialMessageAuthor.createMany({ data: staff, skipDuplicates: true });
   }, { timeout: 20000 });
 }
 
@@ -98,6 +108,13 @@ export async function listAdvisorQueue(
   const filter = typeof scope !== 'string' && 'admin' in scope ? scope.advisorId : null;
   const pending = view === 'pending';
   const unanswered = view === 'unanswered';
+  const firstContact = view === 'withoutHuman' ? Prisma.sql`
+    AND NOT EXISTS (
+      SELECT 1 FROM "SocialMessageAuthor" a
+      WHERE a."workspaceId"=${process.env.SOCIAL_INBOX_WORKSPACE_ID || ""}
+        AND a.channel=q.channel AND a."conversationId"=q."conversationId"
+        AND a."authorName" NOT IN ('Astra', 'Super Bot')
+    )` : Prisma.empty;
   // An advisor can see shared work and her own chats. Admin filters are exact.
   const visibility = Prisma.sql`
     AND (${viewer}::text IS NULL OR q."advisorId" IS NULL OR q."advisorId"=${viewer})
@@ -118,7 +135,7 @@ export async function listAdvisorQueue(
       LEFT JOIN "User" u ON u.id = q."advisorId"
       WHERE q."channel"=${channel} ${visibility}
         AND (NOT ${pending} OR NOT q."botEnabled") AND q."name" ILIKE ${namePattern(keyword)}
-        AND (NOT ${unanswered} OR q."needsReply" IS TRUE)
+        AND (NOT ${unanswered} OR q."needsReply" IS TRUE) ${firstContact}
       ORDER BY CASE WHEN ${unanswered && !mobile?.byActivity} THEN COALESCE(q."pendingSince", q."lastActivityAt") END ASC,
         CASE WHEN NOT ${unanswered} THEN COALESCE((${priorities}::jsonb ->> q."conversationId")::int,9) END ASC,
         q."lastActivityAt" DESC,q."conversationId" DESC LIMIT 31 OFFSET ${offset}`,

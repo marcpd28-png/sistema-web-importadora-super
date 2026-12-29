@@ -99,7 +99,7 @@ export async function GET(request: NextRequest, context: Context) {
     }
 
     const view = request.nextUrl.searchParams.get("view") || "inbox";
-    if (view !== "inbox" && view !== "pending" && view !== "unanswered") {
+    if (view !== "inbox" && view !== "pending" && view !== "unanswered" && view !== "withoutHuman") {
       throw new SocialInboxError("Vista de conversaciones no válida.", 400);
     }
     const keyword = request.nextUrl.searchParams.get("keyword")?.slice(0, 100) || "";

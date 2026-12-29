@@ -54,7 +54,7 @@ type Conversation = {
 } & ReplyWait;
 type Page<T> = { data: T[]; nextCursor: string | null };
 type ConversationPage = Page<Conversation> & { replyCounts?: ReplyCounts };
-type InboxView = "inbox" | "pending" | "unanswered";
+type InboxView = "inbox" | "pending" | "unanswered" | "withoutHuman";
 
 const TYPING_LEASE_INPUT_THROTTLE_MS = 3000;
 function canAnticipate() {
@@ -257,7 +257,8 @@ export function SocialInbox({
       // the entire visible range instead of appending stale rows from memory.
       let next = page.nextCursor;
       const data = [...page.data];
-      if (view === "unanswered" || !canManageBot) {
+      const reconcilePages = view === "unanswered" || view === "withoutHuman" || !canManageBot;
+      if (reconcilePages) {
         for (let i = 1; i < loadedPages.current && next; i++) {
           const more = await get<ConversationPage>(`${listUrl}&cursor=${encodeURIComponent(next)}`, fresh);
           if (!current()) return true;
@@ -267,7 +268,7 @@ export function SocialInbox({
       }
       setError("");
       setReplyCounts(page.replyCounts);
-      const keepOlder = canManageBot && loadedPages.current > 1 && view !== "unanswered";
+      const keepOlder = !reconcilePages && loadedPages.current > 1;
       setConversations(previous => {
         const known = new Map(previous.map(row => [row.id, row]));
         const rows = data.map(row => {
@@ -710,6 +711,7 @@ export function SocialInbox({
             <button aria-pressed={view === "inbox"} className={`messages-filter-btn messages-view-tab ${view === "inbox" ? "active" : ""}`} onClick={() => selectView("inbox")} type="button">Todos</button>
             <button aria-pressed={view === "pending"} className={`messages-filter-btn messages-view-tab ${view === "pending" ? "active" : ""}`} onClick={() => selectView("pending")} type="button">En atención</button>
             <ReplyFilter active={view === "unanswered"} count={replyCount(replyCounts, sourceId)}
+              withoutHuman={view === "withoutHuman"} onWithoutHuman={() => selectView("withoutHuman")}
               onClick={() => selectView("unanswered")} />
           </div>
           <input className="messages-search" aria-label="Buscar conversaciones" placeholder="Buscar cliente…" value={search} onChange={e => { setChecked([]); setSearch(e.target.value); }} />
@@ -737,7 +739,7 @@ export function SocialInbox({
         </div>}
         {channel === "tiktok" && view === "unanswered" && <span role="status" className={wait.orderNote}>Mayor tiempo de espera primero</span>}
         <div className="messages-list">
-          {loading ? <p className="messages-list-loader">Cargando…</p> : visibleConversations.length === 0 ? <p className="messages-list-hint">{view === "unanswered" ? "No hay conversaciones por responder." : view === "pending" ? "No hay conversaciones en atención." : canManageBot ? "No hay conversaciones para esta búsqueda." : "Aquí aparecerán los chats disponibles y los tuyos."}</p> : visibleConversations.map(c => {
+          {loading ? <p className="messages-list-loader">Cargando…</p> : visibleConversations.length === 0 ? <p className="messages-list-hint">{view === "unanswered" ? "No hay conversaciones por responder." : view === "withoutHuman" ? "No hay chats sin atención humana." : view === "pending" ? "No hay conversaciones en atención." : canManageBot ? "No hay conversaciones para esta búsqueda." : "Aquí aparecerán los chats disponibles y los tuyos."}</p> : visibleConversations.map(c => {
             const overdue = isReplyOverdue(c, now);
             return selecting ? <label className="conversation-item" key={c.id} data-overdue={overdue || undefined}>
               <input type="checkbox" aria-label={`Seleccionar conversación con ${c.name}`} checked={checked.includes(c.id)}

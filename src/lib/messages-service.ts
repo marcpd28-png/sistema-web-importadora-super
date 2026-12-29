@@ -71,6 +71,7 @@ export const getConversationsSchema = z.object({
   webArchive: optionalBoolean,
   unreadOnly: optionalBoolean,
   unanswered: optionalBoolean,
+  withoutHuman: optionalBoolean,
   openConversationId: z.string().trim().min(1).max(191).optional(),
   botEnabled: optionalBoolean,
   // Owners may scope the inbox to one advisor (or the unassigned queue).
@@ -327,6 +328,17 @@ export async function getConversations(
   // Count the entire authorized search, including handoffs and already-read
   // conversations. Selecting an adviser must not change the other team totals.
   const replyScope: Prisma.ConversationWhereInput = { ...where, replyPendingSince: { not: null } };
+  // First human contact is independent of the current wait, owner and bot.
+  // Search terms stay in AND so they cannot hide an earlier staff reply.
+  if (input.withoutHuman) {
+    where.messages = {
+      some: { direction: "INBOUND", senderType: "CUSTOMER", OR: [{ status: null }, { status: { not: "deleted" } }] },
+      none: { direction: "OUTBOUND", senderType: "AGENT", OR: [
+        { status: { in: ["sent", "delivered", "read"] } }, { status: null },
+      ] },
+    };
+    where.webCalls = { none: { answeredAt: { not: null } } };
+  }
   if (unanswered) {
     where.replyPendingSince = { not: null };
   } else {
@@ -384,6 +396,7 @@ export async function getConversations(
     !visible.some(row => row.id === input.openConversationId)
     ? await prisma.conversation.findFirst({
         where: { ...where, replyPendingSince: undefined, id: input.openConversationId,
+          ...(input.withoutHuman ? { messages: undefined, webCalls: undefined } : {}),
           // An order can point to a historical web thread. Only the exact
           // linked thread may bypass the active-phone list filter.
           ...(channel === "WEB" && !input.webArchive ? { AND: and.filter(rule => rule !== inboxFilter) } : {}),

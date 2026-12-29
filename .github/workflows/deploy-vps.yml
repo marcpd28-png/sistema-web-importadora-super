@@ -57,6 +57,7 @@ jobs:
         run: |
           npx prisma db push --skip-generate
           NODE_PATH="$PWD/node_modules/next/dist/compiled" node --conditions=react-server --import tsx --test src/lib/desk-control.integration.test.ts
+          node --import tsx --test src/lib/without-human.integration.test.ts
           node --import tsx scripts/test-social-advisor-queue.ts
       - run: npm run build
       - name: Render a PDF with the packaged production fonts

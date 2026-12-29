@@ -30,6 +30,7 @@ export async function GET(request: NextRequest) {
       includeSimulated: session.role === "ASESOR" ? undefined : searchParams.get("includeSimulated") || undefined,
       unreadOnly: searchParams.get("unreadOnly") || undefined,
       unanswered: searchParams.get("unanswered") || undefined,
+      withoutHuman: searchParams.get("withoutHuman") || undefined,
       openConversationId: searchParams.get("openConversationId") || undefined,
       botEnabled: searchParams.get("botEnabled") || undefined,
       assignedUserId: session.role === "ADMIN" ? searchParams.get("assignedUserId") || undefined : undefined,

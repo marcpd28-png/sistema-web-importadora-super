@@ -23,6 +23,7 @@ export type ConversationFilters = {
   assignedUserId: string;
   unreadOnly: boolean;
   unanswered: boolean;
+  withoutHuman: boolean;
   webArchive?: boolean;
 };
 
@@ -64,6 +65,7 @@ const FILTERS: Array<{
 ];
 
 function getActiveFilter(filters: ConversationFilters) {
+  if (filters.withoutHuman) return "withoutHuman";
   if (filters.unanswered) return "unanswered";
   if (filters.unreadOnly) {
     return "unread";
@@ -154,7 +156,7 @@ export function ConversationList({
             {showWebFilter ? (
               <button type="button" className={`messages-filter-btn ${filters.channel === "WEB" ? "active" : ""}`}
                 aria-pressed={filters.channel === "WEB"}
-                onClick={() => onFiltersChange({ channel: filters.channel === "WEB" ? "" : "WEB", webArchive: false, status: "", unreadOnly: false, unanswered: false })}>
+                onClick={() => onFiltersChange({ channel: filters.channel === "WEB" ? "" : "WEB", webArchive: false, status: "", unreadOnly: false, unanswered: false, withoutHuman: false })}>
                 Chat Web {filters.channel === "WEB" && <X size={13} aria-hidden="true" />}
               </button>
             ) : <span className="messages-filter-dock-title">{filters.channel === "WEB" ? "Chat Web" : filters.channel === "WHATSAPP" ? "WhatsApp oficial" : "Vistas"}</span>}
@@ -182,6 +184,7 @@ export function ConversationList({
                     status: filter.status,
                     unreadOnly: Boolean(filter.unreadOnly),
                     unanswered: false,
+                    withoutHuman: false,
                   })
                 }
                 type="button"
@@ -190,7 +193,9 @@ export function ConversationList({
               </button>
             ))}
             <ReplyFilter active={filters.unanswered} count={replyCount(replyCounts, filters.assignedUserId)}
-              onClick={() => onFiltersChange({ unanswered: true, status: "", unreadOnly: false })} />
+              withoutHuman={filters.withoutHuman}
+              onWithoutHuman={() => onFiltersChange({ withoutHuman: true, unanswered: false, status: "", unreadOnly: false })}
+              onClick={() => onFiltersChange({ unanswered: true, withoutHuman: false, status: "", unreadOnly: false })} />
           </div>
         </section>
 
@@ -242,7 +247,7 @@ export function ConversationList({
         {!advisor && <div className="messages-advanced-filters" id={filtersId} hidden={!filtersOpen}>
           {filters.channel === "WEB" && <label>
             <input type="checkbox" checked={!!filters.webArchive}
-              onChange={event => onFiltersChange({ webArchive: event.target.checked, status: "", unreadOnly: false, unanswered: false })} />
+              onChange={event => onFiltersChange({ webArchive: event.target.checked, status: "", unreadOnly: false, unanswered: false, withoutHuman: false })} />
             {" "}Ver solo historiales anteriores con datos incompletos o número repetido
           </label>}
           <div className="messages-filter-grid">

@@ -828,7 +828,8 @@ export function sendSocialReply(channel: SocialChannel, conversationId: string, 
 
   // Capture the first caller inside the shared send, before a concurrent duplicate can claim it.
   const result = sendSocialReplyOnce(channel, conversationId, text, requestId, mediaFileId)
-    .then(async message => saveAuthor ? { ...message, authorName: await saveAuthor(message.id) } : message);
+    .then(async message => saveAuthor && messengerTurn([message]).lastReplyAt
+      ? { ...message, authorName: await saveAuthor(message.id) } : message);
   const entry = { expiresAt: now + SOCIAL_REPLY_PENDING_MS, result };
   recentSocialReplies.set(key, entry);
   void result.then(

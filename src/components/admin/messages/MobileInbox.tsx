@@ -14,7 +14,8 @@ import { useReplyClock } from "./ReplyWait";
 
 const channelKeys = Object.keys(mobileChannels) as MobileChannel[];
 const views = [
-  ["pending", "Por responder"], ["mine", "Mis chats"], ["all", "Todos"],
+  ["pending", "Por responder"], ["withoutHuman", "Sin atención humana"],
+  ["mine", "Mis chats"], ["all", "Todos"],
 ] as const;
 
 type ChannelState = { page?: MobileChannelPage; error?: string; depth: number };
