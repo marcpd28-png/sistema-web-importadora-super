@@ -183,11 +183,14 @@ export function PublicFichaWorkspace({
         </span>
 
         <button
+          className="ficha-desktop-cart"
+          aria-label="Abrir carrito"
           onClick={() => window.dispatchEvent(new CustomEvent("store-cart:open"))}
           style={{ background: "none", border: "none", cursor: "pointer", position: "relative", padding: "6px" }}
         >
           <ShoppingCart size={20} style={{ color: "#334155" }} />
         </button>
+        <StoreSideActions settings={settings} />
       </header>
 
       {/* Main Content Container */}
@@ -526,8 +529,6 @@ export function PublicFichaWorkspace({
         </div>
       )}
 
-      {/* Cart Drawer & Sidebar Actions */}
-      <StoreSideActions settings={settings} />
       <CartDrawer settings={settings} quoteDefaults={quoteDefaults} />
     </div>
   );

@@ -364,10 +364,6 @@ body:has(.cart-drawer.is-open, .cart-quote-overlay, .public-store-shortcut-menu[
 }
 
 @media (max-width: 760px) {
-  .store-side-actions {
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-  }
-
   .product-detail-layout .product-detail-stage {
     height: clamp(220px, 70vw, 340px);
     min-height: 0;
@@ -587,6 +583,75 @@ body:has(.cart-drawer.is-open, .cart-quote-overlay, .public-store-shortcut-menu[
 
 @media (prefers-reduced-motion: reduce) {
   .public-store-shortcuts-marquee-copy[aria-hidden="true"] {
+    display: none;
+  }
+}
+
+/* La cabecera reserva dos filas para el carrito y el chat fuera del catálogo. */
+@media (max-width: 920px) {
+  .public-store-header-shell .public-store-bar:has(> .store-side-actions) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto !important;
+    grid-template-areas: "search search tools" "lead account tools" !important;
+    padding: 8px 10px 6px !important;
+    gap: 4px 8px !important;
+  }
+
+  .public-store-bar:has(> .store-side-actions) .public-store-mobile-category-slot {
+    justify-self: center !important;
+  }
+
+  .public-store-bar:has(> .store-side-actions) .public-store-account-slot,
+  .public-store-bar:has(> .store-side-actions) .public-store-account-shell {
+    width: 100% !important;
+  }
+
+  .public-store-bar:has(> .store-side-actions) .public-store-account-popover .account-popover-menu {
+    position: fixed !important;
+    inset: 7rem 8px auto auto !important;
+  }
+
+  .public-store-bar:has(> .store-side-actions) .public-store-account-mobile-rail {
+    justify-content: space-around !important;
+    width: 100% !important;
+  }
+
+  .public-store-bar:has(> .store-side-actions) .public-store-mobile-category-slot .public-store-shortcut.is-lead,
+  .public-store-bar:has(> .store-side-actions) .public-store-account-mobile-rail .public-store-quick-link {
+    min-height: 44px !important;
+  }
+
+  .public-store-bar:has(> .store-side-actions) .public-store-lead-label,
+  .public-store-bar:has(> .store-side-actions) .public-store-account-mobile-rail .public-store-quick-link span {
+    font-size: 11px !important;
+  }
+
+  header .store-side-actions {
+    position: static;
+    grid-area: tools;
+    width: 78px;
+    gap: 5px;
+    z-index: auto;
+  }
+
+  header .store-side-actions .store-side-action {
+    flex-direction: row;
+    gap: 4px;
+    width: 100%;
+    min-height: 44px;
+    padding: 4px;
+  }
+
+  header .store-side-actions .store-side-action-cart > span {
+    font-size: 11px;
+  }
+
+  header .store-side-actions .store-side-action-cart > svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  header .store-side-action-home,
+  .ficha-desktop-cart {
     display: none;
   }
 }

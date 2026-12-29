@@ -63,7 +63,7 @@ export default async function ShopperQuoteDetailPage({ params }: ShopperQuoteDet
 
   return (
     <main className="site-shell shopper-shell">
-      <PublicStoreHeader />
+      <PublicStoreHeader sideActions={<StoreSideActions settings={settings} />} />
 
       <section className="panel shopper-quote-detail-hero">
         <div className="stack-sm">
@@ -186,7 +186,6 @@ export default async function ShopperQuoteDetailPage({ params }: ShopperQuoteDet
         </aside>
       </section>
 
-      <StoreSideActions settings={settings} />
       <CartDrawer
         quoteDefaults={{
           name: account.name,

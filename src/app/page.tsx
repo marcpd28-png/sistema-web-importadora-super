@@ -256,6 +256,12 @@ export default async function Home({ searchParams }: HomeProps) {
         brands={data.brands}
         categories={data.categories}
         focusSearch={focusSearch}
+        sideActions={
+          <StoreSideActions
+            settings={data.settings}
+            showHomeShortcut={data.totalResults === 0 || data.products.length === 0}
+          />
+        }
       />
 
       {isSectionedView ? (
@@ -307,11 +313,6 @@ export default async function Home({ searchParams }: HomeProps) {
           settings={data.settings}
         />
       </section>
-
-      <StoreSideActions
-        settings={data.settings}
-        showHomeShortcut={data.totalResults === 0 || data.products.length === 0}
-      />
 
       {!isSectionedView ? <CatalogPagination
         brand={brand}

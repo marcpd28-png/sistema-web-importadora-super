@@ -122,7 +122,7 @@ export default async function ProductDetailPage({
         type="application/ld+json"
       />
       <main className="site-shell" style={themeVars}>
-        <PublicStoreHeader />
+        <PublicStoreHeader sideActions={<StoreSideActions settings={data.settings} />} />
 
       {isAvailable ? (
         <ProductDetailView key={data.product.slug} product={data.product} settings={data.settings} />
@@ -161,7 +161,6 @@ export default async function ProductDetailPage({
         </section>
       ) : null}
 
-        <StoreSideActions settings={data.settings} />
         <CartDrawer initialOpen={initialCartOpen} quoteDefaults={quoteDefaults} settings={data.settings} />
       </main>
     </>

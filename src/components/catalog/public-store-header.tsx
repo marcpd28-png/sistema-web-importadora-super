@@ -9,6 +9,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { getSession } from "@/lib/auth";
 import { getBrandOptions } from "@/lib/store";
 import type { BrandOption, CategoryOption } from "@/lib/store";
@@ -58,12 +59,14 @@ function CategoryShortcutMarquee({ active }: { active: string[] }) {
 }
 
 type PublicStoreHeaderProps = {
+  sideActions?: ReactNode;
   brands?: BrandOption[];
   categories?: CategoryOption[];
   focusSearch?: boolean;
 };
 
 export async function PublicStoreHeader({
+  sideActions,
   brands,
   categories,
   focusSearch = false,
@@ -92,6 +95,7 @@ export async function PublicStoreHeader({
               <PublicStoreAccountSlot role={session?.role} />
             </div>
           </div>
+          {sideActions}
         </div>
 
         <div className="public-store-desktop-shortcuts">

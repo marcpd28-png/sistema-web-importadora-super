@@ -78,7 +78,7 @@ export default async function ShopperAccountPage({ searchParams }: ShopperAccoun
 
   return (
     <main className="site-shell shopper-shell">
-      <PublicStoreHeader />
+      <PublicStoreHeader sideActions={<StoreSideActions settings={catalogData.settings} />} />
 
       <section className="panel shopper-account-hero">
         <div className="shopper-account-grid">
@@ -391,7 +391,6 @@ export default async function ShopperAccountPage({ searchParams }: ShopperAccoun
         </aside>
       </section>
 
-      <StoreSideActions settings={catalogData.settings} />
       <CartDrawer
         initialOpen={initialCartOpen}
         quoteDefaults={{
