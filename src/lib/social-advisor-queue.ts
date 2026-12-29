@@ -28,10 +28,11 @@ export async function syncQueueConversations(conversations: QueueSource[], chann
       const activity = new Date(activityAt || conversation.createdAt);
       if (!Number.isFinite(createdAt.getTime()) || !Number.isFinite(activity.getTime()) || createdAt < state.startedAt) continue;
       if (!conversation.contactInboxes.some(i => i.channel === channel)) continue;
-      // A provider user can reply outside the desk. Keep that evidence after
-      // the next customer message replaces the preview. Never infer it from an API echo.
+      // The provider also marks webhook echoes (including bot messages) as
+      // "user". Only an identified provider user proves an external reply.
+      // Desk replies are signed separately when the provider accepts them.
       for (const message of conversation.messages ?? []) {
-        if (message.senderType !== "user" || !messengerTurn([message]).lastReplyAt ||
+        if (message.senderType !== "user" || !message.senderId || !messengerTurn([message]).lastReplyAt ||
             !conversation.contactInboxes.some(i => i.channel === channel && i.id === message.contactInboxId)) continue;
         staff.push({ workspaceId: process.env.SOCIAL_INBOX_WORKSPACE_ID || "", channel,
           conversationId: conversation.id, messageId: message.id, authorName: "Equipo" });

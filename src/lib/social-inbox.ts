@@ -18,6 +18,8 @@ export type SocialMessage = {
   id: string; text: string | null; createdAt: string; contactInboxId: string;
   messageType: string; deletedAt: string | null; sendError: string | null;
   sourceId?: string | null; senderType?: string | null; systemEvent?: SocialSystemEvent | null;
+  /** Raw provider only. Never expose internal sender IDs in safeSocialMessage. */
+  senderId?: string | null;
   clientId?: string | null;
   authorName?: string;
   receipt?: "read" | "delivered" | "sent";
@@ -828,7 +830,7 @@ export function sendSocialReply(channel: SocialChannel, conversationId: string, 
 
   // Capture the first caller inside the shared send, before a concurrent duplicate can claim it.
   const result = sendSocialReplyOnce(channel, conversationId, text, requestId, mediaFileId)
-    .then(async message => saveAuthor && messengerTurn([message]).lastReplyAt
+    .then(async message => saveAuthor && !message.sendError && !message.deletedAt && !message.systemEvent
       ? { ...message, authorName: await saveAuthor(message.id) } : message);
   const entry = { expiresAt: now + SOCIAL_REPLY_PENDING_MS, result };
   recentSocialReplies.set(key, entry);

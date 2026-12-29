@@ -70,15 +70,16 @@ test("Sin atención humana respeta el historial y la visibilidad en los cuatro c
     } else {
       await db.socialAdvisorQueueState.upsert({ where: { channel }, create: { channel, startedAt: new Date(0) }, update: {} });
       const createdAt = new Date().toISOString();
-      const sync = (sendError: string | null) => syncQueueConversations([{ id, createdAt, lastActivityAt: createdAt,
+      const sync = (sendError: string | null, senderId: string | null) => syncQueueConversations([{ id, createdAt, lastActivityAt: createdAt,
         botEnabled: true, contact: { fullName: key },
         contactInboxes: [{ id: "1", inboxId: "2", channel, lastIncomingMessageAt: createdAt, inbox: { name: "Test" } }],
-        messages: [{ id: "3", createdAt, contactInboxId: "1", text: "Demo", senderType: "user",
+        messages: [{ id: "3", createdAt, contactInboxId: "1", text: "Demo", senderType: "user", senderId,
           messageType: "outgoing", sendError, deletedAt: null }],
       }], channel);
-      await sync("failed");
+      await sync("failed", "45");
+      await sync(null, null); // Echo of an automated send, not an identified user.
       assert.equal((await list()).data.length, 1);
-      await sync(null);
+      await sync(null, "45");
       assert.equal(await db.socialMessageAuthor.count({ where: { workspaceId, channel, conversationId: id, authorName: "Equipo" } }), 1);
     }
     assert.equal((await list()).data.length, 0);

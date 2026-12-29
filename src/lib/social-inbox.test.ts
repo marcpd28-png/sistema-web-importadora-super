@@ -359,6 +359,7 @@ test("A provider echo or repeated request cannot create two visible social repli
       if (String(url).endsWith("/disable-bot")) return Response.json({ success: true });
       if (String(url).endsWith("/messages")) {
         sendCount++;
+        if (sendCount === 2) return Response.json({ id: "failed-message", sendError: "failed", attachments: [] });
         return Response.json({ id: "same-message", text: "respuesta única", attachments: [] });
       }
       return Response.json({ data: { id: "987", contactInboxes: [{ id: "1", inboxId: "456", channel: "messenger", lastIncomingMessageAt: new Date().toISOString() }] } });
@@ -372,6 +373,9 @@ test("A provider echo or repeated request cannot create two visible social repli
     assert.equal(first.authorName, "Candy");
     assert.equal(second.authorName, "Candy");
     assert.equal(sendCount, 1);
+    const failed = await sendSocialReply("messenger", "987", "no enviada", "5becff14-7b1a-499a-bfcf-0f009c001337",
+      undefined, async () => assert.fail("A failed send must not record human attention"));
+    assert.ok(failed.sendError);
 
     const messages = dedupeSocialMessages([
       safeSocialMessage({ id: "api-row", sourceId: "provider-message", senderType: "api", createdAt: "2026-10-10T20:55:39.749Z" } as SocialMessage),
