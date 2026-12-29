@@ -4,6 +4,7 @@ import {methodLabels,type MethodKey} from "@/lib/payment-evidence";
 
 export type OrdersFilter = {
   status: OrderStatus | "all" | "REVIEW";
+  incomplete?: boolean;
   proof?: "with" | "without";
   method?: MethodKey;
   page?: number;
@@ -27,17 +28,22 @@ export function parseOrdersFilter(params: Record<string, string | string[] | und
   const proof = status === "REVIEW" && (params.proof === "with" || params.proof === "without") ? params.proof : undefined;
   const method=status==="REVIEW"&&typeof params.method==="string"&&Object.hasOwn(methodLabels,params.method)
     ?params.method as MethodKey:undefined;
-  return { status, page: Number.isSafeInteger(page) && page > 0 ? page : 1, proof,...(method?{method}:{}) };
+  return { status, ...(status === "REVIEW" && params.incomplete === "1" ? { incomplete: true } : {}), page: Number.isSafeInteger(page) && page > 0 ? page : 1, proof,...(method?{method}:{}) };
 }
 
-export function ordersHref({ status, proof, page,method,view,month }: OrdersFilter, id?: string) {
+export function ordersHref({ status, proof, page,method,view,month,incomplete }: OrdersFilter, id?: string, advisor = false) {
   const params = new URLSearchParams({ status });
   if (status === "REVIEW" && view) {
     params.set("view",view);
     if (month) params.set("month",month);
   }
+  if (status === "REVIEW" && incomplete) params.set("incomplete","1");
   if (status === "REVIEW" && proof) params.set("proof", proof);
   if (status === "REVIEW" && method) params.set("method",method);
   if (page && page > 1) params.set("page", String(page));
+  if (advisor) {
+    params.delete("status");
+    return "/asesor/abonos" + (params.size ? "?" + params : "");
+  }
   return "/admin/orders" + (id ? "/" + encodeURIComponent(id) : "") + "?" + params;
 }

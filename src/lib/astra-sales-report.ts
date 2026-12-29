@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { incompleteAction } from "./payment-queues";
 import { realOrders } from "./order-scope";
 
 export const attributionLabels = {
@@ -23,7 +24,7 @@ export async function salesReport(db: PrismaClient, period: string, page: number
   }] });
   const pending: Prisma.OrderWhereInput = { ...valid, createdAt: range, status: "PENDING" };
   const keys = Object.keys(attributionLabels) as Array<keyof typeof attributionLabels>;
-  const review:Prisma.OrderWhereInput={...valid,status:"PENDING",astraSale:{is:{...source,
+  const review:Prisma.OrderWhereInput={...valid,status:"PENDING",reviews:{none:{action:incompleteAction}},astraSale:{is:{...source,
     paymentReportedAt:range,confirmedAt:null,settlementKey:null}}};
   const filter = group === "review" ? review : group === "paid" ? paid : group === "pending" ? pending : group && Object.hasOwn(attributionLabels, group) ? confirmed(group) :
     { ...valid, OR: [{ createdAt: range }, paid] };

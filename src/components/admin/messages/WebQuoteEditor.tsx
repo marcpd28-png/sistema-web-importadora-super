@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { FileText, Plus, Save, Search, Trash2, X } from "lucide-react";
+import { quoteDocumentPath } from "@/lib/quote-document";
 import { webMoney } from "@/lib/web-order";
 import {
   advisorQuoteItemKey, advisorQuotePrice, maxAdvisorQuoteLines, type AdvisorQuoteEditorData,
@@ -16,7 +17,8 @@ type Props = {
   customer: string;
   disabled: boolean;
   onClose: () => void;
-  send: (text: string, media?: string, type?: string) => Promise<void>;
+  channel?: string;
+  send?: (text: string, media?: string, type?: string) => Promise<void>;
 };
 const money = (value: number) => webMoney(value, "S/");
 
@@ -30,7 +32,7 @@ async function request<T>(url: string, signal: AbortSignal, body?: object): Prom
   return result;
 }
 
-export function WebQuoteEditor({ conversationId, receiptId, customer, disabled, onClose, send }: Props) {
+export function WebQuoteEditor({ conversationId, receiptId, customer, disabled, onClose, send, channel = "WEB" }: Props) {
   const heading = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const loadSignal = useRef<AbortController | null>(null);
@@ -43,8 +45,8 @@ export function WebQuoteEditor({ conversationId, receiptId, customer, disabled, 
   const [busy, setBusy] = useState(true);
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState("Cargando productos del pedido…");
-  const endpoint = "/api/admin/conversations/" + encodeURIComponent(conversationId) + "/quote-draft";
-  const view = endpoint + "?" + new URLSearchParams({ receiptId });
+  const endpoint = "/api/admin/conversations/" + encodeURIComponent(conversationId) + "/quote-draft?" + new URLSearchParams({ channel });
+  const view = endpoint + "&" + new URLSearchParams({ receiptId });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -201,7 +203,8 @@ export function WebQuoteEditor({ conversationId, receiptId, customer, disabled, 
               {!document && <button type="button" className={styles.primary} disabled={disabled || locked || !canGenerate}
                 onClick={() => save(true)}><FileText size={16} /> Generar PDF</button>}
             </div>
-            {document && <QuoteDocuments key={document.id} chat={{ channel: "WEB", conversationId }}
+            {document && !send && <a href={quoteDocumentPath(document.id)} target="_blank" rel="noreferrer">Ver PDF · {document.number}</a>}
+            {document && send && <QuoteDocuments key={document.id} chat={{ channel: "WEB", conversationId }}
               customer={customer} prepared={document} disabled={disabled} send={send} setBusy={setSending} />}
           </footer>
         </>}

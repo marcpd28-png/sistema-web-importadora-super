@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
+import { incompleteAction } from "./managed-orders";
 import { paymentNotice } from "./astra-wallet";
 import { chatOrderCode, chatOrderReferences } from "./chat-order-code";
 
@@ -55,8 +56,9 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
     return one && (notice || labeled)
       ? { text: "Ese pedido ya no está pendiente de pago. No repitas el abono." }
       : undefined;
-  if (files.length)
-    await tx.astraProof.createMany({
+  let newProof = false;
+  if (files.length) {
+    const inserted = await tx.astraProof.createMany({
       skipDuplicates: true,
       data: files.map((file) => ({
         ...chat,
@@ -67,6 +69,8 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
         orderId: pending?.orderId ?? null,
       })),
     });
+    newProof = inserted.count > 0;
+  }
   if (!pending)
     return { text: "Para ubicar tu abono, escribe «Ya pagué» seguido del código de tu pedido que aparece en el chat. No vuelvas a pagar." };
   if (number && notice && !files.length) {
@@ -79,10 +83,17 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
       where:{conversationId,direction:"INBOUND",senderType:"CUSTOMER",createdAt:{lt:receivedAt}},
       orderBy:[{createdAt:"desc"},{id:"desc"}],select:{id:true}
     }))?.id===unlinked[0].messageId))
-      await tx.astraProof.updateMany({
+      newProof = (await tx.astraProof.updateMany({
         where: { id: unlinked[0].id, orderId: null },
         data: { orderId: pending.orderId },
-      });
+      })).count > 0;
+  }
+  // Only a newly attached proof reopens the notice, never a webhook replay.
+  if (newProof && pending.paymentReportedAt) {
+    await tx.orderReview.updateMany({
+      where: { orderId: pending.orderId, action: incompleteAction, createdAt: { lt: receivedAt } },
+      data: { action: "INCOMPLETE_NEW_PROOF" },
+    });
   }
   if(notice?.method && pending.paymentReportedAt) await tx.astraSale.updateMany({where:{...chat,orderId:pending.orderId,
     reportedMethod:null,settlementKey:null,confirmedAt:null,order:{status:"PENDING"}},data:{reportedMethod:notice.method}});

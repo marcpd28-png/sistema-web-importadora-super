@@ -270,13 +270,12 @@ export async function getConversations(
   const where: Prisma.ConversationWhereInput = {};
   const and: Prisma.ConversationWhereInput[] = [{ channel: { not: "TELEGRAM" } }];
 
-  if (input.webArchive && channel === "WEB" && !scope.advisorId) {
-    and.push({ webInboxPhone: null });
-  } else if (includeSimulated) {
-    and.push({ OR: [activeCustomerChats, { contact: { is: { externalId: { startsWith: "SIMULATOR:" } } } }] });
-  } else {
-    and.push(activeCustomerChats);
-  }
+  const inboxFilter: Prisma.ConversationWhereInput = input.webArchive && channel === "WEB" && !scope.advisorId
+    ? { webInboxPhone: null }
+    : includeSimulated
+      ? { OR: [activeCustomerChats, { contact: { is: { externalId: { startsWith: "SIMULATOR:" } } } }] }
+      : activeCustomerChats;
+  and.push(inboxFilter);
 
   if (!includeSimulated) {
     and.push({
@@ -391,6 +390,9 @@ export async function getConversations(
     !visible.some(row => row.id === input.openConversationId)
     ? await prisma.conversation.findFirst({
         where: { ...where, replyPendingSince: undefined, id: input.openConversationId,
+          // An order can point to a historical web thread. Only the exact
+          // linked thread may bypass the active-phone list filter.
+          ...(channel === "WEB" && !input.webArchive ? { AND: and.filter(rule => rule !== inboxFilter) } : {}),
           // Reading and taking a chat change these flags while it is open.
           ...(scope.advisorId && (channel==="WEB" || channel==="WHATSAPP")
             ? {unreadCount:undefined,status:undefined,botEnabled:undefined} : {}),

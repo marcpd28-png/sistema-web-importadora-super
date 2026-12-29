@@ -71,6 +71,10 @@ test("las altas privadas no cambian de chat ni confunden a homónimos", { skip: 
   await assert.rejects(requireWebSession(ids[2]), /sesión web/);
   assert.equal((await getConversations(query)).total, 2);
   assert.equal((await getConversations({ ...query, webArchive: true })).total, 1);
+  const linked = await getConversations({ ...query, channel: "WEB", openConversationId: ids[2] });
+  assert.equal(linked.total, 2);
+  assert.equal(linked.openConversation?.id, ids[2]);
+  assert.equal(linked.openConversation?.webInboxPhone, null);
   assert.equal((await submit(2, testWebContact(sessions[2]).phone)).status, 200);
   assert.equal((await read(sessions[2])).hasContact, true);
   await requireWebSession(ids[2]);

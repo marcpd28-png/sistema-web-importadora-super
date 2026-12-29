@@ -42,7 +42,7 @@
 
 @media (max-width: 920px) {
   .advisor-shell > .admin-sidebar { padding-top: calc(8px + env(safe-area-inset-top)) !important; }
-  .advisor-shell .admin-mobile-dock { grid-template-columns: 0.82fr 1fr 1fr 1.28fr; gap: 2px; padding-inline: max(4px, env(safe-area-inset-left)) max(4px, env(safe-area-inset-right)); }
+  .advisor-shell .admin-mobile-dock { grid-template-columns: 0.76fr 1fr 1fr 0.9fr 1.32fr; gap: 2px; padding-inline: max(4px, env(safe-area-inset-left)) max(4px, env(safe-area-inset-right)); }
   .advisor-shell .admin-mobile-header { padding-inline: 8px; }
   .advisor-shell .admin-mobile-header > span { font-size: 1rem; }
   .advisor-shell .admin-mobile-dock a { font-size: clamp(10px,3vw,12px); padding-inline:1px; }

@@ -46,3 +46,67 @@ test("Abonos por verificar ordena por fecha de aviso y conserva el listado al ba
   await add(28);
   assert.deepEqual(rows(await getAdminOrders({...input,page:2})),[28,...recent.filter(i=>i!==25)].slice(0,20).map(id));
 });
+
+test("Abonos respeta la asignación y permite archivar y restaurar sin alterar el pago", { skip: !isolated }, async t => {
+  const { changePaymentQueue, PaymentQueueError } = await import("./incomplete-payments");
+  const { collectProof } = await import("./astra-collection");
+  const { setManaged, ManagementError } = await import("./managed-orders");
+  const { getConversations, getConversationsSchema } = await import("./messages-service");
+  const key = randomUUID();
+  const actor = { role: "ASESOR", userId: key };
+  const other = { role: "ASESOR", userId: key + "-other" };
+  const admin = { role: "ADMIN", userId: key + "-admin" };
+  const chat = "web_" + key;
+  const scope = { status: "REVIEW", advisorId: key } as const;
+  t.after(async () => {
+    await prisma.astraProof.deleteMany({ where: { conversationId: chat } });
+    await prisma.order.deleteMany({ where: { id: { startsWith: key } } });
+    await prisma.chatContact.deleteMany({ where: { id: key } });
+    await prisma.user.deleteMany({ where: { id: { startsWith: key } } });
+  });
+  await prisma.user.createMany({ data: [actor, other].map(a => ({
+    id: a.userId, name: "Demo", email: a.userId + "@example.test", role: "ASESOR", passwordHash: "test",
+  })) });
+  await prisma.chatContact.create({ data: { id: key, name: "Prueba", conversations: { create: [
+    { id: chat, channel: "WEB", assignedUserId: key, botEnabled: false, status: "ATENDIENDO" },
+    { id: chat + "2", channel: "WEB", assignedUserId: other.userId },
+    { id: chat + "3", channel: "WEB", status: "REQUIERE_ASESOR" },
+  ] } } });
+  const linked = getConversationsSchema.parse({ channel: "WEB", openConversationId: chat });
+  assert.equal((await getConversations(linked, {advisorId:key})).openConversation?.id, chat);
+  assert.equal((await getConversations(linked, {advisorId:other.userId})).openConversation, undefined);
+  for (const suffix of ["", "2", "3"]) {
+    await prisma.order.create({ data: { id: key + suffix, customerName: "Demo", customerPhone: "", total: 16,
+      astraSale: { create: { channel: "WEB", conversationId: chat + suffix, receiptId: key + suffix,
+        shippingCents: 0, webOffer: true, hadAgent: false, paymentReportedAt: new Date() } } } });
+  }
+  const archive = { action: "archive", orderId: key, proofCount: 0, reason: "Sin archivo" };
+  assert.equal((await getAdminOrders(scope)).stats.REVIEW, 2);
+  await assert.rejects(getAdminOrders({ ...scope, status: "all" }));
+  await assert.rejects(changePaymentQueue(prisma, other, archive), PaymentQueueError);
+  await assert.rejects(changePaymentQueue(prisma, actor, { ...archive, orderId:key+"3" }), PaymentQueueError);
+  await assert.rejects(changePaymentQueue(prisma, actor, { ...archive, reason: "Otro" }), PaymentQueueError);
+  const attempts = await Promise.allSettled([1,2].map(() => changePaymentQueue(prisma, actor, archive)));
+  assert.equal(attempts.filter(a => a.status === "fulfilled").length, 1);
+  const saved = await getAdminOrders({ ...scope, incomplete: true });
+  assert.equal(saved.stats.REVIEW, 1);
+  assert.equal(saved.totalResults, 1);
+  assert.equal(saved.orders[0].reviews[0].note, "Sin archivo");
+  assert.equal(saved.orders[0].status, "PENDING");
+  assert.equal((await getAdminOrders({ ...scope, advisorId: other.userId })).incomplete, 0);
+  await assert.rejects(setManaged(prisma, admin.userId, key, null), ManagementError);
+  const restore = { action: "restore", orderId: key, reviewId: saved.orders[0].reviews[0].id };
+  await changePaymentQueue(prisma, actor, restore);
+  assert.equal((await getAdminOrders(scope)).stats.REVIEW, 2);
+  await changePaymentQueue(prisma, admin, { ...archive, reason: "No pagó" });
+  await assert.rejects(changePaymentQueue(prisma, actor, restore), PaymentQueueError);
+  const incoming = { channel: "WEB" as const, conversationId: chat, messageId: key, text: "Imagen",
+    receivedAt: new Date(Date.now() + 1000), files: [{ attachmentId: key, kind: "IMAGE" as const }] };
+  await prisma.$transaction(tx => collectProof(tx, incoming));
+  assert.equal((await getAdminOrders(scope)).incomplete, 0);
+  await assert.rejects(changePaymentQueue(prisma, actor, archive), PaymentQueueError);
+  await changePaymentQueue(prisma, actor, { ...archive, proofCount:1, reason: "Imagen equivocada" });
+  await prisma.$transaction(tx => collectProof(tx, incoming));
+  assert.equal((await getAdminOrders(scope)).incomplete, 1);
+  assert.equal(await prisma.astraProof.count({where:{orderId:key}}),1);
+});

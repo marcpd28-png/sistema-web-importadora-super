@@ -3,6 +3,7 @@ import { confirmSale, loadOrder, messengerAssistance, staffPayment, SettlementEr
 import { ownsPaymentChat, paymentChannel, validPaymentProof, type PaymentChannel } from "./advisor-payment";
 import { notifyWebChat } from "./web-chat";
 import { z } from "zod";
+import { incompleteAction } from "./payment-queues";
 import { isSimulation } from "./order-scope";
 import {fieldsSchema} from "./receipt-fields";
 import {paymentEvidence} from "./payment-evidence";
@@ -68,6 +69,8 @@ export async function reviewOrder(db: PrismaClient, input: {
     const sale = order.astraSale;
     if (input.advisor) {
       const { channel, conversationId, proofId } = input.advisor;
+      if (await tx.orderReview.findFirst({where:{orderId:order.id,action:incompleteAction}}))
+        throw new OrderReviewError("Restaura el aviso desde Pagos no completados antes de verificarlo.");
       if (!review || sale?.channel !== channel || sale.conversationId !== conversationId ||
           !sale.paymentReportedAt || sale.settlementKey || sale.confirmedAt)
         throw new OrderReviewError("El pedido no tiene un abono pendiente de revisión en este chat.");
@@ -105,7 +108,7 @@ export async function listChatPayments(db: PrismaClient, actorId: string, conver
     if (!await ownsPaymentChat(tx,channel,conversationId,actorId)) return [];
     const rows = await tx.astraSale.findMany({
       where:{channel,conversationId,confirmedAt:null,settlementKey:null,paymentReportedAt:{not:null},
-        order:{status:"PENDING",isTest:false,currencySymbol:"PEN"}},
+        order:{status:"PENDING",isTest:false,currencySymbol:"PEN",reviews:{none:{action:incompleteAction}}}},
       select:{orderId:true,reportedMethod:true,shippingCents:true,order:{select:{orderNumber:true,total:true,customerAddress:true,deliveryType:true}},
         handoff:{select:{kind:true,shippingCents:true}},
         proofs:{where:{kind:{in:channel==="WEB"?["IMAGE"]:["IMAGE","PDF"]},channel,conversationId},orderBy:{receivedAt:"desc"},

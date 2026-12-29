@@ -6,7 +6,7 @@ import { storePickup } from "@/lib/delivery-quote";
 
 type Row = Awaited<ReturnType<typeof pendingChatPayments>>[number];
 
-export function ChatPaymentReview({channel, conversationId, lastId}: {channel:"WEB"|"WHATSAPP"|"MESSENGER";conversationId:string; lastId?:string}) {
+export function ChatPaymentReview({channel, conversationId, lastId, orderId}: {channel:"WEB"|"WHATSAPP"|"MESSENGER";conversationId:string; lastId?:string; orderId?:string}) {
   const [rows,setRows] = useState<Row[]>([]);
   const [selected,setSelected] = useState<Row>();
   const [message,setMessage] = useState("");
@@ -24,7 +24,8 @@ export function ChatPaymentReview({channel, conversationId, lastId}: {channel:"W
       let waiting=false;
       try{
         if(!document.hidden){
-          const data=await pendingChatPayments(conversationId,channel);
+          const payments=await pendingChatPayments(conversationId,channel);
+          const data=orderId ? payments.filter(row=>row.orderId===orderId) : payments;
           if(!live)return;
           waiting=data.some(row=>!row.details);
           setRows(data);
@@ -35,7 +36,7 @@ export function ChatPaymentReview({channel, conversationId, lastId}: {channel:"W
     };
     void load();
     return ()=>{live=false;clearTimeout(timer);};
-  },[channel,conversationId,lastId,refresh]);
+  },[channel,conversationId,lastId,refresh,orderId]);
 
   async function confirm(data:FormData) {
     if(!selected || busy) return;

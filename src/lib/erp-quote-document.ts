@@ -22,6 +22,10 @@ export function deskPrefix(chat: Destination) {
   return "desk-" + scope.slice(0, 32) + "-";
 }
 
+export function revisionQuoteId(chat: Destination, revision: string) {
+  return deskPrefix(chat) + "revision-" + revision;
+}
+
 export function deskQuoteId(
   chat: Destination,
   items: { code: string; quantity: number; priceCents: number }[],

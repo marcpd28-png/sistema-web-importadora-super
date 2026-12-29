@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
+import { ownsPaymentChat, paymentChannel, type PaymentChannel } from "@/lib/advisor-payment";
 import { salesGuard } from "@/lib/astra-eligibility";
 import { getMessageCenterSession } from "@/lib/auth";
 import { quoteResult, registerChatQuote } from "@/lib/chat-quote-registration";
-import { deskPrefix, privateHeaders as headers, registered } from "@/lib/erp-quote-document";
+import { revisionQuoteId, privateHeaders as headers, registered } from "@/lib/erp-quote-document";
 import { getPublicProductName } from "@/lib/product-name";
 import { prisma } from "@/lib/prisma";
 import { quoteDocumentPath } from "@/lib/quote-document";
@@ -17,7 +18,7 @@ import { storedWebOrder } from "@/lib/web-order";
 import { verifyOrder, WebOrderConflict } from "@/lib/web-order-service";
 
 type Context = { params: Promise<{ id: string }> };
-const receiptId = z.string().regex(/^shop:[a-z0-9_-]+:0$/i).max(180);
+const receiptId = z.string().regex(/^(?:shop:[a-z0-9_-]+:0|[a-f0-9]{64})$/i).max(180);
 const version = z.uuid().nullable();
 const update = z.discriminatedUnion("action", [
   z.object({ action: z.literal("save"), receiptId, version, items: advisorQuoteItems }).strict(),
@@ -27,27 +28,27 @@ const update = z.discriminatedUnion("action", [
   }).strict(),
 ]);
 const fail = (error: string, status: number) => Response.json({ error }, { status, headers });
-const quoteId = (conversationId: string, revision: string) =>
-  deskPrefix({ channel: "WEB", conversationId }) + "revision-" + revision;
 const owned = (id: string, userId: string) =>
   ({ id, channel: "WEB", assignedUserId: userId, botEnabled: false, status: { not: "CERRADO" } }) as const;
 
-async function source(db: Prisma.TransactionClient, id: string, receipt: string) {
+async function source(db: Prisma.TransactionClient, id: string, receipt: string, channel: PaymentChannel) {
   const [sale, message] = await Promise.all([
     db.astraSale.findFirst({
-      where: { channel: "WEB", conversationId: id, receiptId: receipt, order: { isTest: false } },
+      where: { channel, conversationId: id, receiptId: receipt, order: { isTest: false } },
       select: {
         orderId: true, advisorQuoteDraft: true,
         order: { select: { orderNumber: true, customerName: true, customerPhone: true } },
       },
     }),
-    db.chatMessage.findFirst({
+    channel !== "WEB" ? db.astraCheckout.findFirst({
+      where: { id: receipt, conversationId: id, channel, kind: "pay" }, select: { payload: true },
+    }) : db.chatMessage.findFirst({
       where: { id: receipt, conversationId: id, direction: "INBOUND", senderType: "CUSTOMER",
         OR: [{ status: null }, { status: { notIn: ["deleted", "failed"] } }] },
       select: { metadata: true },
     }),
   ]);
-  const original = storedWebOrder(message?.metadata);
+  const original = storedWebOrder(message && ("payload" in message ? message.payload : message.metadata));
   if (!sale || !original || original.number !== sale.order.orderNumber) return null;
   const draft = advisorQuoteDraft.safeParse(sale.advisorQuoteDraft).data;
   return { sale, original, draft };
@@ -70,12 +71,15 @@ async function products(filter: Prisma.ProductWhereInput, take: number) {
 export async function GET(request: Request, { params }: Context) {
   const { id } = await params;
   const session = await getMessageCenterSession();
-  if (!session || !(await prisma.conversation.findFirst({ where: owned(id, session.userId), select: { id: true } })))
-    return fail("Toma el chat para editar la cotización.", 403);
   const query = new URL(request.url).searchParams;
+  const channel = paymentChannel.safeParse(query.get("channel") ?? "WEB").data;
+  if (!session || !channel || !(channel === "WEB"
+      ? await prisma.conversation.findFirst({ where: owned(id, session.userId), select: { id: true } })
+      : await ownsPaymentChat(prisma, channel, id, session.userId)))
+    return fail("Toma el chat para editar la cotización.", 403);
   const receipt = receiptId.safeParse(query.get("receiptId"));
   if (!receipt.success) return fail("Pedido inválido.", 400);
-  const base = await source(prisma, id, receipt.data);
+  const base = await source(prisma, id, receipt.data, channel);
   if (!base) return fail("No se encontró este pedido en la conversación.", 404);
   const q = query.get("q")?.trim();
   if (q !== undefined) {
@@ -89,9 +93,9 @@ export async function GET(request: Request, { params }: Context) {
   const items = draft?.items ?? original.items.map(({ code, mode, quantity }) => ({ code, mode, quantity }));
   const [catalog, quote] = await Promise.all([
     products({ code: { in: items.map(item => item.code) } }, items.length),
-    draft ? prisma.quote.findUnique({ where: { id: quoteId(id, draft.version) } }) : null,
+    draft ? prisma.quote.findUnique({ where: { id: revisionQuoteId({ channel, conversationId: id }, draft.version) } }) : null,
   ]);
-  const sent = registered(quote) && await prisma.chatMessage.findFirst({
+  const sent = channel === "WEB" && registered(quote) && await prisma.chatMessage.findFirst({
     where: { conversationId: id, direction: "OUTBOUND", messageType: "DOCUMENT", mediaUrl: quoteDocumentPath(quote.id),
       status: { in: ["sent", "read"] } }, select: { id: true },
   });
@@ -113,12 +117,15 @@ export async function POST(request: Request, { params }: Context) {
   if (!parsed.success) return fail("Revisa los productos y las cantidades.", 400);
   const { id } = await params;
   const input = parsed.data;
+  const channel = paymentChannel.safeParse(new URL(request.url).searchParams.get("channel") ?? "WEB").data;
+  if (!channel) return fail("Canal inválido.", 400);
   try {
     const result = await prisma.$transaction(async tx => {
-      const state = await lockWebChat(tx, id);
-      if (!state || state.assignedUserId !== session.userId || state.botEnabled || state.status === "CERRADO")
+      const state = channel === "WEB" ? await lockWebChat(tx, id) : null;
+      if (channel === "WEB" ? !state || state.assignedUserId !== session.userId || state.botEnabled || state.status === "CERRADO"
+          : !await ownsPaymentChat(tx, channel, id, session.userId, true))
         throw new WebOrderConflict("Toma el chat para editar la cotización.");
-      const base = await source(tx, id, input.receiptId);
+      const base = await source(tx, id, input.receiptId, channel);
       if (!base) throw new WebOrderConflict("No se encontró este pedido en la conversación.");
       const { draft, sale, original } = base;
       if (input.action === "save" && draft && JSON.stringify(draft.items) === JSON.stringify(input.items))
@@ -131,7 +138,7 @@ export async function POST(request: Request, { params }: Context) {
         return { version: next.version };
       }
       if (!draft) throw new WebOrderConflict("Guarda el borrador para generar el PDF.");
-      const draftId = quoteId(id, draft.version);
+      const draftId = revisionQuoteId({ channel, conversationId: id }, draft.version);
       const existing = await tx.quote.findUnique({ where: { id: draftId } });
       if (existing) return { existing };
       if (draft.items.length !== input.prices.length || draft.items.some(item => item.mode === "box"))
@@ -146,7 +153,7 @@ export async function POST(request: Request, { params }: Context) {
       id: result.draftId,
       customer: result.customer,
       assigned: session,
-      note: "Cotización de productos para el pedido web " + result.original.number + ". Envío por cotizar.",
+      note: "Cotización de productos para el pedido " + result.original.number + ". Envío por cotizar.",
       lines: result.verified.items.map(item => ({
         code: item.code, name: item.name, quantity: item.quantity, priceCents: item.priceCents,
         tier: item.wholesale ? "MAYORISTA" : "UNIDAD",

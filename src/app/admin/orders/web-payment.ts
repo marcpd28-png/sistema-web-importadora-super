@@ -24,6 +24,7 @@ export async function closeChatSale(data: unknown) {
     throw e;
   }
   revalidatePath("/admin/orders");
+  revalidatePath("/asesor/abonos");
   revalidatePath("/admin/mensajes/astra/ventas");
   return {error:null};
 }

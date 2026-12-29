@@ -160,7 +160,11 @@ test("WhatsApp oficial sustituye a Telegram en los menús y conserva el control 
     assert.doesNotMatch(source, /telegram/i);
   }
   const dock = readFileSync(new URL("../components/admin/admin-sidebar.tsx", import.meta.url), "utf8");
-  assert.match(dock, /\/mensajes\/whatsapp/);
+  // The mobile dock opens the unified inbox. The individual channels are checked above.
+  for (const panel of ["admin", "asesor"]) {
+    assert.ok(dock.includes('href: "/' + panel + '/mensajes", label: "Mensajes"'));
+  }
+  assert.match(dock, /href: "\/asesor\/abonos", label: "Abonos"/);
   assert.doesNotMatch(dock, /telegram/i);
   const legacy = readFileSync(new URL("../app/admin/mensajes/telegram/page.tsx", import.meta.url), "utf8");
   assert.match(legacy, /redirect\("\/admin\/mensajes\/whatsapp"\)/);

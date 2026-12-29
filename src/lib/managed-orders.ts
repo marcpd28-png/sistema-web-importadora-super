@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { realOrders } from "./order-scope";
 
+export const incompleteAction = "PAYMENT_INCOMPLETE";
 export const managedAction = "MANAGED";
 const managed = { action: managedAction };
 const eligible: Prisma.OrderWhereInput = {
@@ -23,7 +24,7 @@ export async function setManaged(db: PrismaClient, actorId: string, orderId: str
   return db.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
     const order = await tx.order.findFirst({
-      where: { ...eligible, id: orderId },
+      where: { ...eligible, id: orderId, ...(undoId === null ? { NOT: { status: "PENDING", reviews: { some: { action: incompleteAction } } } } : {}) },
       select: { status: true, reviews: { where: managed, select: { id: true }, take: 1 },
         astraSale: { select: { paymentReportedAt: true, confirmedAt: true, settlementKey: true } } },
     });

@@ -257,7 +257,6 @@ export function MessagesWorkspace({
   const clockNow = useReplyClock(CONVERSATION_POLL_MS);
   const [filters, setFilters] = useState<ConversationFilters>({ ...DEFAULT_FILTERS, channel: initialChannel, search: initialSearch });
   const debouncedFilters = useDebouncedValue(filters, 350);
-  const readOnly = channelReadOnly || !!filters.webArchive || !!debouncedFilters.webArchive;
   const messageFilters = useMemo(
     () => ({
       ...DEFAULT_FILTERS,
@@ -300,6 +299,8 @@ export function MessagesWorkspace({
   const activeConversation = conversations.find((conversation) => conversation.id === activeId)
     ?? (openConversation?.id === activeId ? openConversation : undefined);
   const webChat = activeConversation?.channel === "WEB";
+  const readOnly = channelReadOnly || !!filters.webArchive || !!debouncedFilters.webArchive ||
+    (webChat && activeConversation.webInboxPhone === null);
   const visibleMessages = useMemo(() => webChat ? webCatalogInboxMessages(activeMessages) : activeMessages, [activeMessages, webChat]);
   const quotedPhoto = replyTo && activeMessages.find(m => m.id === replyTo.id && m.conversationId === activeId && m.messageType === "IMAGE" && m.status !== "deleted");
   const webOwner = webChat && activeConversation.assignedUserId === viewer.id && !activeConversation.botEnabled;
@@ -931,7 +932,7 @@ export function MessagesWorkspace({
         .map(m => ({ text: m.content, kind: m.messageType, incoming: m.senderType === "CUSTOMER" }))} />
   );
   const saleTools = activeConversation && showAdvisorTools && <>
-    {!viewer.isMessagingOwner && (webOwner || (whatsapp && activeConversation.assignedUserId === viewer.id)) &&
+    {!readOnly && !viewer.isMessagingOwner && (webOwner || (whatsapp && activeConversation.assignedUserId === viewer.id)) &&
       <ChatPaymentReview channel={whatsapp ? "WHATSAPP" : "WEB"} key={"payment-" + activeConversation.id}
         conversationId={activeConversation.id} lastId={activeMessages.at(-1)?.id} />}
     {!readOnly && manual && <QuoteTask key={"quote-" + activeConversation.id} channel={whatsapp ? "WHATSAPP" : "WEB"}
@@ -1121,7 +1122,9 @@ export function MessagesWorkspace({
           <div className="empty-state">
             <MessageCircle size={64} />
             <h2>{filters.channel === "WEB" ? "Chat Web" : filters.channel === "WHATSAPP" ? "WhatsApp oficial" : "Centro de Mensajes"}</h2>
-            <p>{filters.channel === "WEB" ? "Selecciona una conversación y pulsa «Tomar chat» para responder desde aquí." : "Selecciona una conversación para ver sus mensajes."}</p>
+            <p>{activeId && activeId === initialId
+              ? loadingConversations ? "Abriendo conversación…" : "No se encontró esta conversación en tu bandeja."
+              : filters.channel === "WEB" ? "Selecciona una conversación y pulsa «Tomar chat» para responder desde aquí." : "Selecciona una conversación para ver sus mensajes."}</p>
           </div>
         </div>
       )}

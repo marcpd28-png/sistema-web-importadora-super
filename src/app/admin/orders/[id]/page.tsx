@@ -57,6 +57,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
 
   if (!order) notFound();
 
+  const incomplete = order.status === "PENDING" && order.reviews.find(r => r.action === "PAYMENT_INCOMPLETE");
   const cfg = STATUS_CONFIG[order.status as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.PENDING;
   const Icon = cfg.icon;
   const total = Number(order.total);
@@ -130,7 +131,8 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
               <a href={proofLink(proof)} rel="noopener noreferrer" target="_blank">Ver adjunto {i+1} · {proof.kind==="PDF"?"PDF":"Imagen"} ↗</a>
               {proof.detectedMethod&&" · Posible "+proof.detectedMethod}
               {" · "}<Link href={salesChat(proof).href}>Ir al chat</Link></p>)}
-            {order.status === "PENDING" && order.astraSale.paymentReportedAt && <div role="status" style={{
+            {incomplete && <p>Pago no completado · {incomplete.note} · <Link href="/admin/orders?status=REVIEW&incomplete=1">Ver pagos no completados</Link></p>}
+            {!incomplete && order.status === "PENDING" && order.astraSale.paymentReportedAt && <div role="status" style={{
               marginTop: 12, padding: 14, borderRadius: 10, background: "#fff4dc", color: "#744508" }}>
               <strong>Abono por verificar · {paymentEvidence(order.astraSale).label}</strong>
               <p>{paymentEvidence(order.astraSale).detail}</p>
@@ -233,7 +235,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
             <h2 style={{ fontSize: 16 }}>Historial de revisión</h2>
             <ol style={{ paddingLeft: 20 }}>
               {order.reviews.map(review => <li key={review.id} style={{ marginBottom: 12, overflowWrap: "anywhere" }}>
-                <strong>{({ MANAGED: "Gestionado · envío informado", MANAGED_REVERSED: "Gestión de envío revertida", UNDO_MANAGED: "Gestión deshecha", PAYMENT_CONFIRMED: "Pago confirmado manualmente", SHIPPED: "Envío registrado", DELIVERED: "Entrega registrada", CANCELED: "Cancelación", NOTE: "Nota" } as Record<string, string>)[review.action] || review.action}</strong>
+                <strong>{({ PAYMENT_INCOMPLETE: "Pago no completado", INCOMPLETE_REVERSED: "Pago no completado (restaurado)", PAYMENT_RESTORED: "Aviso restaurado", INCOMPLETE_NEW_PROOF: "Aviso reabierto por nuevo comprobante", MANAGED: "Gestionado · envío informado", MANAGED_REVERSED: "Gestión de envío revertida", UNDO_MANAGED: "Gestión deshecha", PAYMENT_CONFIRMED: "Pago confirmado manualmente", SHIPPED: "Envío registrado", DELIVERED: "Entrega registrada", CANCELED: "Cancelación", NOTE: "Nota" } as Record<string, string>)[review.action] || review.action}</strong>
                 <p>{new Date(review.createdAt).toLocaleString("es-PE", { hour12: true, timeZone: "America/Lima" })} · Asesor {review.actorId}</p>
                 <p>{STATUS_CONFIG[review.previousStatus].label} → {STATUS_CONFIG[review.nextStatus].label}</p>
                 {review.note && <p style={{ whiteSpace: "pre-wrap" }}>{review.note}</p>}

@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpenText, FileText, House, Menu, MessagesSquare, PackageSearch, ShoppingBag, X, type LucideIcon } from "lucide-react";
+import { BookOpenText, ClipboardCheck, FileText, House, Menu, MessagesSquare, PackageSearch, ShoppingBag, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -24,6 +24,7 @@ const advisorDestinations: SidebarDestination[] = [
   { href: "/asesor", label: "Mi día", icon: House },
   { href: "/asesor/mensajes", label: "Mensajes", icon: MessagesSquare },
   { href: "/asesor/catalogo", label: "Catálogo", icon: BookOpenText },
+  { href: "/asesor/abonos", label: "Abonos", icon: ClipboardCheck },
   { href: "/asesor/cotizaciones", label: "Cotizaciones", icon: FileText },
 ];
 

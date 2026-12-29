@@ -2,7 +2,8 @@
 
 import { ManagementError, setManaged } from "@/lib/managed-orders";
 import { prisma } from "@/lib/prisma";
-import { requireAdmin } from "@/lib/auth";
+import { changePaymentQueue, PaymentQueueError } from "@/lib/incomplete-payments";
+import { getMessageCenterSession, requireAdmin } from "@/lib/auth";
 import { reviewOrder, OrderReviewError } from "@/lib/order-review";
 import { revalidatePath } from "next/cache";
 
@@ -40,4 +41,19 @@ export async function manageShipmentAction(orderId: string, undoId: string | nul
   revalidatePath("/admin/orders");
   revalidatePath("/admin/orders/" + orderId);
   return {error:null};
+}
+
+export async function movePaymentAction(data: unknown) {
+  const actor = await getMessageCenterSession();
+  if (!actor) return { error: "Inicia sesión nuevamente." };
+  try {
+    await changePaymentQueue(prisma, actor, data);
+  } catch (error) {
+    if (error instanceof PaymentQueueError) return { error: error.message };
+    throw error;
+  }
+  revalidatePath("/admin/orders");
+  revalidatePath("/asesor/abonos");
+  revalidatePath("/admin/mensajes/astra/ventas");
+  return { error: null };
 }

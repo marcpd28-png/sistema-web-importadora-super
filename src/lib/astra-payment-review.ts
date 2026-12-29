@@ -1,14 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { paymentNotice } from "./astra-wallet";
 import { collectProof } from "./astra-collection";
-import { managedAction } from "./managed-orders";
-import { realOrders } from "./order-scope";
-
-export const reviewQueue: Prisma.OrderWhereInput = {
-  reviews: { none: { action: managedAction } },
-  ...realOrders, status: "PENDING", currencySymbol: "PEN",
-  astraSale: { is: { paymentReportedAt: { not: null }, confirmedAt: null, settlementKey: null } },
-};
+export { reviewQueue } from "./payment-queues";
 
 // Only the customer's own WEB conversation can select a receipt. With no
 // number, require a single recent order, even if another was paid or cancelled.

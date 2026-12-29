@@ -4,6 +4,8 @@ import { ArrowLeft, ArrowRight, BadgeCheck, ChevronRight, Clock3, FileText, Inbo
 import type { getAdminOrders } from "@/lib/orders-service";
 import { proofLink, salesChat } from "@/lib/astra-sales-links";
 import { formatCurrency } from "@/lib/utils";
+import { PaymentTools } from "./payment-tools";
+import { incompleteAction, managedAction } from "@/lib/managed-orders";
 import { ManageButton } from "./manage-button";
 import { OlderReviews, ReviewRefresh } from "./review-refresh";
 import {paymentEvidence,methodLabels,type MethodKey} from "@/lib/payment-evidence";
@@ -20,14 +22,17 @@ const date = new Intl.DateTimeFormat("es-PE", {
   timeZone: "America/Lima", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true,
 });
 
-export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Results }) {
+export function OrdersPanel({ filter, data, advisor = false }: { advisor?: boolean; filter: OrdersFilter; data: Results }) {
   const { status, proof } = filter;
   const { stats, orders, pageSize, page, totalResults, totalPages } = data;
   const reviewing = status === "REVIEW";
+  const archived = !!filter.incomplete;
+  const queueTotal = archived ? data.incomplete : stats.REVIEW;
+  const listHref = (target: OrdersFilter, id?: string) => ordersHref({ incomplete: archived, ...target }, id, advisor);
   const cards: Summary[] = reviewing ? [
-    { label: "Por verificar", count: stats.REVIEW, target: { status }, icon: Clock3 },
+    { label: archived ? "No completados" : "Por verificar", count: queueTotal, target: { status }, icon: Clock3 },
     { label: "Con adjunto", count: stats.withProof, target: { status, proof: "with" }, icon: Paperclip },
-    { label: "Solo aviso", count: stats.REVIEW - stats.withProof, target: { status, proof: "without" }, icon: MessageSquare },
+    { label: "Solo aviso", count: queueTotal - stats.withProof, target: { status, proof: "without" }, icon: MessageSquare },
   ] : [
     { label: "Todos", count: stats.all, target: { status: "all" }, icon: FileText },
     { label: "Pendientes", count: stats.PENDING, target: { status: "PENDING" }, icon: Clock3 },
@@ -42,12 +47,17 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
       <header className={s.header}>
         <div>
           <span className={s.eyebrow}><ReceiptText size={16} /> Órdenes y pagos</span>
-          <h1>{reviewing ? "Abonos por verificar" : "Pedidos"}</h1>
-          <p>{reviewing
+          <h1>{archived ? "Pagos no completados" : reviewing ? "Abonos por verificar" : "Pedidos"}</h1>
+          <p>{archived ? "Restaura un aviso para volver a verificarlo. El pedido conserva su estado de pago." : reviewing
             ? "Comprueba el ingreso en la cuenta de la tienda antes de confirmar un abono."
             : "Los abonos por verificar están incluidos en pendientes. Se excluyen pruebas y simulaciones."}</p>
         </div>
         <div className={s.headerLinks}>
+        {reviewing && <Link className={s.secondary} href={ordersHref({ status: "REVIEW", incomplete: !archived }, undefined, advisor)}>
+          {archived ? "Abonos por verificar" : "Pagos no completados"} <b>{archived ? stats.REVIEW : data.incomplete}</b>
+          <ArrowRight size={16} />
+        </Link>}
+        {!advisor && !archived && <>
         <Link className={s.sold} href={ordersHref({status:"REVIEW",view:"sold"})}>
           <BadgeCheck size={18}/> Vendido
         </Link>
@@ -55,15 +65,16 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
           {reviewing ? "Todos los pedidos" : "Abonos por verificar"}
           <b>{reviewing ? stats.all : stats.REVIEW}</b><ArrowRight size={16} />
         </Link>
+        </>}
         </div>
       </header>
-      {reviewing && data.awaiting>0 && <Link className={s.awaiting} href={ordersHref({status:"REVIEW",view:"unverified"})}>
+      {reviewing && !archived && data.awaiting>0 && <Link className={s.awaiting} href={ordersHref({status:"REVIEW",view:"unverified"})}>
         <Clock3 size={16}/> Gestionados con pago por verificar · {data.awaiting}<ChevronRight size={16}/>
       </Link>}
 
       <nav className={s.summary} aria-label="Filtrar pedidos" data-review={reviewing}>
         {cards.map(({ label, count, target, icon: Icon }) => (
-          <Link key={label} href={ordersHref(target)} scroll={false}
+          <Link key={label} href={listHref(target)} scroll={false}
             aria-current={status === target.status && proof === target.proof ? "page" : undefined}>
             <span><Icon size={19} /></span><strong>{count}</strong>{label}<ChevronRight size={16} />
           </Link>
@@ -77,13 +88,13 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
       </nav>}
 
       {reviewing&&<nav className={s.methods} aria-label="Filtrar por medio de pago">
-        <Link href={ordersHref({status,proof})} aria-current={!filter.method?"page":undefined} scroll={false}>Todos los medios</Link>
+        <Link href={listHref({status,proof})} aria-current={!filter.method?"page":undefined} scroll={false}>Todos los medios</Link>
         {(Object.keys(methodLabels) as MethodKey[]).map(key=>
-          <Link key={key} href={ordersHref({status,proof,method:key})} scroll={false} aria-current={filter.method===key?"page":undefined}>
+          <Link key={key} href={listHref({status,proof,method:key})} scroll={false} aria-current={filter.method===key?"page":undefined}>
             {methodLabels[key]} · {data.byMethod[key]??0}
           </Link>)}
       </nav>}
-      {reviewing&&data.unassigned>0&&<div>
+      {reviewing&&!archived&&data.unassigned>0&&<div>
         <Link className={s.secondary} href="/admin/mensajes/astra/ventas?periodo=todas#archivos">
           Archivos sin pedido en los últimos 30 días · {data.unassigned} <ArrowRight size={16} />
         </Link>
@@ -102,8 +113,10 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
           <tbody>{orders.map(order => {
             const sale = order.astraSale;
             const evidence=reviewing&&sale?paymentEvidence(sale):null;
-            const chat = sale && salesChat(sale);
-            const href = ordersHref({ ...filter, page }, order.id);
+            const chat = sale && salesChat(sale, advisor);
+            const incomplete = order.reviews.find(r => r.action === incompleteAction);
+            const managed = order.reviews.find(r => r.action === managedAction);
+            const href = advisor ? chat!.href : listHref({ ...filter, page }, order.id);
             const reported = order.status === "PENDING" && sale?.paymentReportedAt;
             const number = order.orderNumber || order.id.slice(-8);
             return <tr key={order.id}>
@@ -114,6 +127,7 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
               <td className={s.customer}>
                 <strong>{order.customerName}</strong>
                 <small>{order.customerPhone || chat?.name || "Sin teléfono"}</small>
+                {incomplete && <small className={s.reasonText}>{incomplete.note} · {date.format(incomplete.createdAt)}</small>}
               </td>
               <td className={s.amount}>
                 <strong>{formatCurrency(Number(order.total), order.currencySymbol === "PEN" ? "S/" : order.currencySymbol)}</strong>
@@ -126,18 +140,22 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
                   <a key={attachment.id} href={proofLink(attachment)} target="_blank" rel="noopener noreferrer">
                     <Paperclip size={15} /> Ver {attachment.kind === "PDF" ? "PDF" : "imagen"}{sale.proofs.length > 1 ? " " + (i + 1) : ""}{attachment.detectedMethod&&" · "+attachment.detectedMethod}
                   </a>) : reviewing ? <span><MessageSquare size={15} /> Solo aviso</span> :
+                  incomplete ? <Link href={ordersHref({status:"REVIEW",incomplete:true})}>No completado</Link> :
                   reported ? <Link href={href}>Por verificar</Link> :
                   <span data-state={order.status}>{orderState[order.status]}</span>}
               </td>
-              <td className={s.actions}>
+              <td className={s.actions} data-review={reviewing}>
                 <div>
                   {chat && <Link className={s.chat} href={chat.href} aria-label={`Abrir chat de ${chat.name} del pedido ${number}`}>
                     <MessageCircle size={16} />{chat.name === "Web" ? "Chat web" : chat.name}</Link>}
-                  <Link className={s.open} href={href} aria-label={`${reviewing ? "Revisar abono" : "Ver pedido"} ${number}`}>
+                  {!advisor && <Link className={s.open} href={href} aria-label={`${reviewing ? "Revisar abono" : "Ver pedido"} ${number}`}>
                     {reviewing ? "Revisar" : "Ver pedido"}<ChevronRight size={16} />
-                  </Link>
-                  {sale && order.currencySymbol==="PEN" && (reported || ["PAID","SHIPPED","DELIVERED"].includes(order.status)) &&
-                    <ManageButton number={number} orderId={order.id} undoId={order.reviews[0]?.id} unpaid={order.status==="PENDING"}/>}
+                  </Link>}
+                  {!advisor && !incomplete && sale && order.currencySymbol==="PEN" && (reported || ["PAID","SHIPPED","DELIVERED"].includes(order.status)) &&
+                    <ManageButton number={number} orderId={order.id} undoId={managed?.id} unpaid={order.status==="PENDING"}/>}
+                  {reviewing && sale && <PaymentTools orderId={order.id} number={number} customer={order.customerName}
+                    channel={sale.channel} conversationId={sale.conversationId} receiptId={sale.receiptId}
+                    proofCount={sale.proofs.length} advisor={advisor} reviewId={incomplete?.id} />}
                 </div>
               </td>
             </tr>;
@@ -145,12 +163,12 @@ export function OrdersPanel({ filter, data }: { filter: OrdersFilter; data: Resu
         </table>
       ) : <div className={s.empty}><Inbox size={28} />
         <h2>{reviewing ? "Sin avisos para este filtro" : "Sin pedidos para este filtro"}</h2>
-        <Link href={ordersHref({ status: reviewing && proof ? "REVIEW" : "all" })}>
-          {reviewing && proof ? "Ver todos los avisos" : "Ver todos los pedidos"}
+        <Link href={reviewing ? listHref({ status: "REVIEW", incomplete: archived && !!(proof || filter.method) }) : ordersHref({status:"all"})}>
+          {reviewing ? archived && !proof && !filter.method ? "Volver a Abonos por verificar" : "Ver todos los avisos" : "Ver todos los pedidos"}
         </Link>
       </div>}
       {reviewing && page < totalPages && <div className={s.pagination}>
-        <OlderReviews href={ordersHref({ ...filter, page: page + 1 })} className={s.secondary} />
+        <OlderReviews href={listHref({ ...filter, page: page + 1 })} className={s.secondary} />
       </div>}
       {!reviewing && totalPages > 1 && <nav className={s.pagination} aria-label="Páginas de pedidos">
         {page > 1 && <Link className={s.secondary} href={ordersHref({ ...filter, page: page - 1 }) + "#pedidos"}>

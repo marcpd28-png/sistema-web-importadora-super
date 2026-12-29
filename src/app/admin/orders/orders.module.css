@@ -166,3 +166,40 @@
   .period input { flex:1 1 140px; }
   .bar { flex-wrap:wrap; }
 }
+
+.orders:has(.quoteButtons) th:last-child { width: min(42%, 478px); }
+.orders:has(.quoteButtons) th:first-child { width: 13%; }
+.orders:has(.quoteButtons) th:nth-child(2) { width: 17%; }
+.orders:has(.quoteButtons) th:nth-child(4) { width: 15%; }
+.actions[data-review=true] > div { gap: 6px; align-items: stretch; }
+.actions[data-review=true] :is(.chat,.open,.manage), .quoteButtons button, .move, .reviewButton {
+  font: inherit; font-size: 14px; font-weight: 650; gap: 5px; padding: 0 9px;
+  display: inline-flex; align-items: center; justify-content: center; min-height: 40px;
+  border-radius: 10px; width: auto; cursor: pointer;
+}
+.quoteButtons { display: flex; flex: 1 0 100%; gap: 6px; justify-content: flex-end; }
+.quoteButtons button, .move, .reviewButton { border: 1px solid transparent; color: var(--accent); background: var(--tint); }
+.quoteButtons button:hover, .move:hover { border-color: currentColor; }
+.move { color: #aa2835; background: #fff0f2; }
+.move[data-restore=true] { color: #086047; background: #e2f6ef; }
+.reviewButton { color: white; background: var(--brand-primary); }
+.orders .reasonText { font-weight: 650; color: var(--foreground); }
+.reason { display: grid; gap: 8px; margin-top: 18px; }
+.reason :is(select,input) { font: inherit; padding: 10px; border: 1px solid var(--line-soft); border-radius: 9px; color: inherit; background: var(--paper); width: 100%; }
+.preview { width: min(540px, 94vw); max-height: 88dvh; }
+.preview header, .line { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.preview header button { background: var(--subtle); color: var(--foreground); border: 0; }
+.line { padding: 12px 0; margin: 0; border-bottom: 1px solid var(--line-soft); }
+.line strong { white-space: nowrap; }
+.actions .preview a { margin-top: 10px; background: var(--tint); white-space: normal; }
+@container (max-width: 1180px) {
+  .actions[data-review=true] > div > :is(.chat,.open,.reviewButton,.move,.manage), .quoteButtons button { flex: 1; min-width: 0; min-height: 44px; padding-inline: 5px; }
+  .actions[data-review=true] > div > :is(.chat,.open,.move,.manage) svg { display: none; }
+}
+@container (max-width: 400px) {
+  .actions[data-review=true] > div > :is(.chat,.open,.reviewButton,.move,.manage) { flex-basis: 40%; }
+  .quoteButtons button { font-size: 13px; }
+  .quoteButtons svg { display: none; }
+  .confirm { padding: 18px; }
+  .confirm footer button { flex: 1 1 auto; }
+}
