@@ -71,7 +71,7 @@ test("Messenger conserva la captura del Reel al preguntar el precio y comprueba 
     await prisma.product.update({ where: { id: similar.id }, data: { localImageUrl } });
     const offer = await resolve();
     assert.ok(offer);
-    assert.match(offer.text, /DCM6.+agotado\.\nComo alternativa.+PC401.+950/);
+    assert.match(offer.text, /DCM6.+agotado\. 😔\nComo alternativa.+PC401.+950/);
     assert.doesNotMatch(offer.text, /859/);
     const photo = catalogPhotoUrls(similar.code, { localImageUrl })[0];
     assert.deepEqual(offer.evidence.products.map(p => [p.code, p.photo]), [[similar.code, photo]]);
@@ -558,29 +558,32 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
     assert.ok(browse.customer.length > 0 && browse.customer.every(m => !m.text));
     const price = await ask("Me indica el precio");
     assert.match(price.customer.map(m=>m.text).join("\n"), /S\/ 199\.00/);
+    const { verifiedPhotos, lockWebPhotoStock } = await import("./astra-sales-photos");
+    const pending = await verifiedPhotos(["BT454."], prisma, {photoRequest:true});
+    assert.equal(pending.length, 1);
     await prisma.product.update({where:{code:"BT454."},data:{stockUnits:0}});
+    assert.equal(await prisma.$transaction(tx => lockWebPhotoStock(tx, pending)), false);
     const single = await ask("Muéstrame la foto de BT454.");
-    assert.deepEqual(imageCodes(single), ["BT454."]);
-    assert.ok(single.inbox.every(m => m.messageType === "IMAGE" && m.content === ""));
+    assert.deepEqual(imageCodes(single), []);
+    assert.match(single.customer[0]?.text ?? "", /agotado.*😔/);
     const photos = await ask("Muéstrame las fotos de BT454., AU212, BT201, BT20");
-    assert.deepEqual(imageCodes(photos), requested);
-    assert.ok(photos.inbox.every(m => m.messageType === "IMAGE" && m.content === ""));
+    assert.deepEqual(imageCodes(photos), requested.slice(1));
+    assert.match(photos.customer[0]?.text ?? "", /BT454\..*agotado.*😔/);
     await prisma.product.update({where:{code:"BT454."},data:{isVisible:false,stockUnits:0}});
     await prisma.product.update({where:{code:"AU212"},data:{stockUnits:0,unitPrice:0,localImageUrl:null,imageUrl:"/uploads/products/qa-gallery-4.webp"}});
     const partial = await ask("¿Envíame fotos de bt454., AU212, BT201 y BT20?");
-    assert.deepEqual(imageCodes(partial), ["AU212", "BT201", "BT20"]);
+    assert.deepEqual(imageCodes(partial), ["BT201", "BT20"]);
     const note = partial.inbox.find(m => m.messageType === "TEXT")?.content;
-    assert.match(note ?? "", /no tengo fotos disponibles de todos los modelos/);
+    assert.match(note ?? "", /BT454\..*AU212.*agotados.*😔/);
     const unavailable = await ask("Fotos de BT454.");
     assert.deepEqual(imageCodes(unavailable), []);
-    assert.match(unavailable.customer[0]?.text ?? "", /no tengo fotos disponibles/);
+    assert.match(unavailable.customer[0]?.text ?? "", /agotado.*😔/);
     const selected = await ask("Muéstrame las fotos de AU212 y BT454.", ["AU212", "BT454."]);
     const label = "Quiero ver las fotos de los 2 modelos seleccionados.";
     assert.equal(selected.inbound.content, label);
     assert.deepEqual(selected.inbound.metadata, {galleryCodes:["AU212", "BT454."]});
-    assert.deepEqual(imageCodes(selected), ["AU212"]);
-    assert.equal(selected.customer.find(m=>m.catalogPhoto)?.catalogPhoto,
-      catalogPhotoUrls("AU212", {imageUrl:"/uploads/products/qa-gallery-4.webp"})[0]);
+    assert.deepEqual(imageCodes(selected), []);
+    assert.match(selected.customer[0]?.text ?? "", /agotados.*😔/);
     const history = await webHistory(new Request("https://example.invalid/api/shop-assistant/history", {
       headers:{"x-web-session":sessionId},
     }));
@@ -588,6 +591,23 @@ test("WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o u
     assert.equal(messages.filter((m:{role:string}) => m.role === "user").at(-1)?.text, label);
     const letterSku = await ask("Fotos de galeria-zeta");
     assert.deepEqual(imageCodes(letterSku), ["GALERIA-ZETA"]);
+    await prisma.product.createMany({data:[
+      {code:"N2589",slug:"qa-fan-2589",name:'(N2589) VENTILADOR 3 EN 1 DE 18" CON CONTROL REMOTO FS50-1845'},
+      {code:"N2530",slug:"qa-fan-2530",name:'(N2530) VENTILADOR 18" AB-72412'},
+    ].map(p=>({...p,isVisible:false,stockUnits:0,unitPrice:150,localImageUrl:"/uploads/products/"+p.code+".webp"}))});
+    t.after(async()=>{await prisma.product.deleteMany({where:{slug:{in:["qa-fan-2589","qa-fan-2530"]}}});});
+    const fans = await ask("Tienes ventiladores 3 en 1 de 18 pulgadas");
+    assert.deepEqual(imageCodes(fans), []);
+    assert.match(fans.customer[0]?.text ?? "", /agotado.*😔/);
+    const sold = await ask("Tienes stock de N2530");
+    assert.deepEqual(imageCodes(sold), []);
+    assert.match(sold.customer[0]?.text ?? "", /agotado.*😔/);
+    await prisma.product.update({where:{code:"N2530"},data:{stockUnits:2}});
+    const hidden = await ask("Fotos de N2530");
+    assert.deepEqual(imageCodes(hidden), []);
+    assert.doesNotMatch(hidden.customer[0]?.text ?? "", /agotado/);
+    await prisma.product.update({where:{code:"N2530"},data:{stockUnits:2,isVisible:true}});
+    assert.deepEqual(imageCodes(await ask("Tienes ventiladores 3 en 1 de 18 pulgadas")), ["N2530"]);
     for (const [request, code] of [["Tienes scooter?", "QASC10"], ["Drones", "QADR10"], ["Parlante jbl", jbl[0]]]) {
       const gallery = await ask(request);
       assert.equal(imageCodes(gallery)[0], code);

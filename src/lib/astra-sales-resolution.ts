@@ -593,7 +593,7 @@ export function resolutionText(ev: Evidence, cards: Card[], policy: Policy) {
       if (!safeTitle(original) || items.length > 1) return;
       const label = verifiedName(original);
       out.push(prefix + (g.kind === "reel" ? "El producto del video es " + label + ". " : label + ". ") +
-        (original.soldOut ? "Por ahora está agotado." : "Por ahora no está disponible."));
+        (original.soldOut ? "Por ahora está agotado. 😔" : "Por ahora no está disponible."));
       if (p.previousOffer) out.push("No tengo confirmado el precio del video.");
       const other = items[0];
       if (other) {

@@ -16,7 +16,7 @@ import type { Destination, Thread } from "./astra-sales-provider";
 import { receiptKey } from "./astra-collection";
 import { normalizeRequest } from "./astra-sales-context";
 import { planCart, type Answer, type Cart } from "./astra-chat-cart";
-import { salesPhotos } from "./astra-sales-photos";
+import { lockWebPhotoStock, salesPhotos } from "./astra-sales-photos";
 import { words } from "./astra-policy";
 import { preference } from "./astra-selling-points";
 import {lockWebChat,notifyWebChat} from "./web-chat";
@@ -531,6 +531,7 @@ export async function resumeWebQuote(conversationId:string,now=new Date()){
     const id=receiptKey("WEB",conversationId,last.id,"followup"),outgoingId="astra-web-"+id;
     const photos=p.matchPhoto && p.images && behavior(p).attachReminder?
       await salesPhotos(answer,"foto",cart,tx):[];
+    if (!await lockWebPhotoStock(tx, photos)) return false;
     await tx.chatMessage.create({data:{id:outgoingId,conversationId,externalMessageId:outgoingId,createdAt:now,
       senderType:"BOT",direction:"OUTBOUND",status:"sent",messageType:"TEXT",content:answer.text,metadata:{astra:true}}});
     for(const [i,photo]of photos.entries()){

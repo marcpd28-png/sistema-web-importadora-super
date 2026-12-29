@@ -1,4 +1,5 @@
 import { turnTrace } from "./astra-turn-trace";
+import { lockWebPhotoStock } from "./astra-sales-photos";
 import {inactiveCodes} from "./astra-eligibility";
 import {publicationId} from "./astra-publication";
 import {learnedClosing} from "./astra-coaching";
@@ -567,6 +568,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
           orderBy: { revision: "desc" },
         });
         if (revision && revision.revision !== policy.revision) return false;
+        if (!await lockWebPhotoStock(tx, photos)) return false;
         // Recheck the exact photos and intervening messages under the chat lock.
         // A receipt or an edit to an earlier attachment invalidates the whole group.
         if (followUp) {
@@ -601,7 +603,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
             metadata: { astra: true, ...(commercial ? {commercial} : {}), ...(quantityFor ? { quantityFor } : {}), ...(photos.length ? { photoOnly } : {}) },
           },
         });
-        for (const [i, { code, url, reference }] of photos.entries()) {
+        for (const [i, { code, url }] of photos.entries()) {
           const photoId = id + "-photo-" + i;
           await tx.chatMessage.create({
             data: {
@@ -610,7 +612,7 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
               conversationId,
               createdAt,
               messageType: "IMAGE",
-              mediaUrl: reference ?? url,
+              mediaUrl: url,
               content: "",
               direction: "OUTBOUND",
               senderType: "BOT",
@@ -638,11 +640,11 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
     const uploads: CatalogUpload[] = [];
     for (const photo of photos) {
       try {
-        uploads.push(await io.upload(photo.code, photo.url, photo.reference));
+        uploads.push(await io.upload(photo.code, photo.url));
       } catch {
         // The upload step cannot contact the recipient. Retry it once, never retry a post.
         try {
-          uploads.push(await io.upload(photo.code, photo.url, photo.reference));
+          uploads.push(await io.upload(photo.code, photo.url));
         } catch {
           console.warn("[astra] Foto de catálogo no disponible para la entrega.");
         }
@@ -731,8 +733,8 @@ export async function dispatchVerified(job: AstraDraft, io = deliveryIO) {
           since.getTime()
       )
         return;
-      if(ev.sequence && (await verifiedText(ev,policy.config,raw)!==text ||
-        JSON.stringify(await deliveryPhotos(ev,policy.config,raw,text))!==JSON.stringify(photos)))return;
+      if ((ev.sequence && await verifiedText(ev,policy.config,raw)!==text) ||
+        JSON.stringify(await deliveryPhotos(ev,policy.config,raw,text))!==JSON.stringify(photos)) return;
       const more = await io.post(conversationId, inbox.inboxId, captions?.[i] ?? "", id + "-" + i, uploads[i]);
       if (!more?.id || more.sendError) return;
       lastSent = more.id;

@@ -142,7 +142,7 @@ export function followUpRequest(q: string, turns: Turn[], count: number, history
       text.endsWith("¿Me cuentas un poquito más sobre lo que necesitas?")) return { kind: "stand" };
   // A "sí" alone can resume only an explicit question from Astra, with
   // the full product title bound back to a unique catalog record.
-  const offer = /^El producto del video es ([^\n]{3,105})\. Por ahora (?:no está disponible\. ¿Te muestro una alternativa similar\?|está agotado\.\n¿Qué característica te interesa más\? Con ese dato puedo buscar otra opción\.)$/.exec(text);
+  const offer = /^El producto del video es ([^\n]{3,105})\. Por ahora (?:no está disponible\. ¿Te muestro una alternativa similar\?|está agotado\.(?: 😔)?\n¿Qué característica te interesa más\? Con ese dato puedo buscar otra opción\.)$/.exec(text);
   const forPlay = /^(?:alguna )?otra opcion (?:es )?para (?:jugar|mi hij[oa] (?:para )?que juegue)$/.test(q);
   if (offer && (/^(?:si(?: esta bien| por favor)?|dale|claro|de acuerdo|otra opcion|(?:si por favor )?que otro modelo tienes?)$/.test(q) ||
       forPlay)) {
@@ -153,7 +153,7 @@ export function followUpRequest(q: string, turns: Turn[], count: number, history
   if (!keys.length || keys.length !== (text.match(/(?:·|a) S\//g) ?? []).length || new Set(keys).size !== keys.length) return;
   if (keys.length === 2 && /^(?:este producto )?(?:que tamano tiene|que medidas tiene|cuanto mide)(?: es grande)?$/.test(q))
     return { kind: "fanMeasurements", keys };
-  const sold = /^El producto del video es ([^\n]{3,105})\. Por ahora está agotado\.\nComo alternativa tengo en stock /.exec(text);
+  const sold = /^El producto del video es ([^\n]{3,105})\. Por ahora está agotado\.(?: 😔)?\nComo alternativa tengo en stock /.exec(text);
   if (sold && keys.length === 1 &&
       /^(?:sale|lo vi|aparece) en (?:sus |tus |el |un )?videos?(?: de (?:tik tok|tiktok|facebook|instagram))?(?: cuanto (?:estaba|esta|costaba)(?: su precio)?| que precio tiene)?$/.test(q))
     return { kind: "videoPrice", source: words(sold[1]) };

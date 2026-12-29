@@ -15,11 +15,10 @@ export type CatalogUpload = { path: string; url: string; name: string; size: num
 
 // Resolve the exact gallery entry again on the server. Never upload an inbound
 // image, a model-generated URL, an obsolete gallery entry or an arbitrary path.
-export async function catalogFile(code: string, url: string, reference?: string) {
+export async function catalogFile(code: string, url: string) {
   if (catalogPhotoCode(url) !== code) throw Error("Referencia inválida");
   const row = await prisma.product.findFirst({
-    where: reference ? { ...salesGuard,code,stockUnits:{lte:0},localImageUrl:reference } :
-      { code, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 1 } },
+    where: { ...salesGuard, code, isVisible: true, stockUnits: { gt: 0 }, unitPrice: { gt: 1 } },
     select: {
       code: true,
       category:true,brand:true,
@@ -32,7 +31,7 @@ export async function catalogFile(code: string, url: string, reference?: string)
       wholesaleMinQty: true,
     },
   });
-  if (!row || (reference && (isAdultAssistantProduct(row) || reference!=="/uploads/products/"+url.split("/").at(-1))) ||
+  if (!row || isAdultAssistantProduct(row) ||
       reviewedArtwork(row)?.conflict || !catalogPhotoUrls(code, row).includes(url))
     throw Error("Imagen fuera del catálogo");
   const name = url.split("/").at(-1);
@@ -53,8 +52,8 @@ export async function catalogFile(code: string, url: string, reference?: string)
     type: "image/jpeg",
   });
 }
-export async function prepareCatalogUpload(code: string, url: string, reference?: string): Promise<CatalogUpload> {
-  const file = await catalogFile(code, url, reference);
+export async function prepareCatalogUpload(code: string, url: string): Promise<CatalogUpload> {
+  const file = await catalogFile(code, url);
   return uploadVerifiedFile(file);
 }
 export async function uploadVerifiedFile(file: File): Promise<CatalogUpload> {

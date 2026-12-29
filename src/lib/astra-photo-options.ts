@@ -47,6 +47,12 @@ const choices = {
   },
 };
 export type PhotoOption = keyof typeof choices;
+
+export function isConvertibleFan(row: { name: string }) {
+  const name = title(row);
+  return choices.convertible_fan.item.test(name) ||
+    /^(?:sq )?ventilador\b.*\b3 en 1\b/.test(name) && !/\b(?:sin|repuesto|accesorio)\b/.test(name);
+}
 export function photoOptionLead(key: PhotoOption, card: { name: string }) {
   const choice = choices[key];
   if (choice?.item?.test(title(card))) return choice.lead;

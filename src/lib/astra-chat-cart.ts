@@ -247,7 +247,7 @@ export async function planCart(
         const history=await tx.product.findMany({where:{...salesGuard,name:{contains:"piscina",mode:"insensitive"}},
           select:{name:true,stockUnits:true}});
         const matching=history.filter(p=>/^piscina\b/i.test(safeName(p.name))&&fits(p.name));
-        if(matching.length && matching.every(p=>p.stockUnits<=0))lead="La piscina de "+cm+" cm está agotada.";
+        if(matching.length && matching.every(p=>p.stockUnits<=0))lead="La piscina de "+cm+" cm está agotada por el momento. 😔";
       }
       const item=exact ?? valid[0];
       if(!item || (!exact && (controls.alternatives==="ask" || opted("stock"))))
@@ -449,7 +449,7 @@ export async function planCart(
         : (exact.length ? exact : alternatives).slice(0,Math.min(3,controls.cartLimit));
       if (repeat && options.length !== choices.length) return result("ask","Cambió la disponibilidad. ¿Qué modelo quieres revisar?",{});
       const intro = repeat && last.unavailableRobot ? "Estos precios corresponden a los robots alternativos.\n" : model && !exact.length
-        ? (matches.length && matches.every(p=>p.stockUnits===0) ? model+" está agotado." : "No tengo stock confirmado de "+model+".")+
+        ? (matches.length && matches.every(p=>p.stockUnits===0) ? model+" está agotado. 😔" : "No tengo stock confirmado de "+model+".")+
           (options.length ? " Estas son alternativas de compañía.\n" : "")
         : robots?.ai ? "Estos son robots de compañía. La función de IA se verifica por modelo.\n" : "";
       if (options.length > 1) return {...result("select",intro+optionText(options,policy),{

@@ -290,8 +290,7 @@ test("Un artículo agotado y oculto admite una alternativa verificada, uno ocult
   assert.match(out?.text ?? "", /H9C 3K.*agotado[\s\S]*alternativa.*H9C 2K.*255\.00/i);
   assert.deepEqual(out!.evidence.products.map(p => p.code), ["O810"]);
   assert.doesNotMatch(out!.text, /269\.00/);
-  const photos = await deliveryPhotos(out!.evidence, defaults, cameraQuery, out!.text, async () => [card(other)],
-    async () => { throw Error("No se debe adjuntar la foto de un producto oculto a la cotización"); });
+  const photos = await deliveryPhotos(out!.evidence, defaults, cameraQuery, out!.text, async () => [card(other)]);
   assert.deepEqual(photos.map(p => p.code), ["O810"]);
   const find = prisma.product.findMany;
   t.after(() => { prisma.product.findMany = find; });

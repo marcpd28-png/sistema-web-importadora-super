@@ -30,7 +30,7 @@ import {fanPower,quoteOnly,shortPriceQuestion,webQuoteRequest} from "./web-quote
 import { galleryIntro, gallerySelection, validGalleryCodes } from "./web-catalog";
 import { approvedLesson } from "./astra-lesson-store";
 import { correctedCatalogSearch } from "./astra-sales-resolution";
-import { salesPhotos, verifiedPhotos, relatedModelPhotos, scopedGallery } from "./astra-sales-photos";
+import { salesPhotos, requestedGallery, convertibleFanCodes, relatedModelPhotos, scopedGallery, lockWebPhotoStock, exactStockNotice } from "./astra-sales-photos";
 import { catalogPhotoCode } from "./telegram-product-image";
 import { webBrowseSubject, savedGalleryFilter } from "./astra-catalog-search";
 import { photoIntent } from "./astra-photo-request";
@@ -226,10 +226,11 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         })));
     let recommendation:Answer|undefined;
     let specReply=false;
-    const canBrowse = !quantityAnswer && !burst && !request?.place && !request?.clarification && !request?.watts && !request?.modelName && !confirming && !cart.webOrder && !cart.box &&
+    const canCheckStock = !quantityAnswer && !burst && !request?.place && !request?.clarification && !request?.watts && !request?.modelName && !confirming && !cart.webOrder && !cart.box &&
       !cart.pendingUnits && !cart.quantity && !cart.technicalChoice && !cart.detailChoice && !cart.cameraChoice &&
       before?.senderType!=="AGENT" && behavior(policy).clarification!=="review" &&
-      policy.catalog!=="advisor" && policy.images && policy.matchPhoto &&
+      policy.catalog!=="advisor";
+    const canBrowse = canCheckStock && policy.images && policy.matchPhoto &&
       (!cart.noPhotos || selectedCodes || photoIntent(raw)==="request") && photoIntent(raw)!=="avoid";
     let picks = canBrowse ? selectedCodes ?? gallerySelection(raw) : undefined;
     if(canBrowse && !picks){
@@ -239,6 +240,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         picks=references;
     }
     if(selectedCodes && !picks)return false;
+    if (canBrowse && !picks) picks = await convertibleFanCodes(q, tx);
     const moreModels = canBrowse && /^(?:y )?(?:(?:tienes?|tienen|hay|muestrame|quiero ver) )?(?:mas|otros) modelos(?: por favor)?$/.test(q);
     const browseSubject = canBrowse && !picks && !moreModels ? webBrowseSubject(raw) : undefined;
     const latestPhoto = moreModels && await tx.chatMessage.findFirst({
@@ -257,8 +259,14 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     const alternative = correctedCatalog && !correctedCatalog.text
       ? await scoped?.correctedAttribute(correctedCatalog.catalogSearch.corrected) : undefined;
     const galleryFilter=alternative?.filter ?? scoped?.filter;
-    const gallery = alternative?.photos ?? scoped?.photos ?? (anchor ? await relatedModelPhotos(anchor,tx) : picks ? await verifiedPhotos(picks,tx,{photoRequest:true}) : []);
-    if (galleryFilter && !gallery.length) {
+    const requested = picks ? await requestedGallery(picks, tx) : undefined;
+    const gallery = alternative?.photos ?? scoped?.photos ?? (anchor ? await relatedModelPhotos(anchor,tx) : requested?.photos ?? []);
+    const stockNotice = !picks && canCheckStock
+      ? await exactStockNotice(raw, tx) : undefined;
+    if (stockNotice) {
+      specReply = true;
+      recommendation = {kind:"notice", text:stockNotice, cart:{}};
+    } else if (galleryFilter && !gallery.length) {
       specReply=true;
       recommendation={kind:"notice",text:correctedCatalog?.text ?? "Por ahora no tengo fichas disponibles para esa búsqueda.",cart};
     }
@@ -269,14 +277,11 @@ export async function webChatSale(conversationId:string,messageId:string,receive
         specReply=true;
         recommendation={kind:"notice",text:"¿De qué producto quieres ver más modelos?",cart};
       }
-    } else if(picks){
+    } else if(requested){
       // Ordinal follow-ups refer to the photos that were actually sent.
       const choices=[...new Set(gallery.map(photo=>photo.code))];
       specReply=!choices.length;
-      const text=choices.length === picks.length ? "Fotos del catálogo" : choices.length
-        ? "Te envío las fichas que pude verificar. Por ahora no tengo fotos disponibles de todos los modelos que pediste."
-        : "Por ahora no tengo fotos disponibles de los modelos que pediste.";
-      recommendation={kind:choices.length>1?"select":choices.length?"ask":"notice",text,
+      recommendation={kind:choices.length>1?"select":choices.length?"ask":"notice",text:requested.text,
         cart:{choices,shown:cart.shown}};
     } else if(galleryFilter && gallery.length){
       // Keep real choices for follow-up questions about the photos.
@@ -392,6 +397,7 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     }else{
       if(!answer.text || answer.text.length>1800)return false;
       const photos=specReply || quantityAnswer ? [] : gallery.length && answer===recommendation ? gallery : policy.matchPhoto && policy.images ?await salesPhotos(answer,raw,cart,tx):[];
+      if (!await lockWebPhotoStock(tx, photos)) return false;
       const proposal = answer.kind === "summary" ? storedWebOrder(answer.cart) : undefined;
       const scope = answer === recommendation && galleryFilter && !correctedCatalog?.text ? { galleryFilter } : {};
       const photoOnly = photos.length && !proposal

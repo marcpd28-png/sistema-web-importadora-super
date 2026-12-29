@@ -152,7 +152,7 @@ export function quoteMatch(product: ShopAssistantProductCard, evidence: Evidence
   const body = summary && label.length + summary.length + price.length + question.length <= 270
     ? [label, summary, price].join("\n")
     : label + " · " + price;
-  const text = stock <= 0 ? title + " está agotado por el momento."
+  const text = stock <= 0 ? title + " está agotado por el momento. 😔"
     : evidence.focus ? focusedAnswer(evidence.focus, product, policy, title)
     : evidence.selected ? label + " · " + product.unitPrice + " por unidad.\n" +
       closingQuestion(policy,policy.tone === "formal" ? "¿Cuántas unidades necesita?" : "¿Cuántas unidades necesitas?")

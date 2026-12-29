@@ -55,7 +55,7 @@ export function webCatalogMessages<T extends {
   const { groups } = galleryGroups(messages);
   return messages.map(message => {
     if (!message.proposal && (message.photoOnly ?? groups.has(message.id))) {
-      const notice = /^(?:No tengo (?:stock|disponibilidad) confirmad[oa] de [^.!?\r\n]{1,80}|[^.!?\r\n]{1,80} est[áa] agotad[oa])\.(?: Estas son alternativas de compañía\.)?/i.exec(message.text)?.[0];
+      const notice = /^(?:No tengo (?:stock|disponibilidad) confirmad[oa] de [^.!?\r\n]{1,80}|[^.!?\r\n]{1,80} est[áa] agotad[oa])\.(?: 😔)?(?: Estas son alternativas de compañía\.)?/i.exec(message.text)?.[0];
       return notice ? { ...message, photoOnly: false, text: notice } : { ...message, text: "" };
     }
     if (message.id.startsWith("astra-") && message.catalogPhoto && catalogPhotoCode(message.catalogPhoto) === message.text) {

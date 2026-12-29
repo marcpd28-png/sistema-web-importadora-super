@@ -10,7 +10,7 @@ import { currentBatch, verifiedText } from "./astra-dispatch";
 import { refreshResolution, resolveSales } from "./astra-sales-resolution";
 import { mapAssistantProduct } from "./shop-assistant";
 import { stockAlternatives } from "./astra-stock-alternative";
-import { deliveryPhotos, galleryCaptions } from "./astra-product-delivery";
+import { deliveryPhotos } from "./astra-product-delivery";
 import { catalogFilter, catalogQuery, matchesFilter, searchLink } from "./astra-catalog-search";
 import type { Turn } from "./whatsapp-draft";
 import type { WebOrder } from "./web-order";
@@ -48,20 +48,26 @@ const ask = (q: string, prev: Turn[] = [], items = catalog, channel: typeof chan
     currentOptions: async rows => rows.map(row => card(items.find(r => r.id === row.id)!)),
     observePhoto: async () => assert.fail("No se debe volver a analizar la imagen"),
   });
-test("Este Eilik después del adjunto conserva el modelo agotado y separa la foto de la alternativa",async()=>{
+test("Consultar stock de un código agotado no adjunta su foto", async () => {
+  const fan = product("N2530", 'VENTILADOR 18" AB-72412', 0);
+  for (const channel of channels) {
+    const answer = await ask("Tienes stock de N2530", [], [fan], channel);
+    assert.ok(answer, channel);
+    assert.match(answer.text, /agotado.*😔/);
+    assert.deepEqual(answer.evidence.products, []);
+  }
+});
+test("Este Eilik después del adjunto informa el agotado y solo envía la foto de la alternativa disponible",async()=>{
   const image=turn("El cliente compartió un adjunto sin contenido verificado. Pide una aclaración breve.",false,
     {id:"previous",media:{kind:"image",id:"photo"}});
   const other=product("R11","SQ MINI ROBOT INTELIGENTE Ebo Se");
   for(const channel of channels){
     const answer=await ask("este Eilik",[image],[robot,other],channel);
     assert.ok(answer,channel);
-    assert.match(answer.text,/Eilik\. Por ahora está agotado/);
+    assert.match(answer.text,/Eilik\. Por ahora está agotado\. 😔/);
     assert.deepEqual(answer.evidence.products.map(p=>p.code),["R11"]);
-    const images=await deliveryPhotos(answer.evidence,defaults,"este Eilik",answer.text,async()=>[card(other)],
-      async item=>({code:item.code,url:"/api/telegram/product-image/"+item.code,reference:"/uploads/products/example.webp"}));
-    assert.deepEqual(images.map(p=>p.code),["R10","R11"]);
-    const captions=galleryCaptions(answer.text,images.map(p=>p.code));
-    assert.ok(captions && !captions[0].includes("S/") && captions[1].includes("R11"));
+    const images=await deliveryPhotos(answer.evidence,defaults,"este Eilik",answer.text,async()=>[card(other)]);
+    assert.deepEqual(images.map(p=>p.code),["R11"]);
   }
 });
 const offer = (row: typeof robot) =>

@@ -104,7 +104,7 @@ export async function companionAnswer(message: string, p: Policy, load = robotPr
   const single = names.length > 0 && !missing.length && choices.length === 1 && !alternatives && requested.length === 1;
   const soldOut = missing.length === 1 && rows.some(r => matching(r,missing[0]) && r.card.stockUnits===0) &&
     !rows.some(r => matching(r,missing[0]) && r.card.stockUnits!==0);
-  const title = soldOut ? missing[0] + " está agotado." : missing.length ? "No tengo stock confirmado de " + missing.join(" ni ") + "." :
+  const title = soldOut ? missing[0] + " está agotado. 😔" : missing.length ? "No tengo stock confirmado de " + missing.join(" ni ") + "." :
     names.length ? "" : "Estos son nuestros robots de compañía.";
   const list = choices.map(row => modelLabel(row) + " a " + row.card.unitPrice);
   const follow = p.tone === "formal" ? "¿Le interesa alguno?" : "¿Te interesa alguno?";

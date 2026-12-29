@@ -17,6 +17,9 @@ import { catalogFile } from "./astra-catalog-upload";
 import { photoIntent } from "./astra-photo-request";
 import type { Answer, Cart } from "./astra-chat-cart";
 import type { ProductPhoto } from "./astra-product-delivery";
+import { Prisma } from "@prisma/client";
+import { inches } from "./astra-catalog-constraints";
+import { isConvertibleFan } from "./astra-photo-options";
 
 // Preserve the ERP identifier exactly, including spaces, parentheses and slash
 // variants. The gallery encodes it as hex. It is never a local file path.
@@ -55,6 +58,72 @@ export async function salesPhotos(answer: Answer, raw: string, prior: Cart, db: 
 }
 
 type Reader = Pick<import("@prisma/client").Prisma.TransactionClient, "product">;
+
+// A photo request is not a reservation. Keep the inventory stable only while
+// writing the WEB reply, never across a network upload or an AI call.
+export async function lockWebPhotoStock(tx: Prisma.TransactionClient, photos: ProductPhoto[]) {
+  const codes = [...new Set(photos.map(p => p.code))];
+  if (!codes.length) return true;
+  const rows = await tx.$queryRaw<{code:string}[]>`
+    SELECT code FROM "Product" WHERE code IN (${Prisma.join(codes)})
+      AND "isVisible" AND "stockUnits" > 0 AND "unitPrice" > 1
+    ORDER BY code FOR SHARE`;
+  return rows.length === codes.length;
+}
+
+// Hidden does not mean sold out. Only a confirmed zero permits the notice.
+async function soldOutCodes(codes: string[], db: Reader) {
+  const rows = await db.product.findMany({
+    where: { ...salesGuard, code: { in: codes, mode: "insensitive" } },
+    select: { code: true, name: true, category: true, brand: true, stockUnits: true },
+  });
+  return codes.flatMap(code => {
+    const matches = rows.filter(row => row.code.toUpperCase() === code.toUpperCase());
+    const row = matches.find(row => row.code === code) ?? (matches.length === 1 ? matches[0] : undefined);
+    return row && row.stockUnits <= 0 && printableCode(row.code) && !isAdultAssistantProduct(row) ? [row.code] : [];
+  });
+}
+
+function soldOutNotice(empty: string[], withPhotos = false, unconfirmed = false) {
+  const subject = empty.length === 1 ? "El modelo " + empty[0] + " está agotado"
+    : "Los modelos " + empty.join(", ") + " están agotados";
+  const other = unconfirmed ? " No pude confirmar las demás fichas." : "";
+  return subject + " por el momento. 😔" + other +
+    (withPhotos ? " Te envío las fotos de los modelos disponibles. 📷" : " ¿Te muestro otras opciones con stock? 😊");
+}
+
+export async function exactStockNotice(raw: string, db: Reader) {
+  // Preserve punctuation in the SKU, including a final period.
+  const code = /^[¿¡]?(?:(?:(?:tienes?|tienen|hay|queda)(?: stock)?|stock|precio|cu[aá]nto cuesta|fotos?) (?:de |del |el )?(?:modelo )?)?([a-z][\w.-]*\d[\w.-]{0,48})(?: en stock| disponible)?[?!]*$/i.exec(raw)?.[1];
+  if (!code || !printableCode(code)) return;
+  const empty = await soldOutCodes([code], db);
+  if (empty.length) return soldOutNotice(empty);
+}
+
+export async function requestedGallery(codes: string[], db: Reader) {
+  const photos = await verifiedPhotos(codes, db, { photoRequest: true });
+  const missing = codes.filter(code => !photos.some(p => p.code.toUpperCase() === code.toUpperCase()));
+  if (!missing.length) return { photos, text: "Fotos del catálogo" };
+  const empty = await soldOutCodes(missing, db);
+  if (empty.length) return { photos, text: soldOutNotice(empty, !!photos.length, empty.length < missing.length) };
+  return { photos, text: photos.length
+    ? "Te envío las fichas que pude verificar. Por ahora no tengo fotos disponibles de todos los modelos que pediste."
+    : "Por ahora no tengo fotos disponibles de los modelos que pediste." };
+}
+
+export async function convertibleFanCodes(query: string, db: Reader) {
+  const match = /^(?:(?:tienes?|tienen|hay|busco|quiero|fotos? de) )?ventilador(?:es)? (?:con |de )?(?:pedestal )?3 en 1(?:(?: de)? (\d{1,2}) pulgadas?)?$/.exec(query);
+  if (!match) return;
+  const rows = await db.product.findMany({
+    where: { ...salesGuard, name: { contains: "ventilador", mode: "insensitive" } },
+    select: { code:true, name:true, stockUnits:true, isVisible:true, unitPrice:true },
+    orderBy: [{stockUnits:"desc"}, {code:"asc"}],
+  });
+  const matches = rows.filter(p => (!match[1] || inches(p.name) === Number(match[1])) && isConvertibleFan(p));
+  if (!matches.length) return;
+  const available = matches.filter(p => p.isVisible && p.stockUnits > 0 && Number(p.unitPrice) > 1);
+  return (available.length ? available : matches).slice(0, webPreviewSize).map(p => p.code);
+}
 
 export async function scopedGallery(db:Reader, subject:string|undefined, saved:string|undefined, shown:readonly string[]=[]) {
   if (!subject && !saved) return;
@@ -124,7 +193,7 @@ export async function verifiedPhotos(codes: string[], db: Reader, { filter, phot
   if (!codes.length) return [];
   const rows = await db.product.findMany({
     where: {
-      AND: [buildSellableProductWhere(), ...(photoRequest ? [] : [salesGuard, {stockUnits:{gt:0},unitPrice:{gt:1}}])],
+      AND: [buildSellableProductWhere(), salesGuard, {stockUnits:{gt:0},unitPrice:{gt:1}}],
       code: { in: codes, ...(photoRequest ? { mode: "insensitive" } : {}) },
     },
     select: {
@@ -221,7 +290,7 @@ export function savedProductPhotos(value: unknown): ProductPhoto[] {
 export async function salesPhotoFile(photos: ProductPhoto[], read = catalogFile) {
   const verified = savedProductPhotos(photos);
   if (!verified.length) throw Error("Galería inválida");
-  if (verified.length === 1) return read(verified[0].code, verified[0].url, photos[0].reference);
+  if (verified.length === 1) return read(verified[0].code, verified[0].url);
   const cols = verified.length === 2 || verified.length === 4 ? 2 : 3;
   const size = cols === 2 ? 700 : 510;
   const overlays: { input: Buffer; left: number; top: number }[] = [];
