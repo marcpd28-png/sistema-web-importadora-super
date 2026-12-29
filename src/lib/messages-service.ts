@@ -547,14 +547,14 @@ export async function resumeChat(id:string,agentId:string) {
   const required = chat.channel==="WEB" ? ["WEB"] : ["WHATSAPP","WHATSAPP_VENTAS"];
   const active = await prisma.astraDeliveryChannel.count({where:{channel:{in:required},enabledFrom:{lte:new Date()}}});
   if (active!==required.length) throw new ConversationAssignmentError("Activa primero Superbot para este canal en el centro de entrenamiento.",409);
-  return finishLocalChat(id, agentId, true);
+  return finishLocalChat(id, agentId, true, undefined, chat.lastMessageAt);
 }
 
 export async function releaseWebChat(id: string, agentId: string, outcome?: string) {
   return finishLocalChat(id, agentId, false, outcome);
 }
 
-async function finishLocalChat(id: string, agentId: string, resume: boolean, outcome?: string) {
+async function finishLocalChat(id: string, agentId: string, resume: boolean, outcome?: string, lastMessageAt?: Date | null) {
   const channel = await prisma.$transaction(async tx => {
     const [chat] = await tx.$queryRaw<{ channel: "WEB" | "WHATSAPP" }[]>`
       SELECT channel FROM "Conversation" WHERE id=${id} AND "assignedUserId"=${agentId}
@@ -563,11 +563,11 @@ async function finishLocalChat(id: string, agentId: string, resume: boolean, out
     if (await hasPendingWork(tx, chat.channel, id))
       throw new ConversationAssignmentError(pendingWorkMessage, 409);
     const result = await tx.conversation.updateMany({
-      where: { id, assignedUserId: agentId, botEnabled: false,
+      where: { id, assignedUserId: agentId, botEnabled: false, lastMessageAt,
         messages: { none: { direction: "OUTBOUND", senderType: "AGENT", status: { in: ["pending", "sending"] } } } },
       data: { assignedUserId: null, botEnabled: resume, status: "ESPERANDO_CLIENTE" },
     });
-    if (!result.count) throw new ConversationAssignmentError("Espera a que termine el envío antes de finalizar.", 409);
+    if (!result.count) throw new ConversationAssignmentError("El chat cambió o hay un envío en curso. Revísalo antes de finalizar.", 409);
     await assignOpenWork(tx, chat.channel, [id], null);
     if (outcome) await tx.$executeRaw`
       UPDATE "ChatContact" AS contact

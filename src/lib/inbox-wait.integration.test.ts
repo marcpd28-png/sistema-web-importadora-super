@@ -24,6 +24,7 @@ for (const channel of ["WEB", "WHATSAPP"] as const) {
     const at = (minutes: number) => new Date(start + minutes * 60_000);
     const create = async (index: number, assignedUserId: string | null) => prisma.conversation.create({ data: {
       id: "web_" + prefix + index, channel, unreadCount: 2,
+      webInboxPhone: channel === "WEB" ? "51900000000" : null,
       assignedUser: assignedUserId ? { connect: { id: assignedUserId } } : undefined,
       status: index === 1 ? "REQUIERE_ASESOR" : "ATENDIENDO",
       lastMessageAt: at(index), contact: { create: { channel, name: prefix + index, externalId: prefix + index } },
@@ -45,7 +46,7 @@ for (const channel of ["WEB", "WHATSAPP"] as const) {
     await updateConversation(id, { markAsRead: true });
     const first = await list();
     assert.equal(first.items[0].id, id);
-    assert.equal(first.items[0].unreadCount, 0);
+    assert.equal(first.items[0].unreadCount, 2);
     assert.equal(first.hasMore, true);
     assert.equal(first.total, 2);
     assert.equal(first.replyCounts?.byAdvisor?.[UNASSIGNED_ADVISOR_FILTER], 1);

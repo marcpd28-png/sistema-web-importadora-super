@@ -22,7 +22,9 @@ export async function queueAdvisor(tx: Tx, request: Request) {
   const existing = await tx.astraHandoff.findFirst({
     where: { OR: [{ id }, { channel, conversationId, kind, closedAt: null, orderId: orderId ?? null }] },
   });
-  if (existing) return;
+  // Direct sales reserves its handoff before sending the acknowledgement.
+  // The same open request must still publish the waiting chat afterwards.
+  if (existing && (existing.id !== id || existing.closedAt || existing.advisorId)) return;
   // Claim and release serialize on the same row. A handoff never picks a user.
   if (channel === "MESSENGER") {
     await tx.$executeRaw`SELECT 1 FROM "SocialAdvisorQueue"

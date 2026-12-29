@@ -256,7 +256,7 @@ export function SocialInbox({
       // the entire visible range instead of appending stale rows from memory.
       let next = page.nextCursor;
       const data = [...page.data];
-      if (view === "unanswered") {
+      if (view === "unanswered" || !canManageBot) {
         for (let i = 1; i < loadedPages.current && next; i++) {
           const more = await get<ConversationPage>(`${listUrl}&cursor=${encodeURIComponent(next)}`, fresh);
           if (!current()) return true;
@@ -266,7 +266,7 @@ export function SocialInbox({
       }
       setError("");
       setReplyCounts(page.replyCounts);
-      const keepOlder = loadedPages.current > 1 && view !== "unanswered";
+      const keepOlder = canManageBot && loadedPages.current > 1 && view !== "unanswered";
       setConversations(previous => {
         const known = new Map(previous.map(row => [row.id, row]));
         const rows = data.map(row => {
@@ -284,7 +284,7 @@ export function SocialInbox({
       return true;
     } catch (e) { if ((e as { status?: number }).status === 403) window.dispatchEvent(new Event("super:inbox-logout")); if (listQuery.current === queryKey && listVersion.current === version) setError((e as Error).message); return false; }
     finally { if (listVersion.current === version) setLoading(false); }
-  }, [listUrl, keyword, view, get, assignmentQuery, setError, setReplyCounts, setConversations, setCursor, setLoading]);
+  }, [listUrl, keyword, view, get, canManageBot, assignmentQuery, setError, setReplyCounts, setConversations, setCursor, setLoading]);
   const latestRefresh = useRef(refresh);
   useEffect(() => { latestRefresh.current = refresh; }, [refresh]);
   useEffect(() => {
@@ -556,14 +556,15 @@ export function SocialInbox({
   const controlVersion=useRef(0);
   useEffect(()=>{
     if(!activeConversationId)return;
+    let cancelled = false;
     const seq=++controlVersion.current;
     const id=activeConversationId;
     void socialControl({channel,id,action:"read"}).then(result=>{
-      if(seq!==controlVersion.current||selectedId.current!==id)return;
+      if(cancelled||seq!==controlVersion.current||selectedId.current!==id)return;
       if("error" in result){setError(result.error);return;}
       setOwned({id,mine:result.mine,other:result.other});
-    }).catch(()=>{if(selectedId.current===id)setError("No se pudo consultar la atención.");});
-    return ()=>{controlVersion.current++};
+    }).catch(()=>{if(!cancelled&&selectedId.current===id)setError("No se pudo consultar la atención.");});
+    return ()=>{cancelled=true;};
   },[activeConversationId,channel]);
   const manual=!!selected && !selected.botEnabled && owned?.id===selected.id && owned.mine;
   async function changeControl(resume:boolean, finish = false) {

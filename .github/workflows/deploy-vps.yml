@@ -51,6 +51,13 @@ jobs:
         run: |
           npx prisma db push --skip-generate
           node --import tsx --test src/lib/facturador/worker.integration.test.ts
+      - name: Check shared inbox claims, supervision and transfers
+        env:
+          DATABASE_URL: postgresql://postgres:test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/erp_worker_test?schema=desk_control_test
+        run: |
+          npx prisma db push --skip-generate
+          NODE_PATH="$PWD/node_modules/next/dist/compiled" node --conditions=react-server --import tsx --test src/lib/desk-control.integration.test.ts
+          node --import tsx scripts/test-social-advisor-queue.ts
       - run: npm run build
       - name: Render a PDF with the packaged production fonts
         working-directory: .next/standalone
@@ -345,6 +352,9 @@ jobs:
             nice -n 12 node --env-file=.env --import tsx scripts/recheck-pending-receipts.ts || echo "Receipt recheck unavailable"
           fi
           bash scripts/deploy-erp-worker.sh activate "$release_root" "$release"
+          test "$(pm2 pid "$queue")" = "$queue_pid"
+          test "$(active_release)" = "$release"
+          echo "Web and queue verified on $RELEASE_NAME"
           pm2 save
           trap - ERR
 
