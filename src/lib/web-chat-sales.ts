@@ -186,7 +186,8 @@ export async function webChatSale(conversationId:string,messageId:string,receive
     const quantityAnswer = bot && !burst && !selectedCodes && asksUnits(bot.content) && unitReply(raw);
     if(bot && !burst && !selectedCodes && !cart.webOrder && !cart.box && !cart.technicalChoice &&
         !cart.detailChoice && !cart.cameraChoice && !cart.pendingUnits && !cart.compare &&
-        +last.createdAt- +bot.createdAt<windowMs && commercialIntent(raw) &&
+        +last.createdAt- +bot.createdAt<windowMs && !repeatPrices &&
+        !/^(?:y )?(?:el precio|precio|cuanto cuesta|cuanto sale)$/.test(words(raw)) && commercialIntent(raw) &&
         bot.metadata && typeof bot.metadata==="object" && "commercial" in bot.metadata){
       const memory=readCommercial(bot.metadata.commercial);
       if(memory && (!quantityAnswer || memory.budget || memory.destination || memory.pickup || memory.color ||
