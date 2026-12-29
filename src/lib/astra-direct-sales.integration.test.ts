@@ -610,7 +610,13 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   const [{evidence:proofEvidence,...webPaymentRow}]=await listChatPayments(db,advisor.userId,chatId);
   assert.equal(proofEvidence.key,"yape");
   assert.deepEqual([webPaymentRow],[
-    {orderId:webSale.orderId,proofId:payload.proofId,number:orderNumber,total:"120.00",pickup:true,localDelivery:undefined,method:"Yape",details:null}]);
+    {orderId:webSale.orderId,proofId:payload.proofId,number:orderNumber,total:"120.00",pickup:true,localDelivery:undefined,method:"Yape",details:null,balance:{review:true}}]);
+  // A readable partial receipt updates the warning without settling the order.
+  const partial=(await import("./receipt-fields")).extractReceipt("Yapeaste S/ 110.00 Operación QA001122")!;
+  await db.astraProof.update({where:{id:payload.proofId},data:{receiptDetails:partial.details}});
+  const [underpaid]=await listChatPayments(db,advisor.userId,chatId);
+  assert.deepEqual(underpaid.balance,{review:false,detectedCents:11000,differenceCents:1000,repeated:false});
+  assert.equal((await db.order.findUniqueOrThrow({where:{id:webSale.orderId}})).status,"PENDING");
   const settle=(extra:object={})=>reviewChatPayment(db,advisor.userId,{...payload,...extra});
   await assert.rejects(settle({verifiedInBank:false}),/Verifica/);
   await assert.rejects(settle({conversationId:randomUUID()}),/este chat/);
