@@ -3,7 +3,6 @@ import { Bricolage_Grotesque, Instrument_Sans } from "next/font/google";
 import { getPublicSiteUrl } from "@/lib/site-url";
 import { StoreAnalytics } from "@/components/catalog/store-analytics";
 import { CartFeedback } from "@/components/catalog/cart-feedback";
-import { StoreVisitorWelcome } from "@/components/catalog/store-visitor-welcome";
 import { getClarityProjectId } from "@/lib/clarity";
 import "./globals.css";
 import "./storefront-responsive.css";
@@ -62,7 +61,6 @@ export default function RootLayout({
         />
         {children}
         <CartFeedback />
-        <StoreVisitorWelcome />
         <StoreAnalytics projectId={getClarityProjectId(process.env.CLARITY_PROJECT_ID)} />
       </body>
     </html>
