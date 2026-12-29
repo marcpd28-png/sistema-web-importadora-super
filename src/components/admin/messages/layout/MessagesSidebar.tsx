@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { Activity, Sparkles, Bug, FileCode2, Inbox, ListChecks, MessageCircleMore, Settings, Users, Zap } from "lucide-react";
 import { messageChannelLinks, type ChannelLink } from "../channel-navigation";
 import { useUnreadCounts } from "../use-unread-counts";
+import { MessagesMenuToggle } from "./MessagesMenuToggle";
 
 const navItems: ChannelLink[] = [
   { label: "Bandeja", href: "/admin/mensajes", icon: Inbox },
@@ -34,6 +35,7 @@ export function MessagesSidebar() {
 
   return (
     <header className="messages-app-navigation">
+      {pathname.startsWith("/admin/") && <MessagesMenuToggle />}
       <div className="messages-app-navigation-title">
         <span className="messages-app-navigation-icon" aria-hidden="true">
           <MessageCircleMore size={20} />

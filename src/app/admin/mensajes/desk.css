@@ -111,6 +111,23 @@ body[data-admin-theme="dark"] .message-quoted-reply span { color: #e2eee9; }
 .desk-line .btn.btn-primary{color:white;background:#2825d6;border-color:transparent}
 .desk-line button:disabled{cursor:wait;opacity:.55}
 .desk-line button:not(:disabled):hover,.desk-options:hover{border-color:var(--desk-blue)}
+.messages-menu-toggle {
+  flex: none;
+  color: var(--desk-blue);
+  background: var(--desk-soft);
+}
+.messages-menu-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (min-width: 921px) {
+  /* Override the compact icon rail only while the messages toggle is present. */
+  body .admin-shell:has(.messages-menu-toggle[aria-expanded="false"]) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .admin-shell:has(.messages-menu-toggle[aria-expanded="false"]) > .admin-sidebar { display: none; }
+  [data-channel-switcher="advisor"] .messages-menu-toggle + h1 { margin-right: auto; }
+}
+@media (max-width: 920px) {
+  .messages-menu-toggle { display: none; }
+}
 .messages-app-shell .messages-customer-panel{padding:0;overflow:auto;scrollbar-width:thin}
 .messages-customer-panel [hidden]{display:none!important}
 .desk-tabs{position:sticky;top:0;z-index:5;padding:5px 8px 0;background:var(--surface-strong);border-bottom:1px solid var(--line);gap:3px}
@@ -132,7 +149,8 @@ body[data-admin-theme="dark"] .message-quoted-reply span { color: #e2eee9; }
   .messages-app-shell .messages-workspace>.messages-customer-panel{width:clamp(300px,23vw,410px);flex-shrink:0;display:block}
   .messages-app-shell .messages-workspace>.messages-sidebar{width:clamp(255px,21vw,380px)}
 }
-@media(max-width:1100px){.desk-options span,.messages-app-shell .messages-app-navigation-title{display:none}}
+@media(max-width:1240px){.messages-app-shell .messages-app-navigation-title{display:none}}
+@media(max-width:1100px){.desk-options span{display:none}}
 @media(max-width:920px){
   .desk-line{gap:5px;padding:6px 8px;flex-wrap:wrap}
   .desk-control{gap:5px;flex-wrap:wrap}

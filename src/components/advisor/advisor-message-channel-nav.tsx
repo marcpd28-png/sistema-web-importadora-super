@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { messageChannelLinks } from "@/components/admin/messages/channel-navigation";
+import { MessagesMenuToggle } from "@/components/admin/messages/layout/MessagesMenuToggle";
 import { useUnreadCounts } from "@/components/admin/messages/use-unread-counts";
 import styles from "./advisor-message-channel-nav.module.css";
 
@@ -16,6 +17,7 @@ export function AdvisorMessageChannelNav({compactTitle=false}:{compactTitle?:boo
   const current = channels.find(({ href }) => pathname === href || pathname.startsWith(`${href}/`)) ?? channels[0];
   return (
     <nav aria-label="Canal de mensajes" className={styles.navigation} data-channel-switcher="advisor">
+      {!compactTitle && <MessagesMenuToggle />}
       {compactTitle ? <h2 className={styles.title}>Abrir chat</h2> : <h1 className={styles.title}>Mensajes</h1>}
       <div className={styles.links} data-home={compactTitle}>
         {channels.map(({ href, icon: Icon, label, unreadKey }) => (

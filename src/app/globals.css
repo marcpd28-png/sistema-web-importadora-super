@@ -16820,7 +16820,7 @@ body.admin-sidebar-collapsed .admin-nav-tooltip {
   pointer-events: none;
 }
 
-body.admin-sidebar-collapsed .admin-nav-badge {
+body.admin-sidebar-collapsed .admin-sidebar .admin-nav-badge {
   position: absolute;
   top: -4px;
   right: -4px;
