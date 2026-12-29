@@ -35,7 +35,7 @@ const tabs = ["all", "pending", "resolved"] as const;
 type Filter = (typeof tabs)[number];
 type Counts = Record<Filter, number>;
 type List = { data: Row[]; counts: Counts; nextPage: number | null };
-type Thread = { data: Message[]; nextCursor: string | null };
+type Thread = { data: Message[]; nextCursor: string | null; thread?: Pick<Row,"id"|"botEnabled"> };
 type Drafts = ReturnType<typeof createInboxDraftStore>;
 type Modal = "status" | "filter" | "post" | "review" | "";
 const endpoint = "/api/admin/facebook-comments";
@@ -518,8 +518,10 @@ function Conversation({
   const cursor = older ? older.nextCursor : thread.data?.nextCursor;
   const key = row.id + ":" + (current?.id || "");
   const text = edited?.key === key ? edited.value : drafts.get(key).text;
+  const bot = thread.data?.thread?.id === row.id ? thread.data.thread.botEnabled : undefined;
+  const known = typeof bot === "boolean" && !thread.loading;
   const tip =
-    current && !text && !row.archivedAt && dismissed !== key && queued !== key
+    known && bot && current && !text && !row.archivedAt && dismissed !== key && queued !== key
       ? facebookSuggestion(current.text || "")
       : "";
   const counts = useQuery<List>("?postId=" + encodeURIComponent(row.postId), revision).data?.counts;
@@ -563,6 +565,27 @@ function Conversation({
     review.messageId === current?.id &&
     review.original === (current.text || "") &&
     review.text === text.trim();
+  async function toggleBot() {
+    if (submitting.current || !known) return;
+    if (!bot && !window.confirm("¿Reactivar las respuestas automáticas de IA en este hilo de Facebook?")) return;
+    submitting.current = true;
+    lock(true);
+    try {
+      const result = await api<{botEnabled:boolean}>("", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "automation", conversationId: row.id, enabled: !bot, requestId: crypto.randomUUID() }),
+      });
+      if (result.botEnabled !== !bot) throw Error("No se pudo confirmar el estado de la IA.");
+      notify(bot ? "IA desactivada en este hilo. Puedes responder manualmente." : "IA reactivada en este hilo.");
+    } catch (e) {
+      notify(errorText(e));
+    } finally {
+      submitting.current = false;
+      lock(false);
+      update();
+    }
+  }
   async function submit(reply: boolean) {
     if (submitting.current || (reply && !valid)) return;
     submitting.current = true;
@@ -656,7 +679,11 @@ function Conversation({
               {row.archivedAt ? "Atendido" : "Pendiente"}
             </small>
           </div>
-          <button disabled={busy} onClick={() => void submit(false)} className="resolve">
+          <button type="button" className="fb-automation" disabled={busy || !known}
+            title="Respuestas automáticas solo en este hilo de Facebook" onClick={() => void toggleBot()}>
+            {!known ? (thread.loading ? "IA…" : "IA sin datos") : bot ? "Desactivar IA" : "Reactivar IA"}
+          </button>
+          <button disabled={busy} aria-label={row.archivedAt ? "Reabrir hilo" : "Marcar como atendido"} onClick={() => void submit(false)} className="resolve">
             {row.archivedAt ? (
               <>
                 <RotateCcw />

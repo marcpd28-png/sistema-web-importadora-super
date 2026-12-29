@@ -67,6 +67,26 @@ export async function replyToFacebookComment(input: { conversationId: string; me
   return safe;
 }
 
+export async function setFacebookCommentBot(id: string, enabled: boolean, requestId: string) {
+  const path = `/threads/${validateCommentId(id)}`;
+  const before = await commentsBridge<ThreadBinding>(path);
+  if (before.id !== id || !before.postId || !before.contactInboxId || !before.inboxId ||
+      typeof before.botEnabled !== "boolean") {
+    throw new SocialInboxError("No se pudo verificar el hilo de Facebook.", 409);
+  }
+  if (before.botEnabled === enabled) return { botEnabled: enabled };
+  const result = await socialRequest<{success?:boolean}>(
+    `/conversations/${id}/${enabled ? "enable-bot" : "disable-bot"}`, {}, requestId,
+  );
+  const after = await commentsBridge<ThreadBinding>(path);
+  if (!result?.success || after.id !== id || after.postId !== before.postId ||
+      after.contactInboxId !== before.contactInboxId || after.inboxId !== before.inboxId ||
+      after.botEnabled !== enabled) {
+    throw new SocialInboxError("Facebook no confirmó el cambio de IA. Actualiza el hilo.", 409);
+  }
+  return { botEnabled: after.botEnabled };
+}
+
 export async function resolveFacebookThread(id: string, resolved: boolean, requestId: string) {
   await commentsBridge<ThreadBinding>(`/threads/${validateCommentId(id)}`);
   await socialRequest(`/conversations/${id}/${resolved ? "archive" : "unarchive"}`, {}, requestId);

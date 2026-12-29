@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getMessagingOwnerSession } from "@/lib/auth";
 import { SocialInboxError } from "@/lib/social-inbox";
-import { commentsBridge, loadFacebookComments, replyToFacebookComment, resolveFacebookThread, validateCommentId } from "@/lib/facebook-comments";
+import { commentsBridge, loadFacebookComments, replyToFacebookComment, resolveFacebookThread, setFacebookCommentBot, validateCommentId } from "@/lib/facebook-comments";
 
 export const dynamic = "force-dynamic";
 function failure(error: unknown) {
@@ -32,6 +32,7 @@ export async function GET(request: NextRequest) {
 }
 const id = z.string().regex(/^\d{1,25}$/);
 const schema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("automation"), conversationId: id, enabled: z.boolean(), requestId: z.string().uuid() }).strict(),
   z.object({ action: z.literal("reply"), conversationId: id, messageId: id, text: z.string().trim().min(1).max(1000), requestId: z.string().uuid() }),
   z.object({ action: z.literal("resolve"), conversationId: id, resolved: z.boolean(), requestId: z.string().uuid() }),
 ]);
@@ -44,6 +45,7 @@ export async function POST(request: NextRequest) {
   try {
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return NextResponse.json({ error: "Revisa el comentario seleccionado y escribe hasta 1000 caracteres." }, { status: 400 });
+    if (parsed.data.action === "automation") return NextResponse.json(await setFacebookCommentBot(parsed.data.conversationId, parsed.data.enabled, parsed.data.requestId));
     if (parsed.data.action === "reply") return NextResponse.json({ message: await replyToFacebookComment(parsed.data) }, { status: 202 });
     const thread = await resolveFacebookThread(parsed.data.conversationId, parsed.data.resolved, parsed.data.requestId);
     return NextResponse.json({ archivedAt: thread.archivedAt });

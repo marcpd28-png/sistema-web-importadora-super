@@ -363,6 +363,25 @@
   margin-right: 6px;
   color: var(--green);
 }
+.fb-live .person .fb-automation {
+  margin-left: auto;
+  color: var(--blue);
+  background: var(--dim);
+  border: 1px solid var(--line);
+  padding: 0 10px;
+  font-size: 13px;
+  min-height: 38px;
+  border-radius: 10px;
+  flex: none;
+}
+.fb-live .person .fb-automation + .resolve { margin-left: 0; }
+.fb-live .person .fb-automation:disabled { opacity: .65; }
+@container fb (max-width: 480px) {
+  .fb-live .person .avatar { display: none; }
+  .fb-live .person .fb-automation { padding: 0 6px; font-size: 12px; }
+  .fb-live .person .resolve .short { display: none; }
+  .fb-live .person .resolve svg { margin-right: 0; }
+}
 .fb-live .resolve:first-letter {
   text-transform: uppercase;
 }
