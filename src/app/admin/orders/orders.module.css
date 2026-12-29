@@ -174,12 +174,22 @@
 .dates { align-items: end; gap: 12px; }
 .dates label { display: grid; gap: 5px; min-width: 0; color: var(--hint); font-size: 14px; font-weight: 600; }
 .dates input { font-size: 16px; color: var(--foreground); width: 100%; }
-.historyTotal { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; color: var(--hint); }
-.historyTotal strong { color: var(--foreground); font-size: 21px; }
-.orders.history th:last-child { width: 155px; }
+.historyTotals { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 20px; }
+.paymentState { color: #086047; background: #e2f6ef; border: 1px solid #9ed7c4; }
+.paymentState[data-pending=true] { color: #844409; background: #fff4d8; border-color: #eed3a0; }
+.historyTotals .paymentState { display: grid; gap: 4px; border-radius: 14px; padding: 14px 18px; }
+.historyTotals span,.history .paymentState { display: flex; align-items: center; gap: 6px; font-weight: 650; }
+.paymentState svg { flex-shrink: 0; }
+.historyTotals strong { font-size: 24px; overflow-wrap: anywhere; }
+.history .paymentState { width: fit-content; margin-top: 6px; border-radius: 8px; font-size: 13px; padding: 4px 7px; }
+.orders.history th:last-child { width: 174px; }
 .orders.history th:nth-child(4) { width: 22%; }
 .history .evidence a { margin: 3px; }
 @container (max-width: 620px) {
+  .historyTotals { grid-template-columns: 1fr; gap: 8px; }
+  .historyTotals .paymentState { padding: 10px 12px; font-size: 14px; grid-template-columns: 1fr auto; align-items: center; }
+  .historyTotals small { grid-column: 1/-1; }
+  .historyTotals strong { font-size: 18px; }
   .dates { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
   .dates :is(input,button,.secondary) { padding-inline: 4px; font-size: 14px; }
   .history tr { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }

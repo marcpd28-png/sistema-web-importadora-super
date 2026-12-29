@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { historyRange, salesHistory } from "./sales-history";
 import { ordersHref, parseOrdersFilter } from "../app/admin/orders/filters";
 import { prisma } from "./prisma";
+import { setManaged } from "./managed-orders";
 
 test("El historial incluye ambos días de Lima y permite límites abiertos", () => {
   const range = historyRange("2024-02-29", "2024-02-29");
@@ -67,4 +68,49 @@ test("El historial agrupa los adjuntos por cobro y filtra por confirmación", { 
   assert.equal(second.rows.length, 2);
   assert.equal(second.page, 2);
   assert.equal(second.totals[0].amount.toFixed(2), "225.50");
+});
+
+test("Gestión activa, reversión y cobro aparecen una sola vez y en su fecha", { skip: !isolated }, async t => {
+  const id = randomUUID();
+  const managedAt = new Date("2024-03-02T04:59:59.999Z");
+  const confirmedAt = new Date("2024-03-02T05:00:00Z");
+  const day = historyRange("2024-03-01", "2024-03-01");
+  const both = historyRange("2024-03-01", "2024-03-02");
+  if ("error" in day || "error" in both) assert.fail("Rango inválido");
+  t.after(async () => {
+    await prisma.astraProof.deleteMany({ where: { conversationId: id } });
+    await prisma.order.deleteMany({ where: { id } });
+  });
+  await prisma.order.create({ data: {
+    id, customerName: "Demo", customerPhone: "", total: "25.30", createdAt: new Date(0),
+    astraSale: { create: { conversationId: id, receiptId: id, shippingCents: 0, webOffer: false,
+      hadAgent: true, paymentReportedAt: new Date(0), reportedMethod: "Yape",
+      proofs: { create: ["IMAGE", "PDF"].map(kind => ({ id: id + kind, kind, channel: "WEB",
+        conversationId: id, messageId: id, attachmentId: kind, receivedAt: managedAt })) } } },
+  } });
+  const manage = async () => {
+    await setManaged(prisma, id, id, null);
+    const review = await prisma.orderReview.findFirstOrThrow({ where: { orderId: id, action: "MANAGED" } });
+    await prisma.orderReview.update({ where: { id: review.id }, data: { createdAt: managedAt } });
+    return review.id;
+  };
+  assert.equal((await salesHistory(prisma, both)).count, 0);
+  const marker = await manage();
+  const pending = await salesHistory(prisma, day);
+  assert.equal(pending.count, 1);
+  assert.equal(pending.rows[0].status, "PENDING");
+  assert.equal(pending.rows[0].proofs.length, 2);
+  assert.equal(pending.pendingAmount.toFixed(2), "25.30");
+  assert.equal(pending.totals.length, 0);
+  await setManaged(prisma, id, id, marker);
+  assert.equal((await salesHistory(prisma, both)).count, 0);
+  await manage();
+  await prisma.order.update({ where: { id }, data: { status: "PAID",
+    astraSale: { update: { confirmedAt, settlementKey: id } } } });
+  assert.equal((await salesHistory(prisma, day)).count, 0);
+  const paid = await salesHistory(prisma, both);
+  assert.equal(paid.count, 1);
+  assert.equal(paid.pendingCount, 0);
+  assert.equal(paid.totals[0].amount.toFixed(2), "25.30");
+  assert.equal(paid.rows[0].proofs.length, 2);
 });
