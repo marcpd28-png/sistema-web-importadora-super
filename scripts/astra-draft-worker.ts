@@ -1,3 +1,5 @@
+import { semanticEnabled, syncVectors } from "../src/lib/astra-semantic";
+import { identities } from "../src/lib/astra-catalog-retrieval";
 import { messengerMessagesSince, redirectMessenger } from "../src/lib/messenger-continuation";
 import { qualityLoop } from "../src/lib/astra-quality-worker";
 import { turnTrace } from "../src/lib/astra-turn-trace";
@@ -130,6 +132,9 @@ async function main() {
     create:{channel:"messenger-links-start",since:new Date()}})).since;
   console.log("[drafts] Inicio de Astra y entregas verificadas por canal");
   await Promise.all([
+    loop("semantic-index", async () => {
+      if (semanticEnabled()) await syncVectors(await identities());
+    }, 600_000),
     loop("store", () => discover("store"), 2500),
     loop("messenger", () => discover("messenger"), 6000),
     loop("segments-messenger", () => syncSocialSegments("messenger"), 15000),

@@ -1,3 +1,4 @@
+import { nearestProducts, productNeed, semanticEnabled, indexable } from "./astra-semantic";
 import {salesGuard} from "./astra-eligibility";
 import { reviewedArtwork } from "./astra-catalog-evidence";
 import { publishedFields, productSources } from "./astra-fact-sheet";
@@ -158,6 +159,20 @@ let cached: { until: number; rows: Entry[] } | undefined;
 let loading: Promise<Entry[]> | undefined;
 // Wrapped spreadsheet titles must count consistently during selection and
 // live revalidation. Keep the SKU unchanged and reject links as usual.
+export async function semanticOffer(message: string, rows: Entry[], limit: number, location?: string, http = fetch) {
+  if (!productNeed(message)) return [];
+  const eligible = rows.filter(r => safe(r) && indexable(r));
+  const hits = await nearestProducts(message, eligible, location, http);
+  if (!hits.length) return [];
+  const plan: Plan = {intent:"family", category:null, confidence:1, terms:tokens(message).slice(0,6)};
+  const lexical = shortlist(eligible, plan, message).slice(0,8);
+  const candidates = [...new Set([...hits, ...lexical])];
+  try {
+    const match = await compare(message, [], plan, candidates, limit, http);
+    return match && match.kind !== "alternatives" ? match.records : [];
+  } catch { return []; }
+}
+
 export function catalogTitle<T extends { name: string }>(item: T): T {
   if (!/[\r\n]/.test(item.name)) return item;
   const name = item.name.replace(/_x000d_/gi, " ").replace(/\s+/g, " ").trim();
@@ -312,6 +327,10 @@ export async function resolveCatalog(message: string, facts: ShopAssistantReply,
     };
     if (plan.intent === "unclear") return clarify();
     const candidates = shortlist(constrained ?? rows, plan, message);
+    if (!request && !sensitive && plan.intent === "family" && deps === services && semanticEnabled()) {
+      const hits = await nearestProducts(message, rows);
+      candidates.push(...hits.filter(r => !candidates.includes(r)));
+    }
     if (!candidates.some(sellable)) return clarify();
     const allPhotos = p.allProductPhotos && p.matchPhoto;
     const match = await compare(message, history, plan, candidates, allPhotos && plan.intent === "family" ? 5 : p.products, deps.http);

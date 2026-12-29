@@ -201,6 +201,9 @@ export async function webChatSale(conversationId:string,messageId:string,receive
       if (!prior && +last.createdAt - +bot.createdAt >= windowMs) return false;
     }
     if(!prior && !burst && !quantityAnswer && await approvedLesson("WEB",raw,policy,tx))return false;
+    if(!prior && !burst && !selectedCodes && !quantityAnswer && !request &&
+      policy.interpretNames && policy.catalog!=="advisor" && policy.training?.behavior?.clarification!=="review" &&
+      await (await import("./astra-semantic")).semanticReady(raw))return false;
     const offered=bot && !prior && +last.createdAt- +bot.createdAt<900000 && /S\//.test(bot.content) &&
       !/\b(?:agotado|alternativa|pedido|pago)\b/.test(words(bot.content)) ?
       [...new Set([...bot.content.matchAll(/\(([A-Z0-9_-]{2,36})\)(?=\s*(?:a|·)?\s*S\/)/gi)].map(m=>m[1]))]:[];

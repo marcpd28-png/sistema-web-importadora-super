@@ -250,6 +250,10 @@ jobs:
           NEXT_SKIP_TYPECHECK=1 NODE_OPTIONS="--max-old-space-size=1024" nice -n 10 ionice -c 2 -n 7 npm run build
           trap - ERR
 
+          # Private persistent vectors, shared across releases. Only the active draft worker writes.
+          install -d -m 700 "$release_root/.astra-index"
+          ln -s "$release_root/.astra-index" "$release/.astra-index"
+
           # Webpack can regenerate this build cache. The server uses .next/standalone.
           rm -rf -- "$release/.next/cache/webpack"
           test "$(active_release)" = "$previous"
@@ -357,6 +361,9 @@ jobs:
           echo "Web and queue verified on $RELEASE_NAME"
           pm2 save
           trap - ERR
+          if ! cmp -s "$previous/src/lib/astra-semantic.ts" src/lib/astra-semantic.ts; then
+            timeout 65 node --env-file=.env --import tsx scripts/check-semantic.ts || echo "Semantic check unavailable"
+          fi
 
           # Enable only future turns on first rollout. Respect subsequent operator pauses.
           if [[ ! -f "$previous/src/components/admin/messages/DeskControls.tsx" && ! -f "$release_root/.desk-superbot-v1" ]]; then

@@ -1,3 +1,8 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { nearestProducts, productNeed, syncVectors } from "./astra-semantic";
+import { semanticOffer } from "./astra-catalog-retrieval";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { channels, defaults, type AstraChannel } from "./astra-policy";
@@ -43,6 +48,48 @@ const rows = [
   row("P00333-422", "Bicimoto azul"),
   { ...row("RGLO-0130", "Artículo de regalo"), unitPrice: 0.07 },
 ];
+test("Astra recupera por uso, confirma la ficha y cotiza con el precio actual", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "astra-test-"));
+  t.after(()=>rm(directory, {recursive:true, force:true}));
+  const file = join(directory,"vectors.json");
+  const items = [row("P11","Proyector portátil"), row("C11","Cable HDMI"), row("P12","Proyector",0)];
+  const query = "Quiero ver películas en la pared";
+  let calls = 0, confidence = .95;
+  const http: typeof fetch = async (url, opts) => {
+    const body = JSON.parse(String(opts?.body));
+    if (String(url).endsWith("/embeddings")) {
+      calls++;
+      return Response.json({data:body.input.map((text:string,index:number)=>({
+        index,embedding:[text.includes("Cable")?0:1,1,...Array(510).fill(0)]
+      })).reverse()});
+    }
+    return Response.json({status:"completed", output_text:JSON.stringify({confidence,kind:"options",picks:[0]})});
+  };
+  assert.equal(await syncVectors(items,file,http),2);
+  items[0].unitPrice=147;
+  await syncVectors(items,file,http);
+  assert.equal(calls,1);
+  for (const text of ["1","quiero 1 unidad","quiero el P11","necesito pagar mi pedido","busco algo para mi correo","quiero algo para a@b.pe"])
+    assert.equal(productNeed(text),false,text);
+  assert.ok(productNeed("mi internet no llega al segundo piso"));
+  for (const channel of ["WEB","WHATSAPP"] as const) {
+    const result = await resolveSales(channel,"test",[{id:"x",content:query,messageType:"TEXT",senderType:"CUSTOMER",
+      direction:"INBOUND",createdAt:new Date(),status:"sent"}],defaults,{
+      identities:async()=>items, observePhoto:async()=>assert.fail(),
+      currentOptions:async records=>records.map(r=>mapAssistantProduct(items.find(i=>i.id===r.id)!,"S/")),
+      semantic:(msg,rows,n)=>semanticOffer(msg,rows,n,file,http)
+    });
+    assert.match(result?.text??"",/147/);
+    assert.deepEqual(result?.evidence.products.map(r=>r.code),["P11"]);
+  }
+  confidence=.7;
+  assert.deepEqual(await semanticOffer(query,items,3,file,http),[]);
+  assert.deepEqual(await nearestProducts(query,items,file,async()=>new Response(null,{status:429})),[]);
+  items[0].name="Otro artículo";
+  items[1].isVisible=false;
+  assert.deepEqual(await nearestProducts(query,items,file,http),[]);
+});
+
 function answer(channel: AstraChannel, ...messages: string[]) {
   const turns = messages.reverse().map((content, i): Turn => ({
     id: String(i), content, messageType: "TEXT", senderType: "CUSTOMER", direction: "INBOUND",

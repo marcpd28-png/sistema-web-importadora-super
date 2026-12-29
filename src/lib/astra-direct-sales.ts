@@ -57,6 +57,7 @@ export async function productBeforeReferral(input:Incoming,policy:Policy) {
     policy.training?.behavior?.clarification==="review" || protectedInquiry(input.text))return false;
   const {channel,conversationId,messageId,text,files}=input;
   if(!files.length) {
+    if(await (await import("./astra-semantic")).semanticReady(text))return true;
     const model=modelInquiry(text);
     if(!model)return false;
     if(await approvedLesson(channel,text,policy))return true;

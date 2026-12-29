@@ -29,7 +29,8 @@ import { photoOption } from "./astra-photo-options";
 import { customerPreference, preferenceOptions } from "./astra-customer-preferences";
 import { pairReply, pairText, type PairOffer } from "./astra-pair-offer";
 import { followUpLead, followUpRequest, followUpSelection, type Lead } from "./astra-sales-follow-up";
-import { catalogTitle, currentOptions, identities, stillUnavailable } from "./astra-catalog-retrieval";
+import { catalogTitle, currentOptions, identities, stillUnavailable, semanticOffer } from "./astra-catalog-retrieval";
+import { productNeed, semanticEnabled } from "./astra-semantic";
 import { reviewedArtwork } from "./astra-catalog-evidence";
 import { guidanceFor, guidanceText, requestedProduct, writtenTopic, type Guidance, type WrittenTopic } from "./astra-sales-continuity";
 import { isAdultAssistantProduct } from "./shop-assistant";
@@ -98,7 +99,9 @@ export type SalesPlan = {
   contents?: Contents | "clarify" | "choose";
   note?: "cooling" | "edition" | "charge" | "cameraExample";
 };
-const sources = { identities, currentOptions, observePhoto };
+const sources = { identities, currentOptions, observePhoto,
+  semantic: (message: string, rows: Row[], limit: number) =>
+    semanticEnabled() ? semanticOffer(message, rows, limit) : Promise.resolve([]) };
 const safeTitle = (r: Pick<Row, "name" | "code">) =>
   !isBlockedPublicProductCode(r.code) && !/https?:|www\.|[@\r\n<>]/i.test(r.name + r.code);
 const sellable = (r: Row) =>
@@ -817,7 +820,7 @@ export async function resolveSales(
   conversationId: string,
   turns: Turn[],
   policy: Policy,
-  io = sources,
+  io: Omit<typeof sources, "semantic"> & Partial<Pick<typeof sources,"semantic">> = sources,
 ) {
   if (!policy.enabled || !turns.length) return;
   const order = channel === "WEB" && orderContext(conversationId, turns, policy.history);
@@ -1614,6 +1617,18 @@ export async function resolveSales(
       plan ??= chooseText(q, prior, rows, policy.products);
     }
   }
+  let semantic = false;
+  if (!plan && io.semantic && plain && batch.length === 1 && !batch[0].unverifiedAttachment &&
+      !memory && !reply && !followUp && !contents && !directCatalog && !explicitModel && !recall &&
+      policy.catalog !== "advisor" && policy.training?.behavior?.clarification !== "review" &&
+      productNeed(raw)) {
+    rows = await io.semantic(raw, await io.identities(), policy.products);
+    if (rows.length) {
+      semantic = true;
+      plan = { type: "products", brief: {query: rows.length === 1 ? rows[0].code : undefined},
+        groups: [{kind:"code", codes:rows.map(r => r.code)}] };
+    }
+  }
   if (!plan) return;
   if (!selected(policy,"stock") && plan.groups.some(g => g.unavailable?.soldOut)) {
     const catalog = await io.identities();
@@ -1654,7 +1669,7 @@ export async function resolveSales(
   const evidence: Evidence = {
     writer: "Datos verificados de la tienda",
     history: policy.history,
-    reason: recall ? "Continuación de una cotización reciente" : plan.contents ? "Contenido del producto"
+    reason: semantic ? "Búsqueda semántica · Fichas verificadas" : recall ? "Continuación de una cotización reciente" : plan.contents ? "Contenido del producto"
       : plan.brief?.photoOption ? "Opción disponible para confirmar con el cliente"
       : plan.groups.some(g => g.unavailable && g.codes.length) ? "Producto agotado · Alternativa con stock verificado"
       : plan.groups.some(g => g.kind === "reel" && (g.codes.length || g.unavailable))

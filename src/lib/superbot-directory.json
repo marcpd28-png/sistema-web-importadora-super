@@ -550,12 +550,13 @@
   {
     "topic": "Búsqueda y productos",
     "title": "Interpretar una solicitud incompleta",
-    "description": "Si la búsqueda directa falla, puede interpretar la necesidad y verificar los candidatos en el catálogo.",
+    "description": "Si la búsqueda directa falla, combina palabras y similitud semántica para detectar productos por su uso. Verifica las fichas, el precio y las existencias antes de ofrecerlos.",
     "example": "«Algo para no perder las llaves» describe un uso en lugar de un modelo.",
     "edit": "Personalidad",
     "sources": [
       "astra-catalog-retrieval",
-      "product-query-interpretation"
+      "product-query-interpretation",
+      "astra-semantic"
     ],
     "details": [],
     "option": "",
