@@ -1,5 +1,6 @@
 "use client";
 
+import { SaleShareButton, showSaleShare } from "@/components/admin/messages/SaleShare";
 import { useState, useTransition } from "react";
 import { approveOrderAction, cancelOrderAction, markShippedAction, markDeliveredAction, saveAdminNotesAction } from "./actions";
 import { CheckCircle, XCircle, Truck, Save, Loader2 } from "lucide-react";
@@ -23,11 +24,12 @@ export function OrderActions({ orderId, status, initialNotes, isTest = false, li
   const [notes, setNotes] = useState("");
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; msg: string } | null>(null);
 
-  const run = (action: () => Promise<{ error?: string; ok?: boolean }>) => {
+  const run = (action: () => Promise<{ error?: string; ok?: boolean }>, share = false) => {
     startTransition(async () => {
       try {
         const result = await action();
         if (result.error) { setFeedback({ type: "error", msg: result.error }); return; }
+        if (share && result.ok) showSaleShare(orderId);
         setNotes("");
         setFeedback({ type: "success", msg: "Estado actualizado correctamente." });
       } catch {
@@ -38,6 +40,7 @@ export function OrderActions({ orderId, status, initialNotes, isTest = false, li
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {linked && !isTest && ["PAID","SHIPPED","DELIVERED"].includes(status) && <SaleShareButton id={orderId} />}
       {/* Notes */}
       <div>
         <label style={{ fontSize: 13, fontWeight: 600, color: "#374151", display: "block", marginBottom: 6 }}>
@@ -95,7 +98,7 @@ export function OrderActions({ orderId, status, initialNotes, isTest = false, li
           <button
             className="button button-primary"
             disabled={isPending || quotePending || (!!linked && (!method || !amountCents || amountCents !== totalCents || !reference.trim()))}
-            onClick={() => run(() => approveOrderAction(orderId, notes, linked ? { method, reference, amountCents } : undefined))}
+            onClick={() => run(() => approveOrderAction(orderId, notes, linked ? { method, reference, amountCents } : undefined), !!linked)}
             style={{ background: "#10b981", borderColor: "#10b981", display: "flex", alignItems: "center", gap: 6 }}
           >
             {isPending ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle size={16} />}

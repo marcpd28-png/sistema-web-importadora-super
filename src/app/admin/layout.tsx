@@ -1,3 +1,4 @@
+import { SaleShareHost } from "@/components/admin/messages/SaleShare";
 import { UnreadCountsProvider } from "@/components/admin/messages/use-unread-counts";
 import type { Metadata } from "next";
 import { ShieldCheck } from "lucide-react";
@@ -72,6 +73,7 @@ export default async function AdminLayout({
 
         <section className="admin-content" id="admin-main-content" tabIndex={-1}>{children}</section>
       </main>
+      <SaleShareHost />
     </UnreadCountsProvider>
   );
 }

@@ -1,0 +1,33 @@
+.dialog {
+  width: min(492px, calc(100vw - 24px)); max-height: 92dvh; overflow: auto;
+  margin: auto; padding: clamp(16px, 4vw, 24px); box-sizing: border-box;
+  border: 0; border-radius: 20px; color: #192941; background: white;
+  box-shadow: 0 18px 72px #08152a36; font: 500 14px/1.48 system-ui, sans-serif;
+}
+.dialog::backdrop { background: #0c1b34a6; }
+.dialog header,.dialog small,.actions,.files,.dialog a,.dialog button,.open {
+  display:flex; align-items:center; gap:8px;
+}
+.dialog header { justify-content:space-between; }
+.dialog small { color:#047254; font-size:13px; font-weight:700; }
+.dialog h2 { font-size:21px; margin:4px 0; color:inherit; }
+.dialog p { margin:12px 0; }
+.dialog pre {
+  background:#f2f6fa; color:#273750; font:inherit; padding:14px;
+  white-space:pre-wrap; overflow-wrap:anywhere; border-radius:12px;
+  max-height:32dvh; overflow:auto; margin:12px 0;
+}
+.dialog .warning { color:#91450a; background:#fff4de; padding:10px; border-radius:10px; }
+.files,.actions { flex-wrap:wrap; }
+.files a { color:#164886; overflow-wrap:anywhere; padding:6px 0; font-size:13px; }
+.dialog button,.open,.dialog .send {
+  justify-content:center; padding:10px 13px; border-radius:10px; border:1px solid #d9e2ed;
+  background:white; color:#243a56; font-size:14px; font-weight:650; min-height:42px; cursor:pointer;
+}
+.dialog button:hover,.open:hover { background:#edf4fa; }
+.dialog .send { background:#077354; color:white; border:0; text-decoration:none; margin:14px 0 8px; min-height:44px; box-sizing:border-box; }
+.dialog .send:hover { background:#055b43; }
+.dialog .hint { font-size:13px; color:#51627a; margin:7px 0 12px; }
+.actions button { flex:1 1 auto; }
+.open { display:inline-flex; color:#066a4b; }
+.dialog :focus-visible,.open:focus-visible { outline:3px solid #478ff0; outline-offset:2px; }

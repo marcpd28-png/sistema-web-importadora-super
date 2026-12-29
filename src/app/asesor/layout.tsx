@@ -1,3 +1,4 @@
+import { SaleShareHost } from "@/components/admin/messages/SaleShare";
 import { UnreadCountsProvider } from "@/components/admin/messages/use-unread-counts";
 import type { Metadata, Viewport } from "next";
 import { BadgeCheck, ChevronDown } from "lucide-react";
@@ -60,6 +61,7 @@ export default async function AdvisorLayout({ children }: Readonly<{ children: R
         </AdminSidebar>
         <section className="admin-content" id="advisor-main-content" tabIndex={-1}>{children}</section>
       </main>
+      <SaleShareHost />
     </UnreadCountsProvider>
   );
 }

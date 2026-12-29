@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { closeChatSale, pendingChatPayments } from "@/app/admin/orders/web-payment";
+import { showSaleShare } from "./SaleShare";
 import { storePickup } from "@/lib/delivery-quote";
 
 type Row = Awaited<ReturnType<typeof pendingChatPayments>>[number];
@@ -54,6 +55,7 @@ export function ChatPaymentReview({channel, conversationId, lastId, orderId}: {c
       setRows(current=>current.filter(row=>row.orderId!==selected.orderId));
       setMessage("Pago confirmado · Venta cerrada "+selected.number+" · S/ "+selected.total);
       dialog.current?.close();
+      showSaleShare(selected.orderId);
       setRefresh(n=>n+1);
     } catch {
       setError("No se pudo comprobar el resultado. Revisa el estado del pedido antes de reintentar.");

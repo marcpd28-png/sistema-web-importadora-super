@@ -1,3 +1,4 @@
+import { SaleShareButton } from "@/components/admin/messages/SaleShare";
 import {SalesAttention} from "./sales-attention";
 import Link from "next/link";
 import { requireMessagingOwner } from "@/lib/auth";
@@ -147,6 +148,7 @@ export default async function Sales({
                       <td>
                         <Link href={"/admin/orders/" + row.id}>{row.orderNumber}</Link>
                         <small>{date.format(row.createdAt)}</small>
+                        {paid && <SaleShareButton id={row.id} />}
                       </td>
                       <td>
                         <Link href={chat.href}>{chat.label} ↗</Link>
