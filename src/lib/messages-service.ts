@@ -279,13 +279,7 @@ export async function getConversations(
 
   if (!includeSimulated) {
     and.push({
-      NOT: {
-        contact: {
-          is: {
-            externalId: { startsWith: "SIMULATOR:" },
-          },
-        },
-      },
+      contact: { is: { OR: [{ externalId: null }, { NOT: { externalId: { startsWith: "SIMULATOR:" } } }] } },
     });
   }
 

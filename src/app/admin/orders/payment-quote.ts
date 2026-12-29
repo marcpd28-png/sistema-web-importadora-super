@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { advisorQuoteDraft, advisorQuotePrice } from "@/lib/web-advisor-quote";
 
 // Resolve a single receipt, even when the customer has several orders in one chat.
-export async function readPaymentQuote(orderId: string) {
+export async function readPaymentQuote(orderId: string, reviewing = false) {
   const actor = await getMessageCenterSession();
   if (!actor || typeof orderId !== "string" || !orderId || orderId.length > 200) return null;
   return prisma.$transaction(async tx => {
@@ -16,6 +16,7 @@ export async function readPaymentQuote(orderId: string) {
     if (actor.role === "ASESOR" && !(await advisorReviewScope(tx, actor.userId, where)).length) return null;
     const order = await tx.order.findFirst({
       where, select: {
+        total: true,
         items: { select: { code: true, name: true, tierLabel: true, quantity: true, total: true } },
         astraSale: { select: { channel: true, conversationId: true, advisorQuoteDraft: true } },
       },
@@ -23,11 +24,18 @@ export async function readPaymentQuote(orderId: string) {
     const sale = order?.astraSale;
     const channel = paymentChannel.safeParse(sale?.channel).data;
     if (!order || !sale || !channel) return null;
+    if (reviewing) {
+      const lines = order.items.map(i => ({
+        code: i.code, name: i.name, quantity: i.quantity, tier: i.tierLabel, cents: Math.round(Number(i.total) * 100),
+      }));
+      return { lines, documents: [], label: "Pedido original · Total S/ " + order.total.toFixed(2) };
+    }
     const draft = advisorQuoteDraft.safeParse(sale.advisorQuoteDraft).data;
     const originalId = "web-order-" + orderId;
-    const currentId = draft ? revisionQuoteId({ channel, conversationId: sale.conversationId }, draft.version) : originalId;
+    const currentId = draft ? revisionQuoteId({ channel, conversationId: sale.conversationId }, draft.version)
+      : channel === "WEB" ? originalId : null;
     const quotes = await tx.quote.findMany({
-      where: { id: { in: [currentId, ...(channel === "WEB" ? [originalId] : [])] } },
+      where: { id: { in: [...(currentId ? [currentId] : []), ...(draft && channel === "WEB" ? [originalId] : [])] } },
       include: { items: { select: { code: true, name: true, tierLabel: true, quantity: true, total: true } } },
     });
     const current = quotes.find(q => q.id === currentId) ?? null;

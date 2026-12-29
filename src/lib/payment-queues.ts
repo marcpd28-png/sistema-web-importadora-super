@@ -26,11 +26,11 @@ export async function advisorReviewScope(tx: Prisma.TransactionClient, advisorId
   const socialIds = sales.filter(s => s.channel === "MESSENGER").map(s => s.conversationId);
   const chats = ids.length ? await tx.conversation.findMany({
     where: { id: { in: ids }, channel: { in: ["WEB", "WHATSAPP"] }, AND: [advisorConversationScope(advisorId)],
-      NOT: { contact: { is: { externalId: { startsWith: "SIMULATOR:" } } } } },
+      contact: { is: { OR: [{ externalId: null }, { NOT: { externalId: { startsWith: "SIMULATOR:" } } }] } } },
     select: { id: true, channel: true },
   }) : [];
   const social = socialIds.length ? await tx.socialAdvisorQueue.findMany({
-    where: { channel: "messenger", advisorId, conversationId: { in: socialIds } }, select: { conversationId: true },
+    where: { channel: "messenger", OR: [{ advisorId }, { advisorId: null }], conversationId: { in: socialIds } }, select: { conversationId: true },
   }) : [];
   const visible = new Set([...chats.map(c => c.channel + ":" + c.id), ...social.map(c => "MESSENGER:" + c.conversationId)]);
   return sales.filter(s => visible.has(s.channel + ":" + s.conversationId)).map(s => s.orderId);

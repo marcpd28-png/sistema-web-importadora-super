@@ -30,7 +30,7 @@ export function OrdersPanel({ filter, data, advisor = false }: { advisor?: boole
   const queueTotal = archived ? data.incomplete : stats.REVIEW;
   const listHref = (target: OrdersFilter, id?: string) => ordersHref({ incomplete: archived, ...target }, id, advisor);
   const cards: Summary[] = reviewing ? [
-    { label: archived ? "No completados" : "Por verificar", count: queueTotal, target: { status }, icon: Clock3 },
+    { label: archived ? "Todos" : "Por verificar", count: queueTotal, target: { status }, icon: Clock3 },
     { label: "Con adjunto", count: stats.withProof, target: { status, proof: "with" }, icon: Paperclip },
     { label: "Solo aviso", count: queueTotal - stats.withProof, target: { status, proof: "without" }, icon: MessageSquare },
   ] : [
@@ -43,7 +43,7 @@ export function OrdersPanel({ filter, data, advisor = false }: { advisor?: boole
   const start = reviewing ? 1 : (page - 1) * pageSize + 1;
   return (
     <section className={s.panel}>
-      {reviewing && <ReviewRefresh count={stats.REVIEW} />}
+      {reviewing && <ReviewRefresh count={stats.REVIEW} archived={archived} />}
       <header className={s.header}>
         <div>
           <span className={s.eyebrow}><ReceiptText size={16} /> Órdenes y pagos</span>

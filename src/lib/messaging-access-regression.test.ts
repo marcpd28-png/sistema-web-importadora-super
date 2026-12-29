@@ -38,9 +38,9 @@ test("La devolución a Superbot exige una acción explícita y conserva la autor
   assert.match(inbox,/onReturn=\{\(\)=>void changeControl\(true\)\}/);
   assert.match(control,/await requireSocialQueueAccess/);
   assert.match(control,/if\(action==="read"\)/);
-  assert.match(control,/await setDeskAutomation\(channel,id,resume,/);
-  assert.ok(control.indexOf("queue?.advisorId!==actor.userId") >= 0 &&
-    control.indexOf("queue?.advisorId!==actor.userId") < control.indexOf("await setDeskAutomation"));
+  assert.match(control,/await setDeskAutomation\(channel,\s*id,\s*resume,/);
+  const ownership = control.indexOf("queue.advisorId !== actor.userId || previous?.ownerId !== actor.userId");
+  assert.ok(ownership >= 0 && ownership < control.indexOf("await setDeskAutomation"));
   assert.doesNotMatch(native.slice(native.indexOf("const handleSelectConversation"),native.indexOf("const handleBackToConversations")),/claimConversation/);
 });
 
@@ -117,7 +117,8 @@ test("la toma y derivación usan una ruta controlada por el propietario actual",
   assert.match(assignment, /getMessageCenterSession/);
   assert.match(assignment, /claimConversation/);
   assert.match(assignment, /transferConversation/);
-  assert.match(assignment, /canReassign:\s*isMessagingOwner/);
+  assert.match(assignment, /admin:\s*isMessagingOwner/);
+  assert.match(service, /if \(existing.assignedUserId && existing.assignedUserId !== advisorId\) \{/);
   assert.match(service, /canTransferConversation/);
   assert.match(service, /status:\s*\{ in: \["pending", "sending"\] \}/);
   assert.match(service, /unreadCount:\s*Math\.max\(existing\.unreadCount, 1\)/);

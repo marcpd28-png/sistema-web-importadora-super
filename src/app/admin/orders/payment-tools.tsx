@@ -28,6 +28,7 @@ type Props = {
 export function PaymentTools({ orderId, number, customer, channel, conversationId, receiptId, reviewId, proofCount, advisor }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const preview = useRef<HTMLDialogElement>(null);
+  const requestId = useRef(0);
   const [editing, setEditing] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -39,11 +40,12 @@ export function PaymentTools({ orderId, number, customer, channel, conversationI
   const money = (cents: number) => webMoney(cents, "S/");
 
   async function view(review: boolean) {
+    const request = ++requestId.current;
     setQuote(undefined);
     setReviewing(review);
     preview.current?.showModal();
-    try { setQuote(await readPaymentQuote(orderId)); }
-    catch { setQuote(null); }
+    const result = await readPaymentQuote(orderId, review).catch(() => null);
+    if (request === requestId.current) setQuote(result);
   }
 
   function submit(form: FormData) {

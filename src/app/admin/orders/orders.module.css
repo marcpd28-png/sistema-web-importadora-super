@@ -167,7 +167,7 @@
   .bar { flex-wrap:wrap; }
 }
 
-.orders:has(.quoteButtons) th:last-child { width: min(42%, 478px); }
+.orders:has(.quoteButtons) th:last-child { width: 40%; }
 .orders:has(.quoteButtons) th:first-child { width: 13%; }
 .orders:has(.quoteButtons) th:nth-child(2) { width: 17%; }
 .orders:has(.quoteButtons) th:nth-child(4) { width: 15%; }
@@ -198,6 +198,7 @@
 }
 @container (max-width: 400px) {
   .actions[data-review=true] > div > :is(.chat,.open,.reviewButton,.move,.manage) { flex-basis: 40%; }
+  .actions[data-review=true] > div:has(.reviewButton) > :is(.chat,.reviewButton,.move) { flex-basis: 27%; }
   .quoteButtons button { font-size: 13px; }
   .quoteButtons svg { display: none; }
   .confirm { padding: 18px; }
