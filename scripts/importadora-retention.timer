@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Importadora version backups every hour
+
+[Timer]
+OnBootSec=15min
+OnUnitInactiveSec=1h
+AccuracySec=1min
+Unit=importadora-retention.service
+
+[Install]
+WantedBy=timers.target

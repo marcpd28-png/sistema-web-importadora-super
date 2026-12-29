@@ -1,0 +1,21 @@
+[Unit]
+Description=Archive and verify inactive Importadora builds before retirement
+After=network-online.target importadora-erp.service
+ConditionPathIsDirectory=/home/IMPORTADORA-releases
+ConditionPathExists=/home/IMPORTADORA-backups/versiones-v1/borg/config
+ConditionPathExists=/root/.config/importadora-retention/passphrase
+
+[Service]
+Type=oneshot
+User=root
+Environment=HOME=/root
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/python3 -I -B /usr/local/sbin/importadora-retention.py --apply --keep 4 --limit 5
+UMask=0077
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=60%
+TimeoutStartSec=3h
+NoNewPrivileges=true
+PrivateTmp=true
+ReadOnlyPaths=/home/IMPORTADORA-shared
