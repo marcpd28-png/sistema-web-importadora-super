@@ -222,7 +222,13 @@ def main():
     os.umask(0o077)
     check(os.getuid() == 0 and directory(ROOT) and not ROOT.stat().st_mode & 0o077, "wrong root")
     lock = os.open(ROOT, os.O_DIRECTORY | os.O_RDONLY)
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        if not args.apply:
+            raise
+        log("deferred: another verification is running")
+        return
     state = health()
     active = [cwd for _, cwd in state[0]] + [state[1]]
     if args.baseline:
@@ -252,12 +258,19 @@ def main():
         stats["selected"] += 1
         stats["mib"] += fingerprint[1] // MIB
         if args.apply:
-            check(state == health(), "deployment changed")
+            if state != health():
+                log("deferred: deployment changed")
+                break
             archive(d, paths, fingerprint[1])
+            if state != health():
+                log("deferred: version changed during verification, original retained")
+                break
             retire(d, paths, fingerprint, lambda: state == health() and scan().get(d) == paths)
             stats["removed"] += 1
-            check(state == health(), "services changed after operation")
             log("retired", stats["removed"], "free_MiB", shutil.disk_usage(ROOT).free // MIB)
+            if state != health():
+                log("deferred: services changed after verification")
+                break
     log("apply" if args.apply else "preview", dict(stats), "delta_MiB", (shutil.disk_usage(ROOT).free-free)//MIB)
 
 

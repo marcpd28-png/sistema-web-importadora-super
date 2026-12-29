@@ -96,6 +96,16 @@ class Retention(unittest.TestCase):
             borg.assert_not_called()
         self.assertTrue(d.is_dir())
 
+    def test_busy_lock_does_not_start_second_operation(self):
+        with patch("sys.argv", ["retention", "--apply"]), patch("os.getuid", return_value=0), \
+                patch.object(policy, "directory", return_value=True), patch("os.open", return_value=88), \
+                patch("fcntl.flock", side_effect=BlockingIOError), patch.object(policy, "archive") as archive, \
+                patch.object(policy, "retire") as retire, patch.object(policy, "health") as health:
+            policy.main()
+            health.assert_not_called()
+            archive.assert_not_called()
+            retire.assert_not_called()
+
     def test_wrong_content_fails_even_with_equal_sizes(self):
         d = self.release(1)
         def simulation(command, *args, cwd):
