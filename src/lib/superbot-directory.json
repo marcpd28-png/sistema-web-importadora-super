@@ -2236,6 +2236,23 @@
   },
   {
     "topic": "Revisión, permisos y funcionamiento",
+    "title": "Comentarios públicos de Facebook",
+    "description": "El interruptor de la página detiene las respuestas automáticas en todos los comentarios. Reactivarlo requiere confirmación y solo permite procesar comentarios nuevos. Los envíos ya aceptados pueden completarse.",
+    "example": "Pausar un hilo solo afecta a ese hilo. El interruptor general no cambia los mensajes privados de Messenger.",
+    "edit": "Configuración del servidor",
+    "sources": [
+      "astra-facebook",
+      "astra-facebook-control",
+      "astra-facebook-worker"
+    ],
+    "details": [],
+    "option": "",
+    "note": "",
+    "scope": "",
+    "choices": []
+  },
+  {
+    "topic": "Revisión, permisos y funcionamiento",
     "title": "Monitor de calidad",
     "description": "Revisa posibles pérdidas de contexto, diferencias de producto y consultas sin atender. Muestra la última etapa registrada y distingue un borrador privado de un envío. Los registros técnicos del turno omiten el texto y los datos de contacto.",
     "example": "Señala compras sin respuesta tras 15 minutos, consultas comerciales tras 30 y cotizaciones sin cierre tras una hora.",

@@ -246,13 +246,14 @@ function AstraControl({ ready, revision }: { ready: boolean; revision: number })
   const canEnable = !!state?.running && ready;
   return (
     <div className="astra-control">
-      <button type="button" role="switch" aria-label="Respuestas automáticas de Astra en Facebook"
+      <button type="button" role="switch" aria-label="Respuestas automáticas de Astra en todos los comentarios públicos de Facebook"
         aria-checked={enabled} disabled={busy || !state || (!enabled && !canEnable)}
         onClick={() => state && (enabled ? void change(false, state.revision) : confirm(state.revision))}>
-        <Sparkles size={16} /> Astra automática
+        <Sparkles size={16} /> {!state ? "IA de comentarios" : enabled ? "Desactivar IA" : "Activar IA"}
         <b>{busy ? "Guardando…" : !state ? "Sin verificar" : enabled ? "Activa" : "Apagada"}</b>
         <span aria-hidden="true" />
       </button>
+      <small className="fb-scope">Todos los comentarios públicos de la página. No afecta a Messenger.</small>
       {failure && <small role="alert">{failure}</small>}
       {state && !state.running && <small role="status">Proceso de Astra sin conexión.</small>}
       {state?.error && <small role="status">Hay consultas sin procesar. Revisa la bandeja.</small>}
@@ -760,7 +761,7 @@ function Conversation({
             disabled={busy || !current} onClick={() => show("simulate")}><Sparkles size={19} /></button>
           <button type="button" className="fb-automation" disabled={busy || !known}
             title="Respuestas automáticas solo en este hilo de Facebook" onClick={() => void toggleBot()}>
-            {!known ? (thread.loading ? "IA…" : "IA sin datos") : bot ? "Desactivar IA" : "Reactivar IA"}
+            {!known ? (thread.loading ? "IA…" : "IA sin datos") : bot ? "Pausar en hilo" : "Habilitar hilo"}
           </button>
           <button disabled={busy} aria-label={row.archivedAt ? "Reabrir hilo" : "Marcar como atendido"} onClick={() => void submit(false)} className="resolve">
             {row.archivedAt ? (

@@ -428,6 +428,26 @@
     "WEB aclara consultas con fotos sin duplicados ni envío tras una pausa o un cambio"
   ],
   [
+    "Decisiones y revisión · integración",
+    "Ciclo completo de Facebook con PostgreSQL local y proveedor simulado"
+  ],
+  [
+    "Decisiones y revisión",
+    "Astra asocia una referencia revisada y conserva los sufijos del SKU"
+  ],
+  [
+    "Decisiones y revisión",
+    "Precios vigentes, ortografía, unidad, mayorista y mínimo particular"
+  ],
+  [
+    "Decisiones y revisión",
+    "No ofrece stock inexistente ni precios sin evidencia"
+  ],
+  [
+    "Decisiones y revisión",
+    "Privacidad, reclamos, negociación y órdenes no confiables quedan para atención humana"
+  ],
+  [
     "Precios y negociación",
     "La contraoferta no cambia el precio ni la cantidad"
   ],
