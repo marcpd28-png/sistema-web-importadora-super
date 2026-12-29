@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { StoreAnalyticsPreferences } from "@/components/catalog/store-analytics";
 
 export const metadata: Metadata = {
   title: "Política de Privacidad | Importaciones Super",
@@ -156,9 +157,10 @@ export default function PoliticaPrivacidad() {
           El texto del documento se oculta en las grabaciones. La herramienta también procesa información
           técnica, como las URL visitadas y características del dispositivo.</p>
         <p>Puede aceptar o rechazar la analítica sin afectar sus compras y cambiar su elección
-          desde «Privacidad y cookies» en el catálogo. El rastreador se carga solo después de aceptar;
+          en esta sección. El rastreador se carga solo después de aceptar;
           se autoriza el almacenamiento de analítica y se mantiene denegado el de publicidad.</p>
         <p>Más información en la <a href="https://privacy.microsoft.com/es-es/privacystatement" target="_blank" rel="noopener noreferrer">declaración de privacidad de Microsoft</a>.</p>
+        <StoreAnalyticsPreferences />
       </section>
 
       <section style={{ marginBottom: "32px" }}>

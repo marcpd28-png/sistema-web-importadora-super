@@ -2,12 +2,12 @@
 
 import Script from "next/script";
 import { usePathname } from "next/navigation";
-import { useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 import { ANALYTICS_CONSENT_KEY, isTrackedStorePath, prepareClarity } from "@/lib/clarity";
+import { analyticsConsentEvent } from "@/lib/store-analytics-contract";
 import styles from "./store-analytics.module.css";
 import { clearStoreAnalyticsSession, trackStoreEvent } from "@/lib/store-analytics-client";
 
-const CHANGE_EVENT = "store-analytics-consent-change";
 let memoryConsent: string | null = null;
 let trackerLoaded = false;
 
@@ -18,17 +18,16 @@ function readConsent() {
 
 function subscribe(callback: () => void) {
   window.addEventListener("storage", callback);
-  window.addEventListener(CHANGE_EVENT, callback);
+  window.addEventListener(analyticsConsentEvent, callback);
   return () => {
     window.removeEventListener("storage", callback);
-    window.removeEventListener(CHANGE_EVENT, callback);
+    window.removeEventListener(analyticsConsentEvent, callback);
   };
 }
 
 export function StoreAnalytics({ projectId }: { projectId: string }) {
   const pathname = usePathname();
   const consent = useSyncExternalStore(subscribe, readConsent, () => null);
-  const [editing, setEditing] = useState(false);
   const allowed = isTrackedStorePath(pathname);
   const enabled = allowed && consent === "accepted";
 
@@ -61,49 +60,47 @@ export function StoreAnalytics({ projectId }: { projectId: string }) {
     };
   }, [enabled, consent, pathname, projectId]);
 
+  if (!enabled || !projectId) return null;
+
+  return (
+    <Script
+      id="store-microsoft-clarity"
+      src={`https://www.clarity.ms/tag/${projectId}`}
+      strategy="afterInteractive"
+      onReady={() => {
+        trackerLoaded = true;
+        // The visitor can reject or leave the store while the script downloads.
+        if (readConsent() !== "accepted" || !isTrackedStorePath(window.location.pathname)) {
+          window.storeAnalyticsActive = false;
+          window.clarity?.("stop");
+        } else {
+          window.clarity?.("start");
+          window.clarity?.("consentv2", { analytics_Storage: "granted", ad_Storage: "denied" });
+          window.storeAnalyticsActive = true;
+        }
+      }}
+    />
+  );
+}
+
+export function StoreAnalyticsPreferences() {
+  const consent = useSyncExternalStore(subscribe, readConsent, () => null);
+
   function choose(value: "accepted" | "rejected") {
     memoryConsent = value;
     if (value === "rejected") clearStoreAnalyticsSession();
     try { localStorage.setItem(ANALYTICS_CONSENT_KEY, value); } catch { /* Keep the choice for this page. */ }
-    window.dispatchEvent(new Event(CHANGE_EVENT));
-    setEditing(false);
+    window.dispatchEvent(new Event(analyticsConsentEvent));
   }
 
-  if (!allowed) return null;
-
   return (
-    <>
-      {enabled && projectId && (
-        <Script
-          id="store-microsoft-clarity"
-          src={`https://www.clarity.ms/tag/${projectId}`}
-          strategy="afterInteractive"
-          onReady={() => {
-            trackerLoaded = true;
-            // The visitor can reject or leave the store while the script downloads.
-            if (readConsent() !== "accepted" || !isTrackedStorePath(window.location.pathname)) {
-              window.storeAnalyticsActive = false;
-              window.clarity?.("stop");
-            } else {
-              window.clarity?.("start");
-              window.clarity?.("consentv2", { analytics_Storage: "granted", ad_Storage: "denied" });
-              window.storeAnalyticsActive = true;
-            }
-          }}
-        />
-      )}
-      {(!consent || editing) ? (
-        <section className={styles.banner} aria-label="Preferencias de analítica">
-          <strong>Ayúdanos a mejorar la tienda</strong>
-          <p>Con tu permiso, medimos visitas, búsquedas y acciones del carrito para mejorar la tienda.
-            {projectId ? " Microsoft Clarity también registra clics y navegación ocultando el texto de la página." : ""}</p>
-          <a href="/politica-de-privacidad">Política de privacidad</a>
-          <div className={styles.actions}>
-            <button type="button" onClick={() => choose("rejected")}>Rechazar</button>
-            <button type="button" onClick={() => choose("accepted")}>Aceptar analítica</button>
-          </div>
-        </section>
-      ) : null}
-    </>
+    <div className={styles.actions} role="group" aria-label="Preferencias de analítica">
+      <button type="button" aria-pressed={consent === "rejected"} onClick={() => choose("rejected")}>
+        Rechazar analítica
+      </button>
+      <button type="button" aria-pressed={consent === "accepted"} onClick={() => choose("accepted")}>
+        Aceptar analítica
+      </button>
+    </div>
   );
 }
