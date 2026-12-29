@@ -1,0 +1,33 @@
+.board{width:100%;max-width:1200px;min-width:0;margin:auto;padding:clamp(14px,3vw,34px);color:#18344a;font-variant-numeric:tabular-nums}
+.board h1{font-size:clamp(26px,4vw,36px);letter-spacing:-.035em;margin:25px 0 6px}
+.board h2{font-size:20px;margin:0 0 12px}
+.board p,.board small,.board nav{font-size:14px;line-height:1.55;color:#496476}
+.board p{margin:8px 0 14px}
+.board nav,.filters{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.board a{font-weight:650;color:#075b85;text-decoration:none}
+.board a:hover{text-decoration:underline}
+.board a:focus-visible{outline:3px solid #e69724;outline-offset:2px}
+.filters{margin:22px 0}
+.filters div{display:flex;gap:4px;flex-wrap:wrap;background:#eaf1f6;padding:4px;border-radius:13px}
+.filters a{padding:10px 12px;border-radius:9px;font-size:14px}
+.filters a[aria-current]{background:#173d59;color:white}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.cards article,.board section,.empty{padding:20px;border:1px solid #dbe5ec;border-radius:16px;background:white}
+.cards article{font-size:14px;font-weight:650}
+.cards article:first-child{background:#153b58;color:white}
+.cards article:first-child small{color:#caeafa}
+.cards strong{display:block;font-size:clamp(19px,2vw,27px);letter-spacing:-.035em;margin:10px 0;overflow-wrap:anywhere}
+.cards small{font-weight:400}
+.board section{margin:18px 0}
+.scroll{overflow-x:auto;padding:3px;margin:0 -3px 12px}
+.board table{border-collapse:collapse;width:100%;font-size:14px;text-align:right;white-space:nowrap}
+.board th,.board td{padding:14px 12px;border-bottom:1px solid #e2ebf0}
+.board thead{background:#f1f6fa;color:#455e72;font-size:13px}
+.board tr>:first-child{text-align:left}
+.board tbody tr:hover{background:#f7fbfd}
+.track,.track span{display:block;height:4px;background:#e0eef4;border-radius:6px}
+.track{width:100px;margin-top:6px}
+.track span{background:#028570}
+.board .warning{color:#7a4300;background:#fff2d9;padding:14px;border-radius:12px}
+@media(max-width:950px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.cards article,.board section{padding:13px}.filters a{padding:10px 7px;font-size:13px}.cards{gap:8px}.cards small{font-size:12px}.board td,.board th{padding:12px 8px}}

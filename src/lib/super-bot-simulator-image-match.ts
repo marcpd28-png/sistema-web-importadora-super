@@ -1,3 +1,4 @@
+import { usageJson } from "./astra-usage";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -156,7 +157,7 @@ export async function responsesJson(
     redirect: "error",
   });
   if (!response.ok) return null;
-  const payload = await response.json() as OpenAIResponse;
+  const payload = await usageJson(response, "image", model) as OpenAIResponse;
   if (payload.status !== "completed") return null;
   return outputText(payload);
 }

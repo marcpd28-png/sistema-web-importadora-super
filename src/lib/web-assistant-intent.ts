@@ -1,3 +1,4 @@
+import { usageJson } from "./astra-usage";
 import { z } from "zod";
 import { isSuperBotLiveAiEnabled } from "./super-bot-live-ai";
 import { liveSuperBotModel, superBotResponseOptions } from "./super-bot-model";
@@ -58,7 +59,7 @@ export async function interpretWebIntent(input: IntentRequest, request = fetch):
       }),
     });
     if (!response.ok) return null;
-    const body = await response.json();
+    const body = await usageJson(response, "intent", liveSuperBotModel());
     if (body.status !== "completed") return null;
     const output = body.output_text ?? body.output?.flatMap((item: { content?: unknown[] }) => item.content ?? [])
       .find((part: { type: string }) => part.type === "output_text")?.text;

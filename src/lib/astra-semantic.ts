@@ -1,3 +1,4 @@
+import { usageJson } from "./astra-usage";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -33,14 +34,15 @@ function profile(r: Product) {
   return { text, digest: createHash("sha256").update(text).digest("hex") };
 }
 
-async function embed(input: string[], http: typeof fetch, timeout: number) {
+async function embed(input: string[], http: typeof fetch, operation: "index" | "embedding") {
+  const timeout = operation === "index" ? 25000 : 3500;
   const response = await http("https://api.openai.com/v1/embeddings", {
     method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(timeout),
     headers: { Authorization: "Bearer " + process.env.OPENAI_API_KEY, "Content-Type": "application/json" },
     body: JSON.stringify({ model, dimensions, input, encoding_format: "float" }),
   });
   if (!response.ok) throw new Error("embeddings HTTP " + response.status);
-  const { data } = await response.json();
+  const { data } = await usageJson(response, operation, model);
   if (!Array.isArray(data) || data.length !== input.length) throw new Error("Incomplete embeddings");
   return data.sort((a,b) => a.index - b.index).map(({index, embedding}, i) => {
     if (index !== i || !Array.isArray(embedding) || embedding.length !== dimensions ||
@@ -88,7 +90,7 @@ export async function syncVectors(rows: Product[], location = file, http = fetch
   if (old.size !== next.size) await save();
   for (let i = 0; i < pending.length; i += 64) {
     const batch = pending.slice(i,i+64);
-    const vectors = await embed(batch.map(r => r.text), http, 25000);
+    const vectors = await embed(batch.map(r => r.text), http, "index");
     batch.forEach(({id,digest}, j) => next.set(id,[digest, Buffer.from(vectors[j].buffer).toString("base64")]));
     await save();
   }
@@ -100,7 +102,7 @@ export async function nearestProducts<T extends Product>(raw: string, rows: T[],
   try {
     const index = await readIndex(location);
     if (!index.size) return [];
-    const [query] = await embed([words(raw)], http, 3500);
+    const [query] = await embed([words(raw)], http, "embedding");
     const ranked = [];
     for (const item of rows) {
       const hit = index.get(item.id);

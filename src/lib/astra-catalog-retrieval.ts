@@ -1,3 +1,4 @@
+import { usageJson } from "./astra-usage";
 import { nearestProducts, productNeed, semanticEnabled, indexable } from "./astra-semantic";
 import {salesGuard} from "./astra-eligibility";
 import { reviewedArtwork } from "./astra-catalog-evidence";
@@ -66,7 +67,7 @@ async function query(http: typeof fetch, name: string, instructions: string, inp
     }),
   });
   if (!response.ok) return null;
-  const body = await response.json();
+  const body = await usageJson(response, name, liveSuperBotModel());
   if (body.status !== "completed") return null;
   const raw = body.output_text || body.output?.find((item: { type: string }) => item.type === "message")?.content?.[0]?.text;
   try { return JSON.parse(raw || "null") as unknown; } catch { return null; }

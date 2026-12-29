@@ -51,6 +51,12 @@ jobs:
         run: |
           npx prisma db push --skip-generate
           node --import tsx --test src/lib/facturador/worker.integration.test.ts
+      - name: Verify Astra cost and sale attribution
+        env:
+          DATABASE_URL: postgresql://postgres:test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/erp_worker_test?schema=astra_cost_test
+        run: |
+          npx prisma db push --skip-generate
+          node --import tsx --test src/lib/astra-usage.test.ts src/lib/astra-usage.integration.test.ts
       - name: Check shared inbox claims, supervision and transfers
         env:
           DATABASE_URL: postgresql://postgres:test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/erp_worker_test?schema=desk_control_test
@@ -260,6 +266,11 @@ jobs:
           test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/admin/bot-corrections)" = 403
           test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' 'http://127.0.0.1:4000/api/admin/bot-studio?suggestions=1')" = 403
           test "$(curl -s --max-time 10 -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/asesor/sugerencias)" = 403
+          test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/admin/mensajes/astra/consumo)" = 307
+          node --env-file=.env --import tsx --input-type=commonjs <<'COST'
+          const { usageReport } = require("./src/lib/astra-usage-report.ts");
+          usageReport(30,"",1).then(()=>console.log("Astra consumption report verified")).catch(()=>{process.exitCode=1});
+          COST
           test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/admin/mensajes/correcciones)" = 307
           echo "Corrections routes and active release verified."
           node --env-file=.env --input-type=module <<'INBOX'

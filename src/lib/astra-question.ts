@@ -1,3 +1,4 @@
+import { usageJson } from "./astra-usage";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { ShopAssistantProductCard } from "./shop-assistant-types";
@@ -91,7 +92,7 @@ export async function pickDetail(question: string, recent: SuperBotLiveRecentMes
       }),
     });
     if (!r.ok) return;
-    const data = await r.json();
+    const data = await usageJson(r, "detail", liveSuperBotModel());
     if (data.status !== "completed") return;
     const raw = data.output_text || data.output?.find((r: { type: string }) => r.type === "message")?.content?.[0]?.text;
     const parsed = choice.parse(JSON.parse(raw));

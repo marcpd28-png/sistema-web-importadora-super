@@ -222,6 +222,7 @@ export function AstraStudio({ versions, source, publications, directory }: Studi
         <div><h1>Centro de entrenamiento de Superbot</h1><p>Elige un canal, ajusta su comportamiento y prueba la conversación antes de publicar.</p></div>
         <a className={s.pill} href="/admin/mensajes/astra/calidad"><ShieldCheck size={16} /> Monitor de calidad</a>
         <a className={s.pill} href="/admin/mensajes/astra/aprendizaje"><GraduationCap size={16} /> Aprendizaje supervisado</a>
+        <a className={s.pill} href="/admin/mensajes/astra/consumo">Consumo y costos</a>
         <a className={s.pill} href="/admin/mensajes/astra/ventas"><ShieldCheck size={16} /> Ventas</a>
       </header>
       <div className={s.toolbar}>

@@ -1,3 +1,4 @@
+import { meteredTurn, startMeter } from "../src/lib/astra-usage-worker";
 import { semanticEnabled, syncVectors } from "../src/lib/astra-semantic";
 import { identities } from "../src/lib/astra-catalog-retrieval";
 import { messengerMessagesSince, redirectMessenger } from "../src/lib/messenger-continuation";
@@ -91,28 +92,30 @@ async function work() {
   for (let i = 0; i < 8 && !signal.aborted; i++) {
     const job = await claimDraft();
     if (!job) return;
-    const started=Date.now();
-    try {
-      if (job.channel==="MESSENGER" && job.state==="running") {
-        await redirectMessenger(job,messengerStart);
+    await meteredTurn(job, async () => {
+      const started=Date.now();
+      try {
+        if (job.channel==="MESSENGER" && job.state==="running") {
+          await redirectMessenger(job,messengerStart);
+          await prisma.astraDraft.updateMany({where:{channel:job.channel,conversationId:job.conversationId,
+            messageId:job.messageId,state:"running",attempts:job.attempts},data:{state:"checkout"}});
+          return;
+        }
+        if (await directSales(job)) {
+          await prisma.astraDraft.updateMany({where:{channel:job.channel,conversationId:job.conversationId,
+            messageId:job.messageId,state:"running",attempts:job.attempts},data:{state:"checkout"}});
+          return;
+        }
+      } catch {
+        // Never fall through to product recognition for a checkout or payment image.
+        turnTrace(job,"sale",started,job.attempts<2?"retry":"checkout-review","error");
         await prisma.astraDraft.updateMany({where:{channel:job.channel,conversationId:job.conversationId,
-          messageId:job.messageId,state:"running",attempts:job.attempts},data:{state:"checkout"}});
-        continue;
+          messageId:job.messageId,state:"running",attempts:job.attempts},data:job.attempts<2 ?
+            {state:"pending",dueAt:new Date(Date.now()+4500)}:{state:"review"}});
+        return;
       }
-      if (await directSales(job)) {
-        await prisma.astraDraft.updateMany({where:{channel:job.channel,conversationId:job.conversationId,
-          messageId:job.messageId,state:"running",attempts:job.attempts},data:{state:"checkout"}});
-        continue;
-      }
-    } catch {
-      // Never fall through to product recognition for a checkout or payment image.
-      turnTrace(job,"sale",started,job.attempts<2?"retry":"checkout-review","error");
-      await prisma.astraDraft.updateMany({where:{channel:job.channel,conversationId:job.conversationId,
-        messageId:job.messageId,state:"running",attempts:job.attempts},data:job.attempts<2 ?
-          {state:"pending",dueAt:new Date(Date.now()+4500)}:{state:"review"}});
-      continue;
-    }
-    await runDraft(job);
+      await runDraft(job);
+    });
   }
 }
 
@@ -128,6 +131,7 @@ async function loop(label: string, task: () => Promise<unknown>, interval: numbe
 }
 
 async function main() {
+  startMeter();
   messengerStart=(await prisma.astraDraftCursor.upsert({where:{channel:"messenger-links-start"},update:{},
     create:{channel:"messenger-links-start",since:new Date()}})).since;
   console.log("[drafts] Inicio de Astra y entregas verificadas por canal");

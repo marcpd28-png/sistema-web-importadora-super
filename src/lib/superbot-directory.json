@@ -2077,7 +2077,8 @@
     "edit": "",
     "sources": [
       "astra-collection",
-      "astra-receipt-ocr"
+      "astra-receipt-ocr",
+      "astra-receipt-balance"
     ],
     "details": [],
     "option": "",
@@ -2162,6 +2163,23 @@
     "details": [],
     "option": "",
     "note": "La atribución se calcula con registros reales para evitar contar dos veces una venta.",
+    "scope": "",
+    "choices": []
+  },
+  {
+    "topic": "Pagos y ventas confirmadas",
+    "title": "Consumo de Astra",
+    "description": "Solo el administrador puede ver el consumo estimado de IA por canal, conversación y venta pagada. Se separa la indexación del catálogo.",
+    "example": "El coste por venta incluye las conversaciones que no compraron.",
+    "edit": "Configuración del servidor",
+    "sources": [
+      "astra-usage",
+      "astra-usage-report",
+      "astra-usage-worker"
+    ],
+    "details": [],
+    "option": "",
+    "note": "",
     "scope": "",
     "choices": []
   },

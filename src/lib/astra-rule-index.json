@@ -1109,7 +1109,15 @@
   ],
   [
     "Pedidos y seguimiento",
-    "Este Eilik después del adjunto conserva el modelo agotado y separa la foto de la alternativa"
+    "Consultar stock de un código agotado no adjunta su foto"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Indica primero el modelo agotado y envía las alternativas en el mismo orden que sus precios"
+  ],
+  [
+    "Pedidos y seguimiento",
+    "Este Eilik después del adjunto informa el agotado y solo envía la foto de la alternativa disponible"
   ],
   [
     "Pedidos y seguimiento",
@@ -1350,6 +1358,18 @@
   [
     "Centro de entrenamiento",
     "La campaña conserva los códigos y el orden de las fichas al cotizar"
+  ],
+  [
+    "Decisiones y revisión · integración",
+    "Costos de chats concurrentes, reintentos y atribución de pagos"
+  ],
+  [
+    "Decisiones y revisión",
+    "Consumo requiere administrador habilitado"
+  ],
+  [
+    "Decisiones y revisión",
+    "Consumo estándar, caché, búsqueda web y embeddings conservan fracciones de centavo"
   ],
   [
     "Decisiones y revisión",

@@ -1368,6 +1368,22 @@ model AstraDispatch {
   @@index([createdAt])
 }
 
+model AstraUsage {
+  id             String @id
+  channel        String
+  conversationId String?
+  operation      String
+  model          String
+  inputTokens    Int
+  cachedTokens   Int
+  outputTokens   Int
+  searches       Int
+  nanoUsd        BigInt?
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt, channel, conversationId])
+}
+
 model AstraDraft {
   channel        String
   conversationId String

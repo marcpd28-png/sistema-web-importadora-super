@@ -1,3 +1,4 @@
+import { usageJson } from "./astra-usage";
 import { spawn } from "node:child_process";
 import ffmpeg from "ffmpeg-static";
 import sharp from "sharp";
@@ -154,7 +155,7 @@ async function providerTranscript(bytes: Buffer, http = fetch, key = process.env
     if (response.status === 429) providerCooldown = Date.now()+300_000;
     throw new Error("Transcripción no disponible");
   }
-  const result: unknown = (await response.json())?.text;
+  const result: unknown = (await usageJson(response, "audio", "gpt-transcribe"))?.text;
   if (typeof result !== "string" || !result.trim() || result.length > 600) throw new Error("Audio ambiguo");
   return cleanText(result);
 }

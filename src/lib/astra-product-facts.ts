@@ -1,3 +1,4 @@
+import { usageJson } from "./astra-usage";
 import { z } from "zod";
 import { words } from "./astra-policy";
 import { protectedInquiry } from "./astra-sales-context";
@@ -156,7 +157,7 @@ async function research(p:CatalogIdentity,topic:string) {
       })
     });
     if(!response.ok){console.warn("[astra-spec] HTTP",response.status);return;}
-    const value=verifiedFact(await response.json(),domain);
+    const value=verifiedFact(await usageJson(response,"facts",liveSuperBotModel()),domain);
     if(value){
       if(cache.size>=256)cache.clear();
       cache.set(key,{value,until:Date.now()+3600000});

@@ -1,3 +1,4 @@
+import { usageJson } from "./astra-usage";
 import { buildInstructions } from "./astra-instructions";
 import { z } from "zod";
 import { liveSuperBotModel, superBotResponseOptions } from "./super-bot-model";
@@ -250,7 +251,7 @@ export async function composeLiveSuperBotReply(
     });
 
     if (!response.ok) return input.verifiedReply;
-    const payload = await response.json() as OpenAIResponse;
+    const payload = await usageJson(response, "reply", model) as OpenAIResponse;
     const outputText = payload.status === "completed" ? getOutputText(payload) : null;
     if (!outputText) return input.verifiedReply;
 
