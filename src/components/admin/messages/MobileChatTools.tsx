@@ -12,6 +12,7 @@ export type MobileChatToolActions = {
   onCategories?: () => void;
   onProducts?: () => void;
   onAdvisorTool?: (tool: AdvisorChatTool) => void;
+  showTemplates?: boolean;
   onSuggestion?: () => void;
   suggestionOpen?: boolean;
   onReturn?: () => void;
@@ -28,7 +29,7 @@ const advisorActions: [AdvisorChatTool, string, LucideIcon][] = [
 ];
 
 export function MobileChatTools({
-  onCategories, onProducts, onAdvisorTool, onSuggestion, suggestionOpen, onReturn, onFinish, busy, extra, children,
+  onCategories, onProducts, onAdvisorTool, showTemplates = true, onSuggestion, suggestionOpen, onReturn, onFinish, busy, extra, children,
 }: MobileChatToolActions & { children?: ReactNode }) {
   const menu = useRef<HTMLDialogElement>(null);
   const run = (action: () => void) => {
@@ -56,7 +57,7 @@ export function MobileChatTools({
           {onProducts && <button type="button" onClick={() => run(onProducts)}>
             <Package size={18} aria-hidden="true" /> Productos y ficha
           </button>}
-          {onAdvisorTool && advisorActions.map(([tool, label, Icon]) => (
+          {onAdvisorTool && advisorActions.map(([tool, label, Icon]) => tool === "template" && !showTemplates ? null : (
             <button type="button" key={tool} onClick={() => run(() => onAdvisorTool(tool))}>
               <Icon size={18} aria-hidden="true" /> {label}
             </button>

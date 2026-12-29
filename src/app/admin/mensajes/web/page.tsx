@@ -1,6 +1,4 @@
-import {QuickBook} from "@/app/asistente/prueba-astra/quick-book";
-import Link from "next/link";
-import AstraWeb, { canTestAstra } from "@/app/asistente/prueba-astra/chat";
+import AstraWeb from "@/app/asistente/prueba-astra/chat";
 import { MessagesWorkspace } from "@/components/admin/messages/MessagesWorkspace";
 import { MissedWebCalls } from "@/components/admin/messages/MissedWebCalls";
 import callStyles from "@/components/admin/messages/MissedWebCalls.module.css";
@@ -26,14 +24,7 @@ export default async function AdminWebInboxPage({searchParams}:{searchParams:Pro
       <header className="messages-page-header">
         <div>
           <p className="eyebrow">Centro de Mensajes</p>
-          <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
-            <h1>Chat Web</h1>
-            {canTestAstra(session) && <Link href="/admin/mensajes/web?astra=2" prefetch={false}
-              title="Conversación de prueba privada" style={{display:"inline-flex",alignItems:"center",minHeight:38,padding:"6px 12px",borderRadius:20,background:"#007660",color:"white",fontSize:13,fontWeight:600,textDecoration:"none"}}>
-              ASTRA 2.0 · Probar
-            </Link>}
-            {canTestAstra(session) && <QuickBook/>}
-          </div>
+          <h1>Chat Web</h1>
           <p>Busca por nombre, celular o código. En Filtros puedes consultar los historiales anteriores.</p>
         </div>
         <div className={callStyles.headerActions}>

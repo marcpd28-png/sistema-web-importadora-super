@@ -83,7 +83,8 @@ export function AdvisorTools({
   const mobile = useAdminMobile();
   const dialog = useRef<HTMLDialogElement>(null);
   const records = useRef<CrmDeskActions>(null);
-  const [mode, setMode] = useState<Mode>("template");
+  const templatesEnabled = chat && chat.channel !== "WEB";
+  const [mode, setMode] = useState<Mode>("reminder");
   const [items, setItems] = useState<Entry[]>([]);
   const [due, setDue] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -144,6 +145,7 @@ export function AdvisorTools({
     setItems(await res.json());
   }
   function open(next: Mode) {
+    if (next === "template" && !templatesEnabled) return;
     setMode(next);
     setItems([]);
     setConfirmed(false);
@@ -229,15 +231,15 @@ export function AdvisorTools({
     <div className={toolsOnly ? s.dialogHost : chat ? s.bar : s.board} data-advisor-chat={chat?.advisor} data-inbox-tools={!chat && !day || undefined}>
       {toolsOnly && chat ? <CrmDesk ref={records} hideTrigger chat={{channel:chat.channel,conversationId:chat.conversationId}} /> : chat ? (
         <>
-          {intent && (chat.advisor && intent==="Intención de compra" ?
+          {intent && (templatesEnabled && chat.advisor && intent==="Intención de compra" ?
             <button type="button" className={s.suggest} disabled={chat.disabled} onClick={()=>prepare(shortcuts[0])}>Preparar cierre</button> :
-            chat.advisor && intent==="Consulta de entrega o cantidad" && /env[ií]|llegar/i.test(chat.incoming) ?
+            templatesEnabled && chat.advisor && intent==="Consulta de entrega o cantidad" && /env[ií]|llegar/i.test(chat.incoming) ?
             <button type="button" className={s.suggest} disabled={chat.disabled} onClick={()=>prepare(shortcuts[1])}>Pedir destino</button> :
             <span className={s.intent}>{intent}</span>)}
           <CrmDesk chat={{channel:chat.channel,conversationId:chat.conversationId}}/>
-          <button type="button" onClick={() => open("template")}>
+          {templatesEnabled && <button type="button" onClick={() => open("template")}>
             <MessagesSquare size={15} /> Respuestas
-          </button>
+          </button>}
           <button
             type="button"
             disabled={chat.disabled}
@@ -309,7 +311,7 @@ export function AdvisorTools({
             </button>
           </>
         )}
-        {mode === "template" && chat && (
+        {mode === "template" && templatesEnabled && (
           <>
             <div className={s.row}>
               {(chat.advisor ? [...defaults,...shortcuts] : defaults).map(([title, text]) => (

@@ -1041,6 +1041,7 @@ export function MessagesWorkspace({
                 onCategories: products ? () => setCategoryChat(activeConversation.id) : undefined,
                 onProducts: commercialChannel && !readOnly ? () => drawer.current?.showModal() : undefined,
                 onAdvisorTool: showAdvisorTools ? tool => tools.current?.open(tool) : undefined,
+                showTemplates: !webChat,
                 onSuggestion: draftTarget && !historyOnly ? () => setSuggestionChat(suggestionOpen ? undefined : activeConversation.id) : undefined,
                 suggestionOpen,
                 onReturn: manual && !readOnly ? handleResume : undefined,
