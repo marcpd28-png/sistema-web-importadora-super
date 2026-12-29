@@ -2,6 +2,29 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// Independent of private Messenger conversations and per-channel Astra settings.
+model FacebookAstraControl {
+  id         Int       @id
+  revision   Int       @default(0)
+  enabledAt  DateTime?
+  pageId     String?
+  actorId    String?
+  heartbeat  DateTime?
+  lastError  Boolean   @default(false)
+}
+
+model FacebookAstraDecision {
+  key       String   @id
+  source    String?  @unique
+  threadId  String
+  revision  Int
+  outcome   String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([threadId, outcome])
+}
+
 model ErpEditorialWrite {
   id              String   @id @db.VarChar(36)
   productId       String

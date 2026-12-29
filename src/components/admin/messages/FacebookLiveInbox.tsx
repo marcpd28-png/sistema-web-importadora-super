@@ -37,7 +37,7 @@ type Counts = Record<Filter, number>;
 type List = { data: Row[]; counts: Counts; nextPage: number | null };
 type Thread = { data: Message[]; nextCursor: string | null; thread?: Pick<Row,"id"|"botEnabled"> };
 type Drafts = ReturnType<typeof createInboxDraftStore>;
-type Modal = "status" | "filter" | "post" | "review" | "";
+type Modal = "status" | "filter" | "post" | "review" | "simulate" | "";
 const endpoint = "/api/admin/facebook-comments";
 const date = new Intl.DateTimeFormat("es-PE", {
   day: "numeric",
@@ -209,6 +209,82 @@ function Connection({ status, error }: { status?: FacebookCommentsStatus; error?
     </>
   );
 }
+type Automation = { enabled: boolean; revision: number; running: boolean; error: boolean };
+function AstraControl({ ready, revision }: { ready: boolean; revision: number }) {
+  const [state, setState] = useState<Automation>();
+  const [failure, fail] = useState("");
+  const [busy, lock] = useState(false);
+  const [confirmRevision, confirm] = useState<number>();
+  useEffect(() => {
+    if (busy) return;
+    const controller = new AbortController();
+    async function read() {
+      try {
+        const next = await api<Automation>("?action=automation", { signal: controller.signal });
+        if (!controller.signal.aborted) setState(next);
+      } catch {
+        if (!controller.signal.aborted) setState(undefined);
+      }
+    }
+    void read();
+    const poll = setInterval(() => void read(), 15000);
+    return () => { clearInterval(poll); controller.abort(); };
+  }, [busy, revision]);
+  async function change(enabled: boolean, expected: number) {
+    if (busy) return;
+    lock(true);
+    fail("");
+    try {
+      setState(await api<Automation>("", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "pageAutomation", enabled, revision: expected }),
+      }));
+    } catch (e) { fail(errorText(e)); }
+    finally { confirm(undefined); lock(false); }
+  }
+  const enabled = !!state?.enabled;
+  const canEnable = !!state?.running && ready;
+  return (
+    <div className="astra-control">
+      <button type="button" role="switch" aria-label="Respuestas automáticas de Astra en Facebook"
+        aria-checked={enabled} disabled={busy || !state || (!enabled && !canEnable)}
+        onClick={() => state && (enabled ? void change(false, state.revision) : confirm(state.revision))}>
+        <Sparkles size={16} /> Astra automática
+        <b>{busy ? "Guardando…" : !state ? "Sin verificar" : enabled ? "Activa" : "Apagada"}</b>
+        <span aria-hidden="true" />
+      </button>
+      {failure && <small role="alert">{failure}</small>}
+      {state && !state.running && <small role="status">Proceso de Astra sin conexión.</small>}
+      {state?.error && <small role="status">Hay consultas sin procesar. Revisa la bandeja.</small>}
+      {confirmRevision !== undefined && (
+        <Dialog title="¿Activar Astra en Facebook?" locked={busy} close={() => confirm(undefined)}>
+          <p>Astra publicará respuestas visibles para todos en los comentarios nuevos de la página. Los casos dudosos quedarán para revisión manual.</p>
+          <p>Podrás apagarla en cualquier momento. Las respuestas que ya estén en la cola de Facebook podrían publicarse.</p>
+          <footer>
+            <button disabled={busy} onClick={() => confirm(undefined)}>Cancelar</button>
+            <button className="primary" disabled={busy || !canEnable || confirmRevision !== state?.revision}
+              onClick={() => void change(true, confirmRevision)}>Activar respuestas</button>
+          </footer>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+function Simulation({ row, close }: { row: Row; close: () => void }) {
+  const { data, loading, error } = useQuery<{ reply: string; reason: string }>(
+    "?action=preview&conversationId=" + encodeURIComponent(row.id), 0,
+  );
+  return (
+    <Dialog title="Simulación de Astra" close={close}>
+      <p>Esta prueba usa el último comentario del hilo, aunque sea anterior a la activación. No publica nada.</p>
+      {loading && <p role="status">Consultando la publicación y el catálogo…</p>}
+      {error && <p role="alert">{error}</p>}
+      {data && (data.reply ? <blockquote>{data.reply}</blockquote> : <p>Sin respuesta automática. {data.reason}</p>)}
+    </Dialog>
+  );
+}
+
 export function FacebookLiveInbox({ scope }: { scope: string }) {
   const [revision, refresh] = useState(0),
     [query, search] = useState(""),
@@ -300,6 +376,7 @@ export function FacebookLiveInbox({ scope }: { scope: string }) {
                   <SlidersHorizontal />
                 </button>
               </div>
+              <AstraControl ready={ready} revision={revision} />
               <label>
                 <Search />
                 <input
@@ -567,7 +644,7 @@ function Conversation({
     review.text === text.trim();
   async function toggleBot() {
     if (submitting.current || !known) return;
-    if (!bot && !window.confirm("¿Reactivar las respuestas automáticas de IA en este hilo de Facebook?")) return;
+    if (!bot && !window.confirm("¿Habilitar este hilo para nuevos comentarios? Solo se publicarán respuestas si Astra automática está activa.")) return;
     submitting.current = true;
     lock(true);
     try {
@@ -577,7 +654,7 @@ function Conversation({
         body: JSON.stringify({ action: "automation", conversationId: row.id, enabled: !bot, requestId: crypto.randomUUID() }),
       });
       if (result.botEnabled !== !bot) throw Error("No se pudo confirmar el estado de la IA.");
-      notify(bot ? "IA desactivada en este hilo. Puedes responder manualmente." : "IA reactivada en este hilo.");
+      notify(bot ? "IA desactivada en este hilo. Puedes responder manualmente." : "Hilo habilitado. Para publicar también debes activar Astra automática.");
     } catch (e) {
       notify(errorText(e));
     } finally {
@@ -679,6 +756,8 @@ function Conversation({
               {row.archivedAt ? "Atendido" : "Pendiente"}
             </small>
           </div>
+          <button className="square simulate" title="Simular respuesta de Astra" aria-label="Simular respuesta de Astra"
+            disabled={busy || !current} onClick={() => show("simulate")}><Sparkles size={19} /></button>
           <button type="button" className="fb-automation" disabled={busy || !known}
             title="Respuestas automáticas solo en este hilo de Facebook" onClick={() => void toggleBot()}>
             {!known ? (thread.loading ? "IA…" : "IA sin datos") : bot ? "Desactivar IA" : "Reactivar IA"}
@@ -811,6 +890,7 @@ function Conversation({
           {publication()}
         </Dialog>
       )}
+      {modal === "simulate" && <Simulation row={row} close={() => show("")} />}
       {modal === "review" && review && (
         <Dialog title="Revisar respuesta pública" locked={busy} close={() => show("")}>
           <p>

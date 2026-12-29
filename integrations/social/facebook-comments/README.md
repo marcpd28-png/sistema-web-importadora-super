@@ -15,3 +15,15 @@ Conservar los eventos de Messenger. Verificar `feed` en la aplicación (objeto P
 La conexión lista acredita los permisos y suscripciones. Para validar la entrega se necesita un comentario autorizado y comprobar posteriormente la respuesta en Facebook. No se publican respuestas al consultar el estado.
 
 Las pruebas locales se ejecutan con `python3 -m unittest discover -s integrations/social/facebook-comments` desde la raíz del repositorio.
+
+## Astra para comentarios públicos
+
+El interruptor de «Comentarios FB» se inicia apagado. Solo los administradores de mensajería pueden activarlo. Encenderlo requiere confirmación y una conexión válida. Apagarlo cambia la revisión del control y detiene los envíos pendientes de preparar. ChatbotX puede completar un envío que ya aceptó. El botón de destellos simula el comentario más reciente del hilo sin ponerlo en cola, incluso si es anterior a la activación.
+
+El supervisor de producción carga el proceso independiente `scripts/astra-facebook-worker.ts` con las credenciales existentes de la bandeja y el proveedor. Requiere la migración `20261230001000_facebook_astra_control`. Cuando está apagado solo mantiene su señal de actividad local y depura registros. No modifica los controles de Messenger, no envía mensajes privados ni activa reglas nativas de ChatbotX.
+
+Con el interruptor activo, cada ciclo consulta hasta 100 hilos pendientes recientes y espera 20 segundos antes de volver a consultar. Solo procesa el último comentario público entrante posterior a la activación y de hasta 10 minutos. Evita hilos asignados, archivados, pausados, atendidos o derivados a revisión. La primera decisión queda registrada por hilo durante 30 días, sin guardar el texto ni el nombre del cliente. Se comprueba la disponibilidad de la página y del comentario. Una restricción única por origen evita duplicados. Ante un envío incierto, revisar el hilo en Facebook antes de intervenir. Nunca reintentar automáticamente.
+
+Las plantillas usan la ortografía, cantidades, referencias revisadas y reglas de venta de Astra. Para precios y existencias exigen un único código explícito o una referencia aprobada y un producto público sincronizado en las últimas 24 horas. Los casos sin evidencia, reclamos y consultas sensibles permanecen pendientes para un asesor. El estado `queued` confirma solo la aceptación en cola. Para verificar entrega hace falta una prueba pública específica autorizada.
+
+Para probar sin enviar, ejecutar `node --import tsx --test src/lib/astra-facebook.test.ts`. La prueba `src/lib/astra-facebook.integration.test.ts` sustituye todas las llamadas HTTP. Solo se ejecuta con una base local desechable vacía, esquema Prisma aplicado y URL de la forma `postgresql://fbtest@127.0.0.1:PUERTO/postgres?schema=fbtest`. Comprueba la reserva concurrente, cambios de precio, edición, intervención manual, pausa antes del envío, reactivación, duplicados y fallos de confirmación.

@@ -26,7 +26,8 @@ function startScript(script, command, args) {
 
     const reason = signal ? `señal ${signal}` : `código ${code ?? 1}`;
     console.error(`[production] ${script} terminó (${reason}).`);
-    if (script === "astra-drafts") {
+    if (script === "astra-drafts" || script === "astra-facebook") {
+      if (script === "astra-facebook" && code === 0) return;
       // The storefront must stay available if a draft provider is down.
       children.splice(children.indexOf(child), 1);
       setTimeout(() => {
@@ -103,6 +104,8 @@ if (webScript === "start:web") {
   startScript(webScript, process.execPath, ["prisma/start-web.mjs"]);
   startScript("astra-drafts", process.execPath,
     ["--env-file=.env", "--import", "tsx", "scripts/astra-draft-worker.ts"]);
+  startScript("astra-facebook", process.execPath,
+    ["--env-file=.env", "--import", "tsx", "scripts/astra-facebook-worker.ts"]);
 } else {
   startScript(webScript, npmCommand, ["run", webScript]);
 }

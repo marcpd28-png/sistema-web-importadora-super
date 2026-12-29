@@ -375,6 +375,11 @@
   flex: none;
 }
 .fb-live .person .fb-automation + .resolve { margin-left: 0; }
+@container fb (min-width: 801px) and (max-width: 1290px) {
+  .fb-live .person .resolve span, .fb-live .person .resolve .short { display: none; }
+  .fb-live .person .resolve svg { margin: 0; }
+  .fb-live .person { gap: 7px; padding-inline: 12px; }
+}
 .fb-live .person .fb-automation:disabled { opacity: .65; }
 @container fb (max-width: 480px) {
   .fb-live .person .avatar { display: none; }
@@ -1263,6 +1268,7 @@
   }
 }
 body[data-admin-theme="dark"] .fb-live {
+  --purple: #d1c5ff;
   --ink: #f1f4ff;
   --muted: #bfcae2;
   --line: #37415b;
@@ -1286,4 +1292,58 @@ body[data-admin-theme="dark"] .fb-live :is(.primary, .out .bubble, .super) {
 }
 body[data-admin-theme="dark"] .fb-live .meta button[aria-pressed="true"] {
   background: var(--dim);
+}
+
+.fb-live .astra-control > button {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 7px;
+  padding: 6px 10px;
+  gap: 6px;
+  color: var(--ink);
+  background: var(--soft);
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+}
+.fb-live .astra-control > button b {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+.fb-live .astra-control > button span {
+  width: 34px;
+  display: flex;
+  border-radius: 20px;
+  padding: 3px;
+  background: #68738b;
+  flex: none;
+}
+.fb-live .astra-control > button span::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: white;
+}
+.fb-live .astra-control > button[aria-checked="true"] span {
+  justify-content: flex-end;
+  background: var(--green);
+}
+.fb-live .astra-control > button[aria-checked="true"],
+.fb-live .person .simulate {
+  color: var(--purple);
+  background: var(--dim);
+}
+.fb-live .astra-control > small {
+  padding: 4px;
+  font-size: 12px;
+}
+.fb-live .astra-control footer {
+  flex-wrap: wrap;
+}
+.fb-live .astra-control > button:focus-visible,
+.fb-live .person .simulate:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
