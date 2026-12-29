@@ -3,6 +3,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { buildMissingProductPhotoWhere } from "@/lib/product-photo-policy";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth";
+import { publishInCatalog } from "@/lib/catalog-visibility";
 import { revalidateProductVisibility } from "@/lib/revalidate-product-visibility";
 
 type BulkProductsPayload = {
@@ -93,7 +94,7 @@ export async function POST(request: Request) {
   } else if (action === "show") {
     const result = await prisma.product.updateMany({
       where: { id: { in: productIds } },
-      data: { isVisible: true, catalogHiddenBy: null },
+      data: publishInCatalog,
     });
     updatedCount = result.count;
   } else if (action === "feature") {

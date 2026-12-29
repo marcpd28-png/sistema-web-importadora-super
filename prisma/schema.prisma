@@ -246,6 +246,8 @@ model Product {
   isVisible              Boolean                @default(true)
   /// Operator who hid this product from the inbox. Cleared on explicit republication.
   catalogHiddenBy        String?
+  catalogHiddenByName    String?
+  catalogHiddenAt        DateTime?              @db.Timestamptz(3)
   isFeatured             Boolean                @default(false)
   externalSource         String?                @db.VarChar(80)
   externalId             String?                @db.VarChar(120)

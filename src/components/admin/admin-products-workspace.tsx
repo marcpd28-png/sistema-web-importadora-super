@@ -136,6 +136,18 @@ function formatDateTime(value: string | null) {
   }).format(new Date(value));
 }
 
+function CatalogHideDetails({ record }: { record: AdminProductListItem["catalogHide"] }) {
+  if (!record) return null;
+  return (
+    <div className="admin-catalog-hide">
+      <div>Ocultado por <strong>{record.name}</strong></div>
+      {record.at ? (
+        <time className="muted" dateTime={record.at}>{formatDateTime(record.at)}</time>
+      ) : <small className="muted">Fecha no registrada</small>}
+    </div>
+  );
+}
+
 function formatRelativeFreshness(value: string | null) {
   if (!value) {
     return "Sin sincronización";
@@ -629,6 +641,7 @@ export function AdminProductsWorkspace({
                         {isEffectivelyVisible ? "Publicado" : "Oculto"}
                       </span>
                       {product.isFeatured ? <span className="status-badge is-visible">Destacado</span> : null}
+                      <CatalogHideDetails record={product.catalogHide} />
                     </td>
                     <td data-label="Alertas">
                       {needsReview ? (
@@ -851,6 +864,7 @@ export function AdminProductsWorkspace({
                 </div>
 
                 <div className="admin-preview-copy">
+                  <CatalogHideDetails record={previewProduct.catalogHide} />
                   <div>
                     <span>Descripción</span>
                     <p>{previewProduct.name}</p>

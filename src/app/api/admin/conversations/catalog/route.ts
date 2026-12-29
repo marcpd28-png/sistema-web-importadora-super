@@ -1,4 +1,5 @@
 import { getMessageCenterSession } from "@/lib/auth";
+import { hideFromCatalog } from "@/lib/catalog-visibility";
 import { z } from "zod";
 import { revalidateProductVisibility } from "@/lib/revalidate-product-visibility";
 import { prisma } from "@/lib/prisma";
@@ -31,7 +32,7 @@ export async function PATCH(request: Request) {
   // The exact pair also protects against an old tab after a code was reassigned.
   const result = await prisma.product.updateMany({
     where: { ...buildSellableProductWhere(), id, code },
-    data: { isVisible: false, catalogHiddenBy: session.userId },
+    data: hideFromCatalog(session),
   });
   if (!result.count) return new Response(null, { status: 409 });
   revalidateProductVisibility();

@@ -837,6 +837,9 @@ export async function getAdminProducts(input: {
           wholesalePrice: true,
           stockUnits: true,
           isVisible: true,
+          catalogHiddenBy: true,
+          catalogHiddenByName: true,
+          catalogHiddenAt: true,
           isFeatured: true,
           lastSyncedAt: true,
           updatedAt: true,
@@ -848,7 +851,13 @@ export async function getAdminProducts(input: {
             },
           },
         },
-        orderBy: [{ updatedAt: "desc" }, { name: "asc" }, { id: "asc" }],
+        orderBy: [
+          ...(input.visibility === "hidden" ? [
+            { catalogHiddenAt: { sort: "desc", nulls: "last" } },
+            { catalogHiddenBy: { sort: "asc", nulls: "last" } },
+          ] satisfies Prisma.ProductOrderByWithRelationInput[] : []),
+          { updatedAt: "desc" }, { name: "asc" }, { id: "asc" },
+        ],
         skip: (page - 1) * ADMIN_PAGE_SIZE,
         take: ADMIN_PAGE_SIZE,
       }),
@@ -912,6 +921,10 @@ export async function getAdminProducts(input: {
         isVisible: product.isVisible,
         isFeatured: product.isFeatured,
         hasPhoto,
+        catalogHide: !product.isVisible && product.catalogHiddenBy ? {
+          name: product.catalogHiddenByName?.trim() || "Usuario no disponible",
+          at: product.catalogHiddenAt?.toISOString() ?? null,
+        } : null,
         lastSyncedAt: product.lastSyncedAt?.toISOString() ?? null,
         updatedAt: product.updatedAt.toISOString(),
       } satisfies AdminProductListItem;

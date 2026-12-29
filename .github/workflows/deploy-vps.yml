@@ -217,7 +217,7 @@ jobs:
             node --env-file=.env scripts/prepare-corrections-release.mjs "$release_root/.backups" --before-shared-queue
           fi
           queue=importadora-messenger-queue
-          if [[ ! -f "$previous/prisma/migrations/20261229230000_catalog_manual_hide/migration.sql" ]]; then
+          if [[ ! -f "$previous/prisma/migrations/20261229235000_catalog_hide_details/migration.sql" ]]; then
             node --env-file=.env scripts/prepare-corrections-release.mjs "$release_root/.backups" --before-catalog-hide
             test "$(active_release)" = "$previous"
           fi
@@ -268,8 +268,8 @@ jobs:
           [[ "$queue_pid" =~ ^[1-9][0-9]*$ ]]
           test "$(readlink -e "/proc/$queue_pid/cwd")" = "$release"
           pm2 ls --no-color | grep -E 'importadora( |-|$)'
-          if [[ ! -f "$previous/prisma/migrations/20261229230000_catalog_manual_hide/migration.sql" ]]; then
-            node --env-file=.env scripts/check-catalog-hide.mjs
+          if [[ ! -f "$previous/prisma/migrations/20261229235000_catalog_hide_details/migration.sql" ]]; then
+            node --env-file=.env --import tsx scripts/check-catalog-hide.mjs
           fi
           test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/admin/bot-corrections)" = 403
           test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' 'http://127.0.0.1:4000/api/admin/bot-studio?suggestions=1')" = 403

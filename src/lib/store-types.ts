@@ -60,6 +60,7 @@ export type AdminProductListItem = {
   isVisible: boolean;
   isFeatured: boolean;
   hasPhoto: boolean;
+  catalogHide: { name: string; at: string | null } | null;
   lastSyncedAt: string | null;
   updatedAt: string;
 };

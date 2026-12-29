@@ -3591,6 +3591,23 @@ body {
   max-width: 28ch;
 }
 
+.admin-catalog-hide {
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.admin-products-table .admin-catalog-hide {
+  margin-top: 0.35rem;
+  max-width: 15rem;
+}
+
+.admin-catalog-hide :is(time, small) {
+  font-size: 0.75rem;
+}
+
 .admin-preview-backdrop {
   position: fixed;
   inset: 0;

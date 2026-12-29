@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import QRCode from "qrcode";
 import { preserveProductCoverInGallery } from "@/lib/product-editor-media";
 import { revalidateProductVisibility } from "@/lib/revalidate-product-visibility";
+import { publishInCatalog } from "@/lib/catalog-visibility";
 
 function invalidateAdminCaches() {
   revalidatePath("/admin", "layout");
@@ -278,7 +279,7 @@ export async function updateProductFormAction(
       where: { id: productId },
       data: {
         ...data,
-        ...(data.isVisible ? { catalogHiddenBy: null } : {}),
+        ...(data.isVisible ? publishInCatalog : {}),
         ...category,
         slug: slugify(`${data.name}-${data.code}`),
         media: {
@@ -453,7 +454,7 @@ export async function toggleProductVisibilityAction(formData: FormData) {
 
   await prisma.product.update({
     where: { id: productId },
-    data: { isVisible: nextValue, ...(nextValue ? { catalogHiddenBy: null } : {}) },
+    data: nextValue ? publishInCatalog : { isVisible: false },
   });
 
   revalidateProductVisibility();
