@@ -26,6 +26,7 @@ import { AdvisorTools, type AdvisorChatTools } from "./AdvisorTools";
 import { MobileCategoryCatalog, MobileChatTools } from "./MobileChatTools";
 import { useAdminMobile } from "@/components/admin/use-admin-mobile";
 import { DynamicAvatar } from "./ConversationItem";
+import { AdvisorBadge } from "./AdvisorBadge";
 import { DocumentAttachment } from "./DocumentAttachment";
 import { isReplyOverdue, type ReplyCounts, type ReplyWait } from "@/lib/inbox-wait";
 import { ReplyAdvisorFilters, ReplyBadge, ReplyFilter, replyCount, useReplyClock, WaitTime } from "./ReplyWait";
@@ -766,7 +767,7 @@ export function SocialInbox({
                 <div className="conversation-preview"><span className="conversation-last-msg">{c.preview}</span></div>
                 <span className={wait.owner}>
                   {!canManageBot&&channel==="messenger"&&<SalesBadge brief={c.brief} text={c.needsReply?c.preview:""}/>}
-                  {c.assignedAdvisorName ? <strong className={wait.advisor}>{c.assignedAdvisorName}</strong> : "Disponible"}
+                  {c.assignedAdvisorName ? <AdvisorBadge name={c.assignedAdvisorName} /> : "Disponible"}
                   {c.needsReply ? <WaitTime chat={c} now={now} /> : channel === "messenger" && <span>· {c.botEnabled?"Superbot":"Atención manual"}</span>}
                 </span>
               </div>

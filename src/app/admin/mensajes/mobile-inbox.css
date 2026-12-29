@@ -170,7 +170,8 @@
   .mobile-inbox-chat-copy { display: grid; min-width: 0; gap: 1px; }
   .mobile-inbox-chat-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mobile-inbox-chat-copy strong { font-size: .94rem; line-height: 1.3; }
-  .mobile-inbox-chat-copy span { font-size: .85rem; line-height: 1.3; }
+  .mobile-inbox-chat-copy > span { font-size: .85rem; line-height: 1.3; }
+  .mobile-inbox-chat-copy small:has(.conversation-advisor) { display: flex; align-items: center; gap: 5px; }
   .mobile-inbox-chat-copy small, .mobile-inbox-wait { color: var(--muted); font-size: .71rem; font-weight: 650; }
   .mobile-inbox-wait { white-space: nowrap; padding: 2px 4px; border-radius: 5px; }
   .mobile-inbox-wait[data-overdue] { color: #943721; background: #fff0e8; }

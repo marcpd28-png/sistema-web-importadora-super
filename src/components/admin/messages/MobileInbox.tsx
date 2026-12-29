@@ -9,6 +9,7 @@ import {
   type MobileInboxOrder, type MobileInboxView, type MobileResponsibility,
 } from "@/lib/mobile-inbox";
 import { AdvisorTools } from "./AdvisorTools";
+import { AdvisorBadge } from "./AdvisorBadge";
 import { useReplyClock } from "./ReplyWait";
 
 const channelKeys = Object.keys(mobileChannels) as MobileChannel[];
@@ -241,7 +242,10 @@ export function MobileInbox({ active, base, onOpen }: {
             <span className="mobile-inbox-chat-copy">
               <strong>{row.name || mobileChannels[row.channel]}</strong>
               <span>{row.preview || "Conversación"}</span>
-              <small>{row.phone || mobileChannels[row.channel]} · {row.assignee ?? "Disponible"}</small>
+              <small>
+                {row.phone || mobileChannels[row.channel]}
+                {row.assignee ? <AdvisorBadge name={row.assignee} /> : " · Disponible"}
+              </small>
             </span>
             {wait && <span className="mobile-inbox-wait" aria-label={"En espera " + wait}
               data-overdue={now - (row.pendingSince ?? now) >= 86400000 || undefined}>{wait}</span>}

@@ -1,5 +1,6 @@
 import { webDisplayName } from "@/lib/web-contact";
 import type { Conversation } from "@/types/messages";
+import { AdvisorBadge } from "./AdvisorBadge";
 import {SalesBadge} from "./SalesBrief";
 import {parseCase} from "@/lib/after-sales-card";
 import { isReplyOverdue, localReplyWait } from "@/lib/inbox-wait";
@@ -112,7 +113,7 @@ export function ConversationItem({ conversation, isActive, now, isSelected = fal
   const { contact, channel, unreadCount, status, botEnabled, lastMessageAt } = conversation;
   const ChannelIcon = channel === "WEB" ? Globe : MessageSquare;
   const OwnerIcon = botEnabled ? Bot : UserRound;
-  const ownerLabel = conversation.assignedUser?.name || (botEnabled ? "Disponible · Superbot" : "Disponible");
+  const advisor = conversation.assignedUser?.name;
   const pending = localReplyWait(conversation.replyPendingSince);
   const overdue = isReplyOverdue(pending, now);
   const displayName = channel === "WEB" ? webDisplayName(contact.name) : contact.name;
@@ -166,10 +167,12 @@ export function ConversationItem({ conversation, isActive, now, isSelected = fal
         <div className="conversation-tags">
           <SalesBadge brief={conversation.brief} text={conversation.lastMessage?.direction==="INBOUND"?conversation.lastMessage.content:""}/>
           {(!botEnabled || status !== "REQUIERE_ASESOR") && <span className={`conversation-badge badge-${status.toLowerCase()}`}>{getStatusLabel(status)}</span>}
-          <span className="conversation-owner">
-            <OwnerIcon size={11} />
-            {ownerLabel}
-          </span>
+          {advisor ? <AdvisorBadge name={advisor} /> : (
+            <span className="conversation-owner">
+              <OwnerIcon size={11} aria-hidden="true" />
+              {botEnabled ? "Disponible · Superbot" : "Disponible"}
+            </span>
+          )}
         </div>
       </div>
       </button>
