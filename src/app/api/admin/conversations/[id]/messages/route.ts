@@ -1,6 +1,6 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { pushAdvisorMessage } from "@/lib/web-call-push";
-import { getMessageCenterSession } from "@/lib/auth";
+import { canManageMessaging, getMessageCenterSession } from "@/lib/auth";
 import {
   getConversationMessages,
   getConversationMessagesSchema,
@@ -81,7 +81,7 @@ export async function POST(
       session.userId,
       {
         agentName: session.name,
-        expectedAssigneeId: session.userId,
+        admin: canManageMessaging(session),
         onWebMessageSent: messageId => {
           after(() => pushAdvisorMessage(id, messageId).catch(() => console.warn("web_message_push_unavailable")));
         },

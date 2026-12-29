@@ -111,7 +111,7 @@ export function SocialInbox({
   const base = `${apiBase}/${channel}`;
   const [conversations, setConversations] = useState<Conversation[]>(initialPage?.data ?? []);
   const [selected, setSelected] = useState<Conversation | null>(null);
-  const [owned,setOwned]=useState<{id:string;mine:boolean;other:boolean}>();
+  const [owned,setOwned]=useState<{id:string;mine:boolean;other:boolean;joined?:boolean}>();
   const [controlError,setControlError]=useState<{id:string;message:string}>();
   const now = useReplyClock();
   const activeRow = selected && (conversations.find(row => row.id === selected.id) ?? selected);
@@ -563,11 +563,15 @@ export function SocialInbox({
     void socialControl({channel,id,action:"read"}).then(result=>{
       if(cancelled||seq!==controlVersion.current||selectedId.current!==id)return;
       if("error" in result){setError(result.error);return;}
-      setOwned({id,mine:result.mine,other:result.other});
+      setOwned(current=>({id,mine:result.mine,other:result.other,
+        joined:result.other && current?.id===id && current.joined}));
     }).catch(()=>{if(!cancelled&&selectedId.current===id)setError("No se pudo consultar la atención.");});
     return ()=>{cancelled=true;};
-  },[activeConversationId,channel]);
+  },[activeConversationId,channel,activeRow?.assignedAdvisorName,selected?.botEnabled]);
   const manual=!!selected && !selected.botEnabled && owned?.id===selected.id && owned.mine;
+  const canJoin=!!selected && canManageBot && !selected.botEnabled && owned?.id===selected.id && owned.other;
+  const shared=canJoin && !!owned.joined;
+  const canReply=manual || shared;
   async function changeControl(resume:boolean, finish = false) {
     if (!selected || reactivatingBot || sendLock.current) return;
     if (finish && !window.confirm("¿Finalizar la atención y dejar el chat disponible para el equipo?")) return;
@@ -582,7 +586,7 @@ export function SocialInbox({
       if ("error" in result)throw new Error(result.error);
       messageVersion.current++;
       setMessageLoading(false);
-      setOwned({id,mine:result.mine,other:false});
+      setOwned({id,mine:result.mine,other:result.other,joined:result.other});
       void latestRefresh.current(true);
       if (finish || resume) {
         if (mobileInbox) mobileInbox.back();
@@ -652,9 +656,9 @@ export function SocialInbox({
     lastTurn?.messageType === "incoming" && !lastTurn.deletedAt ? {
       channel: "MESSENGER" as const, conversationId: selected.id, messageId: lastTurn.id, advisor: !canManageBot,
     } : undefined;
-  const catalogBlocked = !manual || socialBusy || messageLoading;
+  const catalogBlocked = !canReply || socialBusy || messageLoading;
   const catalogReason = !configured ? "El canal está desconectado. Puedes copiar el enlace."
-    : !manual ? "Toma el chat para enviar el catálogo." : "Espera a que termine la operación del chat.";
+    : !canReply ? "Toma el chat para enviar el catálogo." : "Espera a que termine la operación del chat.";
   const sendFromTools = async (text: string, media?: string) => {
     if (!selected || selectedId.current !== selected.id || sendLock.current) throw Error("Revisa el chat activo.");
     await send(text, media);
@@ -803,8 +807,8 @@ export function SocialInbox({
             {compactChat ? (customerPanel || manual || adminActions) && <MobileChatTools
               onCategories={customerPanel ? () => setCategoryChat(selected.id) : undefined}
               onProducts={customerPanel ? () => drawer.current?.showModal() : undefined}
-              onAdvisorTool={channel === "messenger" && manual ? tool => tools.current?.open(tool) : undefined}
-              onSuggestion={manual && draftTarget ? () => setSuggestionChat(suggestionOpen ? undefined : selected.id) : undefined}
+              onAdvisorTool={channel === "messenger" && canReply ? tool => tools.current?.open(tool) : undefined}
+              onSuggestion={canReply && draftTarget ? () => setSuggestionChat(suggestionOpen ? undefined : selected.id) : undefined}
               suggestionOpen={suggestionOpen}
               onFinish={manual ? () => void changeControl(false, true) : undefined}
               onReturn={manual ? () => void changeControl(true) : undefined}
@@ -835,13 +839,13 @@ export function SocialInbox({
             {messages.length > HISTORY_WINDOW_SIZE && <button className="messages-latest" type="button" onClick={() => timeline.current?.showLatest()}>Ir al último</button>} · {channel === "messenger" ? "Responde dentro de las 24 horas del último mensaje del cliente." : "La disponibilidad depende de tu cuenta de TikTok."}</div>
           {controlError?.id===selected.id && <p role="alert" className="desk-error">{controlError.message}</p>}
           {(!compactChat || !manual) && <div className="desk-line">
-            <DeskControl manual={manual} automatic={selected.botEnabled}
-              owner={owned?.id===selected.id&&owned.other?"otra persona":undefined}
+            <DeskControl manual={manual} automatic={selected.botEnabled} canJoin={canJoin} shared={shared}
+              owner={owned?.id===selected.id&&owned.other?activeRow?.assignedAdvisorName || "otra persona":undefined}
               busy={socialBusy}
               onFinish={()=>void changeControl(false, true)} onTake={()=>void changeControl(false)} onReturn={()=>void changeControl(true)}/>
           </div>}
           {uncertain && <p className={styles.notice}>Comprueba el envío antes de repetirlo. <button className="btn btn-outline" onClick={async () => { try { await loadMessages(selected.id); setUncertain(false); setError(""); } catch (e) { setError((e as Error).message); } }}>Revisar conversación</button></p>}
-          {manual&&<>
+          {canReply&&<>
           {!compactChat && saleTools}
           {channel==="messenger"&&<AdvisorTools ref={tools} toolsOnly={compactChat} key={"tools-"+selected.id} chat={{channel:"MESSENGER",conversationId:selected.id,customer:selected.name,
             incoming:canManageBot ? messages.findLast(m=>m.messageType==="incoming"&&!m.deletedAt)?.text||"" :
@@ -852,7 +856,7 @@ export function SocialInbox({
             astraDraft={draftTarget}
             showAstraSuggestion={!compactChat || suggestionOpen}
             initialDraft={drafts.get(`${channel}:${selected.id}`).text} initialAttachment={drafts.get(`${channel}:${selected.id}`).attachment} onDraftChange={text => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), text })} onAttachmentChange={attachment => drafts.set(`${channel}:${selected.id}`, { ...drafts.get(`${channel}:${selected.id}`), attachment })} disabled={sending || uploading || uncertain || reactivatingBot} onSendMessage={send} onUploadFile={upload} onDraftActivity={canManageBot ? handleDraftActivity : undefined} releaseDraftOnSend={channel !== "tiktok"} maxFileSizeMB={5} maxLength={1000} attachmentsEnabled={channel === "messenger"} accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" />
-          {!compactChat && <div className={styles.help}>{channel==="messenger"?"Adjunta imágenes, PDF, documentos, videos o audio (hasta 5 MB).":"Devuelve el chat a Superbot al terminar."}</div>}
+          {!compactChat && <div className={styles.help}>{channel==="messenger"?"Adjunta imágenes, PDF, documentos, videos o audio (hasta 5 MB).":shared?"La persona asignada conserva la atención.":"Devuelve el chat a Superbot al terminar."}</div>}
           </>}
         </>}
       </section>

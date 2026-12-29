@@ -510,6 +510,11 @@ export async function claimConversation(
   if (existing.assignedUserId === advisorId && !existing.botEnabled) return existing;
   if (!web && existing.channel !== "WHATSAPP") throw new ConversationAssignmentError("Canal no disponible.");
   if (existing.assignedUserId && existing.assignedUserId !== advisorId) {
+    // Joining a manual chat keeps the advisor, unread state and open work intact.
+    if (admin && !existing.botEnabled && existing.status !== "CERRADO") {
+      if (web) await requireWebSession(id);
+      return existing;
+    }
     throw new ConversationAssignmentError("Otra persona acaba de tomar esta conversación.", 409);
   }
   if (web && !admin && !await isAdvisorConversationAccessible(id, advisorId, "WEB"))
@@ -849,8 +854,8 @@ export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 
 export type SendInternalMessageOptions = {
   agentName?: string;
-  /** An advisor route supplies this to close a transfer/send race. */
-  expectedAssigneeId?: string;
+  /** Only the authenticated message center can authorize shared replies. */
+  admin?: boolean;
   onWebMessageSent?: (messageId: string) => void;
 };
 
@@ -872,9 +877,15 @@ export async function sendInternalMessage(
   if (conversation.contact.externalId?.startsWith("SIMULATOR:")) {
     throw new MessageTransportError("No se puede enviar un mensaje real a un contacto de simulación.", 400);
   }
-  if (conversation.channel === "WEB") return sendWebMessage(conversationId, parsed, agentId, options.onWebMessageSent, options.agentName);
+  // Keep the actual sender separate from the assignment checked under lock.
+  const expectedAssigneeId = options.admin
+    ? conversation.assignedUserId ?? agentId
+    : agentId;
+  if (conversation.channel === "WEB") return sendWebMessage(
+    conversationId, parsed, agentId, options.onWebMessageSent, options.agentName, expectedAssigneeId,
+  );
   if (conversation.channel === "WHATSAPP") {
-    return sendWhatsAppMessage(conversation, parsed, agentId, options.expectedAssigneeId);
+    return sendWhatsAppMessage(conversation, parsed, agentId, expectedAssigneeId);
   }
   throw new MessageTransportError("Este canal ya no tiene un transporte de envío conectado.");
 }

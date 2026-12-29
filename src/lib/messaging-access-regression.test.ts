@@ -39,6 +39,7 @@ test("La devolución a Superbot exige una acción explícita y conserva la autor
   assert.match(control,/await requireSocialQueueAccess/);
   assert.match(control,/if\(action==="read"\)/);
   assert.match(control,/await setDeskAutomation\(channel,\s*id,\s*resume,/);
+  assert.match(handler,/await assertSocialResponder\(session,\s*channel,\s*conversationId\)/);
   const ownership = control.indexOf("queue.advisorId !== actor.userId || previous?.ownerId !== actor.userId");
   assert.ok(ownership >= 0 && ownership < control.indexOf("await setDeskAutomation"));
   assert.doesNotMatch(native.slice(native.indexOf("const handleSelectConversation"),native.indexOf("const handleBackToConversations")),/claimConversation/);
@@ -105,8 +106,8 @@ test("la exclusividad de la bandeja se aplica al listado, lectura y envío", () 
   assert.match(service, /advisorConversationScope\(scope\.advisorId\)/);
   assert.match(detail, /isAdvisorConversationAccessible\(id, session\.userId\)/);
   assert.match(messages, /isAdvisorConversationAccessible\(id, session\.userId\)/);
-  assert.match(messages, /expectedAssigneeId:\s*session\.userId/);
-  assert.match(service, /options\.expectedAssigneeId/);
+  assert.match(messages, /admin:\s*canManageMessaging\(session\)/);
+  assert.match(service, /expectedAssigneeId = options\.admin\s*\? conversation\.assignedUserId \?\? agentId\s*: agentId/);
   assert.match(whatsapp, /assignedUserId:\s*expectedAssigneeId/);
 });
 

@@ -49,7 +49,7 @@ export async function sendWhatsAppMessage(
   conversation: Conversation & { contact: ChatContact },
   input: SendMessageInput,
   agentId: string,
-  expectedAssigneeId?: string,
+  expectedAssigneeId = agentId,
 ) {
   const apiKey = process.env.YCLOUD_API_KEY?.trim();
   const from = phone(process.env.YCLOUD_WHATSAPP_FROM);
@@ -63,7 +63,7 @@ export async function sendWhatsAppMessage(
   const quoteId = input.type === "DOCUMENT" ? quoteDocumentId(input.mediaUrl) : null;
   let pdf: UploadedQuote | undefined;
   if (quoteId) {
-    if (conversation.assignedUserId !== agentId || conversation.botEnabled)
+    if (conversation.assignedUserId !== expectedAssigneeId || conversation.botEnabled || conversation.status === "CERRADO")
       throw new ConversationAssignmentError("Toma el chat antes de enviar la cotización.", 409);
     const doc = await quoteForChat(prisma, {channel:"WHATSAPP",conversationId}, quoteId);
     if (!doc || input.content !== "Cotización ERP " + doc.quoteNumber)
@@ -82,7 +82,7 @@ export async function sendWhatsAppMessage(
   const reserved = await prisma.$transaction(async tx => {
     await lockWhatsApp(tx, address);
     const current = await tx.conversation.findUniqueOrThrow({ where: { id: conversationId } });
-    if ((expectedAssigneeId || pdf) && (current.assignedUserId !== (expectedAssigneeId || agentId) || current.botEnabled)) {
+    if (current.assignedUserId !== expectedAssigneeId || current.botEnabled || current.status === "CERRADO") {
       throw new ConversationAssignmentError("Toma esta conversación antes de responder.", 409);
     }
     const previous = await tx.chatMessage.findUnique({ where: { id } });
@@ -107,11 +107,9 @@ export async function sendWhatsAppMessage(
     const payload = whatsAppPayload(input, from, address, typeof wamid === "string" ? wamid : undefined, pdf);
     const agent = await tx.user.findUniqueOrThrow({ where: { id: agentId }, select: { name: true } });
     const changes = await tx.conversation.updateMany({
-      where: { id: conversationId, assignedUserId: current.assignedUserId },
+      where: { id: conversationId, assignedUserId: expectedAssigneeId, botEnabled: false, status: { not: "CERRADO" } },
       data: {
         lastMessageAt: new Date(), lastReadAt: new Date(), unreadCount: 0, status: "ATENDIENDO", botEnabled: false,
-        // An administrator can help without taking the conversation away from an advisor.
-        ...(expectedAssigneeId ? { assignedUserId: expectedAssigneeId } : {}),
       },
     });
     if (!changes.count) throw new ConversationAssignmentError("La asignación cambió. Actualiza el chat.", 409);

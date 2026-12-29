@@ -199,7 +199,7 @@ export async function requireWebSession(id: string, db: Prisma.TransactionClient
 
 export async function sendWebMessage(id: string, input: {
   requestId: string; content: string; type: string; mediaUrl?: string; replyToMessageId?: string;
-}, agentId: string, onSent?: (messageId: string) => void, authorName?: string) {
+}, agentId: string, onSent?: (messageId: string) => void, authorName?: string, expectedAssigneeId = agentId) {
   const asset = input.mediaUrl ? await getWebAsset(input.mediaUrl) : undefined;
   if (asset && (asset.chat !== id || asset.type !== input.type || (asset.ownerId && asset.ownerId !== agentId))) {
     throw new MessageTransportError("El archivo no corresponde a este envío.", 403);
@@ -212,7 +212,7 @@ export async function sendWebMessage(id: string, input: {
   }
   const { message, created } = await prisma.$transaction(async tx => {
     const state = await lockWebChat(tx, id);
-    if (!state || state.botEnabled || state.assignedUserId !== agentId) {
+    if (!state || state.botEnabled || state.status === "CERRADO" || state.assignedUserId !== expectedAssigneeId) {
       throw new ConversationAssignmentError("Toma el chat web antes de responder.", 409);
     }
     await requireWebSession(id, tx);

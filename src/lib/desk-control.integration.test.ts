@@ -3,10 +3,10 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {prisma as db} from "./prisma";
-import {controlSocial,assertSocialOwner} from "./social-control";
+import {controlSocial,assertSocialOwner,assertSocialResponder} from "./social-control";
 import {queueAdvisor} from "./astra-handoff";
 import {listAdvisorQueue,requireSocialQueueAccess} from "./social-advisor-queue";
-import {releaseWebChat,claimConversation,updateConversation,resumeChat,isAdvisorConversationAccessible,getConversations,getConversationsSchema} from "./messages-service";
+import {sendInternalMessage,releaseWebChat,claimConversation,updateConversation,resumeChat,isAdvisorConversationAccessible,getConversations,getConversationsSchema} from "./messages-service";
 import {createShopAssistantLog} from "./shop-assistant-log";
 import {webIdentity} from "./web-inbox";
 
@@ -16,6 +16,7 @@ test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales"
   const a={role:"ASESOR",userId:randomUUID()},b={role:"ASESOR",userId:randomUUID()};
   const sessionId=randomUUID(),uid=String(Date.now()),real=global.fetch;
   const web=webIdentity(sessionId,"").conversationId;
+  const admin={role:"ADMIN" as const,userId:randomUUID()};
   const ids=[a.userId,b.userId];
   const wa=randomUUID();
   t.after(async()=>{
@@ -25,10 +26,10 @@ test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales"
     await db.socialAdvisorQueue.deleteMany({where:{conversationId:uid}});
     await db.chatContact.deleteMany({where:{conversations:{some:{id:{in:[web,wa]}}}}});
     await db.shopAssistantLog.deleteMany({where:{sessionId}});
-    await db.user.deleteMany({where:{id:{in:ids}}});
+    await db.user.deleteMany({where:{id:{in:[...ids,admin.userId]}}});
     await db.$disconnect();
   });
-  for(const id of ids)await db.user.create({data:{id,name:"Demo",role:"ASESOR",email:id+"@example.invalid",passwordHash:"disabled"}});
+  for(const id of [...ids,admin.userId])await db.user.create({data:{id,name:"Demo",role:id===admin.userId?"ADMIN":"ASESOR",email:id+"@example.invalid",passwordHash:"disabled"}});
   for(const channel of ["WHATSAPP","WHATSAPP_VENTAS","WEB"])await db.astraDeliveryChannel.upsert({
     where:{channel},create:{channel,enabledFrom:new Date(0)},update:{enabledFrom:new Date(0)}});
   await createShopAssistantLog({sessionId,userMessage:"Compartí mis datos de contacto."},testWebContact(sessionId));
@@ -54,7 +55,23 @@ test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales"
     assert.equal((await db.astraHandoff.findUniqueOrThrow({where:{id}})).advisorId,owner);
     await assert.rejects(releaseWebChat(id,owner),/pendiente/);
     await assert.rejects(resumeChat(id,owner),/pendiente/);
-    await assert.rejects(claimConversation(id,"admin",{admin:true}),/tomar/);
+    const assigned = await get();
+    assert.equal((await claimConversation(id,admin.userId,{admin:true})).assignedUserId,owner);
+    assert.deepEqual(await get(),assigned);
+    assert.equal((await db.astraHandoff.findUniqueOrThrow({where:{id}})).advisorId,owner);
+    await assert.rejects(releaseWebChat(id,admin.userId));
+    await assert.rejects(resumeChat(id,admin.userId));
+    if (id === web) {
+      const reply = (actor:string, adminReply=false) => sendInternalMessage(id,
+        {type:"TEXT",requestId:randomUUID(),content:"Prueba compartida"},actor,
+        {admin:adminReply});
+      await assert.rejects(reply(ids.find(x=>x!==owner)!));
+      const sent = await reply(admin.userId,true);
+      assert.equal((sent.metadata as {agentId:string}).agentId,admin.userId);
+      await reply(owner);
+      assert.equal((await get()).assignedUserId,owner);
+      assert.equal((await get()).botEnabled,false);
+    }
     await db.astraHandoff.update({where:{id},data:{closedAt:new Date()}});
     await assert.rejects(resumeChat(id,ids.find(x=>x!==owner)!));
     await resumeChat(id,owner);
@@ -97,7 +114,21 @@ test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales"
     await assert.rejects(requireSocialQueueAccess(other,channel,uid));
     assert.equal(calls,3,"Validar canal, pausar y confirmar");
     assert.equal(enabled,false);
+    const assigned=await queue();
+    const joined=await controlSocial(admin,channel,uid,"take");
+    assert.equal(joined.other,true);
+    assert.equal(joined.mine,false);
+    assert.equal(calls,3,"Compartir no cambia el control del bot");
+    assert.deepEqual(await queue(),assigned);
+    await assertSocialResponder(admin,channel,uid);
+    await assert.rejects(assertSocialOwner(admin,channel,uid));
     await assertSocialOwner(owner,channel,uid);
+    await assert.rejects(assertSocialResponder(other,channel,uid));
+    await assert.rejects(controlSocial(admin,channel,uid,"finish"));
+    await assert.rejects(controlSocial(admin,channel,uid,"resume"));
+    enabled=true;
+    await assert.rejects(assertSocialResponder(admin,channel,uid),/Superbot sigue activo/);
+    enabled=false;
     await assert.rejects(controlSocial(other,channel,uid,"take"));
     await assert.rejects(controlSocial(other,channel,uid,"resume"));
     const beforeResume=calls;
@@ -105,6 +136,7 @@ test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales"
     assert.equal(calls-beforeResume,3,"Validar canal, reactivar y confirmar");
     assert.equal(enabled,true);
     await assert.rejects(assertSocialOwner(owner,channel,uid));
+    await assert.rejects(assertSocialResponder(admin,channel,uid));
     assert.equal((await queue()).advisorId,null);
     await controlSocial(other,channel,uid,"take");
     await controlSocial(other,channel,uid,"finish");

@@ -8,13 +8,21 @@ import {setDeskAutomation,socialConversation,SocialInboxError,type SocialChannel
 type Actor={userId:string;role:string};
 const key=(channel:SocialChannel,id:string)=>"desk-owner:"+channel+":"+id;
 
-export async function assertSocialOwner(actor:Actor,channel:SocialChannel,id:string) {
+export function assertSocialOwner(actor:Actor,channel:SocialChannel,id:string) {
+  return requireManualChat(actor,channel,id,false);
+}
+
+export function assertSocialResponder(actor:Actor,channel:SocialChannel,id:string) {
+  return requireManualChat(actor,channel,id,actor.role==="ADMIN");
+}
+
+async function requireManualChat(actor:Actor,channel:SocialChannel,id:string,allowShared:boolean) {
   const queue = await prisma.socialAdvisorQueue.findUnique({
     where: { channel_conversationId: { channel, conversationId: id } }, select: { advisorId: true },
   });
-  if (queue?.advisorId !== actor.userId) throw new SocialInboxError("Toma el chat antes de responder.", 409);
+  if (!queue?.advisorId || (!allowShared && queue.advisorId !== actor.userId)) throw new SocialInboxError("Toma el chat antes de responder.", 409);
   const current=await prisma.advisorTool.findUnique({where:{id:key(channel,id)},select:{ownerId:true}});
-  if(current?.ownerId!==actor.userId)throw new SocialInboxError("Toma el chat antes de responder.",409);
+  if(current?.ownerId!==queue.advisorId)throw new SocialInboxError("Toma el chat antes de responder.",409);
   const {conversation}=await socialConversation(id,channel);
   if(conversation.botEnabled!==false)throw new SocialInboxError("Superbot sigue activo. Actualiza el chat.",409);
   return conversation;
@@ -28,11 +36,15 @@ export async function controlSocial(actor:Actor,channel:SocialChannel,id:string,
     return {mine:row?.ownerId===actor.userId,other:!!row&&row.ownerId!==actor.userId};
   }
   const result = await prisma.$transaction(async tx => {
-    const [queue] = await tx.$queryRaw<{advisorId: string | null}[]>`
-      SELECT "advisorId" FROM "SocialAdvisorQueue"
+    const [queue] = await tx.$queryRaw<{advisorId: string | null; botEnabled: boolean}[]>`
+      SELECT "advisorId", "botEnabled" FROM "SocialAdvisorQueue"
       WHERE channel=${channel} AND "conversationId"=${id} FOR UPDATE`;
     if (!queue) throw new SocialInboxError("Actualiza la bandeja para acceder a este chat.", 409);
     const previous = await tx.advisorTool.findUnique({ where: { id: token } });
+    if (action === "take" && actor.role === "ADMIN" && queue.advisorId && queue.advisorId !== actor.userId &&
+        previous?.ownerId === queue.advisorId && !queue.botEnabled) {
+      return { mine: false, other: true, botEnabled: false };
+    }
     if ((queue.advisorId && queue.advisorId !== actor.userId) || (previous && previous.ownerId !== actor.userId))
       throw new SocialInboxError("Otra persona tomó este chat.", 409);
     const take = action === "take";
@@ -57,6 +69,6 @@ export async function controlSocial(actor:Actor,channel:SocialChannel,id:string,
     await setDeskAutomation(channel, id, resume, randomUUID());
     return { mine: take, other: false, botEnabled: resume };
   },{timeout:24000});
-  notifySharedQueue(channel);
+  if (!result.other) notifySharedQueue(channel);
   return result;
 }

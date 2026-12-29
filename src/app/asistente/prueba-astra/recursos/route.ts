@@ -1,4 +1,4 @@
-import {getMessageCenterSession, type SessionUser} from "@/lib/auth";
+import {canManageMessaging, getMessageCenterSession, type SessionUser} from "@/lib/auth";
 import {canTestAstra} from "../chat";
 import {getWebAsset, webAssetDir as root, webAssetPrefix as prefix} from "@/lib/web-chat";
 import {webIdentity} from "@/lib/web-inbox";
@@ -26,7 +26,8 @@ function ownsShortcut(user: SessionUser, asset: { chat: string; ownerId?: string
 async function canUploadToChat(user: SessionUser, chat: string) {
   if (user.role === "ASESOR" && !(await isAdvisorConversationAccessible(chat, user.userId, "WEB"))) return false;
   return Boolean(await prisma.conversation.findFirst({
-    where: { id: chat, channel: "WEB", assignedUserId: user.userId, botEnabled: false },
+    where: { id: chat, channel: "WEB", botEnabled: false, status: { not: "CERRADO" },
+      assignedUserId: canManageMessaging(user) ? { not: null } : user.userId },
     select: { id: true },
   }));
 }

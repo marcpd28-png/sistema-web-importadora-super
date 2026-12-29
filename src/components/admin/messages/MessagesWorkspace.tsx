@@ -305,9 +305,13 @@ export function MessagesWorkspace({
   const quotedPhoto = replyTo && activeMessages.find(m => m.id === replyTo.id && m.conversationId === activeId && m.messageType === "IMAGE" && m.status !== "deleted");
   const webOwner = webChat && activeConversation.assignedUserId === viewer.id && !activeConversation.botEnabled;
   const whatsapp = activeConversation?.channel === "WHATSAPP";
-  const canReplyOnWeb = webOwner && !readOnly;
+  const [joined, setJoined] = useState<{ id: string; owner: string }>();
+  const canJoin = !!activeConversation && viewer.isMessagingOwner && !!activeConversation.assignedUserId &&
+    activeConversation.assignedUserId !== viewer.id && !activeConversation.botEnabled && activeConversation.status !== "CERRADO";
+  const shared = canJoin && joined?.id === activeConversation.id && joined.owner === activeConversation.assignedUserId;
+  const canReplyOnWeb = (webOwner || (webChat && shared)) && !readOnly;
   const manual = webOwner || (whatsapp && activeConversation.assignedUserId===viewer.id && !activeConversation.botEnabled);
-  const historyOnly = readOnly || ((whatsapp||webChat) && !manual);
+  const historyOnly = readOnly || ((whatsapp||webChat) && !manual && !shared);
   const drawer=useRef<HTMLDialogElement>(null);
   const narrow=useSyncExternalStore(watchPanel,()=>window.matchMedia("(max-width:1280px)").matches,()=>false);
   const lastTurn = activeMessages.at(-1);
@@ -785,6 +789,12 @@ export function MessagesWorkspace({
     }
     const claimed = await claimConversation(activeId);
     if (claimed) {
+      if (viewer.isMessagingOwner && claimed.assignedUserId && claimed.assignedUserId !== viewer.id) {
+        setJoined({ id: claimed.id, owner: claimed.assignedUserId });
+        setAssignmentAnnouncement("Ya puedes responder junto a " + (claimed.assignedUser?.name || "la persona asignada") + ".");
+        return;
+      }
+      setJoined(undefined);
       if (webChat || whatsapp) handleFiltersChange({ status: "", unreadOnly: false, assignedUserId: "" });
       setAssignmentAnnouncement(`Conversación asignada a ${viewer.name}.`);
     }
@@ -904,7 +914,7 @@ export function MessagesWorkspace({
       blockedReason={catalogReason} disabled={catalogBlocked} uploadEndpoint={uploadEndpoint}
       send={advisorSend} />
   );
-  const onEditQuote = webChat && !historyOnly && !assignmentBusy ? setQuoteReceipt : undefined;
+  const onEditQuote = webOwner && !historyOnly && !assignmentBusy ? setQuoteReceipt : undefined;
   const panel = activeConversation && (
     <CustomerPanel key={activeConversation.id} conversation={activeConversation}
       messages={webChat ? activeMessages : undefined} onEditQuote={onEditQuote}>
@@ -920,7 +930,7 @@ export function MessagesWorkspace({
       channel: whatsapp ? "WHATSAPP" as const : "WEB" as const,
       conversationId: activeConversation.id, messageId: incomingTurn.id, advisor: !viewer.isMessagingOwner,
     } : undefined;
-  const adminSuggestion = activeConversation && webChat && !webOwner && !readOnly && viewer.isMessagingOwner && incomingTurn &&
+  const adminSuggestion = activeConversation && webChat && !webOwner && !shared && !readOnly && viewer.isMessagingOwner && incomingTurn &&
     <AstraDraft key={incomingTurn.id} channel="WEB" conversationId={activeConversation.id} messageId={incomingTurn.id} />;
   const openFinish = manual ? () => {
     finishDialog.current?.querySelector("form")?.reset();
@@ -1067,7 +1077,7 @@ export function MessagesWorkspace({
             {controlError?.id===activeConversation.id && <p role="alert" className="desk-error">{controlError.message}</p>}
             {commercialChannel && !readOnly && (!compactChat || !manual) && <div className="desk-line">
               {narrow && !compactChat && <button className="btn btn-outline desk-open" type="button" onClick={() => drawer.current?.showModal()} aria-haspopup="dialog">Productos y ficha</button>}
-              <DeskControl manual={manual} automatic={activeConversation.botEnabled}
+              <DeskControl manual={manual} automatic={activeConversation.botEnabled} canJoin={canJoin} shared={shared}
                 owner={!manual && activeConversation.assignedUserId && activeConversation.assignedUserId !== viewer.id ? activeConversation.assignedUser?.name || "otra persona" : undefined}
                 busy={assignmentBusy} onTake={handleTakeConversation} onReturn={handleResume} onFinish={openFinish} />
             </div>}
@@ -1104,7 +1114,7 @@ export function MessagesWorkspace({
           </div>
           {webChat && !readOnly && quoteReceipt && (
             <WebQuoteEditor key={activeConversation.id + ":" + quoteReceipt} conversationId={activeConversation.id}
-              receiptId={quoteReceipt} customer={activeConversation.contact.name} disabled={historyOnly || assignmentBusy}
+              receiptId={quoteReceipt} customer={activeConversation.contact.name} disabled={!webOwner || historyOnly || assignmentBusy}
               onClose={() => setQuoteReceipt(undefined)} send={advisorSend} />
           )}
 

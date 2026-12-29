@@ -83,7 +83,7 @@ test("YCloud en PostgreSQL temporal, permisos, ecos, multimedia, reintentos y ve
     return Response.json({ status: "accepted", wamid: "wamid.out", id: "local" });
   };
   const input = { content: "Respuesta", type: "TEXT" as const, requestId: randomUUID(), replyToMessageId: chat.lastMessage!.id };
-  const send = (actor: string) => sendInternalMessage(id, input, actor, { expectedAssigneeId: actor });
+  const send = (actor: string) => sendInternalMessage(id, input, actor);
   await assert.rejects(send(b));
   await Promise.all([send(a), send(a)]);
   assert.equal(calls, 1);
@@ -99,12 +99,26 @@ test("YCloud en PostgreSQL temporal, permisos, ecos, multimedia, reintentos y ve
   await assert.rejects(send(a));
   global.fetch = async () => { calls++; throw new Error("timeout"); };
   const media = { type: "DOCUMENT" as const, content: "Catálogo", mediaUrl: "/uploads/documents/test.pdf", requestId: randomUUID() };
-  assert.equal((await sendInternalMessage(id, media, b, { expectedAssigneeId: b })).status, "uncertain");
-  assert.equal((await sendInternalMessage(id, media, b, { expectedAssigneeId: b })).status, "uncertain");
+  assert.equal((await sendInternalMessage(id, media, b)).status, "uncertain");
+  assert.equal((await sendInternalMessage(id, media, b)).status, "uncertain");
   assert.equal(calls, 2);
+  const admin = await prisma.user.create({ data: {
+    name: "Admin", role: "ADMIN", email: "admin" + uid + "@example.invalid", passwordHash: "disabled",
+  } });
+  ids.push(admin.id);
+  global.fetch = async () => Response.json({ id: randomUUID(), status: "accepted" });
+  const shared = await sendInternalMessage(id, { ...input, requestId: randomUUID() }, admin.id,
+    { admin: true });
+  assert.equal(shared.status, "accepted");
+  assert.equal((shared.metadata as {agentId:string}).agentId,admin.id);
+  assert.equal((await prisma.conversation.findUniqueOrThrow({where:{id}})).assignedUserId,b);
+  const followUp = await sendInternalMessage(id, { ...input, requestId: randomUUID(), content: "Seguimiento" }, b);
+  assert.equal((followUp.metadata as {agentId:string}).agentId,b);
   await webhook({ ...inbound, whatsappInboundMessage: { ...inbound.whatsappInboundMessage, from: customers[1],
     wamid: "wamid.old", sendTime: new Date(Date.now() - 90_000_000).toISOString() } });
   const old = (await list()).items.find(c => c.contact.externalId === customers[1])!;
+  await assert.rejects(sendInternalMessage(old.id, { ...input, requestId: randomUUID() }, admin.id, {admin:true}), /Toma/);
+  await claimConversation(old.id, b);
   await assert.rejects(sendInternalMessage(old.id, { ...input, requestId: randomUUID() }, b), /24 horas/);
   assert.equal(calls, 2);
 });
