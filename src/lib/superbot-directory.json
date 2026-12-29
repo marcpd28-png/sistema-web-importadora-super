@@ -715,12 +715,13 @@
   {
     "topic": "Búsqueda y productos",
     "title": "Producto agotado",
-    "description": "Si hay una alternativa compatible con stock puede ofrecerla explicando la diferencia. Vuelve a comprobar el estado antes del envío.",
-    "example": "Un modelo de otra medida se presenta como opción distinta.",
+    "description": "Primero indica qué producto está agotado. Después muestra automáticamente hasta dos alternativas similares con stock, cada una con su foto y su precio unitario. Respeta si el cliente pide solo texto y vuelve a verificar la disponibilidad antes del envío.",
+    "example": "Si se agota un ventilador 3 en 1, puede mostrar uno de pie con su propio nombre y precio.",
     "edit": "Aquí",
     "sources": [
       "astra-stock-alternative",
-      "astra-alternatives"
+      "astra-alternatives",
+      "astra-sales-photos"
     ],
     "details": [],
     "option": "stock",
