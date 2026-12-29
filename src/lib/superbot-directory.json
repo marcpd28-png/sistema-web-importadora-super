@@ -120,13 +120,14 @@
   {
     "topic": "Conversación y memoria",
     "title": "Elección por número",
-    "description": "Relaciona el número con el orden de las opciones presentadas y distingue una elección de una cantidad.",
-    "example": "«La segunda» identifica un modelo. «Tres unidades» indica cantidad.",
+    "description": "Relaciona el número con las opciones presentadas. Al preguntar por unidades, conserva el modelo elegido y calcula el total sin repetir fotos.",
+    "example": "«2» elige el segundo modelo. Después de preguntar cuántas unidades desea, «1» indica una unidad.",
     "edit": "Aquí",
     "sources": [
       "astra-quote-context",
       "astra-brief-offer",
-      "astra-gallery-filter"
+      "astra-gallery-filter",
+      "astra-quantity-context"
     ],
     "details": [],
     "option": "number",
@@ -660,13 +661,14 @@
   {
     "topic": "Búsqueda y productos",
     "title": "Preferencias de compra",
-    "description": "Usa preferencias compatibles de uso, destinatario y presupuesto para reducir opciones.",
-    "example": "«Para un niño y hasta 300 soles» limita la búsqueda.",
+    "description": "Dentro de la selección reciente recuerda color, presupuesto para productos, descartes, cantidad y destino. Revisa precio y stock al cotizar. El envío se cotiza por separado.",
+    "example": "«Descarta la tercera», «hasta 300», «en azul» y «envío a Cusco» acotan una misma selección.",
     "edit": "Aquí",
     "sources": [
       "astra-customer-preferences",
       "astra-shopping",
-      "shop-gift-intent"
+      "shop-gift-intent",
+      "astra-commercial-memory"
     ],
     "details": [],
     "option": "preference",

@@ -561,6 +561,18 @@
   ],
   [
     "Decisiones y revisión",
+    "Usa la selección guardada aunque la pregunta no repita el código y vuelve a validar precio y stock"
+  ],
+  [
+    "Decisiones y revisión",
+    "La cantidad no atraviesa asesores, mensajes fallidos, cambios de tema ni menús"
+  ],
+  [
+    "Decisiones y revisión",
+    "Conserva preferencias, descartes, cantidad y destino tras cambiar de turno"
+  ],
+  [
+    "Decisiones y revisión",
     "Un modelo abreviado conserva su familia y la variante impresa en una foto"
   ],
   [
@@ -978,6 +990,10 @@
   [
     "Conversación",
     "WhatsApp adjunta únicamente imágenes al buscar y conserva el texto de la cotización"
+  ],
+  [
+    "Conversación",
+    "WhatsApp asocia la pregunta de cantidad al producto aun si se envía sin foto"
   ],
   [
     "Conversación",
