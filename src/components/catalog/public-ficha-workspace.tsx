@@ -160,7 +160,7 @@ export function PublicFichaWorkspace({
     : Number(product.unitPrice);
 
   return (
-    <div style={{ background: "#f8fafc", minHeight: "100vh", paddingBottom: "80px" }}>
+    <div className="public-ficha-shell" style={{ background: "#f8fafc", minHeight: "100vh", paddingBottom: "80px" }}>
       {/* Admin view alert banner */}
       {isAdminView && (
         <div style={{ background: "#ef4444", color: "white", padding: "8px 16px", textTransform: "uppercase", fontSize: "11px", fontWeight: "800", letterSpacing: "0.05em", textAlign: "center", position: "sticky", top: 0, zIndex: 100 }}>
@@ -183,14 +183,11 @@ export function PublicFichaWorkspace({
         </span>
 
         <button
-          className="ficha-desktop-cart"
-          aria-label="Abrir carrito"
           onClick={() => window.dispatchEvent(new CustomEvent("store-cart:open"))}
           style={{ background: "none", border: "none", cursor: "pointer", position: "relative", padding: "6px" }}
         >
           <ShoppingCart size={20} style={{ color: "#334155" }} />
         </button>
-        <StoreSideActions settings={settings} />
       </header>
 
       {/* Main Content Container */}
@@ -529,6 +526,8 @@ export function PublicFichaWorkspace({
         </div>
       )}
 
+      {/* Cart Drawer & Sidebar Actions */}
+      <StoreSideActions settings={settings} />
       <CartDrawer settings={settings} quoteDefaults={quoteDefaults} />
     </div>
   );
