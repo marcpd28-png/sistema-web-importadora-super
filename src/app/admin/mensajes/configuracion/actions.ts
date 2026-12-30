@@ -3,6 +3,16 @@
 import { prisma } from "@/lib/prisma";
 import { requireMessagingOwner } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
+import { setInstagramStock } from "@/lib/instagram-stock";
+
+export async function instagramStockAction(form: FormData) {
+  await requireMessagingOwner();
+  const id=form.get("inbox");
+  const mode=form.get("mode");
+  if (typeof id!=="string" || (mode!=="enable" && mode!=="pause")) return;
+  await setInstagramStock(id, mode==="enable");
+  revalidatePath("/admin/mensajes/configuracion");
+}
 
 export async function toggleBotAction() {
   await requireMessagingOwner();

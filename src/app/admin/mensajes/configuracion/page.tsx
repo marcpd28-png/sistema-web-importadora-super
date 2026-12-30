@@ -1,11 +1,20 @@
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import { Bot, CheckCircle2, FlaskConical, Images, PauseCircle, Send, SlidersHorizontal } from "lucide-react";
-import { toggleBotAction, toggleBotTestEnvironmentAction, updateProductRecommendationSettingsAction } from "./actions";
+import { instagramStockAction, toggleBotAction, toggleBotTestEnvironmentAction, updateProductRecommendationSettingsAction } from "./actions";
+import { connectedInstagram, instagramControl } from "@/lib/instagram-stock";
+import { currentPolicy } from "@/lib/astra-policy-store";
+import { channelNames, type AstraChannel } from "@/lib/astra-policy";
+import { draftServices } from "@/lib/whatsapp-draft";
+import { whatsAppUsage } from "@/lib/ycloud-usage";
+import { selected } from "@/lib/astra-options";
+import { behavior } from "@/lib/astra-training";
+import { requireMessagingOwner } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export default async function ConfiguracionPage() {
+  await requireMessagingOwner();
   const settings = await prisma.storeSettings.findUnique({ where: { id: 1 } }) || {
     botMasterSwitch: false,
     botTestEnvironmentEnabled: false,
@@ -20,7 +29,7 @@ export default async function ConfiguracionPage() {
         <div>
           <p className="messaging-settings-eyebrow">Centro de mensajes</p>
           <h1>Configuración de mensajería</h1>
-          <p>Astra prepara borradores privados para WhatsApp, Messenger y chat web. Solo tú decides si los envías.</p>
+          <p>Controla las respuestas automáticas de Superbot y revisa los canales disponibles.</p>
         </div>
         <span className={`messaging-settings-state ${settings.botMasterSwitch ? "is-active" : "is-paused"}`}>
           {settings.botMasterSwitch ? <CheckCircle2 size={15} /> : <PauseCircle size={15} />}
@@ -29,6 +38,7 @@ export default async function ConfiguracionPage() {
       </div>
 
       <div className="messaging-settings-stack">
+        <StockChannels />
         <section className="messaging-settings-card">
           <div className="messaging-settings-toggle-row">
             <span className="messaging-settings-card-icon" aria-hidden="true"><Bot size={19} /></span>
@@ -121,4 +131,54 @@ export default async function ConfiguracionPage() {
       </div>
     </div>
   );
+}
+
+async function StockChannels() {
+  const channels: AstraChannel[] = ["WEB","MESSENGER","WHATSAPP"];
+  const [enabled, policies, controls, usage, accounts, active] = await Promise.all([
+    draftServices.enabled(), Promise.all(channels.map(currentPolicy)),
+    prisma.astraDeliveryChannel.findMany(), whatsAppUsage().catch(()=>null),
+    connectedInstagram().catch(()=>null), instagramControl(),
+  ]);
+  const on=(key:string)=>controls.some(row=>row.channel===key && row.enabledFrom && +row.enabledFrom<=Date.now());
+  const connected=accounts?.find(a=>a.id===active?.inboxId);
+  return <section className="messaging-settings-card">
+    <div className="messaging-settings-card-heading">
+      <span className="messaging-settings-card-icon"><Images size={19}/></span>
+      <div><h2>Fotos y precios de alternativas</h2>
+        <p>Superbot indica qué modelo se agotó y muestra hasta dos opciones similares disponibles.</p></div>
+    </div>
+    {channels.map((channel,i)=>{
+      const p=policies[i].config;
+      const photos=p.images && p.matchPhoto;
+      const reason=!enabled || !p.enabled ? "Motor en pausa" : !photos ? "Fotos desactivadas" :
+        !p.interpretNames || p.catalog==="advisor" || behavior(p).clarification==="review" ? "Revisión manual" :
+        channel!=="WEB" && (selected(p,"stock") || behavior(p).alternatives==="ask") ? "Pregunta antes de ofrecer" :
+        channel==="WHATSAPP" && usage?.botPaused ? "Cupo mensual agotado" :
+        channel==="WHATSAPP" && (!usage?.sendingConfigured || usage.billing) ? "Revisar YCloud" :
+        !on(channel) || (channel!=="WEB" && !on(channel+"_VENTAS")) ? "Envío en pausa" : "";
+      return <div className="messaging-settings-toggle-row" key={channel}>
+        <div className="messaging-settings-toggle-copy"><strong>{channelNames[channel]}</strong>
+          <p>{photos?"Fotos habilitadas":"Fotos desactivadas"} · Precio unitario del catálogo</p></div>
+        <span className={"messaging-settings-state "+(reason?"is-paused":"is-active")}>{reason||"Habilitado"}</span>
+      </div>;
+    })}
+    <div className="messaging-settings-toggle-row">
+      <div className="messaging-settings-toggle-copy"><strong>Instagram Direct</strong>
+        <p>{!accounts ? "No se pudo consultar ChatbotX." : connected ? connected.name :
+          !accounts.length ? "Vincula la cuenta profesional en ChatbotX." : "Elige una cuenta para responder consultas nuevas por mensaje directo."}</p>
+        <a className="messaging-settings-inline-link" href="https://chatbot.tiendavirtualsuper.com/" target="_blank" rel="noreferrer">Abrir ChatbotX</a>
+      </div>
+      <span className={"messaging-settings-state "+(connected && enabled?"is-active":"is-paused")}>
+        {connected && enabled?"Habilitado":!accounts?"Sin verificar":!accounts.length?"Sin vincular":"En pausa"}
+      </span>
+    </div>
+    {(active ? [{id:active.inboxId,name:connected?.name||"Instagram"}] : accounts??[]).map(account=>
+      <form action={instagramStockAction} key={account.id}>
+        <input type="hidden" name="inbox" value={account.id}/>
+        <button type="submit" name="mode" value={active?"pause":"enable"} className="messaging-settings-inline-link">
+          {active?"Pausar alternativas":"Activar fotos y precios"} · {account.name}
+        </button>
+      </form>)}
+  </section>;
 }

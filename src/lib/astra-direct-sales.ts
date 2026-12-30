@@ -1,5 +1,5 @@
 import { turnTrace } from "./astra-turn-trace";
-import { salesPhotos, selectionCards } from "./astra-sales-photos";
+import { salesPhotos, selectionCards, socialStockReply } from "./astra-sales-photos";
 import { galleryIntro } from "./web-catalog";
 import { numberChatSummary } from "./chat-order-series";
 import { chatOrderReferences } from "./chat-order-code";
@@ -136,7 +136,7 @@ export async function enabledFrom(channel: DirectChannel) {
     ? Math.max(...rows.map((row) => +row.enabledFrom!))
     : 0;
 }
-export async function directSales(job: Job, io = salesIO): Promise<boolean> {
+export async function directSales(job: Job, io = salesIO, stockOnly = false): Promise<boolean> {
   const started=Date.now();
   const skip=(reason:"duplicate"|"paused"|"handoff"|"changed"|"invalid-answer"|"policy"|"proof")=>{
     turnTrace(job,"sale",started,reason,"skipped");
@@ -161,9 +161,10 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   const thread = await io.read(chat);
   const latest = thread?.incoming[0];
   if (!thread || !latest || latest.messageId !== messageId || +latest.receivedAt < since) return false;
+  if (stockOnly && (thread.incoming.length !== 1 || latest.files.length || thread.hadAgent)) return false;
   let answer: Answer | undefined;
   let proofOrderId: string | undefined;
-  for (const msg of thread.incoming.slice().reverse()) {
+  for (const msg of stockOnly ? [] : thread.incoming.slice().reverse()) {
     if (+msg.receivedAt < since || +msg.receivedAt < +latest.receivedAt - 120000) continue;
     const proof = await prisma.$transaction((tx) => collectProof(tx, msg));
     if (proof?.orderId && msg.files.length) proofOrderId = proof.orderId;
@@ -179,17 +180,28 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   if (channel === "WHATSAPP" && io === salesIO && await whatsappBotPaused()) return skip("paused");
   const policy = await currentPolicy(channel);
   const raw = latest.text;
+  let stockReply: Awaited<ReturnType<typeof socialStockReply>>;
   if(!answer && tradeOffer(raw))return skip("policy");
   if (
     !policy.config.enabled ||
     policy.config.rules.some((r) => (" " + words(raw) + " ").includes(" " + words(r.phrase) + " "))
   )
     return !!answer && skip("proof");
-  if (!answer && io === salesIO) {
+  if (!answer) {
     const pendingSale = await prisma.astraSale.findFirst({
       where: { ...chat, order: { status: "PENDING" } }, select: { orderId: true },
     });
-    if (!pendingSale) {
+    if (!pendingSale && thread.incoming.length === 1 && !latest.files.length && !thread.hadAgent &&
+        !await prisma.astraHandoff.findFirst({where:{...chat,closedAt:null}})) {
+      stockReply = await socialStockReply(raw,policy.config);
+      if (stockReply) {
+        const choices = stockReply.photos.map(p => p.code);
+        answer = {kind:choices.length > 1 ? "select" : choices.length ? "ask" : "notice",
+          text:stockReply.text,cart:{choices}};
+      }
+    }
+    if (stockOnly && !stockReply) return false;
+    if (!answer && !pendingSale && io === salesIO) {
       if(channel==="WHATSAPP" && policy.config.history && policy.config.interpretNames &&
          thread.incoming.length===1 && !latest.files.length && !thread.hadAgent && commercialIntent(raw)){
         const {reviewThread}=await import("./astra-review");
@@ -432,7 +444,7 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   if (!answer) return false;
   // Only a verified question can change. Never learn prices, links, transfer
   // instructions or confirmations from a previous conversation.
-  if (policy.config.training?.behavior?.coaching!==false && !prior.webOrder && !prior.choices?.length && !offered.length && policy.config.tone!=="formal") {
+  if (!stockReply && policy.config.training?.behavior?.coaching!==false && !prior.webOrder && !prior.choices?.length && !offered.length && policy.config.tone!=="formal") {
     if(answer.kind==="ask")answer.text=await learnedClosing(channel,policy.config,answer.text);
     if (answer.kind === "notice" && (answer.text.startsWith("Aquí tienes el catálogo ") || answer.text.startsWith("Aquí tienes nuestro catálogo "))) {
       const prompt = chooseStep(await salesLessons(channel), "catalogo", ["modelo"]);
@@ -467,13 +479,16 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
     policy.config.images &&
     policy.config.matchPhoto &&
     ["ask", "select", "summary"].includes(answer.kind);
-  const photos = allowPhotos ? await salesPhotos(answer, raw, prior).catch(() => []) : [];
+  const stockPhotos = stockReply && (!prior.noPhotos || intentPhoto === "request");
+  const photos = stockReply ? (stockPhotos ? stockReply.photos : []) :
+    allowPhotos ? await salesPhotos(answer, raw, prior).catch(() => []) : [];
   const options = await Promise.all(selectionCards(answer,photos).map(async card => {
     const file = card.photo ? await io.products(channel,[card.photo]).catch(()=>undefined) : undefined;
     return {text:card.text, file};
   }));
   const separate = options.some(o=>o.file);
-  if (photos.length && answer.kind !== "select") uploaded = await io.products(channel, photos).catch(() => undefined);
+  // The comparison sheet labels each photo with the code next to its price.
+  if (photos.length && (stockReply || answer.kind !== "select")) uploaded = await io.products(channel, photos).catch(() => undefined);
   if (allowPhotos && intentPhoto === "request" && !uploaded && !separate && answer.text.length <= 920) {
     answer.text += "\nNo pude adjuntar la foto verificada de este modelo.";
   }
@@ -499,10 +514,16 @@ export async function directSales(job: Job, io = salesIO): Promise<boolean> {
   )
     return skip("changed");
   if (
-    (uploaded?.products || separate) &&
+    !stockReply && (uploaded?.products || separate) &&
     JSON.stringify(await salesPhotos(answer, raw, prior)) !== JSON.stringify(photos)
   )
     return skip("changed");
+  if (stockReply) {
+    const fresh = await socialStockReply(raw,policy.config);
+    if (!fresh || fresh.text !== stockReply.text || JSON.stringify(fresh.photos) !== JSON.stringify(stockReply.photos) ||
+        again.hadAgent || await prisma.astraSale.findFirst({where:{...chat,order:{status:"PENDING"}}}) ||
+        await prisma.astraHandoff.findFirst({where:{...chat,closedAt:null}})) return skip("changed");
+  }
   const planned = answer;
   const { kind, cart, text } = planned;
   const parts = separate ? options : [{text,file:uploaded}];

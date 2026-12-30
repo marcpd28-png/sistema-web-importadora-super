@@ -141,6 +141,7 @@ async function main() {
     }, 600_000),
     loop("store", () => discover("store"), 2500),
     loop("messenger", () => discover("messenger"), 6000),
+    loop("instagram-stock", async () => (await import("../src/lib/instagram-stock")).instagramStockLoop(), 8000),
     loop("segments-messenger", () => syncSocialSegments("messenger"), 15000),
     loop("segments-tiktok", () => syncSocialSegments("tiktok"), 15000),
     loop("quality", qualityLoop, 12000),

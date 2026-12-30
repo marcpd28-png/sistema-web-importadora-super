@@ -6,7 +6,7 @@ import { getPublicProductName } from "./product-name";
 import { resolveProductBrand } from "./product-discovery";
 import { catalogFanTypes } from "./astra-attribute-search";
 import { getReviewedCategoryName } from "./storefront-taxonomy";
-import { catalogKey } from "./web-catalog";
+import { catalogKey, gallerySelection } from "./web-catalog";
 import { prisma } from "./prisma";
 import { salesGuard } from "./astra-eligibility";
 import { buildSellableProductWhere } from "./store-shared";
@@ -20,7 +20,11 @@ import type { ProductPhoto } from "./astra-product-delivery";
 import { Prisma } from "@prisma/client";
 import { inches } from "./astra-catalog-constraints";
 import { isConvertibleFan } from "./astra-photo-options";
-import { maxStockAlternatives, stockAlternatives } from "./astra-stock-alternative";
+import { maxStockAlternatives, stockAlternatives, unavailableByName } from "./astra-stock-alternative";
+import { normalizeRequest, protectedInquiry } from "./astra-sales-context";
+import { behavior, matchRule } from "./astra-training";
+import { selected } from "./astra-options";
+import type { Policy } from "./astra-policy";
 import { formatCurrency } from "./utils";
 import type { CatalogIdentity } from "./catalog-query";
 
@@ -171,6 +175,28 @@ export async function requestedGallery(codes: string[], db: Reader, limit: numbe
   return { photos, text: photos.length
     ? "Te envío las fichas que pude verificar. Por ahora no tengo fotos disponibles de todos los modelos que pediste."
     : "Por ahora no tengo fotos disponibles de los modelos que pediste." };
+}
+
+// Resolve only an identified shortage here. Leave other conversations, payments
+// and ambiguous references to the normal channel workflow.
+export async function socialStockReply(raw: string, policy: Policy, db: Reader = prisma) {
+  if (!raw.trim() || raw.length > 180 || !policy.enabled || !policy.interpretNames ||
+      policy.catalog === "advisor" || behavior(policy).clarification === "review" ||
+      protectedInquiry(raw) || matchRule(policy,raw)) return;
+  const limit = policy.images && policy.matchPhoto && photoIntent(raw) !== "avoid" &&
+    !selected(policy,"stock") && behavior(policy).alternatives === "offer" ? policy.products : 0;
+  const q = normalizeRequest(raw);
+  const exact = await exactStockGallery(raw.trim(),db,limit);
+  if (exact) return exact;
+  const codes = gallerySelection(raw) ?? await convertibleFanCodes(q,db);
+  if (codes) {
+    const reply = await requestedGallery(codes,db,limit);
+    return reply.check ? reply : undefined;
+  }
+  if (!/\d/.test(q) && q.split(" ").length < 3) return;
+  const { identities } = await import("./astra-catalog-retrieval");
+  const row = unavailableByName(q, await identities());
+  if (row) return soldOutByCode(row.code,db,limit);
 }
 
 export async function convertibleFanCodes(query: string, db: Reader) {

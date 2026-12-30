@@ -27,7 +27,7 @@ export default async function AstraPage({ searchParams }: { searchParams: Promis
   const on=(name:string)=>controls.some(c=>c.channel===name&&c.enabledFrom&&+c.enabledFrom<=Date.now());
   const params=await searchParams;
   const whatsappReady=!!usage?.sendingConfigured && !usage.botPaused && on("WHATSAPP_VENTAS");
-  const redirect="Las consultas nuevas se derivan al chat web. Los pedidos pendientes se atienden aquí.";
+  const redirect="Las consultas por productos agotados pueden recibir fotos y precios aquí. Otras consultas nuevas se derivan al chat web.";
   const whatsappNotice=[
     !usage ? "No se pudo verificar el cupo de WhatsApp." : usage.botPaused ? "Envíos automáticos pausados por cupo mensual agotado." : "",
     usage && !usage.sendingConfigured ? "Los envíos por YCloud están sin configurar." : "",

@@ -4,7 +4,8 @@ import { currentPolicy } from "./astra-policy-store";
 import { socialConversation, socialRequest, type SocialMessage } from "./social-inbox";
 import { socialConversationHistory } from "./social-inbox-history";
 import { saveSocialAuthor } from "./social-message-authors";
-import { enabledFrom, messengerProductCode, messengerPhotoCode } from "./astra-direct-sales";
+import { directSales, enabledFrom, messengerProductCode, messengerPhotoCode } from "./astra-direct-sales";
+import { socialStockReply } from "./astra-sales-photos";
 import { collectProof, receiptKey, type Incoming } from "./astra-collection";
 import { socialAttachmentKind } from "./social-inbox";
 import { greetMessengerReply, messengerFirstName, messengerInquiry, messengerLink } from "./messenger-inquiry";
@@ -46,6 +47,11 @@ export async function redirectMessenger(job: {conversationId:string; messageId:s
     f.mimeType==="application/pdf" ? [{attachmentId:f.id,kind:"PDF"}] : []);
   const incoming: Incoming = {...key, channel:"MESSENGER", receivedAt, text:event.text || "", files};
   if (!record) {
+    // Keep the original referral for everything except a verified shortage.
+    // Only the newest inbound text may trigger an automatic gallery.
+    if (event.id === messages[0]?.id && !event.attachments?.length && Date.now()-+receivedAt<120000 &&
+        await socialStockReply(incoming.text,policy) &&
+        await directSales({...key,receivedAt,state:"running"},undefined,true)) return;
     let code = await messengerProductCode(incoming.text);
     if (!code && files.length===1 && files[0].kind==="IMAGE" && policy.images && policy.matchPhoto) {
       const {messengerTurns} = await import("./astra-review");
