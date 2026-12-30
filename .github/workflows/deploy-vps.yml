@@ -37,7 +37,7 @@ jobs:
       - run: python3 -m unittest discover -s integrations/chatbotx-tiktok
       - run: node --import tsx --test src/lib/catalog-family-regression.test.ts
       - run: npm run test:assistant
-      - run: node --import tsx --test src/lib/sales-brief.test.ts
+      - run: node --import tsx --test src/lib/sales-brief.test.ts src/lib/payment-card-upload.test.ts
       - run: node --import tsx --test src/lib/social-attachment-index.test.ts src/lib/social-inbox-history.test.ts
       - run: node --import tsx --test src/lib/inbox-history-client.test.ts src/lib/inbox-single-flight.test.ts src/lib/inbox-realtime.test.ts src/lib/message-client-dedupe.test.ts
       - run: node --import tsx --test src/lib/inbox-performance.test.ts src/lib/inbox-poller.test.ts src/lib/social-image-preview.test.ts
@@ -222,6 +222,11 @@ jobs:
             test "$(active_release)" = "$previous"
           fi
 
+          if [[ ! -f "$previous/prisma/migrations/20261230053000_payment_cards/migration.sql" ]]; then
+            node --env-file=.env scripts/prepare-corrections-release.mjs "$release_root/.backups" --before-payment-cards
+            test "$(active_release)" = "$previous"
+          fi
+
           start_queue() {
             pm2 start "$(command -v node)" --interpreter none --name "$queue" --cwd "$1" -- --env-file=.env --import tsx scripts/social-advisor-queue-worker.ts
           }
@@ -302,6 +307,21 @@ jobs:
             await db.$disconnect();
           }
           INBOX
+          if [[ ! -f "$previous/prisma/migrations/20261230053000_payment_cards/migration.sql" ]]; then
+            test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/admin/conversations/payment-cards)" = 403
+            node --env-file=.env --import tsx --input-type=commonjs <<'CARDS'
+          const { PrismaClient } = require("@prisma/client");
+          const { readPaymentCard, sheetVersion } = require("./src/lib/astra-payment-sheet.ts");
+          const db = new PrismaClient({ log: [] });
+          (async () => {
+            await db.paymentCard.findMany({ where: { archivedAt: null }, take: 1,
+              select: { version: true, name: true, filename: true, jpeg: true } });
+            if (!(await readPaymentCard(db, sheetVersion))) throw Error();
+            console.log("Payment cards table, protected route and official JPEG verified.");
+          })().catch(() => { console.error("Payment card check failed."); process.exitCode = 1; })
+            .finally(() => db.$disconnect());
+          CARDS
+          fi
           if [[ ! -f "$previous/scripts/web-inbox-name-counts.mjs" ]]; then
             node --env-file=.env scripts/web-inbox-name-counts.mjs Luis
           fi
