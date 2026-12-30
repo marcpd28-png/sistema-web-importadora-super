@@ -2198,10 +2198,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           <button type="button" onClick={() => setOverlay("menu")} aria-label="Más opciones"><EllipsisVertical size={24} /></button>
         </header>
 
-        {sessionId && hasContact && !alerts.enabled && dismissedAlerts !== sessionId &&
+        {sessionId && hasContact && (!alerts.current?.messages || !alerts.current.calls) && dismissedAlerts !== sessionId &&
           <div className={styles.alertInvite}>
             <button type="button" onClick={showAlerts} aria-haspopup="dialog">
-              <Bell size={18} /> Avísame cuando responda el asesor
+              <Bell size={18} /> {alerts.current?.messages ? "Activar avisos de llamadas" : "Avísame cuando responda el asesor"}
             </button>
             <button type="button" onClick={() => setDismissedAlerts(sessionId)} aria-label="Ocultar invitación a activar avisos">
               <X size={18} />
@@ -2312,7 +2312,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <Link href="/"><Store size={19} /> Ir a la tienda</Link>
       </Modal>}
       {overlay === "alerts" && <Modal title="Notificaciones" variant="sheet" close={closeOverlay}>
-        <ChatAlertSettings alerts={alerts} close={closeOverlay} />
+        <ChatAlertSettings key={alerts.current?.binding ?? "new"} alerts={alerts} close={closeOverlay} />
       </Modal>}
       {overlay === "contact" && <Modal title="Mis datos de contacto" variant="sheet" close={closeOverlay} dismissible={!showWelcome || readingArchive}>
         <h2><UserRound size={22} /> {showWelcome && !readingArchive ? "Tus datos para iniciar el chat" : "Mis datos de contacto"}</h2>

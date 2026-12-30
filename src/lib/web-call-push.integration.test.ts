@@ -9,7 +9,7 @@ import { generateVAPIDKeys, generateRequestDetails } from "web-push";
 import { prisma } from "./prisma";
 import { webIdentity } from "./web-inbox";
 import { signal } from "./web-calls";
-import { pushAdvisorMessage, pushCall, pushGateway } from "./web-call-push";
+import { pushAdvisorMessage, pushCall, pushGateway, testDeviceAlert } from "./web-call-push";
 import { claimConversation, sendInternalMessage } from "./messages-service";
 import { GET, POST } from "../app/api/shop-assistant/call-alerts/route";
 
@@ -95,6 +95,25 @@ test("Web Push vincula cada dispositivo a un chat, cifra avisos y elimina suscri
   await notify();
   assert.equal(alerts, 0);
   await request(session, "enable", "https://store.test", { messages: true, calls: false });
+  const testId = randomUUID();
+  const probe = { action: "test" as const, binding, testId, endpoint };
+  let probes = 0;
+  const testDelivery = async (device: { endpoint: string }, payload?: string | Buffer | null) => {
+    const notification = JSON.parse(String(payload));
+    assert.equal(device.endpoint, endpoint);
+    assert.deepEqual(Object.keys(notification).sort(), ["binding", "kind", "testId", "until"]);
+    assert.equal(notification.kind, "test");
+    assert.equal(notification.testId, testId);
+    probes++;
+    return { statusCode: 201, body: "", headers: {} };
+  };
+  assert.equal(await testDeviceAlert(other, probe, testDelivery), "missing");
+  assert.equal(await testDeviceAlert(session, { ...probe, binding: randomUUID() }, testDelivery), "missing");
+  assert.equal(await testDeviceAlert(session, { ...probe, endpoint: endpoint + "x" }, testDelivery), "missing");
+  assert.equal(probes, 0);
+  assert.equal(await testDeviceAlert(session, probe, testDelivery), "accepted");
+  assert.equal(probes, 1);
+  assert.equal(await testDeviceAlert(session, probe, async () => { throw { statusCode: 503 }; }), "failed");
   await notify();
   assert.equal(alerts, 1);
   for (const messageType of ["IMAGE", "AUDIO", "VIDEO", "DOCUMENT"] as const) {
@@ -136,6 +155,7 @@ test("Web Push vincula cada dispositivo a un chat, cifra avisos y elimina suscri
   });
   assert.equal(sent, 1);
   await prisma.webCallSubscription.updateMany({ where: { binding }, data: { expiresAt: new Date(0) } });
+  assert.equal(await testDeviceAlert(session, probe, testDelivery), "missing");
   await notify();
   assert.equal(alerts, 1);
   await pushCall(call.id, async () => { sent++; throw new Error(); });

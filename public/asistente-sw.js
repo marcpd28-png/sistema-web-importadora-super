@@ -23,7 +23,20 @@ function matches(client, binding, checkSound = false) {
 self.addEventListener("push", event => {
   if (!event.data) return;
   event.waitUntil((async () => {
-    const { id, binding, video, until, kind: type } = event.data.json();
+    const { id, binding, video, until, kind: type, testId } = event.data.json();
+    if (type === "test" && uuid.test(testId) && uuid.test(binding) && until > Date.now()) {
+      await self.registration.showNotification("Importaciones Super", {
+        body: "Aviso de prueba recibido en este dispositivo.", tag: "super-alert-test",
+        icon: "/icon.png", lang: "es-PE", renotify: true, data: { binding, kind: "message", testId },
+      });
+      const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const page of pages) {
+        if (["/asistente", "/catalogo"].includes(new URL(page.url).pathname)) {
+          page.postMessage({ type: "super-alert-received", testId });
+        }
+      }
+      return;
+    }
     const message = type === "message";
     if ((!message && !uuid.test(id)) || !uuid.test(binding) || !Number.isFinite(until)) return;
     const visible = (await windows()).filter(client => client.visibilityState === "visible");

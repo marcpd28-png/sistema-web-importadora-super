@@ -42,6 +42,8 @@ export const preferenceSchema = z.discriminatedUnion("action", [
     calls: z.boolean().default(true), messages: z.boolean().default(false),
   }),
   z.object({ action: z.literal("disable"), binding: z.string().uuid() }),
+  z.object({ action: z.literal("test"), binding: z.string().uuid(), testId: z.string().uuid(),
+    endpoint: z.string().max(2048).refine(pushGateway) }),
 ]);
 
 async function keys() {
@@ -50,7 +52,8 @@ async function keys() {
 }
 export async function pushPublicKey() { return (await keys()).publicKey; }
 
-export async function saveCallPreference(session: string, input: z.infer<typeof preferenceSchema>) {
+type Preference = z.infer<typeof preferenceSchema>;
+export async function saveCallPreference(session: string, input: Exclude<Preference, { action: "test" }>) {
   const { conversationId } = webIdentity(session, "");
   const binding = input.binding;
   if (input.action === "disable") {
@@ -80,17 +83,27 @@ export async function saveCallPreference(session: string, input: z.infer<typeof 
 
 // Deliver only the alert type. Message text, chat keys and contact details
 // stay out of both the push payload and the lock screen.
-type Alert = { kind: "message"; until: number } | { kind: "call"; until: number; id: string; video: boolean };
+type Alert = { kind: "message"; until: number } | { kind: "call"; until: number; id: string; video: boolean }
+  | { kind: "test"; until: number; binding: string; endpointHash: string; testId: string };
+
+export function testDeviceAlert(session: string, input: Extract<Preference, { action: "test" }>, deliver = sendNotification) {
+  return sendAlerts(webIdentity(session, "").conversationId, {
+    kind: "test", until: Date.now() + 60000, binding: input.binding, testId: input.testId,
+    endpointHash: createHash("sha256").update(input.endpoint).digest("hex"),
+  }, deliver);
+}
 
 async function sendAlerts(conversationId: string, alert: Alert, deliver: typeof sendNotification) {
   const isCall = alert.kind === "call";
   const devices = await prisma.webCallSubscription.findMany({
-    where: { conversationId, expiresAt: { gt: new Date() }, ...(isCall ? { calls: true } : { messages: true }) },
+    where: { conversationId, expiresAt: { gt: new Date() }, ...(alert.kind === "test"
+      ? { binding: alert.binding, endpointHash: alert.endpointHash, OR: [{ calls: true }, { messages: true }] }
+      : isCall ? { calls: true } : { messages: true }) },
     take: 4,
   });
-  if (!devices.length) return;
+  if (!devices.length) return "missing";
   const vapidDetails = { subject: getPublicSiteUrl(), ...await keys() };
-  await Promise.all(devices.map(async device => {
+  const results = await Promise.all(devices.map(async device => {
     const parsed = subscriptionSchema.safeParse(device.subscription);
     const until = Math.min(alert.until, device.expiresAt.getTime());
     const remaining = Math.floor((until - Date.now()) / 1000);
@@ -98,21 +111,26 @@ async function sendAlerts(conversationId: string, alert: Alert, deliver: typeof 
     // Keep the original call payload readable by existing service workers.
     const payload = JSON.stringify(isCall
       ? { id: alert.id, binding: device.binding, video: alert.video, until }
-      : { kind: "message", binding: device.binding, until });
+      : { kind: alert.kind, binding: device.binding, until, ...(alert.kind === "test" && { testId: alert.testId }) });
     try {
       await deliver(parsed.data, payload, {
         vapidDetails, TTL: isCall ? Math.min(45, remaining) : remaining, urgency: "high", timeout: 5000,
-        topic: isCall ? "incoming-store-call" : "incoming-store-message",
+        topic: "incoming-store-" + alert.kind,
       });
+      return "accepted";
     } catch (error) {
       const status = (error as { statusCode?: number })?.statusCode;
       if (status === 410 || status === 404) {
         await prisma.webCallSubscription.deleteMany({ where: {
           endpointHash: device.endpointHash, binding: device.binding, expiresAt: device.expiresAt,
         } });
-      } else console.warn("web_alert_push_failed", status || "unavailable");
+        return "missing";
+      }
+      console.warn("web_alert_push_failed", status || "unavailable");
+      return "failed";
     }
   }));
+  return results[0] || "failed";
 }
 
 export async function pushCall(id: string, deliver = sendNotification) {
