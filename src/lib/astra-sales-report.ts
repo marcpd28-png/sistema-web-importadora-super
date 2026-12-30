@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { incompleteAction } from "./payment-queues";
+import { chatOrderCode } from "./chat-order-code";
 import { realOrders } from "./order-scope";
 
 export const attributionLabels = {
@@ -10,13 +11,22 @@ export const attributionLabels = {
   UNVERIFIED: "Sin atribución verificable",
 } as const;
 
-export async function salesReport(db: PrismaClient, period: string, page: number, group?: string, now = new Date(), channel?:string, filePage = 1) {
+export async function salesReport(db: PrismaClient, period: string, page: number, group?: string, now = new Date(), channel?:string, filePage = 1, search = "") {
   const days = period === "hoy" ? 1 : period === "7" ? 7 : period === "30" ? 30 : 0;
   const lima = new Date(+now - 5 * 3600000);
   const start = new Date(Date.UTC(lima.getUTCFullYear(), lima.getUTCMonth(), lima.getUTCDate() - days + 1, 5));
   const range = { ...(days ? { gte: start } : {}), lte: now };
   const source = channel ? {channel} : {};
-  const valid = { ...realOrders, currencySymbol: "PEN", astraSale: { is: source } };
+  const query = search.trim().slice(0, 100);
+  const term = { contains: query.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const };
+  const valid: Prisma.OrderWhereInput = {
+    AND: [
+      realOrders,
+      { OR: [{ adminNotes: null }, { NOT: { adminNotes: { contains: "PRUEBA BC AUTORIZADA" } } }] },
+      ...(query ? [{ OR: [{ orderNumber: term }, { customerName: term }, { customerPhone: term }] }] : []),
+    ],
+    currencySymbol: "PEN", astraSale: { is: source },
+  };
   const paid: Prisma.OrderWhereInput = { ...valid, status: { in: ["PAID", "SHIPPED", "DELIVERED"] },
     astraSale: { is: { ...source, confirmedAt: range, settlementKey: { not: null } } } };
   const confirmed = (attribution: string): Prisma.OrderWhereInput => ({ AND: [paid, {
@@ -36,11 +46,24 @@ export async function salesReport(db: PrismaClient, period: string, page: number
     const total = await tx.order.count({ where: filter });
     const pages = Math.max(1, Math.ceil(total / 40));
     const current = Math.max(1, Math.min(pages, Number.isSafeInteger(page) ? page : 1));
-    const rows = await tx.order.findMany({ where: filter, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    const orders = await tx.order.findMany({ where: filter, orderBy:
+      group === "paid" || (group && Object.hasOwn(attributionLabels, group))
+        ? [{ astraSale: { confirmedAt: "desc" } }, { id: "desc" }]
+        : [{ createdAt: "desc" }, { id: "desc" }],
       take: 40, skip: (current - 1) * 40, select: { id: true, orderNumber: true, total: true, status: true,
-        customerName:true,paymentMethod: true, createdAt: true, astraSale: { select: { attribution: true, conversationId: true,
-          channel:true,handoff:{select:{kind:true,closedAt:true,shippingCents:true}},receiptId:true,paymentReportedAt:true,reportedMethod:true,proofs:{orderBy:{receivedAt:"desc"}},
+        customerName:true, customerPhone:true, paymentMethod: true, createdAt: true, astraSale: { select: { attribution: true, conversationId: true,
+          channel:true,paymentSource:true,settlementKey:true,handoff:{select:{kind:true,closedAt:true,shippingCents:true}},receiptId:true,paymentReportedAt:true,reportedMethod:true,proofs:{orderBy:{receivedAt:"desc"}},
           confirmedAt: true, referralId: true, webOffer: true, hadAgent: true } } } });
+    const rows = orders.map(order => {
+      // Only pass the eligibility flags to the view. The private endpoint rechecks access at click time.
+      const { settlementKey, paymentSource, ...sale } = order.astraSale!;
+      const paid = !!sale.confirmedAt && sale.confirmedAt <= now && !!settlementKey &&
+        ["PAID", "SHIPPED", "DELIVERED"].includes(order.status);
+      const canShare = paid && !!order.paymentMethod && !!order.orderNumber && chatOrderCode.test(order.orderNumber)
+        && ["WEB", "MESSENGER", "WHATSAPP"].includes(sale.channel)
+        && (paymentSource === "STAFF" || paymentSource === "BANK");
+      return { ...order, astraSale: sale, paid, canShare };
+    });
     const waiting = await tx.order.count({ where: pending });
     const received = await tx.order.count({ where: { ...valid, createdAt: range } });
     const reviews=await tx.order.count({where:review});

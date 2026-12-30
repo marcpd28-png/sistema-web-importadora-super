@@ -1,37 +1,41 @@
+import s from "./sales.module.css";
 import { salesLessons } from "@/lib/astra-coaching";
 import { inactiveCodes, reviewPrices } from "@/lib/astra-eligibility";
 import Link from "next/link";
 import { salesChat } from "@/lib/astra-sales-links";
 import { salesAttention, salesBacklog } from "@/lib/astra-attention";
 
+const when = new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", dateStyle: "short", timeStyle: "short" });
+
 export async function SalesAttention({ channel }: { channel: string }) {
   const [data, lessons, backlog] = await Promise.all([salesAttention(channel), salesLessons(channel),salesBacklog(channel)]);
   return (
-    <section style={{ marginBlock: 16 }}>
-      <h2>Atención comercial</h2>
+    <details className={s.fold}>
+      <summary>Atención comercial <span>{data.open} por atender</span></summary>
+      <div className={s.attention}>
       <aside>
         <strong>Seguimiento de los últimos 30 días</strong>
         <p>{backlog.pending} pedidos pendientes · {backlog.freight} con envío por cotizar · {backlog.checks} con aviso o comprobante · {backlog.proofs} comprobantes sin pedido vinculado.</p>
         <details>
-          <summary style={{cursor:"pointer"}}>{backlog.stages.length} chats con cotización directa sin pedido posterior registrado</summary>
+          <summary>{backlog.stages.length} chats con cotización directa sin pedido posterior registrado</summary>
           <p>Último paso de Superbot hace al menos 30 minutos. Revisa las respuestas posteriores antes de contactar al cliente.</p>
           <nav>{backlog.stages.map(t=><Link key={t.channel+t.conversationId} href={salesChat(t).href}>
-            {t.stage} · {salesChat(t).label} ↗
+            {t.stage} · {salesChat(t).name} · {when.format(t.createdAt)} ↗
           </Link>)}</nav>
         </details>
         <details>
-          <summary style={{cursor:"pointer"}}>{backlog.review.length} chats con consultas marcadas para revisión</summary>
-          <nav>{backlog.review.map(t=><Link key={t.channel+t.conversationId} href={salesChat(t).href}>{salesChat(t).label} ↗</Link>)}</nav>
+          <summary>{backlog.review.length} chats con consultas marcadas para revisión</summary>
+          <nav>{backlog.review.map((t,i)=><Link key={t.channel+t.conversationId} href={salesChat(t).href}>{salesChat(t).name} · Consulta {i+1} ↗</Link>)}</nav>
         </details>
       </aside>
       {data.open > 0 && (
-        <aside style={{ marginTop: 12 }}>
+        <aside>
           <strong>{data.open} solicitudes por atender</strong>
           <small>Se muestran primero las más antiguas, hasta 50. Abre cada chat para cotizar.</small>
           <nav>
             {data.tasks.map((t) => (
               <Link key={t.id} href={salesChat(t).href}>
-                {t.kind==="pickup_shipping"?"Recojo → envío · "+t.destination+" · "+(t.sale?.order.orderNumber||"Confirmar pedido"):t.kind==="technical" ? "Consulta técnica" : t.kind === "carton" ? "Cajón" : "Envío · " + t.sale?.order.orderNumber} · {salesChat(t).label}{" "}
+                {t.kind==="pickup_shipping"?"Recojo → envío · "+t.destination+" · "+(t.sale?.order.orderNumber||"Confirmar pedido"):t.kind==="technical" ? "Consulta técnica" : t.kind === "carton" ? "Cajón" : "Envío · " + (t.sale?.order.orderNumber || "Confirmar pedido")} · {salesChat(t).name} · {when.format(t.createdAt)}{" "}
                 ↗
               </Link>
             ))}
@@ -48,8 +52,8 @@ export async function SalesAttention({ channel }: { channel: string }) {
         tabla de pedidos. Mensajes marcados para revisión durante las últimas 24 horas · {data.reviews}
       </small>
       {!!data.follow.length && (
-        <details style={{ marginTop: 10 }}>
-          <summary style={{ cursor: "pointer" }}>
+        <details>
+          <summary>
             {data.waiting} chats con precio y sin pedido posterior
           </summary>
           <small>
@@ -59,14 +63,14 @@ export async function SalesAttention({ channel }: { channel: string }) {
           <nav>
             {data.follow.map((t) => (
               <Link key={t.channel + t.conversationId} href={salesChat(t).href}>
-                {t.step} · {salesChat(t).label} ↗
+                {t.step} · {salesChat(t).name} · {when.format(t.lastAt)} ↗
               </Link>
             ))}
           </nav>
         </details>
       )}
-      <details style={{ marginTop: 12 }}>
-        <summary style={{ cursor: "pointer" }}>Control de catálogo y aprendizaje de las asesoras</summary>
+      <details>
+        <summary>Control de catálogo y aprendizaje de las asesoras</summary>
         <p>
           Astra excluye los códigos inactivos {inactiveCodes.join(", ")} de sus cotizaciones. Requieren revisión
           de precio si figuran a S/ 1 o menos {reviewPrices.join(", ")}.
@@ -94,6 +98,7 @@ export async function SalesAttention({ channel }: { channel: string }) {
               dato y representan la mitad o más de los casos. Los precios siempre salen del catálogo.
             </small>
       </details>
-    </section>
+      </div>
+    </details>
   );
 }

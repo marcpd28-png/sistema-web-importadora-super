@@ -5,6 +5,7 @@ import { quoteFields, registered, revisionQuoteId } from "./erp-quote-document";
 import { advisorQuoteDraft } from "./web-advisor-quote";
 import { salesChat } from "./astra-sales-links";
 import { draftPacket, matchingProof, verifiedReference } from "./sale-whatsapp-draft";
+import { webDisplayName } from "./web-contact";
 import { chatOrderCode } from "./chat-order-code";
 import type { Prisma } from "@prisma/client";
 
@@ -55,7 +56,7 @@ export async function readConfirmedSale(id: string, now: Date, advisorId: string
     if (sale.handoff?.kind === "pickup_shipping")
       delivery = "Cambio a envío · " + (sale.handoff.destination || "Coordinar destino") +
         (sale.handoff.closedAt ? " · Flete aparte" : " · Falta cotizar");
-    return draftPacket({ id, number, name: order.customerName, phone: order.customerPhone, delivery,
+    return draftPacket({ id, number, name: channel === "WEB" ? webDisplayName(order.customerName) : order.customerName, phone: order.customerPhone, delivery,
       total: order.total.toFixed(2), method: order.paymentMethod, operation: ref, channel: salesChat(chat).name,
       confirmedAt: sale.confirmedAt, quote: registered(quote) ? quote : null, proof });
 
