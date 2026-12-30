@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Bell, MessageCircle, Phone } from "lucide-react";
 import { canRing, prepareRingtone } from "@/components/call-ringtone";
+import { mobileBrowser } from "./chat-install";
 import styles from "./assistant-workspace.module.css";
 
 const url = "/api/shop-assistant/call-alerts";
@@ -29,10 +30,7 @@ export function notificationSession() {
 }
 
 export function supportHint() {
-  const apple = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  if (apple && !matchMedia("(display-mode: standalone)").matches &&
-      !(navigator as Navigator & { standalone?: boolean }).standalone) {
+  if (mobileBrowser() === "apple") {
     return "Para recibir avisos en iPhone o iPad, abre el chat en Safari. Toca Compartir → Añadir a pantalla de inicio → Añadir. Abre el icono Chat Super y permite las notificaciones.";
   }
   if (!window.isSecureContext || !("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {

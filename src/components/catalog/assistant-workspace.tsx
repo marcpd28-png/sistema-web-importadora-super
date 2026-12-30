@@ -32,6 +32,7 @@ import { WebVoiceControl, SentVoice, type SendVoice } from "./web-voice-control"
 import { useWebChat } from "./use-web-chat";
 import { CustomerCalls, CustomerIncomingCall } from "@/components/web-call";
 import { ChatAlertSettings, JoinAlerts, notificationSession, requestChatPermission, supportHint, useChatAlerts } from "./call-alerts";
+import { ChatInstallGuide, InstallChoice, useChatInstall } from "./chat-install";
 import { savedWebSession, webSession, webChatReadyKey } from "@/lib/web-assistant-session";
 import { webContactSchema, contactHint } from "@/lib/web-contact";
 import { readStoreVisitorProfile, saveStoreVisitorProfile, type StoreVisitorProfile } from "@/lib/store-visitor-profile";
@@ -1363,6 +1364,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [firstName, setFirstName] = useState("");
   const [hasContact, setHasContact] = useState(false);
   const alerts = useChatAlerts(hasContact ? sessionId : null);
+  const installation = useChatInstall();
   // Keep contact events for inbox and polling, never for the conversation bubbles.
   const { timeline: events, label, incoming, refresh } = useWebChat(sessionId, messages, hasContact, setHasContact);
   const timeline = useMemo(() => visibleWebMessages(events), [events]);
@@ -1393,7 +1395,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const showWelcome = Boolean(sessionId && !hasContact);
   const readingArchive = showWelcome && (messages.length > 0 || !!older);
   const transferringMessenger = Boolean(sessionId && hasContact && messengerToken && !messengerTransfer?.failed);
-  const overlay = restoreError || !sessionId ? null : showWelcome && !readingArchive ? "contact" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
+  // Keep the original destination (for example a pending order) under the guide.
+  const installing = hasContact && installation.platform && installation.guideFor === sessionId && !incoming && !calling;
+  const overlay = restoreError || !sessionId ? null : showWelcome && !readingArchive ? "contact"
+    : installing ? "install" : requestedOverlay==="customerTools"&&label ? null : requestedOverlay;
   const profile = overlay === "contact" && personalBrowser ? readStoreVisitorProfile() : null;
   const [brandPosterOpen, setBrandPosterOpen] = useState(false);
   const [lastReadAgent, setLastReadAgent] = useState<string>();
@@ -2032,6 +2037,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         return;
       }
       if (!privateLink.current) saveStoreVisitorProfile(contact);
+      if (joining && values.has("installChat")) installation.open(result.id);
       if (permission) {
         void alerts.save({ messages: true, calls: true }, { session: result.id, permission });
       } else if (joining && !supportHint()) {
@@ -2156,13 +2162,20 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     </section>
   );
 
+  function showInstallGuide() {
+    setOverlay(null);
+    installation.open(sessionId);
+  }
+
   function showAlerts() {
+    if (personalBrowser && installation.platform === "apple") return showInstallGuide();
     alerts.clear();
     setDismissedAlerts(sessionId);
     setOverlay("alerts");
   }
 
   function closeOverlay() {
+    if (overlay === "install") return installation.close();
     if ((!showWelcome || readingArchive) && !sendingOrder && (overlay !== "alerts" || !alerts.busy) && (overlay !== "contact" || !loading)) {
       if (overlay === "contact") archiveMessage.current = "";
       setOverlay(null);
@@ -2304,6 +2317,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         close={closeOverlay} basket={()=>setOverlay("order")} ask={text=>{setOverlay(null);void send(text,true);}}
         photos={[...new Set(timeline.slice(-10).flatMap(m=>m.catalogPhoto?[catalogPhotoCode(m.catalogPhoto)]:[]).filter((v):v is string=>!!v))].slice(-5)}/>}
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
+        {hasContact && personalBrowser && installation.platform && <button type="button" onClick={showInstallGuide} aria-haspopup="dialog">
+          <Plus size={19} /> Añadir Chat Super al inicio
+        </button>}
         {hasContact && <button type="button" onClick={showAlerts} aria-haspopup="dialog">
           {alerts.enabled ? <BellRing size={19} /> : <Bell size={19} />} Notificaciones
         </button>}
@@ -2320,6 +2336,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         <a href="https://chat.whatsapp.com/DzC3uepgwGE5vrdMtDpPpF" target="_blank" rel="noreferrer"><MessageCircleMore size={19} /> WhatsApp</a>
         <Link href="/"><Store size={19} /> Ir a la tienda</Link>
       </Modal>}
+      {overlay === "install" && installation.platform && <Modal title="Añade Chat Super" variant="sheet" close={closeOverlay}>
+        <ChatInstallGuide platform={installation.platform} install={installation.install} close={closeOverlay} />
+      </Modal>}
       {overlay === "alerts" && <Modal title="Notificaciones" variant="sheet" close={closeOverlay}>
         <ChatAlertSettings key={alerts.current?.binding ?? "new"} alerts={alerts} close={closeOverlay} />
       </Modal>}
@@ -2335,7 +2354,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           <label>Distrito o provincia (opcional)
             <input name="location" autoComplete="address-level2" maxLength={100} placeholder="Ej. Los Olivos o Arequipa" defaultValue={profile?.location} />
           </label>
-          {showWelcome && personalBrowser && !readingArchive && <JoinAlerts />}
+          {showWelcome && personalBrowser && !readingArchive && <>
+            {installation.platform !== "apple" && <JoinAlerts />}
+            {installation.platform && <InstallChoice platform={installation.platform} />}
+          </>}
           {contactError && <p role="alert">{contactError}</p>}
           <button type="submit" disabled={savingOrRestoring}>{loading ? "Guardando…" : showWelcome ? "Aceptar y entrar al chat" : "Actualizar mis datos"}</button>
           {!showWelcome && <button type="button" disabled={busy} onClick={closeOverlay}>Volver al chat</button>}
