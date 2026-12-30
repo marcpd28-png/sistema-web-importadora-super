@@ -2,7 +2,7 @@ import { activeCustomerChats } from "@/lib/web-inbox";
 import { getMessageCenterSession } from "@/lib/auth";
 import { advisorConversationScope } from "@/lib/conversation-assignment";
 import { prisma } from "@/lib/prisma";
-import { advisorReviewScope, reviewQueue } from "@/lib/payment-queues";
+import { adminReviewQueue, advisorReviewScope, reviewQueue } from "@/lib/payment-queues";
 
 export async function GET() {
   const session = await getMessageCenterSession();
@@ -20,7 +20,7 @@ export async function GET() {
       _sum: { unreadCount: true },
     }),
     session.role === "ADMIN" ? prisma.superBotCorrection.count({ where: { status: "PENDING",channel:{in:["messenger","tiktok"]} } }) : 0,
-    session.role === "ADMIN" ? prisma.order.count({ where: reviewQueue })
+    session.role === "ADMIN" ? prisma.order.count({ where: adminReviewQueue })
       : prisma.$transaction(async tx => (await advisorReviewScope(tx, session.userId, reviewQueue)).length,
           { isolationLevel: "RepeatableRead" }),
   ]);

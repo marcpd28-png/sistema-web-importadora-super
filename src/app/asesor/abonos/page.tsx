@@ -11,7 +11,7 @@ export default async function AdvisorPayments({ searchParams }: {
 }) {
   const session = await requireAdvisor();
   if (!canUseMessageCenter(session)) redirect("/asesor");
-  const filter = parseOrdersFilter({ ...await searchParams, status: "REVIEW", view: undefined });
+  const filter = parseOrdersFilter({ ...await searchParams, status: "REVIEW", view: undefined, management: undefined });
   const data = await getAdminOrders({ ...filter, expandReview: true, advisorId: session.userId });
   return <OrdersPanel advisor filter={filter} data={data} />;
 }

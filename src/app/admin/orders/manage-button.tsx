@@ -36,8 +36,8 @@ export function ManageButton({orderId, number, undoId, unpaid}: {
       onCancel={event=>{if(pending)event.preventDefault();}}>
       <h2>{undoId ? "¿Deshacer la gestión de" : "¿Ya enviaste el pedido"} {number}?</h2>
       <p>{undoId
-        ? (unpaid ? "El pedido volverá a Abonos por verificar." : "Se retirará la marca de gestión. El pago confirmado se conserva.")
-        : (unpaid ? "Pasará a Vendido con el pago pendiente. Podrás verificarlo allí." : "El pedido quedará registrado como gestionado en Vendido.")}</p>
+        ? (unpaid ? "Se quitará la marca de envío gestionado. El pago seguirá por verificar." : "Se retirará la marca de gestión. El pago confirmado se conserva.")
+        : (unpaid ? "Figurará en Vendido y seguirá en Abonos por verificar hasta que confirmes el pago." : "El pedido quedará registrado como gestionado en Vendido.")}</p>
       <p>Es un registro interno. El estado del pago se mantiene y el cliente no recibe mensajes.</p>
       {error && <p role="alert">{error}</p>}
       <footer>

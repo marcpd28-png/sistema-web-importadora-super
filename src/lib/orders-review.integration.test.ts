@@ -9,7 +9,7 @@ const db = new URL(process.env.DATABASE_URL || "http://invalid");
 const isolated = process.env.WEB_CHAT_TEST === "1" && db.hostname === "127.0.0.1" &&
   db.searchParams.get("schema") === "astra_sales_orders_review";
 
-test("Abonos por verificar ordena por fecha de aviso y conserva el listado al bajar", { skip: !isolated }, async t => {
+test("Abonos por verificar ordena por último aviso o adjunto y conserva el listado al bajar", { skip: !isolated }, async t => {
   const base = randomUUID();
   const id = (i: number) => base + String(i).padStart(2,"0");
   const at = (i: number) => new Date(Date.UTC(2026,11,22,0,i));
@@ -21,7 +21,7 @@ test("Abonos por verificar ordena por fecha de aviso y conserva el listado al ba
         conversationId:ref,receiptId:ref,shippingCents:0,webOffer:false,hadAgent:false,
         paymentReportedAt:at(Math.floor(i/2)),reportedMethod:i%2 ? "Yape" : "Plin",
         proofs:i%3 ? undefined : {create:{id:ref,channel:"WEB",conversationId:ref,
-          messageId:ref,attachmentId:ref,kind:"IMAGE",receivedAt:at(i),
+          messageId:ref,attachmentId:ref,kind:"IMAGE",receivedAt:at(Math.floor(i/2)),
           receiptDetails:{amountCents:750,operation:"123456",bank:null,date:null,time:null,store:true}}}
       }}
     }});
@@ -48,9 +48,8 @@ test("Abonos por verificar ordena por fecha de aviso y conserva el listado al ba
   assert.deepEqual(details.entries.map(e=>e.amountCents),[750,250]);
   assert.equal(details.balance?.differenceCents,0);
   assert.equal(updated.status,"PENDING");
-  assert.deepEqual(rows(first),recent.slice(0,10).map(id));
-  assert.deepEqual(rows(await getAdminOrders({...input,page:2})),recent.slice(0,20).map(id));
-  assert.deepEqual(rows(await getAdminOrders({...input,page:3})),recent.map(id));
+  assert.deepEqual(rows(first),recent.slice(0,25).map(id));
+  assert.deepEqual(rows(await getAdminOrders({...input,page:2})),recent.map(id));
   assert.deepEqual(rows(await getAdminOrders({...input,method:"yape",page:2})),recent.filter(i=>i%2).map(id));
   assert.deepEqual(rows(await getAdminOrders({...input,proof:"with"})),recent.filter(i=>!(i%3)).map(id));
   assert.deepEqual(rows(await getAdminOrders({...input,proof:"without",method:"plin"})),
@@ -58,7 +57,31 @@ test("Abonos por verificar ordena por fecha de aviso y conserva el listado al ba
   assert.deepEqual(rows(await getAdminOrders({...input,status:"all",page:2})),recent.slice().reverse().slice(10,20).map(id));
   await prisma.order.update({where:{id:id(25)},data:{status:"PAID"}});
   await add(28);
-  assert.deepEqual(rows(await getAdminOrders({...input,page:2})),[28,...recent.filter(i=>i!==25)].slice(0,20).map(id));
+  assert.deepEqual(rows(await getAdminOrders({...input,page:2})),[27,28,...recent.filter(i=>i!==25 && i!==27)].map(id));
+  await prisma.astraProof.update({where:{id:id(3)},data:{receivedAt:at(55)}});
+  assert.equal((await getAdminOrders(input)).orders[0].id,id(3));
+  assert.equal((await getAdminOrders({...input,query:"prueba"})).totalResults,27);
+  assert.equal((await getAdminOrders({...input,query:"sin coincidencias"})).totalResults,0);
+});
+
+test("Los archivos sin pedido incluyen los antiguos y se paginan sin duplicar ni sumar abonos", {skip: !isolated}, async t => {
+  const { salesReport } = await import("./astra-sales-report");
+  const key = randomUUID();
+  t.after(async () => { await prisma.astraProof.deleteMany({where:{conversationId:key}}); });
+  await prisma.astraProof.createMany({data:Array.from({length:28},(_,i)=>({
+    id:key+i, channel:"WEB", conversationId:key, messageId:key+i, attachmentId:key+i, kind:"IMAGE",
+    receivedAt:new Date(Date.now()-60*86400000),
+  }))});
+  const inbox = await getAdminOrders({status:"REVIEW"});
+  assert.equal(inbox.totalResults,0);
+  assert.equal(inbox.unassigned,28);
+  assert.equal((await getAdminOrders({status:"REVIEW", advisorId:key})).unassigned,0);
+  const first = await salesReport(prisma,"todas",1);
+  const last = await salesReport(prisma,"todas",1,"",new Date(),"",2);
+  assert.equal(first.fileCount,28);
+  assert.equal(last.unattached.length,3);
+  assert.equal(new Set([...first.unattached,...last.unattached].map(file=>file.id)).size,28);
+  assert.equal((await salesReport(prisma,"30",1)).fileCount,0);
 });
 
 test("Abonos respeta la asignación y permite archivar y restaurar sin alterar el pago", { skip: !isolated }, async t => {
@@ -96,6 +119,7 @@ test("Abonos respeta la asignación y permite archivar y restaurar sin alterar e
   }
   const archive = { action: "archive", orderId: key, proofCount: 0, reason: "Sin archivo" };
   assert.equal((await getAdminOrders(scope)).stats.REVIEW, 2);
+  assert.equal((await getAdminOrders({...scope,management:"managed"})).totalResults, 2);
   await assert.rejects(getAdminOrders({ ...scope, status: "all" }));
   await assert.rejects(changePaymentQueue(prisma, other, archive), PaymentQueueError);
   await assert.rejects(changePaymentQueue(prisma, actor, { ...archive, orderId:key+"3" }), PaymentQueueError);

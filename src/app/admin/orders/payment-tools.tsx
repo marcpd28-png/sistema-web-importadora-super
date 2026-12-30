@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { ArchiveRestore, Eye, Pencil, Trash2, X } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronDown, Eye, Pencil, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { unreadChanged } from "@/components/admin/messages/use-unread-counts";
 import { quoteDocumentPath } from "@/lib/quote-document";
@@ -23,9 +23,10 @@ type Props = {
   reviewId?: string;
   proofCount: number;
   advisor: boolean;
+  manage?: React.ReactNode;
 };
 
-export function PaymentTools({ orderId, number, customer, channel, conversationId, receiptId, reviewId, proofCount, advisor }: Props) {
+export function PaymentTools({ orderId, number, customer, channel, conversationId, receiptId, reviewId, proofCount, advisor, manage }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const preview = useRef<HTMLDialogElement>(null);
   const requestId = useRef(0);
@@ -35,7 +36,7 @@ export function PaymentTools({ orderId, number, customer, channel, conversationI
   const [pending, start] = useTransition();
   const [quote, setQuote] = useState<Awaited<ReturnType<typeof readPaymentQuote>>>();
   const [reviewing, setReviewing] = useState(false);
-  const label = reviewId ? "Restaurar" : "Eliminar";
+  const label = reviewId ? "Restaurar" : "Archivar";
   const total = quote?.lines.reduce((sum, line) => sum + (line.cents ?? 0), 0);
   const money = (cents: number) => webMoney(cents, "S/");
 
@@ -68,18 +69,22 @@ export function PaymentTools({ orderId, number, customer, channel, conversationI
   return <>
     {advisor && !reviewId && <button className={s.reviewButton} type="button" onClick={() => void view(true)}
       aria-label={"Revisar abono " + number}>Revisar</button>}
-    <button type="button" className={s.move} data-restore={!!reviewId} aria-label={label + " · " + number}
-      onClick={() => { setError(""); setReason(""); dialog.current?.showModal(); }}>
-      {reviewId ? <ArchiveRestore size={16} /> : <Trash2 size={16} />} {label}
-    </button>
-    <div className={s.quoteButtons}>
-      <button type="button" onClick={() => void view(false)} aria-label={"Ver cotización · " + number}>
-        <Eye size={16} /> Ver cotización
-      </button>
-      <button type="button" onClick={() => setEditing(true)} aria-label={"Editar cotización · " + number}>
-        <Pencil size={16} /> Editar cotización
-      </button>
-    </div>
+    <details className={s.tools}>
+      <summary aria-label={"Más acciones · " + number}>Más <ChevronDown size={15}/></summary>
+      <div className={s.quoteButtons}>
+        {manage}
+        <button type="button" onClick={() => void view(false)} aria-label={"Ver cotización · " + number}>
+          <Eye size={16} /> Ver cotización
+        </button>
+        <button type="button" onClick={() => setEditing(true)} aria-label={"Editar cotización · " + number}>
+          <Pencil size={16} /> Editar cotización
+        </button>
+        <button type="button" className={s.move} data-restore={!!reviewId} aria-label={label + " · " + number}
+          onClick={() => { setError(""); setReason(""); dialog.current?.showModal(); }}>
+          {reviewId ? <ArchiveRestore size={16} /> : <Archive size={16} />} {label}
+        </button>
+      </div>
+    </details>
     {editing && <WebQuoteEditor channel={channel} conversationId={conversationId} receiptId={receiptId}
       customer={customer} disabled={false} onClose={() => setEditing(false)} />}
     <dialog ref={preview} className={s.confirm + " " + s.preview} onClose={() => setReviewing(false)}
@@ -110,7 +115,7 @@ export function PaymentTools({ orderId, number, customer, channel, conversationI
     <dialog ref={dialog} aria-label={label + " · " + number} className={s.confirm}
       onCancel={e => { if (pending) e.preventDefault(); }}>
       <form onSubmit={e => { e.preventDefault(); submit(new FormData(e.currentTarget)); }}>
-        <h2>{reviewId ? "¿Restaurar el aviso" : "¿Eliminar de la lista el aviso"} {number}?</h2>
+        <h2>{reviewId ? "¿Restaurar el aviso" : "¿Archivar el aviso"} {number}?</h2>
         <p>{reviewId ? "Volverá a Abonos por verificar." : "Pasará a Pagos no completados. Se conservarán el pedido y los comprobantes."}</p>
         {!reviewId && <label className={s.reason}>Motivo
           <select required value={reason} onChange={e => setReason(e.target.value)}>

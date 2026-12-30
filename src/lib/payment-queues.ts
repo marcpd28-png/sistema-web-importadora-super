@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { advisorConversationScope } from "./conversation-assignment";
-import { managedAction, incompleteAction } from "./managed-orders";
+import { managedAction, managedUnpaid, incompleteAction } from "./managed-orders";
 import { realOrders } from "./order-scope";
 
 export { incompleteAction };
@@ -12,6 +12,9 @@ export const reportedOrders: Prisma.OrderWhereInput = {
 export const reviewQueue: Prisma.OrderWhereInput = {
   ...reportedOrders, reviews: { none: { action: { in: [managedAction, incompleteAction] } } },
 };
+// Managing a shipment does not confirm the deposit. Only the admin list and
+// badge include these orders. Archiving and advisor access still use reviewQueue.
+export const adminReviewQueue: Prisma.OrderWhereInput = { OR: [reviewQueue, managedUnpaid] };
 export const incompleteQueue: Prisma.OrderWhereInput = {
   ...reportedOrders, reviews: { none: { action: managedAction }, some: { action: incompleteAction } },
 };

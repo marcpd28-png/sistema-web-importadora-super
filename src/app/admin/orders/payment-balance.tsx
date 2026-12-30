@@ -17,15 +17,15 @@ export function PaymentProofs({ proofs, entries, number }: {
   return <ol className={s.proofs} aria-label={"Comprobantes del pedido " + number}>
     {proofs.map((proof, i) => {
       const entry = entries[i];
-      const amount = entry.amountCents === null ? "Importe por leer" : money(entry.amountCents);
+      const amount = entry.amountCents === null ? "Importe sin leer" : money(entry.amountCents);
       const file = proof.kind === "PDF" ? "PDF" : "imagen";
       return <li key={proof.id}>
         <a href={proofLink(proof)} target="_blank" rel="noopener noreferrer"
           aria-label={`Ver ${file} ${i + 1} del pedido ${number} · ${amount}`}>
           <b>{i + 1}</b>
           <div>
-            <strong>{amount}</strong>
-            <small>Ver {file}{proof.detectedMethod && " · " + proof.detectedMethod}</small>
+            <strong>{entry.amountCents === null ? "Ver " + file : amount}</strong>
+            <small>{entry.amountCents === null ? amount : "Ver " + file}{proof.detectedMethod && " · " + proof.detectedMethod}</small>
           </div>
           <ExternalLink size={14} aria-hidden />
         </a>
@@ -40,10 +40,10 @@ export function PaymentBalance({ balance, quotePending }: {
   balance: Breakdown["balance"]; quotePending?: boolean;
 }) {
   if (!balance) return quotePending ? <small>Envío por cotizar</small> : null;
-  if (balance.review) return <small>Revisar comprobantes · Saldo por verificar</small>;
+  if (balance.review) return <small>{quotePending ? "Envío por cotizar" : "Saldo por verificar"}</small>;
   const { detectedCents, differenceCents } = balance;
   return <div className={s.balance}>
-    <small>Total abonado <strong>{money(detectedCents)}</strong></small>
+    <small>En comprobantes <strong>{money(detectedCents)}</strong></small>
     {quotePending ? <small>Envío por cotizar</small> : differenceCents === 0 ?
       <b className={s.discrepancy} data-complete="true"><CheckCircle2 size={15} aria-hidden /> Monto completo</b>
       : <b className={s.discrepancy}>

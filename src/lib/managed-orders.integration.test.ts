@@ -44,7 +44,11 @@ test("Gestionado, doble clic, reversión, pagos pendientes y ventas atribuidas p
   assert.equal((await inbox()).totalResults,1);
   await Promise.all([mark("pending"),mark("pending")]);
   const queue=await inbox();
-  assert.equal(queue.totalResults,0);
+  assert.equal(queue.totalResults,1);
+  assert.equal(queue.stats.REVIEW,1);
+  assert.equal(queue.orders[0].id,id("pending"));
+  assert.equal((await getAdminOrders({status:"REVIEW",management:"active"})).totalResults,0);
+  assert.equal((await getAdminOrders({status:"REVIEW",management:"managed"})).totalResults,1);
   assert.equal(queue.awaiting,1);
   const row=await prisma.order.findUniqueOrThrow({where:{id:id("pending")},include:{reviews:true,astraSale:true}});
   assert.equal(row.status,"PENDING");

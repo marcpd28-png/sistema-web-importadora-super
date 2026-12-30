@@ -10,7 +10,7 @@ export const attributionLabels = {
   UNVERIFIED: "Sin atribución verificable",
 } as const;
 
-export async function salesReport(db: PrismaClient, period: string, page: number, group?: string, now = new Date(), channel?:string) {
+export async function salesReport(db: PrismaClient, period: string, page: number, group?: string, now = new Date(), channel?:string, filePage = 1) {
   const days = period === "hoy" ? 1 : period === "7" ? 7 : period === "30" ? 30 : 0;
   const lima = new Date(+now - 5 * 3600000);
   const start = new Date(Date.UTC(lima.getUTCFullYear(), lima.getUTCMonth(), lima.getUTCDate() - days + 1, 5));
@@ -45,12 +45,19 @@ export async function salesReport(db: PrismaClient, period: string, page: number
     const received = await tx.order.count({ where: { ...valid, createdAt: range } });
     const reviews=await tx.order.count({where:review});
     const closed=await tx.order.aggregate({where:paid,_sum:{total:true},_count:true});
-    const unattached=await tx.astraProof.findMany({where:{...source,orderId:null,receivedAt:range},
-      orderBy:{receivedAt:"desc"},take:25});
+    const fileFilter = { ...source, orderId: null, receivedAt: range };
+    const fileCount = await tx.astraProof.count({ where: fileFilter });
+    const filePages = Math.max(1, Math.ceil(fileCount / 25));
+    const currentFilePage = Math.max(1, Math.min(filePages, Number.isSafeInteger(filePage) ? filePage : 1));
+    const unattached = await tx.astraProof.findMany({
+      where: fileFilter, orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
+      skip: (currentFilePage - 1) * 25, take: 25,
+    });
     const checkouts=await tx.astraCheckout.findMany({where:{id:{in:rows.flatMap(row=>
       [row.astraSale!.receiptId,"shop-status-paid-"+row.id,"shop-status-cancel-"+row.id])}},
       select:{id:true,status:true}});
     return { stats, total, rows, pages, current, waiting, received,reviews,unattached,checkouts,
+      fileCount, filePages, currentFilePage,
       closed:closed._count,amount:Number(closed._sum.total||0) };
   }, { isolationLevel: "RepeatableRead" });
 }

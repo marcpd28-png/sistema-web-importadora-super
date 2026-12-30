@@ -23,7 +23,7 @@ const currency = new Intl.NumberFormat("es-PE", { style: "currency", currency: "
 export default async function Sales({
   searchParams,
 }: {
-  searchParams: Promise<{ periodo?: string; grupo?: string; pagina?: string; canal?: string }>;
+  searchParams: Promise<{ periodo?: string; grupo?: string; pagina?: string; canal?: string; archivos?: string }>;
 }) {
   await requireMessagingOwner();
   const q = await searchParams;
@@ -35,10 +35,11 @@ export default async function Sales({
       : "";
   const channels = { WEB: "Web", MESSENGER: "Messenger", WHATSAPP: "WhatsApp" };
   const channel = q.canal && Object.hasOwn(channels, q.canal) ? q.canal : "";
-  const result = await salesReport(prisma, period, Number(q.pagina ?? 1), group, new Date(), channel);
+  const result = await salesReport(prisma, period, Number(q.pagina ?? 1), group, new Date(), channel, Number(q.archivos ?? 1));
   const receivers = creditConfig();
   const href = (which: string, page = 1) =>
     "?periodo=" + period + "&canal=" + channel + "&grupo=" + which + "&pagina=" + page;
+  const filesHref = (page: number) => href(group, result.current) + "&archivos=" + page + "#archivos";
   return (
     <main className={s.board}>
       <nav>
@@ -95,8 +96,8 @@ export default async function Sales({
       </div>
       {result.unattached.length > 0 && (
         <section id="archivos">
-          <h2>Archivos por identificar</h2>
-          <p>Últimos archivos sin pedido único. Pide el número de pedido en el chat. No se suman a las ventas.</p>
+          <h2>Archivos sin pedido · {result.fileCount}</h2>
+          <p>Pide el número de pedido en el chat. Estos archivos no se suman a las ventas.</p>
           {result.unattached.map((p) => (
             <p key={p.id}>
               {date.format(p.receivedAt)} · <Link href={salesChat(p).href}>{salesChat(p).label} ↗</Link>
@@ -106,6 +107,11 @@ export default async function Sales({
               </a>
             </p>
           ))}
+          {result.filePages > 1 && <nav aria-label="Páginas de archivos sin pedido">
+            {result.currentFilePage > 1 && <Link href={filesHref(result.currentFilePage - 1)}>Anterior</Link>}
+            <span>{result.currentFilePage} de {result.filePages}</span>
+            {result.currentFilePage < result.filePages && <Link href={filesHref(result.currentFilePage + 1)}>Siguiente</Link>}
+          </nav>}
         </section>
       )}
       <section>

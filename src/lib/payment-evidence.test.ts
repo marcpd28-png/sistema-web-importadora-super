@@ -19,4 +19,8 @@ test("Los filtros de abonos sobreviven a la navegación",()=>{
   assert.equal(ordersHref(parseOrdersFilter(params)),"/admin/orders?status=REVIEW&proof=with&method=deposit&page=2");
   assert.equal(parseOrdersFilter({...params,method:"constructor"}).method,undefined);
   assert.equal(parseOrdersFilter({...params,status:"PAID"}).method,undefined);
+  const search = parseOrdersFilter({...params,management:"managed",q:"  P015  "});
+  assert.equal(ordersHref(search),"/admin/orders?status=REVIEW&proof=with&method=deposit&q=P015&management=managed&page=2");
+  assert.equal(ordersHref(search,undefined,true),"/asesor/abonos?proof=with&method=deposit&q=P015&page=2");
+  assert.equal(parseOrdersFilter({...params,management:"managed",incomplete:"1"}).management,undefined);
 });
