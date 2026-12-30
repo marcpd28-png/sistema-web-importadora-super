@@ -1,3 +1,4 @@
+import { proofFiles } from "@/lib/astra-collection";
 import { salesChat } from "@/lib/astra-sales-links";
 import {paymentEvidence} from "@/lib/payment-evidence";
 import { requireAdmin } from "@/lib/auth";
@@ -47,7 +48,7 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
   const order = await prisma.order.findUnique({
     where: { id },
     include: {
-      astraSale: { include: { handoff:true,referral: true, proofs:{orderBy:[{receivedAt:"asc"},{id:"asc"}]} } },
+      astraSale: { include: { handoff:true,referral: true, proofs:{where:proofFiles,orderBy:[{receivedAt:"asc"},{id:"asc"}]} } },
       reviews: { orderBy: { createdAt: "desc" }, take: 100 },
       items: {
         include: { product: { select: { id: true, name: true } } },

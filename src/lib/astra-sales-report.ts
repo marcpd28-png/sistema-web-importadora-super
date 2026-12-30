@@ -1,3 +1,4 @@
+import { proofFiles } from "./astra-collection";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { incompleteAction } from "./payment-queues";
 import { chatOrderCode } from "./chat-order-code";
@@ -52,7 +53,7 @@ export async function salesReport(db: PrismaClient, period: string, page: number
         : [{ createdAt: "desc" }, { id: "desc" }],
       take: 40, skip: (current - 1) * 40, select: { id: true, orderNumber: true, total: true, status: true,
         customerName:true, customerPhone:true, paymentMethod: true, createdAt: true, astraSale: { select: { attribution: true, conversationId: true,
-          channel:true,paymentSource:true,settlementKey:true,handoff:{select:{kind:true,closedAt:true,shippingCents:true}},receiptId:true,paymentReportedAt:true,reportedMethod:true,proofs:{orderBy:{receivedAt:"desc"}},
+          channel:true,paymentSource:true,settlementKey:true,handoff:{select:{kind:true,closedAt:true,shippingCents:true}},receiptId:true,paymentReportedAt:true,reportedMethod:true,proofs:{where:proofFiles,orderBy:{receivedAt:"desc"}},
           confirmedAt: true, referralId: true, webOffer: true, hadAgent: true } } } });
     const rows = orders.map(order => {
       // Only pass the eligibility flags to the view. The private endpoint rechecks access at click time.
@@ -68,7 +69,7 @@ export async function salesReport(db: PrismaClient, period: string, page: number
     const received = await tx.order.count({ where: { ...valid, createdAt: range } });
     const reviews=await tx.order.count({where:review});
     const closed=await tx.order.aggregate({where:paid,_sum:{total:true},_count:true});
-    const fileFilter = { ...source, orderId: null, receivedAt: range };
+    const fileFilter = { ...source, ...proofFiles, orderId: null, receivedAt: range };
     const fileCount = await tx.astraProof.count({ where: fileFilter });
     const filePages = Math.max(1, Math.ceil(fileCount / 25));
     const currentFilePage = Math.max(1, Math.min(filePages, Number.isSafeInteger(filePage) ? filePage : 1));

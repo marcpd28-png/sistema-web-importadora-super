@@ -77,7 +77,7 @@ export async function GET(request: Request) {
         number: order.orderNumber,
         total: Math.round(Number(order.total) * 100),
         status: order.status,
-        review: paymentReportedAt ? reportedMethod || "Abono" : null,
+        review: paymentReportedAt ? (reportedMethod ? "Cliente indica " + reportedMethod : "Abono") : null,
         shipping: handoff?.kind === "shipping" && !handoff.closedAt,
         items: order.items.map((item) => ({
           ...item,

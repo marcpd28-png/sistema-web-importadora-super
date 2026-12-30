@@ -1,3 +1,4 @@
+import { proofFiles } from "./astra-collection";
 import { prisma } from "./prisma";
 
 // Link only recorded, successfully submitted price replies, deduplicated by chat.
@@ -110,11 +111,11 @@ export async function salesBacklog(channel:string, now=new Date()){
           AND NOT o."isTest" AND (s."createdAt">=c."createdAt" OR o.status='PENDING'))
         AND NOT EXISTS(SELECT FROM "AstraHandoff" h WHERE h.channel=c.channel AND h."conversationId"=c."conversationId" AND h."closedAt" IS NULL)
       ORDER BY "createdAt" DESC`,
-    prisma.astraProof.count({where:{...scope,receivedAt:{gte:from},orderId:null}}),
+    prisma.astraProof.count({where:{...scope,...proofFiles,receivedAt:{gte:from},orderId:null}}),
     prisma.astraDraft.findMany({where:{...scope,receivedAt:{gte:from},state:"review"},
       distinct:["channel","conversationId"],orderBy:{receivedAt:"desc"},select:{channel:true,conversationId:true}}),
     prisma.astraSale.findMany({where:{...scope,createdAt:{gte:from},order:{isTest:false,status:"PENDING"}},
-      select:{paymentReportedAt:true,proofs:{select:{id:true},take:1},handoff:{select:{closedAt:true,kind:true}}}}),
+      select:{paymentReportedAt:true,proofs:{where:proofFiles,select:{id:true},take:1},handoff:{select:{closedAt:true,kind:true}}}}),
   ]);
   const checks=pending.filter(p=>p.paymentReportedAt||p.proofs.length);
   const freight=pending.filter(p=>p.handoff&&["shipping","pickup_shipping"].includes(p.handoff.kind)&&!p.handoff.closedAt);

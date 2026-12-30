@@ -1,3 +1,4 @@
+import { proofFiles } from "./astra-collection";
 import { prisma } from "./prisma";
 import { realOrders } from "./order-scope";
 import { ownsPaymentChat, paymentChannel, validPaymentProof } from "./advisor-payment";
@@ -28,7 +29,7 @@ export async function readConfirmedSale(id: string, now: Date, advisorId: string
     const sale = await tx.astraSale.findFirst({
       where: { ...where, orderId: id },
       include: {
-        proofs: { take: 21, orderBy: { receivedAt: "desc" } },
+        proofs: { where: proofFiles, take: 21, orderBy: { receivedAt: "desc" } },
         handoff: { select: { kind: true, destination: true, closedAt: true } },
         order: { select: { orderNumber: true, customerName: true, customerPhone: true, deliveryType: true,
           customerAddress: true, total: true, paymentMethod: true,

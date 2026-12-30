@@ -1,6 +1,6 @@
 import { prisma } from "./prisma";
 import { operationKey } from "./astra-settlement";
-import { receiptKey } from "./astra-collection";
+import { proofFiles, receiptKey } from "./astra-collection";
 import { incompleteAction, managedAction } from "./managed-orders";
 import { realOrders } from "./order-scope";
 import { receiptBalance } from "./payment-balance";
@@ -19,7 +19,7 @@ export async function receiptNotice(orderId: string, channel: string, conversati
     select: {
       order: { select: { orderNumber: true, total: true } },
       handoff: { select: { kind: true, shippingCents: true } },
-      proofs: { orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
+      proofs: { where: proofFiles, orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
         select: { id: true, messageId: true, channel: true, conversationId: true, receivedAt: true, receiptDetails: true } },
     },
   });

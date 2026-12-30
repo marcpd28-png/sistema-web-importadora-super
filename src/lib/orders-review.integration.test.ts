@@ -50,10 +50,10 @@ test("Abonos por verificar ordena por último aviso o adjunto y conserva el list
   assert.equal(updated.status,"PENDING");
   assert.deepEqual(rows(first),recent.slice(0,25).map(id));
   assert.deepEqual(rows(await getAdminOrders({...input,page:2})),recent.map(id));
-  assert.deepEqual(rows(await getAdminOrders({...input,method:"yape",page:2})),recent.filter(i=>i%2).map(id));
+  assert.deepEqual(rows(await getAdminOrders({...input,method:"yape",page:2})),[id(27)]);
   assert.deepEqual(rows(await getAdminOrders({...input,proof:"with"})),recent.filter(i=>!(i%3)).map(id));
   assert.deepEqual(rows(await getAdminOrders({...input,proof:"without",method:"plin"})),
-    recent.filter(i=>i%3 && !(i%2)).map(id));
+    []);
   assert.deepEqual(rows(await getAdminOrders({...input,status:"all",page:2})),recent.slice().reverse().slice(10,20).map(id));
   await prisma.order.update({where:{id:id(25)},data:{status:"PAID"}});
   await add(28);
@@ -62,6 +62,37 @@ test("Abonos por verificar ordena por último aviso o adjunto y conserva el list
   assert.equal((await getAdminOrders(input)).orders[0].id,id(3));
   assert.equal((await getAdminOrders({...input,query:"prueba"})).totalResults,27);
   assert.equal((await getAdminOrders({...input,query:"sin coincidencias"})).totalResults,0);
+});
+
+test("Una foto ordinaria no es un aviso de pago ni un comprobante", {skip: !isolated}, async t => {
+  const {collectProof} = await import("./astra-collection");
+  const key = randomUUID();
+  await prisma.order.create({data:{id:key,customerName:"Prueba",customerPhone:"",total:12,
+    astraSale:{create:{conversationId:key,receiptId:key,shippingCents:0,webOffer:false,hadAgent:false}}}});
+  t.after(async () => {
+    await prisma.astraProof.deleteMany({where:{conversationId:key}});
+    await prisma.order.delete({where:{id:key}});
+  });
+  const incoming = {channel:"WEB" as const,conversationId:key,messageId:key,text:"Imagen",
+    receivedAt:new Date(Date.now()+1000),files:[{attachmentId:"",kind:"IMAGE" as const}]};
+  await prisma.$transaction(tx=>collectProof(tx,incoming));
+  assert.equal((await getAdminOrders({status:"REVIEW"})).totalResults,0);
+  const sale = await prisma.astraSale.findUniqueOrThrow({where:{orderId:key}});
+  assert.equal(sale.paymentReportedAt,null);
+  await prisma.$transaction(tx=>collectProof(tx,{...incoming,text:"Ya pagué por Yape",files:[],messageId:key+"2"}));
+  assert.equal((await getAdminOrders({status:"REVIEW",method:"yape"})).totalResults,0);
+  const notice = await getAdminOrders({status:"REVIEW",method:"unknown",proof:"without"});
+  assert.equal(notice.totalResults,1);
+  assert.equal(notice.orders[0].astraSale?.proofs.length,0);
+  const explicit = {...incoming,messageId:key+"3",text:"Ya pagué por Yape"};
+  await prisma.$transaction(tx=>collectProof(tx,explicit));
+  const { saveReceiptEvidence } = await import("./astra-receipt-ocr");
+  const { extractReceipt } = await import("./receipt-fields");
+  const file = await prisma.astraProof.findFirstOrThrow({where:{messageId:explicit.messageId}});
+  await saveReceiptEvidence(file,extractReceipt("Catálogo · Pago con Yape S/ 12.00 Operación 00123456"));
+  assert.equal((await getAdminOrders({status:"REVIEW",method:"yape"})).totalResults,0);
+  assert.equal((await getAdminOrders({status:"REVIEW",method:"unknown",proof:"with"})).totalResults,1);
+  assert.equal((await prisma.order.findUniqueOrThrow({where:{id:key}})).status,"PENDING");
 });
 
 test("Los archivos sin pedido incluyen los antiguos y se paginan sin duplicar ni sumar abonos", {skip: !isolated}, async t => {
@@ -141,6 +172,13 @@ test("Abonos respeta la asignación y permite archivar y restaurar sin alterar e
   const incoming = { channel: "WEB" as const, conversationId: chat, messageId: key, text: "Imagen",
     receivedAt: new Date(Date.now() + 1000), files: [{ attachmentId: key, kind: "IMAGE" as const }] };
   await prisma.$transaction(tx => collectProof(tx, incoming));
+  assert.equal((await getAdminOrders(scope)).incomplete, 1);
+  const {saveReceiptEvidence} = await import("./astra-receipt-ocr");
+  const {extractReceipt} = await import("./receipt-fields");
+  const file = await prisma.astraProof.findFirstOrThrow({where:{orderId:key}});
+  await saveReceiptEvidence(file,extractReceipt("Foto de producto"));
+  assert.equal((await getAdminOrders(scope)).incomplete, 1);
+  await saveReceiptEvidence(file,extractReceipt("Yapeaste S/ 10.00 Operación 01234567"));
   assert.equal((await getAdminOrders(scope)).incomplete, 0);
   await assert.rejects(changePaymentQueue(prisma, actor, archive), PaymentQueueError);
   await changePaymentQueue(prisma, actor, { ...archive, proofCount:1, reason: "Imagen equivocada" });

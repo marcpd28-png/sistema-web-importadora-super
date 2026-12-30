@@ -111,7 +111,7 @@ export function ChatPaymentReview({channel, conversationId, lastId, orderId}: {c
             {selected.details.duplicate&&<strong data-warning="true">Esta operación ya está registrada. Revisa el abono.</strong>}
           </>}
         </div>
-        <label>Medio de pago<select className="input" name="method" required defaultValue={selected.method==="Depósito"?"DEPOSITO":selected.method?.toUpperCase()||""}>
+        <label>Medio de pago<select className="input" name="method" required defaultValue="">
           <option value="" disabled>Selecciona el medio</option>
           <option value="YAPE">Yape</option><option value="PLIN">Plin</option>
           <option value="TRANSFERENCIA">Transferencia bancaria</option>

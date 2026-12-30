@@ -1,3 +1,4 @@
+import { recognizedMethod } from "./payment-evidence";
 import { readMessageReply, storeMessageReply } from "./message-reply";
 import { webCatalogMessages } from "./web-catalog";
 import { savedGalleryFilter } from "./astra-catalog-search";
@@ -115,7 +116,7 @@ export async function readWebAgents(sessionId: string, before?: HistoryBoundary,
   }
   const sheets = sheetIds.length ? await prisma.astraSale.findMany({ where: { channel: "WEB", conversationId, orderId: { in: sheetIds } },
     select: { orderId: true, paymentReportedAt: true, confirmedAt: true, requestErpQuote: true,
-      proofs:{where:{channel:"WEB",conversationId,kind:"IMAGE"},orderBy:[{receivedAt:"desc"},{id:"desc"}],take:1,select:{id:true,detectedMethod:true}},
+      proofs:{where:{channel:"WEB",conversationId,kind:"IMAGE"},orderBy:[{receivedAt:"desc"},{id:"desc"}],take:1,select:{id:true,detectedMethod:true,receiptDetails:true}},
       order: { select: { orderNumber: true, status: true, isTest: true, total: true } } },
   }) : [];
   const attached = new Set(rows.filter(m => m.messageType === "DOCUMENT" && m.id.startsWith("astra-quote-"))
@@ -143,7 +144,7 @@ export async function readWebAgents(sessionId: string, before?: HistoryBoundary,
         number && sale?.paymentReportedAt ? "Adjunta el comprobante de " + number + ". No vuelvas a pagar." :
         sheet && !number ? (sale?.paymentReportedAt && sale.order.status === "PENDING"
         ? "Abono en revisión para el pedido " + sale.order.orderNumber + "." +
-          (sale.proofs[0]?.detectedMethod?" La foto parece de "+sale.proofs[0].detectedMethod+".":"")
+          (recognizedMethod(sale.proofs[0])?" La foto parece de "+recognizedMethod(sale.proofs[0])+".":"")
         : "Ficha de pago cerrada para este pedido.") : content,
       createdAt, role: "assistant" as const, agent: true,
       ...(!sheet && (messageType === "TEXT" || messageType === "IMAGE") ? { replyKind: messageType, senderType } : {}),
@@ -156,7 +157,7 @@ export async function readWebAgents(sessionId: string, before?: HistoryBoundary,
       ...(sale && !number && rows.some(row => row.id === "shop-status-paid-" + sale.orderId ||
         row.id === "shop-status-cancel-" + sale.orderId ||
         (row.id.startsWith("astra-proof-") && sale.order.orderNumber && row.content.includes(sale.order.orderNumber) &&
-          sale.proofs.length && !sale.proofs[0]?.detectedMethod)) ? {replacedSheet:true} : {}),
+          sale.proofs.length && !recognizedMethod(sale.proofs[0]))) ? {replacedSheet:true} : {}),
       ...(info && !current ? { replacedSheet: true } : {}),
       ...(current?.order.orderNumber && info?.partial ? {
         proofFor: current.order.orderNumber, paymentReported: true,

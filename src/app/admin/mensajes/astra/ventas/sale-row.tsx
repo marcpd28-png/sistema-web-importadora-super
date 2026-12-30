@@ -4,7 +4,7 @@ import { ExternalLink, FileText, MessageSquare } from "lucide-react";
 import { SaleShareButton } from "@/components/admin/messages/SaleShare";
 import { attributionLabels, type salesReport } from "@/lib/astra-sales-report";
 import { proofLink, salesChat } from "@/lib/astra-sales-links";
-import { methodKey, methodLabels, paymentEvidence } from "@/lib/payment-evidence";
+import { methodKey, methodLabels, paymentEvidence, recognizedMethod } from "@/lib/payment-evidence";
 import { webDisplayName } from "@/lib/web-contact";
 import o from "@/app/admin/orders/orders.module.css";
 import s from "./sales.module.css";
@@ -22,7 +22,7 @@ export function Proof({ proof, index }: { proof: Report["unattached"][number]; i
     {pdf ? <FileText size={24} aria-hidden /> :
       <Image unoptimized src={href} width={36} height={44} loading="lazy" alt="" />}
     <div>
-      {proof.detectedMethod || (pdf ? "PDF" : "Imagen")} · {index + 1}
+      {recognizedMethod(proof) || (pdf ? "PDF" : "Imagen")} · {index + 1}
       <small>{date.format(proof.receivedAt)}</small>
     </div>
     <ExternalLink size={14} aria-hidden />
@@ -58,7 +58,7 @@ export function SaleRow({ row, checkouts }: { row: Report["rows"][number]; check
       <strong>{currency.format(Number(row.total))}</strong>
       {(paid || review || sale.proofs.length > 0) &&
         <span className={o.method} data-method={method}>{paid && method === "unknown" ? row.paymentMethod : methodLabels[method]}</span>}
-      {!paid && evidence.key === "conflict" && <small>{evidence.detail}</small>}
+      {!paid && review && (evidence.key === "conflict" || evidence.key === "unknown") && <small>{evidence.detail}</small>}
       {sale.handoff?.kind === "pickup_shipping" && <small>{sale.handoff.closedAt
         ? "Flete aparte · " + currency.format((sale.handoff.shippingCents ?? 0) / 100) : "Cambio a envío · Falta cotizar"}</small>}
       {sale.handoff?.kind === "shipping" && !sale.handoff.closedAt && row.status === "PENDING" &&

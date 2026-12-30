@@ -124,7 +124,7 @@ export function OrdersPanel({ filter, data, advisor = false }: { advisor?: boole
         <table className={s.orders} data-notices={reviewing}>
           <thead><tr>
             <th>Pedido</th><th>Cliente</th><th>Total del pedido</th>
-            <th>{reviewing ? "Comprobantes" : "Estado"}</th><th>Acciones</th>
+            <th>{reviewing ? "Archivos recibidos" : "Estado"}</th><th>Acciones</th>
           </tr></thead>
           <tbody>{orders.map(order => {
             const sale = order.astraSale;
@@ -156,8 +156,8 @@ export function OrdersPanel({ filter, data, advisor = false }: { advisor?: boole
                 {breakdown && sale && <PaymentBalance balance={breakdown.balance}
                   quotePending={sale.handoff?.kind === "shipping" && !sale.handoff.closedAt} />}
                 {evidence?<><span className={s.method} data-method={evidence.key} title={evidence.detail}>{evidence.label}</span>
-                  {evidence.key === "conflict" && <small>{evidence.detail}</small>}</>:
-                  <small>{order.status==="PENDING"?sale?.reportedMethod||order.paymentMethod||`${order.itemCount} unid.`:order.paymentMethod||`${order.itemCount} unid.`}</small>}
+                  <small>{evidence.key === "unknown" || evidence.key === "conflict" ? evidence.detail : "Por verificar"}</small></>:
+                  <small>{order.status==="PENDING"?(sale?.reportedMethod && "Cliente indica " + sale.reportedMethod)||order.paymentMethod||`${order.itemCount} unid.`:order.paymentMethod||`${order.itemCount} unid.`}</small>}
               </td>
               <td className={s.evidence}>
                 {breakdown && sale?.proofs.length ?

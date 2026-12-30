@@ -1,3 +1,4 @@
+import { proofFiles } from "./astra-collection";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { mockCharge, simulatedNumber } from "./order-scope";
 import { managedAction } from "./managed-orders";
@@ -85,7 +86,7 @@ export async function salesHistory(db: PrismaClient, range: { start: Date | null
       LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`;
     // Attachments never multiply the amount or consume extra rows in a page.
     const proofs = await tx.astraProof.findMany({
-      where: { orderId: { in: rows.map(row => row.id) } },
+      where: { ...proofFiles, orderId: { in: rows.map(row => row.id) } },
       orderBy: [{ receivedAt: "asc" }, { id: "asc" }],
       select: { orderId: true, id: true, channel: true, conversationId: true, messageId: true, attachmentId: true, kind: true },
     });

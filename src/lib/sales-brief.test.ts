@@ -13,7 +13,7 @@ test("Plin, transferencia, depósito en cuenta, agente y ventanilla",()=>{
   assert.equal(extractReceipt("¡Plineaste! S/ 99,90 Interbank Nº de operación 01234567")?.details.amountCents,9990);
   assert.equal(extractReceipt("Transferencia interbancaria exitosa S/ 1,020.90 Nro de operación 00112233")?.details.amountCents,102090);
   for(const place of ["en cuenta","en efectivo","en agente","en ventanilla"]){
-    assert.equal(receiptMethod("BCP Depósito "+place+" Nro. de operación 00332211"),"Depósito");
+    assert.equal(receiptMethod("BCP Constancia de depósito "+place+" S/ 25.00 Nro. de operación 00332211"),"Depósito");
   }
   assert.equal(paymentNotice("Ya deposité en agente")?.method,"Depósito");
   assert.equal(paymentNotice("¿Dónde deposito?"),undefined);
@@ -24,8 +24,7 @@ test("Plin, transferencia, depósito en cuenta, agente y ventanilla",()=>{
 test("No adivina campos ni métodos ante evidencia ambigua",()=>{
   for(const msg of ["Yapeaste Plineaste operación","Transferencia exitosa anulada operación","Depósito en cuenta pendiente operación","¿Puedo usar yape?","Pago con plin rechazado operación"])assert.equal(receiptMethod(msg),null);
   const mixed=extractReceipt("Yapeaste S/ 100 S/ 200 operación 00987654 operación 00112233");
-  assert.equal(mixed?.details.operation,null);
-  assert.equal(mixed?.details.amountCents,null);
+  assert.equal(mixed,null);
 });
 test("Conteo comercial basado en pedidos y mensajes del cliente",()=>{
   assert.equal(salesCue(undefined,"No quiero comprar"),undefined);
@@ -85,8 +84,8 @@ test("Una ficha o archivo aislado aporta contexto sin inventar una consulta ni r
 test("La segunda lectura nunca resuelve evidencias contradictorias por su cuenta",async()=>{
   const {compareScans}=await import("./receipt-fields");
   const first="Yapeaste Operación 01234567";
-  assert.equal(compareScans(first,"Yapeaste S/ 50")?.details.amountCents,5000);
+  assert.equal(compareScans(first,"Yapeaste S/ 50"),null);
   assert.equal(compareScans(first,"Plineaste operación 01234567"),null);
   assert.equal(compareScans(first,"Transacción anulada"),null);
-  assert.equal(compareScans(first+" S/ 55",first+" S/ 56")?.details.amountCents,null);
+  assert.equal(compareScans(first+" S/ 55",first+" S/ 56"),null);
 });

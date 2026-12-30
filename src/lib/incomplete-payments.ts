@@ -1,3 +1,4 @@
+import { proofFiles } from "./astra-collection";
 import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { ownsPaymentChat, paymentChannel } from "./advisor-payment";
@@ -24,7 +25,7 @@ export async function changePaymentQueue(db: PrismaClient, actor: { role: string
     await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
     const order = await tx.order.findFirst({
       where: { ...(data.action === "restore" ? incompleteQueue : reviewQueue), id: orderId },
-      select: { astraSale: { select: { channel: true, conversationId: true, _count: { select: { proofs: true } } } },
+      select: { astraSale: { select: { channel: true, conversationId: true, _count: { select: { proofs: { where: proofFiles } } } } },
         reviews: { where: { action: incompleteAction }, select: { id: true } } },
     });
     const sale = order?.astraSale;

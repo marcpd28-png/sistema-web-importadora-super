@@ -17,10 +17,10 @@ test("Intención indicativa y avisos, nunca confirmación",()=>{
  assert.equal(buyingIntent("ya pagué"),"Revisar abono");
 });
 test("Yape con destino BBVA, Plin y transferencias",()=>{
- assert.equal(receiptMethod("¡Yapeaste! Destino BBVA Perú Nro. de operación"),"Yape");
- assert.equal(receiptMethod("¡Plineaste! N° operación"),"Plin");
- assert.equal(receiptMethod("Transferencia interbancaria exitosa Nro. de operación"),"Transferencia");
- for(const x of ["Yape Plin","Yapeaste transferencia pendiente operación","Constancia de transferencia Yape","Plineaste yapeaste operación","Destino BBVA Perú transacción"]) assert.equal(receiptMethod(x),null,x);
+ assert.equal(receiptMethod("¡Yapeaste! S/ 25 Destino BBVA Perú Nro. de operación 12345678"),"Yape");
+ assert.equal(receiptMethod("¡Plineaste! S/ 15 N° operación 12345678"),"Plin");
+ assert.equal(receiptMethod("Transferencia interbancaria exitosa S/ 17 Nro. de operación 12345678"),"Transferencia");
+ for(const x of ["¡Yapeaste! Destino BBVA Perú Nro. de operación","¡Plineaste! N° operación","Transferencia interbancaria exitosa Nro. de operación","Yape Plin","Yapeaste transferencia pendiente operación","Constancia de transferencia Yape","Plineaste yapeaste operación","Destino BBVA Perú transacción"]) assert.equal(receiptMethod(x),null,x);
 });
 test("Asocia el aviso al pedido, sin inferir de preguntas ni planes",()=>{
  for(const method of ["Yape","Plin","Transferencia"]) assert.deepEqual(paymentNotice("Ya pagué por "+method+" P-000000000A"),{method,number:"P-000000000A"});

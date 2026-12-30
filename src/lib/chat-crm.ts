@@ -1,3 +1,4 @@
+import { proofFiles } from "./astra-collection";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { advisorConversationScope } from "./conversation-assignment";
@@ -29,7 +30,7 @@ export async function readCrm(db:PrismaClient,a:Actor,chat?:Chat){
       ]}:{})},
       select:{channel:true,conversationId:true,createdAt:true,shippingCents:true,paymentReportedAt:true,
         handoff:{select:{destination:true,kind:true,closedAt:true,shippingCents:true}},
-        proofs:{take:1,select:{id:true}},
+        proofs:{where:proofFiles,take:1,select:{id:true}},
         order:{select:{id:true,orderNumber:true,customerName:true,customerPhone:true,customerAddress:true,
           deliveryType:true,total:true,status:true,updatedAt:true,
           items:{select:{name:true,code:true,quantity:true}}}}}

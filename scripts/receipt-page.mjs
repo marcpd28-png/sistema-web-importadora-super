@@ -1,9 +1,11 @@
 // Parse one bounded page in an isolated process. No public files or OCR transcript on disk.
+import { fileURLToPath } from "node:url";
 import {getDocument} from "pdfjs-dist/legacy/build/pdf.mjs";
 const chunks=[];
 for await(const chunk of process.stdin)chunks.push(chunk);
 const data=new Uint8Array(Buffer.concat(chunks));
 const task=getDocument({data,verbosity:0,disableFontFace:true,isEvalSupported:false,
+  standardFontDataUrl:fileURLToPath(new URL("../node_modules/pdfjs-dist/standard_fonts",import.meta.url))+"/",
   useSystemFonts:false,maxImageSize:16000000,stopAtErrors:true});
 const pdf=await task.promise;
 try{

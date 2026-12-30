@@ -11,7 +11,7 @@ test("La app de Yape, el banco de destino y la clave de seguridad son datos dist
   assert.equal(read?.details.destinationBank, "Interbank");
   assert.equal(read?.details.sourceBank, undefined);
   assert.equal(extractReceipt("Yape\nDestino BCP\nOperación 00012345"), null);
-  assert.equal(extractReceipt("¡Yapeaste! S/ 15\nCódigo de seguridad 987654\nNro. de operación")?.details.operation, null);
+  assert.equal(extractReceipt("¡Yapeaste! S/ 15\nCódigo de seguridad 987654\nNro. de operación"), null);
 });
 
 test("Las transferencias separan el origen del destino sin inferir la dirección por un logotipo", () => {
@@ -38,7 +38,7 @@ test("Reconoce etiquetas y saltos de línea sin tomar la referencia del cliente 
   assert.equal(read?.details.destinationBank, "Scotiabank");
   assert.equal(read?.details.operation, "00012345");
   assert.equal(read?.details.amountCents, 3500);
-  assert.equal(extractReceipt("Transferencia exitosa Nro. de operación 001234 5678")?.details.operation, null);
+  assert.equal(extractReceipt("Transferencia exitosa Nro. de operación 001234 5678"), null);
   assert.equal(extractReceipt("Yapeaste S/ 20.00\nOperación 0012O3")?.details.operation, "0012O3");
 });
 
@@ -55,14 +55,13 @@ test("Descarta operaciones no realizadas y no suma formularios ni avisos de prog
 test("Las pasadas en conflicto no eligen un banco, operación o monto por azar", () => {
   const a = "Transferencia exitosa\nDesde Interbank\nDestino BCP\nS/ 35.00\nOperación 00123456";
   const b = "Transferencia exitosa\nDesde Scotiabank\nDestino BCP\nS/ 85.00\nOperación 00123458";
-  const read = compareScans(a, b);
-  assert.equal(read?.details.sourceBank, undefined);
-  assert.equal(read?.details.destinationBank, "BCP");
-  assert.equal(read?.details.operation, null);
-  assert.equal(read?.details.amountCents, null);
+  assert.equal(compareScans(a, b), null);
+  const sameAmounts = compareScans(a, a.replace("Interbank", "Scotiabank"));
+  assert.equal(sameAmounts?.details.sourceBank, undefined);
+  assert.equal(sameAmounts?.details.destinationBank, "BCP");
   assert.equal(compareScans(a, "Transferencia no realizada"), null);
   assert.equal(compareScans(a, "Yapeaste"), null);
-  assert.equal(compareScans("Yapeaste S/ 10.00\nOperación", "00123456")?.details.operation, null);
+  assert.equal(compareScans("Yapeaste S/ 10.00\nOperación", "00123456"), null);
 });
 
 test("La vista de abonos conserva el código por archivo y detiene el saldo con lecturas contradictorias", () => {
@@ -76,7 +75,24 @@ test("La vista de abonos conserva el código por archivo y detiene el saldo con 
   const conflict = compareScans(text, text.replace("00123899", "00123898"));
   assert.equal(receiptBreakdown(4500, [{receiptDetails:conflict?.details}]).balance?.review, true);
   assert.equal(extractReceipt("Yapeaste S/ 12\nOperación N123456\nReferencia 553322")?.details.operation, "N123456");
-  assert.equal(extractReceipt("Transferencia exitosa S/ 1 245.00\nOperación 123456")?.details.amountCents, null);
+  assert.equal(extractReceipt("Transferencia exitosa S/ 1 245.00\nOperación 123456"), null);
+});
+
+test("Una imagen ajena, un formulario o una captura incompleta no identifican el pago", () => {
+  const ok = "¡Yapeaste! S/ 49.90\nOriginal JJ SAC\nOperación 00123456";
+  for (const text of [
+    "Pago con Yape S/ 49.90\nOperación 00123456", "¡Yapeaste! Nro. de operación",
+    "Plineaste S/ 12.00 Operación", "Transferencia exitosa Operación 123456",
+    "Depósito en cuenta S/ 12 Operación 123456", "Yapeaste S/ 0 Operación 123456",
+    "Si yapeaste S/ 49.90 Operación 00123456", "No yapeaste S/ 49.90 Operación 00123456", "Ejemplo de comprobante " + ok,
+    "Solicitud de pago " + ok, ok + " Sin valor", ok + " Plin", ok + " Saldo insuficiente",
+    ok + " Operación 00999999", ok + " S/ 120.00",
+  ]) assert.equal(extractReceipt(text), null, text);
+  assert.equal(compareScans(ok, ""), null);
+  assert.equal(compareScans(ok, "Foto de producto"), null);
+  assert.equal(compareScans(ok, ok.replace("49.90","49.99")), null);
+  assert.equal(compareScans(ok, ok, "Operación 00999999"), null);
+  assert.equal(compareScans(ok, ok)?.method, "Yape");
 });
 
 test("Avisar de una transferencia desde Scotiabank no cambia la cuenta de cobro", () => {

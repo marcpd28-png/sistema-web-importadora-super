@@ -18,25 +18,27 @@ export const fieldsSchema = z.object({
 
 export function blockedReceipt(raw: string) {
   const s = words(raw);
-  return /\b(fallid[ao]|rechazad[ao]|anulad[ao]|pendiente|error|cancelad[ao]|programad[ao]|reversad[ao]|revertid[ao]|en proceso|en curso|en validacion|en espera|por confirmar|en revision|por procesar|por enviar|por aprobar|saldo insuficiente|sin exito)\b/.test(s) ||
+  return /\b(ejemplo|muestra sin valor|prueba de sistema|simulacion|simulado|simulada|demostracion|sin valor|borrador|plantilla|solicitud|cotizacion|proforma|pago por realizar|confirmar (?:el |la )?(?:pago|operacion|transferencia)|(?:no|si|cuando) (?:yapeaste|plineaste|transferiste|depositaste)|no es un comprobante)\b/.test(s) ||
+    /\b(fallid[ao]|rechazad[ao]|anulad[ao]|pendiente|error|cancelad[ao]|programad[ao]|reversad[ao]|revertid[ao]|en proceso|en curso|en validacion|en espera|por confirmar|en revision|por procesar|por enviar|por aprobar|saldo insuficiente|sin exito)\b/.test(s) ||
     /\bno (?:se (?:pudo|ha realizado|ha completado|realizo|completo|proceso|envio|efectuo)|(?:(?:fue|ha sido) )?(?:realizad[ao]|exitos[ao]|procesad[ao]|completad[ao]|efectuad[ao]|enviad[ao]))\b/.test(s);
 }
 
-export function receiptMethod(raw: string) {
+// A header is only a hint. Public callers always get the complete validation.
+function receiptHeader(raw: string) {
   const text = words(raw);
   if (!/\b(operacion|transaccion|constancia|referencia|movimiento|n(?:ro|um|umero)? (?:de )?op(?:er)?|secuencia)\b/.test(text) || blockedReceipt(raw)) return null;
-  const yapeLayout = /\byape\b/.test(text) && /\bcodigo de seguridad\b/.test(text) &&
+  const yapeLayout = /\byape\b/.test(text) && /\bcodigo de seguridad (?:\d ?){3}\b/.test(text) &&
     /\bdestino\b/.test(text) && /\boperacion\b/.test(text) && /\b(?:s\s*\/|pen\b)\s*\.?\s*\d/i.test(raw) &&
     !/\b(plin|transferencia|deposito|solicitud)\b/.test(text);
-  const yape = yapeLayout || /\b(yapeaste|yapeo exitoso|pago con yape|enviaste por yape|yape realizado)\b/.test(text);
+  const yape = yapeLayout || /\b(yapeaste|yapeo exitoso|enviaste por yape|yape realizado)\b/.test(text);
   const plinLayout = /\bplin\b/.test(text) && /\bimporte\b/.test(text) && /\benviado\b/.test(text) &&
     /\bcuenta\b/.test(text) && /\boperacion\b/.test(text) && !/\b(yape|yapeaste|transferencia|deposito|solicitud)\b/.test(text);
-  const plin = plinLayout || /\b(plineaste|plin exitoso|pago con plin|enviaste por plin|plin realizado|plin enviado|plin exitosamente|envio exitoso por plin|enviaste un plin|plin enviado con exito|operacion plin exitosa)\b/.test(text);
-  const deposit = /\b(deposito (?:en |a |por |en la |a la )?(?:cuenta|cta|efectivo|agente|ventanilla|exitoso|realizado|de dinero)|constancia de deposito|deposito de efectivo|depositaste)\b/.test(text);
+  const plin = plinLayout || /\b(plineaste|plin exitoso|enviaste por plin|plin realizado|plin enviado|plin exitosamente|envio exitoso por plin|enviaste un plin|plin enviado con exito|operacion plin exitosa)\b/.test(text);
+  const deposit = /\b(deposito (?:en (?:cuenta|efectivo|agente|ventanilla) )?(?:exitoso|realizado|completado)|constancia de deposito|depositaste)\b/.test(text);
   const transfer = /\b(constancia de transferencia|transferiste|realizaste una transferencia|transferencia (?:(?:bancaria|interbancaria|a terceros|entre cuentas|a otros bancos|a cuentas de terceros|inmediata|a otra cuenta) )?(?:operacion )?(?:exitosa|realizada|enviada|completada|procesada con exito))\b/.test(text);
   if ([yape, plin, deposit, transfer].filter(Boolean).length !== 1) return null;
-  if (yape) return "Yape";
-  if (plin) return "Plin";
+  if (yape) return /\b(plin|transferencia|deposito)\b/.test(text) ? null : "Yape";
+  if (plin) return /\b(yape|transferencia|deposito)\b/.test(text) ? null : "Plin";
   if (/\b(yape|plin)\b/.test(text)) return null;
   return deposit ? "Depósito" : "Transferencia";
 }
@@ -100,16 +102,35 @@ function readFields(scans: string[]) {
     date: only(dates), time: only(times), store });
 }
 
+// Apply the same minimum evidence to historical scans and new attachments.
+export function completeReceipt(value: unknown) {
+  const details = fieldsSchema.safeParse(value).data;
+  const operation = details?.operation?.replaceAll("-", "");
+  if (!details?.amountCents || !Number.isSafeInteger(details.amountCents) || details.conflict || details.duplicate ||
+      !operation || operation.length < 6 || !/\d{4}/.test(operation) || /^0+$/.test(operation)) return null;
+  return details;
+}
+
 export function extractReceipt(raw: string) {
-  const method = receiptMethod(raw);
-  return method ? { method, details: readFields([raw]) } : null;
+  const method = receiptHeader(raw);
+  const details = method && completeReceipt(readFields([raw]));
+  return method && details ? { method, details } : null;
+}
+
+export function receiptMethod(raw: string) {
+  return extractReceipt(raw)?.method ?? null;
 }
 
 export function compareScans(first: string, second: string, ...more: string[]) {
   const scans = [first, second, ...more].filter(Boolean);
   if (scans.some(blockedReceipt)) return null;
-  const method = receiptMethod(scans.join("\n"));
-  const methods = new Set(scans.map(receiptMethod).filter(Boolean));
-  if (!method || methods.size !== 1 || !methods.has(method)) return null;
-  return { method, details: readFields(scans) };
+  const method = receiptHeader(scans.join("\n"));
+  if (!method) return null;
+  // Never build a receipt out of unrelated fragments. A third pass can
+  // corroborate a complete read, but cannot outvote a contradictory digit.
+  const details = completeReceipt(readFields(scans));
+  if (!details) return null;
+  const matches = scans.map(extractReceipt).filter(r => r?.method === method &&
+    r.details.operation === details.operation && r.details.amountCents === details.amountCents);
+  return matches.length >= 2 ? { method, details } : null;
 }

@@ -72,7 +72,6 @@
   color: #a22e0b;
 }
 .discrepancy svg { flex-shrink: 0; }
-.discrepancy[data-complete] { background: #def7ec; color: #066349; }
 .orders .totalLabel { display: none; }
 .orders[data-notices=true] th:first-child { width: 13%; }
 .orders[data-notices=true] th:nth-child(2) { width: 17%; }

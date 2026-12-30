@@ -1,3 +1,4 @@
+import { proofFiles } from "./astra-collection";
 import { prisma } from "@/lib/prisma";
 import type { OrderStatus, Prisma } from "@prisma/client";
 import { adminReviewQueue, advisorReviewScope, incompleteAction, incompleteQueue, reviewQueue } from "./payment-queues";
@@ -47,7 +48,7 @@ export async function getAdminOrders(input: OrdersInput, db = prisma) {
     }
     const awaiting = !advisor && reviewing ? await tx.order.count({ where: managedUnpaid }) : 0;
     const unassigned = !advisor && reviewing ? await tx.astraProof.count({
-      where: { orderId: null, receivedAt: { lte: new Date() } },
+      where: { ...proofFiles, orderId: null, receivedAt: { lte: new Date() } },
     }) : 0;
     const selected: { id: string; time: number }[] = [];
     if (reviewing) {
@@ -63,7 +64,7 @@ export async function getAdminOrders(input: OrdersInput, db = prisma) {
         where: { AND: constraints },
         select: { id: true, createdAt: true, astraSale: { select: {
           paymentReportedAt: true, reportedMethod: true,
-          proofs: { select: { detectedMethod: true, receivedAt: true },
+          proofs: { where: proofFiles, select: { detectedMethod: true, receiptDetails: !!input.method, receivedAt: true },
             orderBy: { receivedAt: "desc" }, take: input.method ? undefined : 1 },
         } } },
       });
@@ -95,7 +96,7 @@ export async function getAdminOrders(input: OrdersInput, db = prisma) {
         items: { select: { quantity: true } },
         astraSale: { select: { conversationId: true, channel: true, receiptId: true, paymentReportedAt: true, reportedMethod: true,
           handoff: { select: { kind: true, closedAt: true } },
-          proofs: { orderBy: [{ receivedAt: "asc" }, { id: "asc" }], select: {
+          proofs: { where: proofFiles, orderBy: [{ receivedAt: "asc" }, { id: "asc" }], select: {
             receiptDetails: input.status === "REVIEW",
             id: true, conversationId: true, channel: true, messageId: true, attachmentId: true, kind: true, detectedMethod: true, receivedAt: true,
           } },

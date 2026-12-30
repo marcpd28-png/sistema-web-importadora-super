@@ -149,7 +149,8 @@ test("Shalom valida el catálogo y la agencia, conserva el resumen del chat y ev
       const upload=()=>saveWebAttachment(sessions[0],id,Buffer.from(text),true,viaChat?undefined:{number:order.number,method:"Yape"});
       await upload();
       await upload();
-      assert.ok(!(await readWebAgents(sessions[0])).some(m=>m.proofFor));
+      // An unclassified chat image must not invalidate the previous balance.
+      assert.equal((await readWebAgents(sessions[0])).some(m=>m.proofFor),viaChat);
       await inspectReceipt(async bytes=>extractReceipt(bytes.toString()));
       return readWebAgents(sessions[0]);
     };

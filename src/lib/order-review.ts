@@ -7,7 +7,7 @@ import { incompleteAction } from "./payment-queues";
 import { isSimulation } from "./order-scope";
 import {fieldsSchema, receiptBankLabel} from "./receipt-fields";
 import { receiptBalance } from "./payment-balance";
-import {paymentEvidence} from "./payment-evidence";
+import {paymentEvidence, recognizedMethod} from "./payment-evidence";
 import {operationKey} from "./astra-settlement";
 
 const advisorReview = z.object({
@@ -119,7 +119,7 @@ export async function listChatPayments(db: PrismaClient, actorId: string, conver
     const visible=rows.filter(row=>row.proofs.length && !(row.handoff?.kind==="shipping" && row.handoff.shippingCents==null));
     return Promise.all(visible.map(async row=>{
       const evidence=paymentEvidence(row);
-      const proof=row.proofs.find(p=>p.detectedMethod)??row.proofs[0],parsed=fieldsSchema.safeParse(proof.receiptDetails);
+      const proof=row.proofs.find(recognizedMethod)??row.proofs[0],parsed=fieldsSchema.safeParse(proof.receiptDetails);
       const details=parsed.success?parsed.data:null;
       const duplicate=details?.operation?!!await tx.astraSale.findUnique({
         where:{settlementKey:operationKey(details.operation)},select:{orderId:true}
@@ -131,7 +131,7 @@ export async function listChatPayments(db: PrismaClient, actorId: string, conver
             subtotal:((Math.round(Number(row.order.total)*100)-row.shippingCents)/100).toFixed(2)} : undefined,
         ...(channel==="WEB" && row.order.customerAddress?.startsWith("Shalom · ") ? {shalom:row.order.customerAddress, shalomTransferCents:row.shippingCents} : {}),
         balance:receiptBalance(Math.round(Number(row.order.total)*100),row.proofs),
-        method:evidence.key==="conflict"?null:proof.detectedMethod,
+        method:evidence.key==="conflict" || duplicate ? null : recognizedMethod(proof),
         evidence,details:details?{...details,bankLabel:receiptBankLabel(details),duplicate}:null};
     }));
   });

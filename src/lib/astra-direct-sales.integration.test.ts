@@ -344,6 +344,11 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal(await db.order.count(), 1);
   const order = await db.order.findFirstOrThrow();
   assert.match(await step("", true), /verificar/);
+  const {saveReceiptEvidence} = await import("./astra-receipt-ocr");
+  const {extractReceipt} = await import("./receipt-fields");
+  const messengerFile = await db.astraProof.findFirstOrThrow({where:{orderId:order.id}});
+  assert.equal((await salesReport(db,"todas",1,"review",new Date(),"MESSENGER")).reviews,0);
+  await saveReceiptEvidence(messengerFile,extractReceipt("Yapeaste S/ 110.00 Operación QA001124"));
   const report = await salesReport(db, "todas", 1, "review", new Date(), "MESSENGER");
   assert.equal(report.closed, 0);
   assert.equal(report.reviews, 1);
@@ -364,9 +369,9 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   await notifySales(io);
   assert.equal(sent.filter(text=>text.includes("Faltan S/ 10.00")).length,1);
   assert.match(sent.at(-1)!,/otro comprobante/);
-  assert.match(await step("Aquí está el saldo",true),/verificará/);
+  assert.match(await step("Aquí está el saldo",true),/verificar/);
   const rest=(await import("./receipt-fields")).extractReceipt("Yapeaste S/ 10.00 Operación QA000076")!;
-  await db.astraProof.updateMany({where:{orderId:order.id,messageId:ms.incoming[0].messageId},data:{receiptDetails:rest.details}});
+  await saveReceiptEvidence(await db.astraProof.findFirstOrThrow({where:{orderId:order.id,messageId:ms.incoming[0].messageId}}),rest);
   await publishReceiptNotice(order.id,"MESSENGER",messenger);
   await notifySales(io);
   assert.match(sent.at(-1)!,/cubren el total de S\/ 120.00/);
@@ -600,7 +605,7 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal(await sheetOrder(db,webIdentity(randomUUID(),"").conversationId,orderNumber),undefined);
   assert.equal(await db.astraSale.count({where:{conversationId:chatId}}),1);
   const {saveWebAttachment}=await import("./web-voice");
-  const {inspectReceipt,receiptMethod}=await import("./astra-receipt-ocr");
+  const {inspectReceipt}=await import("./astra-receipt-ocr");
   const {downloadIncoming}=await import("./astra-media-files");
   const {mkdtemp,rm}=await import("node:fs/promises");
   const {tmpdir}=await import("node:os");
@@ -610,16 +615,17 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   process.env.WEB_VOICE_DIR=dir;
   t.after(async()=>{if(oldDir)process.env.WEB_VOICE_DIR=oldDir;else delete process.env.WEB_VOICE_DIR;
     await rm(dir,{recursive:true,force:true});});
-  const requestId=randomUUID(), sample=Buffer.from("SIMULACIÓN. ¡Yapeaste! Nro. de operación. Sin valor");
+  const requestId=randomUUID(), sample=Buffer.from("¡Yapeaste! S/ 110.00 Original JJ SAC Nro. de operación QA001122");
   const attachment=await saveWebAttachment(session,requestId,sample,true);
-  assert.match(attachment.message.text,/verificar el pago/);
+  assert.equal(attachment.message.text,"Imagen");
   await saveWebAttachment(session,requestId,sample,true);
   const proofs=await db.astraProof.findMany({where:{conversationId:chatId}});
   assert.equal(proofs.length,1);
   assert.equal(proofs[0].orderId,webSale.orderId);
   const proofId=proofs[0].messageId;
   await assert.rejects(downloadIncoming({channel:"WEB",conversationId:chatId,source:{id:proofId,media:{id:proofId,kind:"image"}}}));
-  await inspectReceipt(async bytes=>receiptMethod(bytes.toString()));
+  assert.deepEqual(await listChatPayments(db,advisor.userId,chatId),[]);
+  await inspectReceipt(async bytes=>extractReceipt(bytes.toString()));
   assert.equal((await db.astraProof.findUniqueOrThrow({where:{id:proofs[0].id}})).detectedMethod,"Yape");
   const proofPage=await (await svc.getConversationMessages({conversationId:chatId,limit:20},null)).json();
   assert.match(proofPage.items.find((m:{id:string})=>m.id===proofId).content,/Posible Yape/);
@@ -628,15 +634,11 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   await assert.rejects(reviewOrder(db,{...manual,payment:{...manual.payment,amountCents:500}}));
   await assert.rejects(reviewOrder(db,{...manual,payment}));
   const payload={conversationId:chatId,orderId:webSale.orderId,proofId:proofs[0].id,verifiedInBank:true,payment:manual.payment};
-  const [{evidence:proofEvidence,...webPaymentRow}]=await listChatPayments(db,advisor.userId,chatId);
+  const [{evidence:proofEvidence,details:readDetails,...webPaymentRow}]=await listChatPayments(db,advisor.userId,chatId);
   assert.equal(proofEvidence.key,"yape");
+  assert.equal(readDetails?.operation,"QA001122");
   assert.deepEqual([webPaymentRow],[
-    {orderId:webSale.orderId,proofId:payload.proofId,number:orderNumber,total:"120.00",pickup:true,localDelivery:undefined,method:"Yape",details:null,balance:{review:true}}]);
-  // A readable partial receipt updates the warning without settling the order.
-  const partial=(await import("./receipt-fields")).extractReceipt("Yapeaste S/ 110.00 Operación QA001122")!;
-  await db.astraProof.update({where:{id:payload.proofId},data:{receiptDetails:partial.details}});
-  const [underpaid]=await listChatPayments(db,advisor.userId,chatId);
-  assert.deepEqual(underpaid.balance,{review:false,detectedCents:11000,differenceCents:1000,repeated:false});
+    {orderId:webSale.orderId,proofId:payload.proofId,number:orderNumber,total:"120.00",pickup:true,localDelivery:undefined,method:"Yape",balance:{review:false,detectedCents:11000,differenceCents:1000,repeated:false}}]);
   assert.equal((await db.order.findUniqueOrThrow({where:{id:webSale.orderId}})).status,"PENDING");
   const settle=(extra:object={})=>reviewChatPayment(db,advisor.userId,{...payload,...extra});
   await assert.rejects(settle({verifiedInBank:false}),/Verifica/);
@@ -703,7 +705,6 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal(depositSale.order.status,"PENDING");
   assert.equal(depositSale.proofs.length,1);
   const {findUnassignedWebReceipts}=await import("./web-unassigned-receipts");
-  const {extractReceipt}=await import("./receipt-fields");
   const unassignedSession=randomUUID();
   const unassignedId=webIdentity(unassignedSession,"").conversationId;
   await registerTestContact(unassignedSession);
@@ -757,13 +758,13 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
     assert.equal(rows.length,1,channel+" debe mostrar un pago");
     const [{orderId,proofId,total}]=rows;
     const {extractReceipt}=await import("./receipt-fields");
-    const evidence=extractReceipt("Depósito en cuenta BCP S/ 10.00 Operación TEST0001")!;
+    const evidence=extractReceipt("Constancia de depósito en cuenta BCP S/ 10.00 Operación TEST0001")!;
     await db.astraProof.update({where:{id:proofId},data:{detectedMethod:evidence.method,receiptDetails:evidence.details}});
     const [flagged]=await listChatPayments(db,advisor.userId,conversationId,channel);
     assert.equal(flagged.details?.duplicate,true);
     assert.equal(flagged.details?.amountCents,1000);
     assert.ok(["deposit","conflict"].includes(flagged.evidence.key));
-    assert.equal(flagged.method,flagged.evidence.key==="conflict"?null:"Depósito");
+    assert.equal(flagged.method,null);
     assert.equal(total,(amountCents/100).toFixed(2));
     const data={channel,conversationId,orderId,proofId,verifiedInBank:true,payment:{method:"YAPE",amountCents,reference}};
     const pay=(extra:object={})=>reviewChatPayment(db,advisor.userId,{...data,...extra});

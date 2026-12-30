@@ -1,4 +1,4 @@
-import { fieldsSchema, receiptBankLabel } from "./receipt-fields";
+import { completeReceipt, fieldsSchema, receiptBankLabel } from "./receipt-fields";
 
 type Proof = { receiptDetails: unknown };
 type Entry = { bankLabel: string; operation: string | null; amountCents: number | null; duplicateOf: number | null; needsReview: boolean };
@@ -18,7 +18,7 @@ export function receiptBreakdown(totalCents: number, proofs: readonly Proof[]) {
     const entry: Entry = { amountCents, duplicateOf: null, needsReview: false,
       bankLabel: details ? receiptBankLabel(details) : "", operation: details?.operation ?? null };
     entries.push(entry);
-    if (!amountCents || details?.conflict || details?.duplicate || (proofs.length > 1 && (!operation || operation.length < 6))) {
+    if (!amountCents || !operation || !completeReceipt(details)) {
       entry.needsReview = true;
       continue;
     }

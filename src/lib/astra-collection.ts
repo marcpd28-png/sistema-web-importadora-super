@@ -1,9 +1,14 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { incompleteAction } from "./managed-orders";
+import { realOrders } from "./order-scope";
+import { recognizedMethod } from "./payment-evidence";
 import { paymentNotice } from "./astra-wallet";
 import { chatOrderCode, chatOrderReferences } from "./chat-order-code";
 
+// Keep unsolicited chat files private while the reader inspects them. The
+// original message remains available in the conversation, even on OCR failure.
+export const proofFiles = { kind: { in: ["IMAGE", "PDF"] } };
 export type ProofPart = { attachmentId: string; kind: "IMAGE" | "PDF" };
 export type Incoming = {
   channel: "WEB" | "MESSENGER" | "WHATSAPP";
@@ -14,6 +19,19 @@ export type Incoming = {
   files: ProofPart[];
 };
 export const receiptKey = (...key: string[]) => createHash("sha256").update(JSON.stringify(key)).digest("hex");
+
+// Recognition and explicit association with an order can finish in either order.
+export async function reopenWithReceipt(tx: Prisma.TransactionClient, file: {
+  orderId: string; channel: string; conversationId: string; receivedAt: Date;
+}) {
+  const { orderId, channel, conversationId, receivedAt } = file;
+  await tx.orderReview.updateMany({
+    where: { orderId, action: incompleteAction, createdAt: {lt: receivedAt},
+      order: { ...realOrders, status:"PENDING", currencySymbol:"PEN",
+        astraSale:{is:{channel,conversationId,confirmedAt:null,settlementKey:null}} } },
+    data: { action: "INCOMPLETE_NEW_PROOF" },
+  });
+}
 
 export async function collectProof(tx: Prisma.TransactionClient, input: Incoming) {
   const { channel, conversationId, messageId, text, receivedAt, files } = input;
@@ -56,20 +74,24 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
     return one && (notice || labeled)
       ? { text: "Ese pedido ya no está pendiente de pago. No repitas el abono." }
       : undefined;
-  let newProof = false;
+  const candidate = files.length > 0 && !notice;
   if (files.length) {
-    const inserted = await tx.astraProof.createMany({
+    await tx.astraProof.createMany({
       skipDuplicates: true,
       data: files.map((file) => ({
         ...chat,
         messageId,
         ...file,
+        kind: candidate ? "SCAN_" + file.kind : file.kind,
         receivedAt,
         id: receiptKey(channel, conversationId, messageId, file.attachmentId),
         orderId: pending?.orderId ?? null,
       })),
     });
-    newProof = inserted.count > 0;
+    if (candidate && pending) return {
+      text: "📎 Recibí tu archivo. Si es un comprobante, verificaremos los datos. Si ya pagaste, no repitas el pago.",
+      orderId: pending.orderId, candidate: true,
+    };
   }
   if (!pending)
     return { text: "Para ubicar tu abono, escribe «Ya pagué» seguido del código de tu pedido que aparece en el chat. No vuelvas a pagar." };
@@ -82,18 +104,16 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
     if (unlinked.length === 1 && (channel!=="WEB" || (await tx.chatMessage.findFirst({
       where:{conversationId,direction:"INBOUND",senderType:"CUSTOMER",createdAt:{lt:receivedAt}},
       orderBy:[{createdAt:"desc"},{id:"desc"}],select:{id:true}
-    }))?.id===unlinked[0].messageId))
-      newProof = (await tx.astraProof.updateMany({
+    }))?.id===unlinked[0].messageId)) {
+      const bound = await tx.astraProof.updateMany({
         where: { id: unlinked[0].id, orderId: null },
         data: { orderId: pending.orderId },
-      })).count > 0;
-  }
-  // Only a newly attached proof reopens the notice, never a webhook replay.
-  if (newProof && pending.paymentReportedAt) {
-    await tx.orderReview.updateMany({
-      where: { orderId: pending.orderId, action: incompleteAction, createdAt: { lt: receivedAt } },
-      data: { action: "INCOMPLETE_NEW_PROOF" },
-    });
+      });
+      if (bound.count) {
+        const file = await tx.astraProof.findUnique({where:{id:unlinked[0].id}});
+        if (file?.orderId && recognizedMethod(file)) await reopenWithReceipt(tx, {...file, orderId:file.orderId});
+      }
+    }
   }
   if(notice?.method && pending.paymentReportedAt) await tx.astraSale.updateMany({where:{...chat,orderId:pending.orderId,
     reportedMethod:null,settlementKey:null,confirmedAt:null,order:{status:"PENDING"}},data:{reportedMethod:notice.method}});

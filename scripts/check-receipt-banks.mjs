@@ -35,5 +35,12 @@ for (const width of [900, 450]) {
   assert.equal(yape.details.destinationBank, "Interbank");
   assert.equal(await scan(["Constancia de transferencia", "Desde BCP", "S/ 45.00",
     "Operación 00012345", "Pendiente"], width), null);
-  console.log("Yape y transferencia pendiente", width, "OK");
+  for (const lines of [
+    ["Ventilador de techo 30 W", "Precio S/ 45.00", "Aceptamos Yape y Plin"],
+    ["Pago con Yape", "S/ 45.00", "Operación 00012345"],
+    ["Yapeaste", "S/ 45.00", "Código de seguridad 321", "Nro. de operación"],
+    ["Yapeaste", "S/ 45.00", "Operación 00012345", "Operación 00012346"],
+    ["Yapeaste", "S/ 45.00", "Operación 00012345", "Rechazada"],
+  ]) assert.equal(await scan(lines, width), null, lines.join(" · "));
+  console.log("Yape, transferencia pendiente y cinco imágenes descartadas", width, "OK");
 }

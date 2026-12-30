@@ -1,3 +1,4 @@
+import { proofFiles } from "./astra-collection";
 import {prisma} from "./prisma";
 import type {Prisma} from "@prisma/client";
 import type {SalesBrief} from "./sales-brief";
@@ -13,7 +14,7 @@ export async function deskSignals(channel:string){
       order:{...realOrders,status:"PENDING",currencySymbol:"PEN"},
       OR:[{createdAt:{gte:since}},{paymentReportedAt:{not:null}}]},
       select:{orderId:true,conversationId:true,paymentReportedAt:true,reportedMethod:true,
-        proofs:{select:{detectedMethod:true}},
+        proofs:{where:proofFiles,select:{detectedMethod:true,receiptDetails:true}},
         order:{select:{orderNumber:true,total:true,items:{select:{quantity:true,code:true,name:true},orderBy:{id:"asc"},take:4}}}},
       orderBy:{createdAt:"desc"}}),
     prisma.astraHandoff.findMany({where:{channel,closedAt:null,shippingCents:null,
@@ -33,7 +34,7 @@ export async function deskSignals(channel:string){
       selected.set(id,sale.orderId);
       signals.set(id,{rank,order:sale.order.orderNumber,items:detail,
         evidence:sale.proofs.length?evidence.key==="conflict"?evidence.source:
-          sale.proofs.some(p=>p.detectedMethod)?evidence.label+" · Por verificar":"Medio sin identificar":
+          evidence.key!=="unknown"?evidence.label+" · Por verificar":"Medio sin identificar":
           sale.paymentReportedAt?"Solo aviso, sin archivo":undefined,
         conflict:evidence.key==="conflict",total:Number(sale.order.total).toFixed(2),reported:sale.reportedMethod,multiple:!!current});
     }

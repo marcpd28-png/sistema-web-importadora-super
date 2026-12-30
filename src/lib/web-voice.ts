@@ -72,7 +72,7 @@ export async function saveWebAttachment(sessionId:string,requestId:string,bytes:
           files:[{attachmentId:"",kind:"IMAGE"}]});
         if (payment && !proof?.orderId) throw new WebPaymentProofError("El pedido cambió de estado. Actualiza el chat antes de reintentar.");
         if(proof){
-          log.userMessage=proof.orderId?"Archivo para verificar el pago":"Archivo pendiente de asociar a un pedido";
+          log.userMessage=proof.candidate ? "Imagen" : proof.orderId?"Archivo para verificar el pago":"Archivo pendiente de asociar a un pedido";
           await tx.shopAssistantLog.update({where:{id},data:{userMessage:log.userMessage}});
           await tx.chatMessage.update({where:{id:messageId},data:{content:log.userMessage}});
           const revision=auto && await tx.astraPolicy.findFirst({where:{channel:"WEB"},orderBy:{revision:"desc"}});
