@@ -1,7 +1,7 @@
-import { fieldsSchema } from "./receipt-fields";
+import { fieldsSchema, receiptBankLabel } from "./receipt-fields";
 
 type Proof = { receiptDetails: unknown };
-type Entry = { amountCents: number | null; duplicateOf: number | null; needsReview: boolean };
+type Entry = { bankLabel: string; operation: string | null; amountCents: number | null; duplicateOf: number | null; needsReview: boolean };
 type Balance = null | { review: true; detectedCents?: undefined; differenceCents?: undefined; repeated?: undefined }
   | { review: false; detectedCents: number; differenceCents: number; repeated: boolean };
 
@@ -15,9 +15,10 @@ export function receiptBreakdown(totalCents: number, proofs: readonly Proof[]) {
     const details = fieldsSchema.safeParse(proof.receiptDetails).data;
     const operation = details?.operation?.replaceAll("-", "");
     const amountCents = details?.amountCents && Number.isSafeInteger(details.amountCents) ? details.amountCents : null;
-    const entry: Entry = { amountCents, duplicateOf: null, needsReview: false };
+    const entry: Entry = { amountCents, duplicateOf: null, needsReview: false,
+      bankLabel: details ? receiptBankLabel(details) : "", operation: details?.operation ?? null };
     entries.push(entry);
-    if (!amountCents || details?.duplicate || (proofs.length > 1 && (!operation || operation.length < 6))) {
+    if (!amountCents || details?.conflict || details?.duplicate || (proofs.length > 1 && (!operation || operation.length < 6))) {
       entry.needsReview = true;
       continue;
     }

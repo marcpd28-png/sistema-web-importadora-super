@@ -7,7 +7,7 @@ import {staffPayment,paymentDetails} from "./astra-settlement";
 
 test("Yape sigue siendo Yape cuando el destino es un banco",()=>{
   const evidence=extractReceipt("¡Yapeaste! S/ 289 Original J J Sac 21 dic. 2026 | 07:07 p. m. Destino BBVA Perú Nro. de operación 00123456");
-  assert.deepEqual(evidence,{method:"Yape",details:{amountCents:28900,store:true,operation:"00123456",bank:"BBVA",date:"21 dic. 2026",time:"07:07 p. m."}});
+  assert.deepEqual(evidence,{method:"Yape",details:{amountCents:28900,store:true,operation:"00123456",bank:"BBVA",destinationBank:"BBVA",date:"21 dic. 2026",time:"07:07 p. m."}});
 });
 test("Plin, transferencia, depósito en cuenta, agente y ventanilla",()=>{
   assert.equal(extractReceipt("¡Plineaste! S/ 99,90 Interbank Nº de operación 01234567")?.details.amountCents,9990);

@@ -19,6 +19,8 @@ export function paymentNotice(raw: string) {
   const q = (receipt ? raw.replace(receipt, " ") : raw).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().replace(/[.,!¡\s]+/g, " ").trim().replace(/^(?:(?:hola|buenas|buenos dias|buenas tardes|buenas noches) )/, "")
     .replace(/ (?:gracias|por favor)$/, "");
+  if (/^(?:ya )?(?:te |les )?(?:transferi|(?:hice|realice) (?:la|mi) transferencia) desde (?:el )?(?:bcp|interbank|scotiabank|bbva)(?: (?:al?|hacia) (?:bcp|interbank|bbva))?$/.test(q))
+    return {method:"Transferencia",number:receipt?.toUpperCase()};
   const action = /^(?:ya )?(?:te |les )?(yapee|yapie|plinee|plinie|pague|deposite|transferi|hice (?:el|mi) pago|realice (?:el|mi) pago|hice (?:la|mi) transferencia|pago realizado)(?: (?:por|con|via|al|a|en|desde) (?:el )?(yape(?: empresa)?|plin|transferencia|bcp|interbank))?(?: (?:del |el |mi )?pedido)?$/.exec(q);
   if (/^(?:ya )?(?:deposite|(?:hice|realice) (?:un |el |mi )?deposito|(?:te |les )?pague (?:por|con|mediante) deposito)(?: (?:en|a|por|al) (?:el |la |un )?(?:agente|ventanilla|cuenta|bcp|interbank|bbva|banco de la nacion))?$/.test(q))
     return {method:"Depósito",number:receipt?.toUpperCase()};

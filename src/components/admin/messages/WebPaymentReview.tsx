@@ -105,9 +105,9 @@ export function ChatPaymentReview({channel, conversationId, lastId, orderId}: {c
             {selected.balance.repeated && <span>Operación repetida · Contada una vez</span>}
           </> : <span>Importe por verificar</span>}
           {selected.details && <>
-            <span>{[selected.details.bank,selected.details.date,selected.details.time].filter(Boolean).join(" · ")}</span>
+            <span>{[selected.details.bankLabel,selected.details.date,selected.details.time].filter(Boolean).join(" · ")}</span>
             <span>{selected.details.store?"Se lee Original JJ S.A.C.":"Revisa el beneficiario en el comprobante"}</span>
-            {selected.details.operation&&<span>Operación leída · {selected.details.operation}</span>}
+            {selected.details.operation&&<span data-clarity-mask="true" style={{overflowWrap:"anywhere"}}>Operación leída · {selected.details.operation}</span>}
             {selected.details.duplicate&&<strong data-warning="true">Esta operación ya está registrada. Revisa el abono.</strong>}
           </>}
         </div>

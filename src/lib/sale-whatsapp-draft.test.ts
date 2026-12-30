@@ -20,6 +20,9 @@ test("Solo la referencia verificada sirve para un borrador", () => {
 test("No elige archivos al azar aunque coincida el monto", () => {
   assert.equal(matchingProof([proof("CD888888")], key, 3500), null);
   assert.equal(matchingProof([proof(), proof()], key, 3500), null);
+  const disputed = proof();
+  disputed.receiptDetails = { operation:"AB123456", bank:null, date:null, time:null, store:false, amountCents:null, conflict:true };
+  assert.equal(matchingProof([disputed], key, 3500), null);
   assert.equal(matchingProof([proof()], key, 3400), null);
   assert.equal(matchingProof([proof(), proof("CD888888")], key, 3500)?.id, "a");
 });

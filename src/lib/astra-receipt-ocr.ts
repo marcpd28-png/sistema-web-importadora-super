@@ -25,18 +25,21 @@ export async function readReceipt(bytes:Buffer,pdf=false) {
     if(parsed||blockedReceipt(text.toString()))return parsed;
     bytes=await convert(process.execPath,[...args,"image"],bytes,10000000);
   }
-  const image=await sharp(bytes,{limitInputPixels:24000000}).rotate().resize({width:1350,withoutEnlargement:true}).greyscale().png().toBuffer();
+  const image=await sharp(bytes,{limitInputPixels:24000000}).rotate()
+    .resize({width:1350,height:2400,fit:"inside",withoutEnlargement:true})
+    .flatten({background:"white"}).greyscale().png().toBuffer();
   const first=(await convert("tesseract",["stdin","stdout","-l","spa","--psm","6"],image)).toString();
-  const parsed=extractReceipt(first);
-  if(blockedReceipt(first)||(parsed?.details.amountCents&&parsed.details.operation))return parsed;
+  if(blockedReceipt(first))return null;
+  // Even a complete first result may contain a misread digit.
   const sparse=["stdin","stdout","-l","spa","--psm","11"];
-  const alternate=await sharp(image).normalise().sharpen().png().toBuffer();
+  const alternate=await sharp(image).resize({width:1350,height:2400,fit:"inside"})
+    .normalise().sharpen().png().toBuffer();
   const second=(await convert("tesseract",sparse,alternate).catch(()=>null))?.toString()??"";
-  if(parsed||extractReceipt(second)||blockedReceipt(second))return compareScans(first,second);
+  if(extractReceipt(first)||extractReceipt(second)||blockedReceipt(second))return compareScans(first,second);
   // Small colored headers may disappear in grayscale. Only retry plausible receipts.
-  if(!/plin|yape|operaci[oó]n|importe|constancia|transacci[oó]n|cuenta|dep[oó]sito|transferencia/i.test(first+"\n"+second))return null;
+  if(!/plin|yape|scotia|interbank|bcp|operaci[oó]n|importe|constancia|transacci[oó]n|cuenta|dep[oó]sito|transferencia/i.test(first+"\n"+second))return null;
   const color=(await convert("tesseract",sparse,bytes).catch(()=>null))?.toString()??"";
-  return compareScans(first+"\n"+second,color);
+  return compareScans(first,second,color);
 }
 
 // Evidence only. Never write to the order, the reported method or the settlement.

@@ -38,6 +38,7 @@ jobs:
       - run: node --import tsx --test src/lib/catalog-family-regression.test.ts
       - run: npm run test:assistant
       - run: node --import tsx --test src/lib/sales-brief.test.ts src/lib/payment-card-upload.test.ts
+      - run: node --import tsx --test src/lib/receipt-fields.test.ts src/lib/payment-balance.test.ts src/lib/payment-evidence.test.ts src/lib/sale-share.test.ts src/lib/sale-whatsapp-draft.test.ts src/lib/advisor-quote.test.ts
       - run: node --import tsx --test src/lib/social-attachment-index.test.ts src/lib/social-inbox-history.test.ts
       - run: node --import tsx --test src/lib/inbox-history-client.test.ts src/lib/inbox-single-flight.test.ts src/lib/inbox-realtime.test.ts src/lib/message-client-dedupe.test.ts
       - run: node --import tsx --test src/lib/inbox-performance.test.ts src/lib/inbox-poller.test.ts src/lib/social-image-preview.test.ts
@@ -194,6 +195,13 @@ jobs:
           # The VPS has less RAM than the GitHub builder. Capping Node's heap
           # prevents the kernel OOM killer from taking down the release build.
           NEXT_SKIP_TYPECHECK=1 NODE_OPTIONS="--max-old-space-size=1024" nice -n 10 ionice -c 2 -n 7 npm run build
+
+          # Test the VPS OCR engine against synthetic receipts before switching PM2.
+          if ! cmp -s "$previous/src/lib/receipt-fields.ts" src/lib/receipt-fields.ts ||
+             ! cmp -s "$previous/src/lib/astra-receipt-ocr.ts" src/lib/astra-receipt-ocr.ts ||
+             ! cmp -s "$previous/scripts/check-receipt-banks.mjs" scripts/check-receipt-banks.mjs; then
+            timeout 90 nice -n 10 node --import tsx scripts/check-receipt-banks.mjs
+          fi
 
           # Private persistent vectors, shared across releases. Only the active draft worker writes.
           install -d -m 700 "$release_root/.astra-index"
@@ -381,7 +389,9 @@ jobs:
             echo "Retention not installed. Preserving all releases."
           fi
           # Compare deployed admin queries with PostgreSQL, without logging payment data.
-          if ! cmp -s "$previous/scripts/check-payment-visibility.mjs" scripts/check-payment-visibility.mjs; then
+          if ! cmp -s "$previous/scripts/check-payment-visibility.mjs" scripts/check-payment-visibility.mjs ||
+             ! cmp -s "$previous/src/lib/receipt-fields.ts" src/lib/receipt-fields.ts ||
+             ! cmp -s "$previous/src/lib/payment-balance.ts" src/lib/payment-balance.ts; then
             timeout 45 node --env-file=.env --import tsx scripts/check-payment-visibility.mjs
           fi
           REMOTE

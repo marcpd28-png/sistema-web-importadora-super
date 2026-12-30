@@ -78,7 +78,8 @@
 .orders[data-notices=true] th:nth-child(2) { width: 17%; }
 .orders[data-notices=true] th:nth-child(4) { width: 23%; }
 .proofs { list-style: none; display: grid; gap: 6px; padding: 0; margin: 0; font-variant-numeric: tabular-nums; }
-.proofs li { min-width: 0; }
+.proofs li { min-width: 0; overflow-wrap: anywhere; }
+.proofs a div { min-width: 0; }
 .proofs li a {
   display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 8px;
   min-height: 50px; padding: 7px 10px; text-align: left; line-height: 1.25; border-radius: 10px;
