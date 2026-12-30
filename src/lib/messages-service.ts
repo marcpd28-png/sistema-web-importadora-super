@@ -1,4 +1,5 @@
 import { assignOpenWork, hasPendingWork, pendingWorkMessage } from "./shared-attention";
+import { onlineWebFilter } from "./read-web-presence";
 import { notifyWebChat, requireWebSession, sendWebMessage } from "./web-chat";
 import { webDisplayName, webName } from "./web-contact";
 import { activeCustomerChats, legacyWebContactText, withoutLegacyWebContact } from "./web-inbox";
@@ -69,6 +70,7 @@ export const getConversationsSchema = z.object({
   channel: z.nativeEnum(Channel).optional(),
   includeSimulated: optionalBoolean,
   webArchive: optionalBoolean,
+  onlineOnly: optionalBoolean,
   unreadOnly: optionalBoolean,
   unanswered: optionalBoolean,
   withoutHuman: optionalBoolean,
@@ -344,7 +346,7 @@ export async function getConversations(
   } else {
     if (unreadOnly) where.unreadCount = { gt: 0 };
     if (status) where.status = status;
-    else if (!assignedUserId && channel !== "WEB") {
+    else if (!input.onlineOnly && !assignedUserId && channel !== "WEB") {
       where.AND = [...and, { OR: [{ channel: "WHATSAPP" }, conversationInboxStatusFilter(status)] }];
     }
   }
@@ -355,17 +357,22 @@ export async function getConversations(
     where.assignedUserId = assignedUserId;
   }
 
+  // Keep the authorized open thread accessible after its customer disconnects.
+  // Presence only narrows the paginated results, never access to a chat.
+  const listWhere = input.onlineOnly
+    ? { ...where, AND: [...and, onlineWebFilter(new Date())] }
+    : where;
   const skip = (page - 1) * limit;
 
   const signals=!scope.mobile && scope.advisorId && (channel==="WEB"||channel==="WHATSAPP")
     ? await inboxSignals(channel).catch(()=>undefined):undefined;
   const [listTotal, groups, fetchedConversations] = await Promise.all([
-    includeTotal && !unanswered ? prisma.conversation.count({ where }) : Promise.resolve(null),
+    includeTotal && (!unanswered || input.onlineOnly) ? prisma.conversation.count({ where: listWhere }) : Promise.resolve(null),
     page === 1 || (includeTotal && unanswered) ? prisma.conversation.groupBy({
       by: ["assignedUserId"], where: replyScope, _count: { _all: true },
     }) : [],
-    signals?.size && !unanswered ? salesPage(where,skip,includeTotal?limit:limit+1,signals) : prisma.conversation.findMany({
-      where,
+    signals?.size && !unanswered ? salesPage(listWhere,skip,includeTotal?limit:limit+1,signals) : prisma.conversation.findMany({
+      where: listWhere,
       include: {
         contact: true,
         assignedUser: { select: { id: true, name: true, email: true } },
@@ -380,7 +387,7 @@ export async function getConversations(
 
   const replyTotal = groups.reduce((sum, group) => sum + group._count._all, 0);
   const byAdvisor = Object.fromEntries(groups.map(group => [group.assignedUserId ?? UNASSIGNED_ADVISOR_FILTER, group._count._all]));
-  const total = unanswered && includeTotal
+  const total = unanswered && includeTotal && !input.onlineOnly
     ? (assignedUserId ? byAdvisor[assignedUserId] ?? 0 : replyTotal)
     : listTotal;
   const hasMore = includeTotal
@@ -392,7 +399,7 @@ export async function getConversations(
 
   // Keep the open chat available after a reply removes it from the filtered
   // list. Apply the same access, search, channel and owner constraints.
-  const open = (unanswered || channel === "WHATSAPP" || channel === "WEB") && page === 1 && input.openConversationId &&
+  const open = (input.onlineOnly || unanswered || channel === "WHATSAPP" || channel === "WEB") && page === 1 && input.openConversationId &&
     !visible.some(row => row.id === input.openConversationId)
     ? await prisma.conversation.findFirst({
         where: { ...where, replyPendingSince: undefined, id: input.openConversationId,

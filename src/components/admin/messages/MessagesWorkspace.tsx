@@ -125,6 +125,7 @@ function buildConversationParams(filters: ConversationFilters, page: number, inc
   appendParam(params, "unanswered", filters.unanswered);
   appendParam(params, "withoutHuman", filters.withoutHuman);
   appendParam(params, "webArchive", !!filters.webArchive);
+  appendParam(params, "onlineOnly", !!filters.onlineOnly);
   appendParam(params, "assignedUserId", filters.assignedUserId);
   if (!includeTotal) params.set("includeTotal", "false");
 
@@ -384,11 +385,11 @@ export function MessagesWorkspace({
       try {
         const signal = controller.signal;
         const data = await fetchConversationsPage(filtersSnapshot, 1, conversationApiBase,
-          { includeTotal: filtersSnapshot.unanswered || filtersSnapshot.withoutHuman, signal, openId: openId.current });
+          { includeTotal: filtersSnapshot.unanswered || filtersSnapshot.withoutHuman || filtersSnapshot.onlineOnly, signal, openId: openId.current });
         if (signal.aborted || version !== revision) return;
         let merged = data.items;
         let hasMore = data.hasMore;
-        if (filtersSnapshot.unanswered || filtersSnapshot.withoutHuman) {
+        if (filtersSnapshot.unanswered || filtersSnapshot.withoutHuman || filtersSnapshot.onlineOnly) {
           // A reply can move every subsequent page up one position.
           let page = 1;
           while (hasMore && page < loadedPages.current) {
@@ -416,7 +417,7 @@ export function MessagesWorkspace({
       }
     };
     refreshListNow.current = () => { void refreshList(); };
-    const intervalMs = filtersSnapshot.channel === "WEB" ? 3000 : CONVERSATION_POLL_MS;
+    const intervalMs = filtersSnapshot.channel === "WEB" || filtersSnapshot.onlineOnly ? 3000 : CONVERSATION_POLL_MS;
     const poller = createInboxPoller({
       run: refreshList, enabled: () => !document.hidden && !refreshing,
       intervalMs, initialDelayMs: intervalMs, spreadMs: intervalMs / 10,
@@ -519,7 +520,12 @@ export function MessagesWorkspace({
   }, [activeId, confirmRead, conversationApiBase, messageFilters, webChat]);
 
   const handleFiltersChange = useCallback((nextFilters: Partial<ConversationFilters>) => {
-    setFilters((current) => ({ ...current, ...nextFilters }));
+    setFilters((current) => ({
+      ...current,
+      ...("unanswered" in nextFilters || "webArchive" in nextFilters || "channel" in nextFilters
+        ? { onlineOnly: false } : {}),
+      ...nextFilters,
+    }));
     setSelectedConversationIds([]);
   }, []);
 

@@ -6,7 +6,7 @@ export const mobileChannels = {
 } as const;
 
 export type MobileChannel = keyof typeof mobileChannels;
-export type MobileInboxView = "pending" | "mine" | "all" | "withoutHuman";
+export type MobileInboxView = "pending" | "mine" | "all" | "withoutHuman" | "online";
 export type MobileResponsibility = "all" | "mine" | "unassigned";
 export type MobileInboxOrder = "wait" | "activity";
 

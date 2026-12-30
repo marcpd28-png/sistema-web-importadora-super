@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "private, no-store" };
 const querySchema = z.object({
   channel: z.enum(["whatsapp", "web", "messenger", "tiktok"]),
-  view: z.enum(["pending", "all", "mine", "withoutHuman"]).default("pending"),
+  view: z.enum(["pending", "all", "mine", "withoutHuman", "online"]).default("pending"),
   responsibility: z.enum(["all", "mine", "unassigned"]).default("all"),
   order: z.enum(["wait", "activity"]).default("wait"),
   q: z.string().trim().max(100).default(""),
@@ -26,6 +26,7 @@ export async function GET(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "Revisa los filtros." }, { status: 400, headers });
 
   const { channel, q, page, view, order } = parsed.data;
+  if (view === "online" && channel !== "web") return new NextResponse(null, { status: 400, headers });
   const byActivity = order === "activity";
   const responsibility = view === "mine" ? "mine" : parsed.data.responsibility;
   const mine = responsibility === "mine" ? session.userId : null;
@@ -42,6 +43,7 @@ export async function GET(request: NextRequest) {
         channel: channel === "web" ? "WEB" : "WHATSAPP",
         search: q || undefined,
         unanswered: pending,
+        onlineOnly: view === "online",
         withoutHuman: view === "withoutHuman",
         assignedUserId,
         includeTotal: false,

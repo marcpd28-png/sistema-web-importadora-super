@@ -20,3 +20,27 @@
 }
 .presence[data-online="true"] { color: #08734c; }
 :global(body[data-admin-theme="dark"]) .presence[data-online="true"] { color: #69e7b4; }
+.filter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 3px 10px;
+  border: 1px solid #99d6bd;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #075d41;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.filter i { width: 7px; height: 7px; border-radius: 50%; background: #059669; }
+.filter strong { font-variant-numeric: tabular-nums; }
+.filter:hover { border-color: #047857; }
+.filter[aria-pressed="true"] { background: #047857; color: white; border-color: #047857; }
+.filter[aria-pressed="true"] i { background: #a7f3d0; }
+.filter span { font-size: 16px; line-height: 1; }
+.filter[data-mobile] { min-height: 42px; width: 100%; font-size: 13px; border-radius: 10px; }

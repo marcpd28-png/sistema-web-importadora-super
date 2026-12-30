@@ -11,7 +11,7 @@ import {
 import { AdvisorTools } from "./AdvisorTools";
 import { AdvisorBadge } from "./AdvisorBadge";
 import { useReplyClock } from "./ReplyWait";
-import { CustomerPresence } from "./CustomerPresence";
+import { CustomerPresence, OnlineFilter } from "./CustomerPresence";
 
 const channelKeys = Object.keys(mobileChannels) as MobileChannel[];
 const views = [
@@ -72,7 +72,8 @@ export function MobileInbox({ active, base, onOpen }: {
   const load = useRef<(more?: boolean) => Promise<void>>(async () => {});
   const hadActivity = useRef(false);
   const now = useReplyClock();
-  const channels = useMemo(() => channel ? [channel] : channelKeys, [channel]);
+  const online = view === "online";
+  const channels = useMemo<MobileChannel[]>(() => online ? ["web"] : channel ? [channel] : channelKeys, [channel, online]);
 
   useEffect(() => {
     const id = window.setTimeout(() => setKeyword(search.trim()), 300);
@@ -163,8 +164,8 @@ export function MobileInbox({ active, base, onOpen }: {
     });
     const wake = () => { if (!document.hidden) void load.current(); };
     const clock = window.setInterval(() => {
-      if (!document.hidden && (list.current?.scrollTop ?? 0) < 20) void load.current();
-    }, 45000);
+      if (!document.hidden && (online || (list.current?.scrollTop ?? 0) < 20)) void load.current();
+    }, online ? 5000 : 45000);
     window.addEventListener("online", wake);
     document.addEventListener("visibilitychange", wake);
     return () => {
@@ -173,7 +174,7 @@ export function MobileInbox({ active, base, onOpen }: {
       window.removeEventListener("online", wake);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [active]);
+  }, [active, online]);
 
   const sources = channels.map(key => result[key]);
   const rows = mergeMobileChatPages(sources.flatMap(source => {
@@ -212,14 +213,16 @@ export function MobileInbox({ active, base, onOpen }: {
           {views.map(([key, label]) => <button key={key} type="button" aria-pressed={key === view}
             onClick={() => setView(key)}>
             {label}
-            {key === "pending" && initialized && available && !failed.length && view !== "mine" &&
+            {key === "pending" && initialized && available && !failed.length && view !== "mine" && !online &&
               <span>{total.toLocaleString("es-PE")}</span>}
           </button>)}
         </div>
+        {active && (!channel || channel === "web") &&
+          <OnlineFilter mobile selected={online} onClick={() => setView(online ? "all" : "online")} />}
       </header>
       <div ref={list} className="mobile-inbox-list" aria-label="Conversaciones">
         <div className="mobile-inbox-list-head">
-          <span>{channel ? mobileChannels[channel] : "Todos los canales"}
+          <span>{online ? "Chat Web" : channel ? mobileChannels[channel] : "Todos los canales"}
             {view !== "mine" && responsibility !== "all" && <small>{responsibility === "mine" ? "Mis chats" : "Disponibles"}</small>}
           </span>
           <span>{view === "pending" && order === "wait" ? "Mayor espera primero" : "Actividad reciente"}</span>
@@ -258,6 +261,7 @@ export function MobileInbox({ active, base, onOpen }: {
         {!rows.length && <p className="mobile-inbox-status" role="status">
           {!initialized || busy ? "Cargando conversaciones…" :
             !available ? "Actualiza la bandeja para volver a intentarlo." :
+            online ? "No hay clientes en línea con estos filtros." :
             view === "pending" && !keyword ? "No hay conversaciones por responder." : "No hay conversaciones con estos filtros."}
         </p>}
         {hasMore && <button className="mobile-inbox-more" type="button" disabled={busy}
@@ -277,6 +281,7 @@ export function MobileInbox({ active, base, onOpen }: {
           if ((event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "cancel") return;
           const data = new FormData(event.currentTarget);
           const next = data.get("channel");
+          if (online && next && next !== "web") setView("all");
           setChannel(channelKeys.includes(next as MobileChannel) ? next as MobileChannel : "");
           const owner = data.get("responsibility");
           if (owner !== null) setResponsibility(owner === "mine" || owner === "unassigned" ? owner : "all");

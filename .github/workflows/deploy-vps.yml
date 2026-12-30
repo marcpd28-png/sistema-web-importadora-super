@@ -243,7 +243,7 @@ jobs:
             node --env-file=.env scripts/prepare-corrections-release.mjs "$release_root/.backups" --before-payment-cards
             test "$(active_release)" = "$previous"
           fi
-          if [[ ! -f "$previous/prisma/migrations/20261230080000_web_chat_presence/migration.sql" ]]; then
+          if [[ ! -f "$previous/prisma/migrations/20261230084500_online_chat_filter/migration.sql" ]]; then
             node --env-file=.env scripts/prepare-corrections-release.mjs "$release_root/.backups" --before-web-presence
             test "$(active_release)" = "$previous"
           fi
@@ -294,8 +294,8 @@ jobs:
           [[ "$queue_pid" =~ ^[1-9][0-9]*$ ]]
           test "$(readlink -e "/proc/$queue_pid/cwd")" = "$release"
           pm2 ls --no-color | grep -E 'importadora( |-|$)'
-          if [[ ! -f "$previous/prisma/migrations/20261230080000_web_chat_presence/migration.sql" ]]; then
-            node --env-file=.env --import tsx scripts/check-web-presence.ts
+          if [[ ! -f "$previous/prisma/migrations/20261230084500_online_chat_filter/migration.sql" ]]; then
+            NODE_PATH="$PWD/node_modules/next/dist/compiled" node --conditions=react-server --env-file=.env --import tsx scripts/check-web-presence.ts
           fi
           if [[ ! -f "$previous/prisma/migrations/20261229235000_catalog_hide_details/migration.sql" ]]; then
             node --env-file=.env --import tsx scripts/check-catalog-hide.mjs

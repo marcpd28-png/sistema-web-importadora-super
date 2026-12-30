@@ -1244,6 +1244,8 @@ model WebChatPresence {
   onlineSince    DateTime?    @db.Timestamptz(3)
   onlineUntil    DateTime?    @db.Timestamptz(3)
   tabs           Json
+
+  @@index([onlineUntil])
 }
 
 model WebCallAttempt {

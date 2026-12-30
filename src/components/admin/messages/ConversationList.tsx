@@ -1,6 +1,7 @@
 import { useId, useState, type UIEvent } from "react";
 import type { Conversation, ConversationState, Channel } from "@/types/messages";
 import { ConversationItem } from "./ConversationItem";
+import { OnlineFilter } from "./CustomerPresence";
 import { TransferMenu } from "./TransferMenu";
 import { AdvisorFilters } from "./AdvisorFilters";
 import { ReplyAdvisorFilters, ReplyFilter, replyCount } from "./ReplyWait";
@@ -25,6 +26,7 @@ export type ConversationFilters = {
   unanswered: boolean;
   withoutHuman: boolean;
   webArchive?: boolean;
+  onlineOnly?: boolean;
 };
 
 type AdvisorTarget = { id: string; name: string };
@@ -65,6 +67,7 @@ const FILTERS: Array<{
 ];
 
 function getActiveFilter(filters: ConversationFilters) {
+  if (filters.onlineOnly) return "online";
   if (filters.withoutHuman) return "withoutHuman";
   if (filters.unanswered) return "unanswered";
   if (filters.unreadOnly) {
@@ -124,10 +127,14 @@ export function ConversationList({
     <div className="messages-sidebar">
       <div className="messages-sidebar-header">
         <div className="messages-sidebar-summary">
-          <span className="messages-sidebar-live">
+          {filters.channel === "WEB" || showWebFilter ? <OnlineFilter selected={!!filters.onlineOnly}
+            onClick={() => onFiltersChange({
+              onlineOnly: !filters.onlineOnly, webArchive: false, status: "", unreadOnly: false,
+              unanswered: false, withoutHuman: false,
+            })} /> : <span className="messages-sidebar-live">
             <i aria-hidden="true" />
             En vivo
-          </span>
+          </span>}
           <span className="messages-result-count" aria-live="polite">
             {loading && conversations.length === 0 ? "Cargando..." : `${conversations.length} de ${total}`}
           </span>
@@ -313,7 +320,7 @@ export function ConversationList({
           ))
         ) : (
           <div className="empty-state compact">
-            <p>{loading ? "Cargando conversaciones..." : filters.unanswered ? "No hay conversaciones por responder." : "No se encontraron conversaciones."}</p>
+            <p>{loading ? "Cargando conversaciones..." : filters.onlineOnly ? "No hay clientes en línea con estos filtros." : filters.unanswered ? "No hay conversaciones por responder." : "No se encontraron conversaciones."}</p>
           </div>
         )}
 
