@@ -40,6 +40,7 @@ export const preferenceSchema = z.discriminatedUnion("action", [
     action: z.literal("enable"), binding: z.string().uuid(), subscription: subscriptionSchema,
     // Pre-upgrade clients only requested calls.
     calls: z.boolean().default(true), messages: z.boolean().default(false),
+    days: z.union([z.literal(1), z.literal(30)]).default(1),
   }),
   z.object({ action: z.literal("disable"), binding: z.string().uuid() }),
   z.object({ action: z.literal("test"), binding: z.string().uuid(), testId: z.string().uuid(),
@@ -63,7 +64,7 @@ export async function saveCallPreference(session: string, input: Exclude<Prefere
   await pushPublicKey();
   const { subscription } = input;
   const endpointHash = createHash("sha256").update(subscription.endpoint).digest("hex");
-  const expiresAt = new Date(Date.now() + 86400000);
+  const expiresAt = new Date(Date.now() + input.days * 86400000);
   const data = { conversationId, binding, subscription, expiresAt, calls: input.calls, messages: input.messages };
   await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${conversationId}, 0))`;

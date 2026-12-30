@@ -31,7 +31,7 @@ import { AssistantCatalog } from "./assistant-catalog";
 import { WebVoiceControl, SentVoice, type SendVoice } from "./web-voice-control";
 import { useWebChat } from "./use-web-chat";
 import { CustomerCalls, CustomerIncomingCall } from "@/components/web-call";
-import { ChatAlertSettings, notificationSession, useChatAlerts } from "./call-alerts";
+import { ChatAlertSettings, JoinAlerts, notificationSession, requestChatPermission, supportHint, useChatAlerts } from "./call-alerts";
 import { savedWebSession, webSession, webChatReadyKey } from "@/lib/web-assistant-session";
 import { webContactSchema, contactHint } from "@/lib/web-contact";
 import { readStoreVisitorProfile, saveStoreVisitorProfile, type StoreVisitorProfile } from "@/lib/store-visitor-profile";
@@ -1341,7 +1341,6 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [initialDraft, setInitialDraft] = useState("");
   const archiveMessage = useRef("");
   const referral = useRef<string | undefined>(undefined);
-  const alerts = useChatAlerts(sessionId);
   const [dismissedAlerts, setDismissedAlerts] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [restoreError, setRestoreError] = useState(false);
@@ -1363,6 +1362,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const scrollAnchor = useRef<{ node: Element; top: number } | null>(null);
   const [firstName, setFirstName] = useState("");
   const [hasContact, setHasContact] = useState(false);
+  const alerts = useChatAlerts(hasContact ? sessionId : null);
   // Keep contact events for inbox and polling, never for the conversation bubbles.
   const { timeline: events, label, incoming, refresh } = useWebChat(sessionId, messages, hasContact, setHasContact);
   const timeline = useMemo(() => visibleWebMessages(events), [events]);
@@ -2016,6 +2016,8 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       return;
     }
     const contact = { ...parsed.data, location: parsed.data.location ?? "" };
+    const joining = showWelcome && personalBrowser && !readingArchive;
+    const permission = joining && values.has("joinAlerts") ? requestChatPermission() : null;
     const controller = new AbortController();
     active.current = controller;
     setContactError("");
@@ -2030,6 +2032,11 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         return;
       }
       if (!privateLink.current) saveStoreVisitorProfile(contact);
+      if (permission) {
+        void alerts.save({ messages: true, calls: true }, { session: result.id, permission });
+      } else if (joining && !supportHint()) {
+        setDismissedAlerts(result.id);
+      }
       if (showWelcome || result.id !== sessionId) {
         await finishContact(result.id, controller.signal);
         return;
@@ -2156,7 +2163,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   }
 
   function closeOverlay() {
-    if ((!showWelcome || readingArchive) && !sendingOrder && !alerts.busy && (overlay !== "contact" || !loading)) {
+    if ((!showWelcome || readingArchive) && !sendingOrder && (overlay !== "alerts" || !alerts.busy) && (overlay !== "contact" || !loading)) {
       if (overlay === "contact") archiveMessage.current = "";
       setOverlay(null);
     }
@@ -2198,10 +2205,12 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           <button type="button" onClick={() => setOverlay("menu")} aria-label="Más opciones"><EllipsisVertical size={24} /></button>
         </header>
 
-        {sessionId && hasContact && (!alerts.current?.messages || !alerts.current.calls) && dismissedAlerts !== sessionId &&
+        {sessionId && hasContact && dismissedAlerts !== sessionId &&
           <div className={styles.alertInvite}>
-            <button type="button" onClick={showAlerts} aria-haspopup="dialog">
-              <Bell size={18} /> {alerts.current?.messages ? "Activar avisos de llamadas" : "Avísame cuando responda el asesor"}
+            <button type="button" onClick={showAlerts} aria-haspopup="dialog" disabled={alerts.busy}>
+              <Bell size={18} /> {alerts.busy ? "Configurando avisos…" : alerts.current?.calls && alerts.current.messages
+                ? "Avisos activos · Probar notificaciones" : supportHint() ? "Cómo activar las notificaciones"
+                : alerts.current?.messages ? "Activar avisos de llamadas" : "Activar notificaciones"}
             </button>
             <button type="button" onClick={() => setDismissedAlerts(sessionId)} aria-label="Ocultar invitación a activar avisos">
               <X size={18} />
@@ -2326,8 +2335,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           <label>Distrito o provincia (opcional)
             <input name="location" autoComplete="address-level2" maxLength={100} placeholder="Ej. Los Olivos o Arequipa" defaultValue={profile?.location} />
           </label>
+          {showWelcome && personalBrowser && !readingArchive && <JoinAlerts />}
           {contactError && <p role="alert">{contactError}</p>}
-          <button type="submit" disabled={savingOrRestoring}>{loading ? "Guardando…" : showWelcome ? "Continuar" : "Actualizar mis datos"}</button>
+          <button type="submit" disabled={savingOrRestoring}>{loading ? "Guardando…" : showWelcome ? "Aceptar y entrar al chat" : "Actualizar mis datos"}</button>
           {!showWelcome && <button type="button" disabled={busy} onClick={closeOverlay}>Volver al chat</button>}
         </form>
       </Modal>}

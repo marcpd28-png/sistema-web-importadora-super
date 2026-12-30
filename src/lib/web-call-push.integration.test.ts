@@ -71,6 +71,8 @@ test("Web Push vincula cada dispositivo a un chat, cifra avisos y elimina suscri
   await claimConversation(chat, agent);
   // A pre-upgrade registration still receives calls only.
   assert.equal((await devices())[0].messages, false);
+  assert.ok((await devices())[0].expiresAt.getTime() <= Date.now() + 86400000);
+  assert.equal((await request(session, "enable", "https://store.test", { days: 31 })).status, 400);
   const text = { type: "TEXT" as const, content: "Información privada del pedido", requestId: randomUUID() };
   const scheduled: string[] = [];
   const send = () => sendInternalMessage(chat, text, agent, {
@@ -140,7 +142,9 @@ test("Web Push vincula cada dispositivo a un chat, cifra avisos y elimina suscri
   let sent = 0;
   await pushCall(call.id, async () => { sent++; throw new Error(); });
   assert.equal(sent, 0);
-  await request(session, "enable", "https://store.test", { messages: true, calls: true });
+  await request(session, "enable", "https://store.test", { messages: true, calls: true, days: 30 });
+  const remaining = (await devices())[0].expiresAt.getTime() - Date.now();
+  assert.ok(remaining > 29 * 86400000 && remaining <= 30 * 86400000);
   await pushCall(call.id, async (device, payload, options) => {
     const body = JSON.parse(String(payload));
     assert.deepEqual(Object.keys(body).sort(), ["binding", "id", "until", "video"]);

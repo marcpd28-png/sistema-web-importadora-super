@@ -443,6 +443,26 @@
   border-radius: 10px;
 }
 .contactForm button { font-weight: 600; color: var(--action); }
+.contactForm .joinAlerts, .contactForm .joinHelp {
+  padding: 12px;
+  background: #edf8f5;
+  border-radius: 12px;
+  color: #005b49;
+}
+.contactForm .joinAlerts {
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  cursor: pointer;
+}
+.joinAlerts input[type=checkbox] {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--action);
+}
+.joinAlerts small { display: block; margin-top: 4px; font-size: .82rem; font-weight: 400; color: #3c5a54; }
 .contactForm h2 { display: flex; align-items: center; gap: 9px; font-size: 1.2rem; font-weight: 600; }
 .contactForm p[role=status] { color: var(--action); padding: 12px; background: #edf8f5; border-radius: 10px; }
 .contactForm button[type=submit], .contactForm .primary { color: white; border-radius: 24px; background: var(--action); }

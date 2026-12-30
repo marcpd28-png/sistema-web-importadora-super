@@ -9,7 +9,8 @@ const url = "/api/shop-assistant/call-alerts";
 const storageKey = "importaciones-super:call-alerts";
 const workerUrl = "/asistente-sw.js?v=3";
 type Choice = { calls: boolean; messages: boolean };
-type Preference = Choice & { session: string; binding: string; expiresAt: number };
+type Preference = Choice & { session: string; binding: string; expiresAt: number; days?: 1 | 30 };
+type Joining = { session: string; permission: Promise<NotificationPermission> };
 
 function preference(): Preference | null {
   try {
@@ -27,12 +28,12 @@ export function notificationSession() {
   return saved.session;
 }
 
-function supportHint() {
+export function supportHint() {
   const apple = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   if (apple && !matchMedia("(display-mode: standalone)").matches &&
       !(navigator as Navigator & { standalone?: boolean }).standalone) {
-    return "En iPhone o iPad, abre el chat en Safari, toca Compartir y elige «Añadir a pantalla de inicio». Entra desde ese icono y activa los avisos allí.";
+    return "Para recibir avisos en iPhone o iPad, abre el chat en Safari. Toca Compartir → Añadir a pantalla de inicio → Añadir. Abre el icono Chat Super y permite las notificaciones.";
   }
   if (!window.isSecureContext || !("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
     return "Abre el chat en un navegador compatible, como Chrome en Android o Safari en iPhone con iOS 16.4 o posterior.";
@@ -41,17 +42,38 @@ function supportHint() {
   return "";
 }
 
-async function register(session: string, binding: string, subscription: PushSubscription, choice: Choice) {
+// Request permission during the submit gesture, before contact lookup. Bind only
+// after the server returns the actual chat, which can be a recovered session.
+export async function requestChatPermission(): Promise<NotificationPermission> {
+  try {
+    if (supportHint()) return "denied";
+    prepareRingtone();
+    return Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+  } catch { return "default"; }
+}
+
+export function JoinAlerts() {
+  const help = supportHint();
+  if (help) return <p role="note" className={styles.joinHelp}>{help}</p>;
+  return <label className={styles.joinAlerts}>
+    <input type="checkbox" name="joinAlerts" defaultChecked />
+    <span>Recibir avisos de mensajes y llamadas
+      <small>Durante 30 días, incluso con el chat cerrado. Si tu navegador pregunta, toca «Permitir».</small>
+    </span>
+  </label>;
+}
+
+async function register(session: string, binding: string, subscription: PushSubscription, choice: Choice, days: 1 | 30) {
   const result = await fetch(url, {
     method: "POST", cache: "no-store", signal: AbortSignal.timeout(10000),
     headers: { "Content-Type": "application/json", "x-web-session": session },
     body: JSON.stringify({ action: "enable", binding, subscription: subscription.toJSON(),
-      calls: choice.calls, messages: choice.messages }),
+      calls: choice.calls, messages: choice.messages, days }),
   });
   if (!result.ok) throw new Error();
   const data = await result.json();
   if (!data.enabled || !Number.isFinite(data.expiresAt)) throw new Error();
-  return { session, binding, expiresAt: data.expiresAt, calls: choice.calls, messages: choice.messages };
+  return { session, binding, expiresAt: data.expiresAt, calls: choice.calls, messages: choice.messages, days };
 }
 
 async function forget(session: string) {
@@ -84,10 +106,17 @@ export function useChatAlerts(session: string | null) {
   const enabled = !!current;
   useEffect(() => {
     if (!current) return;
-    const timer = window.setTimeout(() => {
+    let timer: number;
+    function expire() {
+      const left = current!.expiresAt - Date.now();
+      if (left > 0) {
+        timer = window.setTimeout(expire, Math.min(left, 86400000));
+        return;
+      }
       setActive(null);
       setHint("Tus avisos vencieron. Vuelve a activarlos en este dispositivo.");
-    }, Math.max(0, current.expiresAt - Date.now()));
+    }
+    timer = window.setTimeout(expire, Math.max(0, Math.min(86400000, current.expiresAt - Date.now())));
     return () => window.clearTimeout(timer);
   }, [current]);
   useEffect(() => {
@@ -101,7 +130,7 @@ export function useChatAlerts(session: string | null) {
       const subscription = await worker.pushManager.getSubscription();
       if (!subscription || cancelled || preference()?.binding !== saved.binding) return;
       // The gateway or the server may have removed this endpoint since the last visit.
-      const updated = await register(saved.session, saved.binding, subscription, saved);
+      const updated = await register(saved.session, saved.binding, subscription, saved, saved.days ?? 1);
       if (!cancelled && preference()?.binding === saved.binding) {
         localStorage.setItem(storageKey, JSON.stringify(updated));
         setActive(updated);
@@ -180,21 +209,19 @@ export function useChatAlerts(session: string | null) {
     }
   }
 
-  async function save(choice: Choice) {
-    if (!session || busy) return;
+  async function save(choice: Choice, joining?: Joining) {
+    const target = joining?.session ?? session;
+    if (!target || busy) return;
     setHint("");
     setBusy(true);
     try {
       if (!choice.calls && !choice.messages) {
-        await forget(session);
+        await forget(target);
         setActive(null);
         setHint("Avisos desactivados en este celular.");
         return;
       }
-      const message = supportHint();
-      if (message) { setHint(message); return; }
-      prepareRingtone();
-      if (Notification.permission !== "granted" && await Notification.requestPermission() !== "granted") {
+      if (await (joining?.permission ?? requestChatPermission()) !== "granted") {
         setHint(supportHint() || "No activaste los avisos. Puedes volver a intentarlo cuando quieras.");
         return;
       }
@@ -232,7 +259,7 @@ export function useChatAlerts(session: string | null) {
       subscription ??= await manager.subscribe({
         userVisibleOnly: true, applicationServerKey: key,
       });
-      const next = await register(session, current?.binding || crypto.randomUUID(), subscription, choice);
+      const next = await register(target, current?.session === target ? current.binding : crypto.randomUUID(), subscription, choice, 30);
       localStorage.setItem(storageKey, JSON.stringify(next));
       setActive(next);
       setHint("Avisos guardados. Toca «Probar notificaciones» para comprobar que llegan a este dispositivo.");
@@ -272,7 +299,7 @@ export function ChatAlertSettings({ alerts, close }: {
         <Phone size={19} /> Llamadas y videollamadas
       </button>
     </div>
-    <p>Los avisos no muestran el contenido del mensaje. Se activan por 24 horas y se renuevan si vuelves al chat antes de que venzan.</p>
+    <p>Los avisos no muestran el contenido del mensaje. Duran {same && alerts.current?.days !== 30 ? "24 horas" : "30 días"} y se renuevan al volver antes de que venzan.</p>
     {(alerts.hint || help) && <p role="status">{alerts.hint || help}</p>}
     {(!help || !any) && !same && <button type="button" className={styles.primary}
       onClick={() => void alerts.save(choice)} disabled={alerts.busy || (!alerts.enabled && !any)}>
