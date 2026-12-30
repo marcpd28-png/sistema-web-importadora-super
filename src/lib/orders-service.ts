@@ -25,13 +25,13 @@ export function lastPaymentActivity(sale: {
     !latest || file.receivedAt > latest ? file.receivedAt : latest, sale.paymentReportedAt);
 }
 
-export async function getAdminOrders(input: OrdersInput) {
+export async function getAdminOrders(input: OrdersInput, db = prisma) {
   const reviewing = input.status === "REVIEW";
   const pageSize = reviewing ? 25 : 10;
   const advisor = input.advisorId !== undefined;
   if (advisor && (!input.advisorId || !reviewing)) throw Error("Consulta de abonos inválida.");
   // A new attachment or settlement must not land between the counters and the list.
-  return prisma.$transaction(async tx => {
+  return db.$transaction(async tx => {
     const scope = input.advisorId ? { id: { in: await advisorReviewScope(tx, input.advisorId) } } : {};
     const active = advisor ? { ...reviewQueue, ...scope } : adminReviewQueue;
     const archived = { ...incompleteQueue, ...scope };

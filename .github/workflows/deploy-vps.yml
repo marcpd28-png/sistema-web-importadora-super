@@ -360,4 +360,8 @@ jobs:
           else
             echo "Retention not installed. Preserving all releases."
           fi
+          # Compare deployed admin queries with PostgreSQL, without logging payment data.
+          if ! cmp -s "$previous/scripts/check-payment-visibility.mjs" scripts/check-payment-visibility.mjs; then
+            timeout 45 node --env-file=.env --import tsx scripts/check-payment-visibility.mjs
+          fi
           REMOTE
