@@ -122,6 +122,18 @@
   background: #a8fcb5;
 }
 
+.alertInvite {
+  display: flex;
+  align-items: center;
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  background: #edf8f5;
+  color: var(--action);
+  font-size: .875rem;
+  font-weight: 600;
+  box-shadow: var(--shadow);
+}
+.alertInvite button:first-child { flex: 1; padding: 4px 8px; }
+.alertInvite svg { flex: none; }
 .chatBody {
   flex: 1;
   overflow: hidden auto;

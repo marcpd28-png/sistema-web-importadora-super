@@ -131,7 +131,8 @@ export async function pushAdvisorMessage(conversationId: string, messageId: stri
   const message = await prisma.chatMessage.findFirst({
     where: {
       id: messageId, conversationId, conversation: { channel: "WEB" }, senderType: "AGENT",
-      direction: "OUTBOUND", status: "sent", messageType: "TEXT",
+      direction: "OUTBOUND", status: "sent",
+      messageType: { in: ["TEXT", "IMAGE", "AUDIO", "VIDEO", "DOCUMENT"] },
     },
     select: { createdAt: true },
   });

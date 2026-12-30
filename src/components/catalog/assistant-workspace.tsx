@@ -9,7 +9,7 @@ import { PhotoViewer, ProductPhoto, type PhotoDetails } from "./product-photo";
 import { useChatPhoto } from "@/components/use-chat-photo";
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import {
-  ArrowLeft, ArrowUpRight, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
+  ArrowLeft, ArrowUpRight, Bell, BellRing, BookOpen, CheckCheck, ChevronLeft, ChevronRight, CircleAlert, Clock3,
   EllipsisVertical, Globe2, Headset, ImagePlus, MapPin, MessageCircleMore, Minus, Motorbike, Music2, Package, Plus, RotateCcw, SendHorizontal,
   Reply, ShoppingCart, Smile, Store, Trash2, Truck, UserRound, X, Zap,
 } from "lucide-react";
@@ -1342,6 +1342,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const archiveMessage = useRef("");
   const referral = useRef<string | undefined>(undefined);
   const alerts = useChatAlerts(sessionId);
+  const [dismissedAlerts, setDismissedAlerts] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [restoreError, setRestoreError] = useState(false);
   const [messengerTransfer, setMessengerTransfer] = useState<{ token: string; failed: boolean } | null>(null);
@@ -2148,6 +2149,12 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
     </section>
   );
 
+  function showAlerts() {
+    alerts.clear();
+    setDismissedAlerts(sessionId);
+    setOverlay("alerts");
+  }
+
   function closeOverlay() {
     if ((!showWelcome || readingArchive) && !sendingOrder && !alerts.busy && (overlay !== "contact" || !loading)) {
       if (overlay === "contact") archiveMessage.current = "";
@@ -2191,6 +2198,15 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           <button type="button" onClick={() => setOverlay("menu")} aria-label="Más opciones"><EllipsisVertical size={24} /></button>
         </header>
 
+        {sessionId && hasContact && !alerts.enabled && dismissedAlerts !== sessionId &&
+          <div className={styles.alertInvite}>
+            <button type="button" onClick={showAlerts} aria-haspopup="dialog">
+              <Bell size={18} /> Avísame cuando responda el asesor
+            </button>
+            <button type="button" onClick={() => setDismissedAlerts(sessionId)} aria-label="Ocultar invitación a activar avisos">
+              <X size={18} />
+            </button>
+          </div>}
         <div className={styles.chatBody} ref={chatBody} role="log" aria-label="Mensajes">
           {label && <div className={styles.day} role="status">{label}</div>}
           {!sessionId && (restoreError ? <div className={styles.day} role="alert">
@@ -2279,6 +2295,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
         close={closeOverlay} basket={()=>setOverlay("order")} ask={text=>{setOverlay(null);void send(text,true);}}
         photos={[...new Set(timeline.slice(-10).flatMap(m=>m.catalogPhoto?[catalogPhotoCode(m.catalogPhoto)]:[]).filter((v):v is string=>!!v))].slice(-5)}/>}
       {overlay === "menu" && <Modal title="Más opciones" variant="menu" close={closeOverlay}>
+        {hasContact && <button type="button" onClick={showAlerts} aria-haspopup="dialog">
+          {alerts.enabled ? <BellRing size={19} /> : <Bell size={19} />} Notificaciones
+        </button>}
         <button type="button" onClick={openCatalog}><BookOpen size={19} /> Comprar por categoría</button>
         {!label&&<button type="button" disabled={busy} onClick={()=>{setOverlay(null);void send(webPrompts[2]);}}><Headset size={19}/> Hablar con un asesor</button>}
         <button type="button" onClick={() => {

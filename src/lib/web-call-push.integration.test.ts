@@ -97,6 +97,23 @@ test("Web Push vincula cada dispositivo a un chat, cifra avisos y elimina suscri
   await request(session, "enable", "https://store.test", { messages: true, calls: false });
   await notify();
   assert.equal(alerts, 1);
+  for (const messageType of ["IMAGE", "AUDIO", "VIDEO", "DOCUMENT"] as const) {
+    const attachment = await prisma.chatMessage.create({ data: {
+      conversationId: chat, direction: "OUTBOUND", senderType: "AGENT", status: "sent",
+      messageType, content: "Adjunto privado", mediaUrl: "/private/example",
+    } });
+    let delivered = 0;
+    const sendAttachmentAlert = () => pushAdvisorMessage(chat, attachment.id, async (_, payload) => {
+      assert.deepEqual(Object.keys(JSON.parse(String(payload))).sort(), ["binding", "kind", "until"]);
+      delivered++;
+      return { statusCode: 201, body: "", headers: {} };
+    });
+    await sendAttachmentAlert();
+    assert.equal(delivered, 1, messageType);
+    await prisma.chatMessage.update({ where: { id: attachment.id }, data: { status: "failed" } });
+    await sendAttachmentAlert();
+    assert.equal(delivered, 1);
+  }
   await pushAdvisorMessage(webIdentity(other, "").conversationId, scheduled[0], async () => { alerts++; throw new Error(); });
   assert.equal(alerts, 1);
   const call = await signal({ action: "dial", chat, video: true, tab }, { agent, name: "Rosa" });

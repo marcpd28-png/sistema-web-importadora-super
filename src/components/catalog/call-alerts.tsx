@@ -95,7 +95,10 @@ export function useChatAlerts(session: string | null) {
       setActive(saved);
       if (saved.expiresAt < Date.now() + 82800000) {
         const updated = await register(saved.session, saved.binding, subscription, saved);
-        if (!cancelled && preference()?.binding === saved.binding) localStorage.setItem(storageKey, JSON.stringify(updated));
+        if (!cancelled && preference()?.binding === saved.binding) {
+          localStorage.setItem(storageKey, JSON.stringify(updated));
+          setActive(updated);
+        }
       }
     }
     void restore().catch(() => {});
@@ -144,10 +147,26 @@ export function useChatAlerts(session: string | null) {
       const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10000) });
       if (!response.ok) throw new Error();
       const { publicKey } = await response.json();
-      await navigator.serviceWorker.register(workerUrl, { scope: "/asistente", updateViaCache: "none" });
-      const worker = await Promise.race([
-        navigator.serviceWorker.ready, new Promise<never>((_, reject) => window.setTimeout(reject, 12000)),
-      ]);
+      // The chat also opens under /catalogo, outside this worker's scope.
+      const worker = await navigator.serviceWorker.register(workerUrl, { scope: "/asistente", updateViaCache: "none" });
+      if (!worker.active) {
+        const pending = worker.installing || worker.waiting;
+        if (!pending) throw new Error();
+        await new Promise<void>((resolve, reject) => {
+          const timeout = window.setTimeout(() => finish(false), 12000);
+          function finish(ok: boolean) {
+            window.clearTimeout(timeout);
+            pending?.removeEventListener("statechange", check);
+            if (ok) resolve(); else reject(new Error());
+          }
+          function check() {
+            if (pending?.state === "activated") finish(true);
+            else if (pending?.state === "redundant") finish(false);
+          }
+          pending.addEventListener("statechange", check);
+          check();
+        });
+      }
       const manager = worker.pushManager;
       const subscription = await manager.getSubscription() || await manager.subscribe({
         userVisibleOnly: true, applicationServerKey: publicKey,
@@ -171,7 +190,7 @@ export function ChatAlertSettings({ alerts, close }: {
 }) {
   const help = supportHint();
   const [choice, setChoice] = useState<Choice>({
-    calls: alerts.current?.calls ?? true,
+    calls: alerts.current?.calls ?? false,
     messages: alerts.current?.messages ?? true,
   });
   const any = choice.calls || choice.messages;
@@ -192,7 +211,7 @@ export function ChatAlertSettings({ alerts, close }: {
         <Phone size={19} /> Llamadas y videollamadas
       </button>
     </div>
-    <p>El texto de los mensajes es privado. Los avisos duran 24 horas y se renuevan al volver al chat. Una nueva consulta los desactiva.</p>
+    <p>Los avisos no muestran el contenido del mensaje. Se activan por 24 horas y se renuevan si vuelves al chat antes de que venzan.</p>
     {(alerts.hint || help) && <p role="status">{alerts.hint || help}</p>}
     {(!help || !any) && !same && <button type="button" className={styles.primary}
       onClick={() => void alerts.save(choice)} disabled={alerts.busy || (!alerts.enabled && !any)}>
