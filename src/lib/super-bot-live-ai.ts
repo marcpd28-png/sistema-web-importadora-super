@@ -1,4 +1,4 @@
-import { usageJson } from "./astra-usage";
+import { usageFetch, usageJson } from "./astra-usage";
 import { buildInstructions } from "./astra-instructions";
 import { z } from "zod";
 import { liveSuperBotModel, superBotResponseOptions } from "./super-bot-model";
@@ -227,7 +227,7 @@ export async function composeLiveSuperBotReply(
   const timeout = setTimeout(() => controller.abort(), configuredTimeout(dependencies.timeoutMs));
 
   try {
-    const response = await (dependencies.fetchImpl ?? fetch)("https://api.openai.com/v1/responses", {
+    const response = await usageFetch((dependencies.fetchImpl ?? fetch), "reply", model)("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,

@@ -105,6 +105,7 @@ export function serviceInquiry(raw: string, policy?: Policy) {
   )
     return "Para solicitar asistencia técnica, registra el producto y lo que ocurre en https://tiendavirtualsuper.com/posventa\nPara presentar una queja o reclamo, usa https://tiendavirtualsuper.com/libro-reclamaciones";
   if (
+    /^(?:no )?tiene[sn]? whatsapp(?: por ahi mejor)?$/.test(q) ||
     /^(?:(?:me (?:pueden? )?(?:dar|pasar)|tienen|hay|algun|cual es|quisiera|necesito) )?(?:un |su |el )?(?:numero|telefono|whatsapp|wasap)(?: de (?:whatsapp|contacto|ventas))?(?: para (?:hacer |realizar )?(?:mi |un )?pedidos?| de pedidos?)?$/.test(
       q,
     )

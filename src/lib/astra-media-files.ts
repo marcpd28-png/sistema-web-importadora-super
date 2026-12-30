@@ -1,4 +1,4 @@
-import { usageJson } from "./astra-usage";
+import { usageFetch, usageJson } from "./astra-usage";
 import { spawn } from "node:child_process";
 import ffmpeg from "ffmpeg-static";
 import sharp from "sharp";
@@ -147,7 +147,7 @@ async function providerTranscript(bytes: Buffer, http = fetch, key = process.env
   form.append("model", "gpt-transcribe");
   form.append("languages[]", "es");
   form.append("prompt", "Consulta a una tienda peruana de tecnología. Los códigos de producto pueden incluir una letra seguida de dígitos. Una letra dictada como ene se escribe N. Conserva exactamente los números y los modelos que se oyen.");
-  const response = await http("https://api.openai.com/v1/audio/transcriptions", {
+  const response = await usageFetch(http, "audio", "gpt-transcribe")("https://api.openai.com/v1/audio/transcriptions", {
     method: "POST", body: form, headers: { Authorization: "Bearer " + key },
     signal: AbortSignal.timeout(35_000), redirect: "error", cache: "no-store",
   });

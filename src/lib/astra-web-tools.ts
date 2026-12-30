@@ -1,4 +1,4 @@
-import { usageJson } from "./astra-usage";
+import { usageFetch, usageJson } from "./astra-usage";
 import { consultIntent, consultStore, consultSnapshot, safeConsultation } from "./store-consultation";
 import { buildSellableProductWhere } from "./store-shared";
 import { catalogTitle } from "./astra-catalog-retrieval";
@@ -134,7 +134,7 @@ export async function webToolPlan(input:Inquiry){
           if(!await authorized()||signal.aborted)throw Error("stop");
           const request=JSON.parse(body);
           if(request.store!==false||request.max_output_tokens!==1024||request.model!==liveSuperBotModel()||request.tools?.length!==9)throw Error("contract");
-          const res=await fetch("https://api.openai.com/v1/responses",{method:"POST",redirect:"error",cache:"no-store",signal,
+          const res=await usageFetch(fetch, "tools", request.model)("https://api.openai.com/v1/responses",{method:"POST",redirect:"error",cache:"no-store",signal,
             headers:{Authorization:"Bearer "+process.env.OPENAI_API_KEY!.trim(),"Content-Type":"application/json"},body});
           if(!res.ok){if(res.status===401||res.status===429||res.status===403)until=Date.now()+300000;throw Error("provider");}
           return usageJson(res, "tools", request.model);

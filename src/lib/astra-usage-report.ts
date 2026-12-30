@@ -11,6 +11,36 @@ type Metrics = {channel:string; conversationId:string|null; last:Date; chats:num
 type Model = {model:string; calls:number; cost:number; tokens:number; cached:number; searches:number; pending:number};
 export const per = (cost:number, count:number) => count ? cost / count : null;
 
+type UsageLine = {
+  id:string; createdAt:Date; channel:string; conversationId:string|null; operation:string; model:string;
+  turnKey:string|null; inputTokens:number; cachedTokens:number; outputTokens:number; searches:number;
+  cost:number|null; durationMs:number|null; httpStatus:number|null; turnCalls:number|null;
+};
+
+export async function usageLines(days:number, channel:string, chat:string, page:number, now=new Date()) {
+  const start=periodStart(days,now);
+  const matches=Prisma.sql`u."createdAt" BETWEEN ${start} AND ${now} AND u.operation<>'turn'
+    ${channel ? Prisma.sql`AND u.channel=${channel}` : Prisma.empty}
+    ${chat ? Prisma.sql`AND u."conversationId"=${chat}` : Prisma.empty}`;
+  const [totals,rows]=await prisma.$transaction([
+    prisma.$queryRaw<{calls:number;cost:number;pending:number}[]>`SELECT count(*)::int AS calls,
+      coalesce(sum("nanoUsd"),0)::float8/1e9::float8 AS cost,
+      count(*) FILTER(WHERE "nanoUsd" IS NULL)::int AS pending FROM "AstraUsage" u WHERE ${matches}`,
+    prisma.$queryRaw<UsageLine[]>`WITH batch AS (
+        SELECT * FROM "AstraUsage" u WHERE ${matches}
+        ORDER BY "createdAt" DESC,id DESC LIMIT 40 OFFSET ${(page-1)*40}
+      )
+      SELECT b.id,b."createdAt",b.channel,b."conversationId",b.operation,b.model,b."turnKey",
+        b."inputTokens",b."cachedTokens",b."outputTokens",b.searches,b."durationMs",b."httpStatus",
+        b."nanoUsd"::float8/1e9::float8 AS cost,
+        CASE WHEN b."turnKey" IS NOT NULL THEN
+          (SELECT count(*)::int FROM "AstraUsage" u WHERE u."turnKey"=b."turnKey" AND ${matches})
+        END AS "turnCalls"
+      FROM batch b ORDER BY b."createdAt" DESC,b.id DESC`
+  ],{isolationLevel:"RepeatableRead"});
+  return {...totals[0], rows};
+}
+
 export async function usageReport(days:number,channel:string,page:number,now=new Date()) {
   const start=periodStart(days,now);
   const filter=Prisma.sql`u."createdAt" BETWEEN ${start} AND ${now}

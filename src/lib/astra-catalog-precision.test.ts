@@ -285,6 +285,15 @@ for (const channel of channels) {
   });
 }
 
+test("Consulta de WhatsApp con error de escritura conserva la respuesta oficial", () => {
+  const contact = serviceInquiry("Tienen WhatsApp");
+  assert.ok(contact);
+  assert.equal(serviceInquiry("No tiene wathsap"), contact);
+  assert.equal(serviceInquiry("No tiene wathsap. Por ahí mejor"), contact);
+  assert.equal(serviceInquiry("Por ahí mejor"), undefined);
+  assert.equal(serviceInquiry("La tablet no tiene WhatsApp"), undefined);
+});
+
 test("Informa sobre Yape y Plin sin confundir avisos de pago con intención de pagar", () => {
   for (const q of ["¿Aceptan Yape?", "¿Puedo pagar con Plin?", "Hola, qué métodos de pago tienen", "¿Reciben Yape o Plin?"]) {
     const response = serviceInquiry(q)!;

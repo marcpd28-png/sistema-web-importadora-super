@@ -1397,6 +1397,9 @@ model AstraDispatch {
 
 model AstraUsage {
   id             String @id
+  turnKey        String?
+  httpStatus     Int?
+  durationMs     Int?
   channel        String
   conversationId String?
   operation      String
@@ -1408,7 +1411,9 @@ model AstraUsage {
   nanoUsd        BigInt?
   createdAt      DateTime @default(now())
 
+  @@index([turnKey])
   @@index([createdAt, channel, conversationId])
+  @@index([channel, conversationId, createdAt])
 }
 
 model AstraDraft {

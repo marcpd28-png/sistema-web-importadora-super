@@ -101,7 +101,7 @@ function interest(q: string, previous?: string): Inquiry | undefined {
   const economy = cheap.test(subject);
   const text = subject.replace(cheap, "").trim();
   if (/^(?:proyector )?hy ?300 pro$/.test(text)) return { query: "proyector hy300 pro", cheap: economy };
-  if (/^(?:parlante )?boombox ?4$/.test(text)) return { query: "boombox 4", cheap: economy };
+  if (/^(?:como (?:un |el )?)?(?:parlante )?boombox ?4$/.test(text)) return { query: "boombox 4", cheap: economy };
   if (/\d/.test(q)) return;
   if (/^(?:rablets?|tables)$/.test(text)) return { query: "tablets", cheap: economy };
   if (/^consolas? de (?:video ?)?juegos?$/.test(text)) return { query: "consola juegos", cheap: economy };

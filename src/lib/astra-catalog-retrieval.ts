@@ -1,4 +1,4 @@
-import { usageJson } from "./astra-usage";
+import { usageFetch, usageJson, oncePerTurn } from "./astra-usage";
 import { nearestProducts, productNeed, semanticEnabled, indexable } from "./astra-semantic";
 import {salesGuard} from "./astra-eligibility";
 import { reviewedArtwork } from "./astra-catalog-evidence";
@@ -56,7 +56,12 @@ type Plan = Omit<z.infer<typeof boundedPlan>, "category"> & { category: string |
 const confidence = { type: "number", minimum: 0, maximum: 1 };
 
 async function query(http: typeof fetch, name: string, instructions: string, input: object, properties: object) {
-  const response = await http("https://api.openai.com/v1/responses", {
+  const key=JSON.stringify([liveSuperBotModel(),name,instructions,input,properties]);
+  return oncePerTurn(key,()=>catalogRequest(http,name,instructions,input,properties));
+}
+
+async function catalogRequest(http: typeof fetch, name: string, instructions: string, input: object, properties: object) {
+  const response = await usageFetch(http, name, liveSuperBotModel())("https://api.openai.com/v1/responses", {
     method: "POST", headers: { Authorization: "Bearer " + process.env.OPENAI_API_KEY, "Content-Type": "application/json" },
     signal: AbortSignal.timeout(12_000), redirect: "error", cache: "no-store",
     body: JSON.stringify({ model: liveSuperBotModel(), ...superBotResponseOptions,
@@ -136,8 +141,8 @@ export function shortlist(rows: Entry[], plan: Plan, message: string) {
 
 async function compare(message: string, history: History, plan: Plan, rows: Entry[], limit: number, http: typeof fetch) {
   const candidates = rows.map((item, index) => ({
-    index, code: item.code, name: item.name, brand: item.brand, category: item.category,
-    features: cleanText([item.technicalSpecs, item.description].filter(Boolean).join(" ")).slice(0, 180),
+    index, code: item.code, name: item.name, brand: item.brand || undefined, category: item.category || undefined,
+    features: cleanText([...new Set([item.technicalSpecs, item.description].filter(Boolean))].join(" ")).slice(0, 180) || undefined,
     available: sellable(item), price: sellable(item) ? Number(item.unitPrice) : null,
   }));
   const json = await query(http, "catalog_matches",

@@ -1,4 +1,4 @@
-import { usageJson } from "./astra-usage";
+import { usageFetch, usageJson } from "./astra-usage";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { ShopAssistantProductCard } from "./shop-assistant-types";
@@ -79,7 +79,7 @@ export async function pickDetail(question: string, recent: SuperBotLiveRecentMes
   if (exact && exact.length === 1) return key(exact[0]);
   if (!details.length || (http === fetch && (!process.env.OPENAI_API_KEY || process.env.SUPER_BOT_LIVE_AI_ENABLED !== "true"))) return;
   try {
-    const r = await http("https://api.openai.com/v1/responses", {
+    const r = await usageFetch(http, "detail", liveSuperBotModel())("https://api.openai.com/v1/responses", {
       method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000),
       headers: { Authorization: "Bearer " + process.env.OPENAI_API_KEY, "Content-Type": "application/json" },
       body: JSON.stringify({ model: liveSuperBotModel(), ...superBotResponseOptions,

@@ -210,7 +210,10 @@ export async function prepareDraft(context: Context, deps: Services, config: Pol
     // The old visual channel referred to a carousel that is absent from private drafts.
     verifiedReply.text = "Hay varias coincidencias en el catálogo. Menciona opciones por su nombre o código y precio, sin prometer fotos ni archivos.";
   }
-  const locked = fixed || ["stock-limit","multi-product-quote","payment","shipping","location","hours","human-assistance"].includes(facts.meta?.intent ?? "");
+  const courtesy = !context.regenerate && !products?.length && ["thanks","acknowledgment"].includes(facts.meta?.intent??"") &&
+    /^(?:ok|okey|gracias|muchas gracias|gracias por la informacion|entendido|perfecto gracias)$/.test(words(context.message)) &&
+    !context.pending?.length && verifiedReply.text.length<=280 && !/https?:|www\./i.test(verifiedReply.text);
+  const locked = fixed || courtesy || ["stock-limit","multi-product-quote","payment","shipping","location","hours","human-assistance"].includes(facts.meta?.intent ?? "");
   const draft = locked ? verifiedReply : await deps.compose({
     message: context.message, recentMessages: context.recentMessages, verifiedReply,
     textOnlyDraft: true, draftChannel: context.channel, style: { tone: config.tone, emoji: config.emoji, regenerate: context.regenerate },

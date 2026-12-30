@@ -47,7 +47,8 @@ export default async function Consumption({searchParams}:{searchParams:Promise<{
         <td>{c.paid}</td><td>{money(per(c.cost,c.paid))}</td><td>{c.assisted}</td></tr>)}</tbody></table></div>
       <p>Por venta = costo de IA de todos los chats del canal ÷ ventas de Astra pagadas en esos chats durante el período. Incluye abonos revisados. Excluye pruebas, anulaciones, compras directas y ventas asistidas.</p>
     </section>}
-    <section><h2>Consumo por modelo</h2>
+    <section><nav><h2>Consumo por modelo</h2>
+      <a href={"/admin/mensajes/astra/consumo/llamadas"+url(days,channel)}>Ver todas las llamadas →</a></nav>
       {r.models.length?<div className={s.scroll}><table><thead><tr>{["Modelo","Llamadas","Tokens","En caché","Búsquedas web","Sin valorar","Costo IA"].map(v=><th key={v}>{v}</th>)}</tr></thead>
       <tbody>{r.models.map(m=><tr key={m.model}><th>{m.model}</th><td>{number(m.calls)}</td><td>{number(m.tokens)}</td><td>{number(m.cached)}</td>
         <td>{m.searches}</td><td>{m.pending}</td><td>{m.pending===m.calls?"—":money(m.cost)}</td></tr>)}</tbody></table></div>:<p>Sin llamadas registradas para este filtro.</p>}
@@ -57,12 +58,13 @@ export default async function Consumption({searchParams}:{searchParams:Promise<{
       <div className={s.scroll}><table><thead><tr>{["Conversación","Última actividad","Turnos","Llamadas","Tokens","Ventas Astra","Asistidas","Costo IA"].map(v=><th key={v}>{v}</th>)}</tr></thead>
       <tbody>{r.details.map(c=>{
         const chat=salesChat({channel:c.channel,conversationId:c.conversationId!});
-        return <tr key={chat.href}><th><a href={chat.href}>{chat.label}</a></th><td>{date(c.last)}</td><td>{c.turns}</td><td>{c.calls}</td><td>{number(c.tokens)}</td>
+        return <tr key={chat.href}><th><a href={chat.href}>{chat.label}</a></th><td>{date(c.last)}</td><td>{c.turns}</td><td>{c.calls?
+          <a href={"/admin/mensajes/astra/consumo/llamadas"+url(days,c.channel)+"&chat="+encodeURIComponent(c.conversationId!)}>{c.calls} · Ver detalle</a>:0}</td><td>{number(c.tokens)}</td>
           <td>{c.paid}</td><td>{c.assisted}</td><td>{c.pending && c.pending===c.calls?"—":money(c.cost)}{c.pending?" *":""}</td></tr>;
       })}</tbody></table></div>
       <nav>{page>1 && <a href={url(days,channel,Math.min(pages,page-1))}>← Anterior</a>}<span>Página {page} de {pages}</span>{page<pages && <a href={url(days,channel,page+1)}>Siguiente →</a>}</nav>
     </section>}
-    <p>Se cuenta una vez cada chat por canal, incluso si Astra lo resolvió con reglas. Los importes usan los tokens informados por OpenAI y sus tarifas estándar al registrar la llamada. El asterisco indica datos incompletos. El guion indica que falta una tarifa o un divisor.</p>
+    <p>Se cuenta una vez cada chat por canal, incluso si Astra lo resolvió con reglas. Se estima el costo con los tokens informados por OpenAI. El asterisco indica datos incompletos. Las llamadas fallidas sin consumo informado se muestran sin importe.</p>
     <p>Solo incluye IA del proceso de atención de Astra. No incluye publicidad, tarifas de mensajería, personal, servidor ni impuestos.</p>
   </main>;
 }

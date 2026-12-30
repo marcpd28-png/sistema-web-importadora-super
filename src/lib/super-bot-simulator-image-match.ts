@@ -1,4 +1,4 @@
-import { usageJson } from "./astra-usage";
+import { usageFetch, usageJson } from "./astra-usage";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -143,7 +143,7 @@ export async function responsesJson(
   schema: object,
   name: string,
 ) {
-  const response = await fetchImpl("https://api.openai.com/v1/responses", {
+  const response = await usageFetch(fetchImpl, "image", model)("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({

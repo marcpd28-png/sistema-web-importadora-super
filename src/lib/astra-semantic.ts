@@ -1,4 +1,4 @@
-import { usageJson } from "./astra-usage";
+import { usageFetch, usageJson, oncePerTurn } from "./astra-usage";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -36,7 +36,7 @@ function profile(r: Product) {
 
 async function embed(input: string[], http: typeof fetch, operation: "index" | "embedding") {
   const timeout = operation === "index" ? 25000 : 3500;
-  const response = await http("https://api.openai.com/v1/embeddings", {
+  const response = await usageFetch(http, operation, model)("https://api.openai.com/v1/embeddings", {
     method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(timeout),
     headers: { Authorization: "Bearer " + process.env.OPENAI_API_KEY, "Content-Type": "application/json" },
     body: JSON.stringify({ model, dimensions, input, encoding_format: "float" }),
@@ -102,7 +102,9 @@ export async function nearestProducts<T extends Product>(raw: string, rows: T[],
   try {
     const index = await readIndex(location);
     if (!index.size) return [];
-    const [query] = await embed([words(raw)], http, "embedding");
+    const normalized=words(raw);
+    const [query] = await oncePerTurn("embedding:"+model+":"+normalized,
+      ()=>embed([normalized], http, "embedding"));
     const ranked = [];
     for (const item of rows) {
       const hit = index.get(item.id);

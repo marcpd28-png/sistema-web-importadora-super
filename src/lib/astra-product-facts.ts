@@ -1,4 +1,4 @@
-import { usageJson } from "./astra-usage";
+import { usageFetch, usageJson } from "./astra-usage";
 import { z } from "zod";
 import { words } from "./astra-policy";
 import { protectedInquiry } from "./astra-sales-context";
@@ -143,7 +143,7 @@ async function research(p:CatalogIdentity,topic:string) {
   if(running>=2||!process.env.OPENAI_API_KEY?.trim()||process.env.SUPER_BOT_LIVE_AI_ENABLED!=="true"||process.env.ASTRA_WEB_TOOLS==="0")return;
   running++;
   try{
-    const response=await fetch("https://api.openai.com/v1/responses",{
+    const response=await usageFetch(fetch, "facts", liveSuperBotModel())("https://api.openai.com/v1/responses",{
       method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(18000),
       headers:{"Content-Type":"application/json",Authorization:"Bearer "+process.env.OPENAI_API_KEY.trim()},
       body:JSON.stringify({

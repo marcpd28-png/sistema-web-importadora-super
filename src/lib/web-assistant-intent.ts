@@ -1,4 +1,4 @@
-import { usageJson } from "./astra-usage";
+import { usageFetch, usageJson } from "./astra-usage";
 import { z } from "zod";
 import { isSuperBotLiveAiEnabled } from "./super-bot-live-ai";
 import { liveSuperBotModel, superBotResponseOptions } from "./super-bot-model";
@@ -28,7 +28,7 @@ export type IntentRequest = {
 export async function interpretWebIntent(input: IntentRequest, request = fetch): Promise<WebIntent | null> {
   if (!isSuperBotLiveAiEnabled() || !process.env.OPENAI_API_KEY?.trim()) return null;
   try {
-    const response = await request("https://api.openai.com/v1/responses", {
+    const response = await usageFetch(request, "intent", liveSuperBotModel())("https://api.openai.com/v1/responses", {
       method: "POST",
       signal: AbortSignal.timeout(6000),
       headers: { Authorization: "Bearer " + process.env.OPENAI_API_KEY.trim(), "Content-Type": "application/json" },

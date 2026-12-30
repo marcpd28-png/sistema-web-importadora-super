@@ -38,6 +38,25 @@ function intent(raw:string){
 }
 export const commercialIntent=(raw:string)=>!!intent(raw);
 
+// Only resolve a code from the most recent trusted offer. A leading zero is
+// interchangeable with O only when no literal SKU or external code competes.
+export function pendingCode(turns:Turn[],history:number) {
+  const [buyer,offer]=turns;
+  if(!history || !offer?.astraReply || offer.direction!=="OUTBOUND" ||
+     !["sent","accepted","delivered","read"].includes(offer.status??"") ||
+     +buyer.createdAt < +offer.createdAt || +buyer.createdAt- +offer.createdAt>=commercialWindowMs ||
+     buyer.media || buyer.productContextCode || buyer.unverifiedAttachment || offer.unverifiedAttachment)return;
+  const input=buyer.content.trim().toUpperCase();
+  if(!/^(?:0\d{3,5}|[A-Z]{1,5}\d{2,6}(?:[._-][A-Z0-9]+)*)$/.test(input))return;
+  const prompt=/^¿Qué modelo deseas consultar entre ([-\w().]+(?:, [-\w().]+){1,2})\?$/.exec(offer.content);
+  const memory=offer.commercial ?? (prompt ? startCommercial(prompt[1].split(", ")) : undefined);
+  if(!memory)return;
+  const matches=memory.visible.filter(c=>c.toUpperCase()===input ||
+    (input.startsWith("0") && c.toUpperCase()==="O"+input.slice(1)));
+  if(matches.length!==1 || memory.rejected.includes(matches[0]))return;
+  return {memory,code:matches[0],input};
+}
+
 // Bridge only recognized service exchanges inside the same verified thread.
 export function recallCommercial(turns:Turn[],history:number){
   const [buyer]=turns;

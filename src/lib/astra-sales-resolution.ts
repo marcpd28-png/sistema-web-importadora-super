@@ -1,6 +1,6 @@
 import { selected } from "./astra-options";
 import { pendingUnits } from "./astra-quantity-context";
-import { advanceCommercial, commercialText, recallCommercial, type Commercial } from "./astra-commercial-memory";
+import { advanceCommercial, commercialText, recallCommercial, pendingCode, type Commercial } from "./astra-commercial-memory";
 import { approvedLesson } from "./astra-lesson-store";
 import { eligibleLesson, type LessonRef } from "./astra-learning";
 import { loadCatalogIdentities } from "./catalog-query";
@@ -914,15 +914,25 @@ export async function resolveSales(
     };
   }
   const q = normalizeRequest(raw);
-  if(memory){
+  const codeReply = plain && !memory && batch.length===1 && policy.training?.behavior?.clarification!=="review"
+    ? pendingCode(turns,policy.history) : undefined;
+  if(memory || codeReply){
     const inventory=await io.identities();
-    const candidates=memory.options.flatMap((code,i)=>{
+    const state=memory ?? codeReply!.memory;
+    if(codeReply && codeReply.code.toUpperCase()!==codeReply.input &&
+       (selected(policy,"literal") || inventory.some(r=>[r.code,r.externalCode].some(c=>
+         c?.replace(/[()]/g,"").trim().toUpperCase()===codeReply.input))))return;
+    const candidates=state.options.flatMap((code,i)=>{
       const item=offeredItem(code,inventory);
-      return item && item.code===code && (!memory.ids || memory.ids[i]===item.id) &&
+      return item && item.code===code && (!state.ids || state.ids[i]===item.id) &&
         sellable(item) && !isAdultAssistantProduct(item) ? [item] : [];
     });
-    const cards=(await io.currentOptions(candidates)).filter(c=>!c.artwork?.conflict);
-    const next=advanceCommercial(memory,raw,cards);
+    const cards=(await io.currentOptions(candidates)).filter(c=>!c.artwork?.conflict &&
+      (!codeReply || candidates.some(r=>r.id===c.id && r.code===c.code && r.name===c.name)));
+    if(codeReply && !cards.some(c=>c.code===codeReply.code))return;
+    const next=codeReply ? advanceCommercial({...state,selected:codeReply.code,
+      ids:state.ids??state.options.map(code=>candidates.find(r=>r.code===code)?.id??"")},"precio",cards)
+      : advanceCommercial(state,raw,cards);
     if(next){
       const shown=cards.filter(c=>next.visible.includes(c.code));
       const evidence:Evidence={writer:"Datos verificados de la tienda",reason:"Continuación de la selección comercial",

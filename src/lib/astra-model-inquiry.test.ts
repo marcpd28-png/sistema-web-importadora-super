@@ -64,6 +64,29 @@ function answer(turns: Turn[], rows = catalog, channel: AstraChannel = "WEB", ob
   });
 }
 
+test("La selección conserva la oferta durante 96 horas y distingue un cero de una O real",async()=>{
+  const a=item("O846","Pantalla interactiva 65 pulgadas","Pantallas",2000,6);
+  const b=item("O983","Pantalla interactiva 75 pulgadas","Pantallas",3200,6);
+  const turns=thread("0846","¿Qué modelo deseas consultar entre O846, O983?","Precio de la tablet gigantee");
+  turns[1].createdAt=new Date(+turns[0].createdAt-96*3600000+1000);
+  const result=await answer(turns,[a,b]);
+  assert.equal(result?.evidence.resolution?.commercial?.selected,"O846");
+  assert.match(result?.text??"",/Cuántas unidades/);
+  const follow=thread("5",result!.text);
+  follow[1].commercial=result!.evidence.resolution?.commercial;
+  assert.match((await answer(follow,[a,b]))?.text??"",/5 unidades/);
+  assert.equal((await answer(turns,[a,b,{...b,code:"0846"}]))?.evidence.resolution?.commercial,undefined);
+  turns[1].createdAt=new Date(+turns[0].createdAt-96*3600000);
+  assert.equal((await answer(turns,[a,b]))?.evidence.resolution?.commercial,undefined);
+});
+
+test("Como un Boombox 4 conserva el modelo y no ofrece accesorios",async()=>{
+  const speaker=item("A254","Parlante JBL Boombox 4","Parlantes",890,4);
+  const other=item("A255","Parlante JBL Boombox 3","Parlantes",700,4);
+  const result=await answer(thread("Como un boombox 4","¿Qué modelo te interesa?","Parlantes JBL"),[speaker,other]);
+  assert.deepEqual(result?.evidence.products.map(r=>r.code),["A254"]);
+});
+
 test("Una respuesta breve nunca abre la galería de un artículo cuyo nombre contiene SI", () => {
   for (const raw of ["Si", "Sí", "Sí, por favor", "sí gracias", "no", "ok", "dale", "claro", "1 unidad"]) {
     assert.equal(webBrowseSubject(raw), undefined, raw);

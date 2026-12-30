@@ -123,6 +123,8 @@ export function plainCustomer(t: Turn) {
 }
 export function normalizeRequest(text: string) {
   return catalogSpelling(productSpelling(words(customerSpelling(text))))
+    .replace(/\b(tablets?) gigante{2,}s?\b/g, "$1 gigante")
+    .replace(/\b(?:wathsap|whatsap|wasap|watsap)\b/g,"whatsapp")
     .replace(/^vuenas\b/, "buenas")
     .replace(/^(?:jola+|hols|ola+)(?= |$)/, "hola")
     .replace(/^bnas\b/,"buenas")
