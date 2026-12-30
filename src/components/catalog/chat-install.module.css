@@ -77,3 +77,34 @@
   .guide, .steps { gap: 8px; font-size: .875rem; }
   .bar, .menu, .home { min-height: 46px; padding-block: 3px; }
 }
+
+.player {
+  position: relative;
+  justify-self: center;
+  width: min(100%, 40dvh, 348px);
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  background: #063f48;
+  border-radius: 16px;
+}
+.video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.guide .cover { position: absolute; inset: 0; width: 100%; height: 100%; background: none; }
+.cover span {
+  display: grid;
+  place-items: center;
+  padding-left: 3px;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: #004a40ed;
+  color: white;
+  border: 2px solid white;
+  box-shadow: 0 4px 16px #00262535;
+}
+.instructions summary { cursor: pointer; padding-block: 10px; text-align: center; color: var(--action); font-weight: 600; }
+.instructions .steps { padding-block: 8px; }
+.steps li > div { grid-column: 2; }
+.guide .skip { color: var(--action); font-weight: 650; border-radius: 28px; border: 1px solid #bdd6d0; }
+@media (max-height: 560px) {
+  .player { width: min(100%, 220px); }
+}
