@@ -58,6 +58,14 @@ jobs:
         run: |
           npx prisma db push --skip-generate
           node --import tsx --test src/lib/astra-usage.test.ts src/lib/astra-usage.integration.test.ts
+      - name: Verify order retries and payment review with synthetic transactions
+        env:
+          DATABASE_URL: postgresql://postgres:test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/erp_worker_test?schema=astra_sales_isolated
+          WEB_CHAT_TEST: "1"
+          SUPER_BOT_LIVE_AI_ENABLED: "false"
+        run: |
+          npx prisma db push --skip-generate
+          NODE_PATH="$PWD/node_modules/next/dist/compiled" node --conditions=react-server --import tsx --test src/lib/astra-sale.integration.test.ts
       - name: Check shared inbox claims, supervision and transfers
         env:
           DATABASE_URL: postgresql://postgres:test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/erp_worker_test?schema=desk_control_test

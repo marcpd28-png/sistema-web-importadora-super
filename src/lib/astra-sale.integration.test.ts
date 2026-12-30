@@ -49,10 +49,9 @@ test("Pedidos del chat, validaci√≥n independiente, reintentos, abonos y exclusi√
   const base = await salesReport(prisma, "todas", 1);
   async function make(qty = 1, withBot = true, referral?: string) {
     const sessionId = randomUUID(), requestId = randomUUID();
-    const { conversationId, externalId } = webIdentity(sessionId, "");
+    const { conversationId } = webIdentity(sessionId, "");
     sessions.push(sessionId);
-    const c = await prisma.chatContact.create({ data: { channel: "WEB", externalId, name: "Prueba" } });
-    await prisma.conversation.create({ data: { id: conversationId, contactId: c.id, channel: "WEB" } });
+    await registerTestContact(sessionId);
     if (withBot) await prisma.chatMessage.create({ data: {
       id: "astra-" + randomUUID(), conversationId, createdAt: new Date(Date.now() - 2000), status: "sent",
       content: "Ventilador (" + code + ") a S/ 50.00", senderType: "BOT", direction: "OUTBOUND", metadata: { astra: true },
@@ -60,7 +59,6 @@ test("Pedidos del chat, validaci√≥n independiente, reintentos, abonos y exclusi√
     const unit = qty >= 3 ? 4000 : 5000;
     const draft = { sessionId, requestId, delivery: "pickup" as const, note: "Ya pagu√© por Yape", referral,
       items: [{ code, quantity: qty, mode: "unit" as const, unitsPerBox: null, priceCents: unit }], totalCents: unit * qty };
-    await registerTestContact(sessionId);
     const [first, retry] = await Promise.all([submitWebOrder(draft), submitWebOrder(draft)]);
     assert.deepEqual(first, retry);
     const receipt = first.message.webOrder.number;
