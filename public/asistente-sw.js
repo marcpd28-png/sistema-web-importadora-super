@@ -16,7 +16,9 @@ function matches(client, binding, checkSound = false) {
     };
     const timeout = setTimeout(() => finish(false), 450);
     channel.port1.onmessage = event => finish(event.data === true);
-    client.postMessage({ type: "call-device", binding, checkSound }, [channel.port2]);
+    // A matching page can close or be discarded between matchAll and postMessage.
+    try { client.postMessage({ type: "call-device", binding, checkSound }, [channel.port2]); }
+    catch { finish(false); }
   });
 }
 
@@ -39,7 +41,7 @@ self.addEventListener("push", event => {
     }
     const message = type === "message";
     if ((!message && !uuid.test(id)) || !uuid.test(binding) || !Number.isFinite(until)) return;
-    const visible = (await windows()).filter(client => client.visibilityState === "visible");
+    const visible = (await windows().catch(() => [])).filter(client => client.visibilityState === "visible");
     const foreground = (await Promise.all(visible.map(client => matches(client, binding, !message)))).some(Boolean);
     const expired = until <= Date.now();
     if (message) {
@@ -66,7 +68,7 @@ self.addEventListener("notificationclick", event => {
   const binding = event.notification.data?.binding;
   if (!uuid.test(binding)) return;
   event.waitUntil((async () => {
-    for (const client of await windows()) {
+    for (const client of await windows().catch(() => [])) {
       if (await matches(client, binding)) {
         try { await client.focus(); return; } catch { /* Open a fresh window below. */ }
       }

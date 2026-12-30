@@ -2169,7 +2169,7 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
 
   function showAlerts() {
     if (personalBrowser && installation.platform === "apple") return showInstallGuide();
-    alerts.clear();
+    if (alerts.current) alerts.clear();
     setDismissedAlerts(sessionId);
     setOverlay("alerts");
   }
@@ -2222,8 +2222,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           <div className={styles.alertInvite}>
             <button type="button" onClick={showAlerts} aria-haspopup="dialog" disabled={alerts.busy}>
               <Bell size={18} /> {alerts.busy ? "Configurando avisos…" : alerts.current?.calls && alerts.current.messages
-                ? "Avisos activos · Probar notificaciones" : supportHint() ? "Cómo activar las notificaciones"
-                : alerts.current?.messages ? "Activar avisos de llamadas" : "Activar notificaciones"}
+                ? "Avisos guardados · Probar notificaciones" : supportHint() ? "Cómo activar las notificaciones"
+                : alerts.current?.messages ? "Activar avisos de llamadas" : alerts.current?.calls ? "Activar avisos de mensajes"
+                : alerts.hint ? "Revisar notificaciones" : "Activar notificaciones"}
             </button>
             <button type="button" onClick={() => setDismissedAlerts(sessionId)} aria-label="Ocultar invitación a activar avisos">
               <X size={18} />

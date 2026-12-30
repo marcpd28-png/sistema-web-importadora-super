@@ -116,6 +116,11 @@ test("Web Push vincula cada dispositivo a un chat, cifra avisos y elimina suscri
   assert.equal(await testDeviceAlert(session, probe, testDelivery), "accepted");
   assert.equal(probes, 1);
   assert.equal(await testDeviceAlert(session, probe, async () => { throw { statusCode: 503 }; }), "failed");
+  for (const statusCode of [401, 403, 429]) {
+    assert.equal(await testDeviceAlert(session, probe, async () => { throw { statusCode }; }),
+      statusCode === 429 ? "limited" : "unauthorized");
+    assert.equal((await devices()).length, 1);
+  }
   await notify();
   assert.equal(alerts, 1);
   for (const messageType of ["IMAGE", "AUDIO", "VIDEO", "DOCUMENT"] as const) {

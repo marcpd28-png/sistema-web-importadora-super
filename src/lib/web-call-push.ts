@@ -127,7 +127,9 @@ async function sendAlerts(conversationId: string, alert: Alert, deliver: typeof 
         } });
         return "missing";
       }
-      console.warn("web_alert_push_failed", status || "unavailable");
+      console.warn("web_alert_push_failed", alert.kind, status || "unavailable");
+      if (status === 401 || status === 403) return "unauthorized";
+      if (status === 429) return "limited";
       return "failed";
     }
   }));
