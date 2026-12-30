@@ -119,18 +119,18 @@ export async function listChatPayments(db: PrismaClient, actorId: string, conver
     const visible=rows.filter(row=>row.proofs.length && !(row.handoff?.kind==="shipping" && row.handoff.shippingCents==null));
     return Promise.all(visible.map(async row=>{
       const evidence=paymentEvidence(row);
-      const proof=row.proofs.find(recognizedMethod)??row.proofs[0],parsed=fieldsSchema.safeParse(proof.receiptDetails);
+      const proof=row.proofs.find(p=>fieldsSchema.safeParse(p.receiptDetails).data?.warning)??row.proofs.find(recognizedMethod)??row.proofs[0],parsed=fieldsSchema.safeParse(proof.receiptDetails);
       const details=parsed.success?parsed.data:null;
-      const duplicate=details?.operation?!!await tx.astraSale.findUnique({
+      const duplicate=!!details?.duplicate || (details?.operation?!!await tx.astraSale.findUnique({
         where:{settlementKey:operationKey(details.operation)},select:{orderId:true}
-      }):false;
+      }):false);
       return {orderId:row.orderId,number:row.order.orderNumber,proofId:proof.id,total:Number(row.order.total).toFixed(2),
         pickup:channel === "WEB" && row.order.deliveryType === "PICKUP" && row.handoff?.kind !== "pickup_shipping",
         localDelivery:channel === "WEB" && row.order.customerAddress?.startsWith("Delivery · ") ?
           {address:row.order.customerAddress, freight:(row.shippingCents/100).toFixed(2),
             subtotal:((Math.round(Number(row.order.total)*100)-row.shippingCents)/100).toFixed(2)} : undefined,
         ...(channel==="WEB" && row.order.customerAddress?.startsWith("Shalom · ") ? {shalom:row.order.customerAddress, shalomTransferCents:row.shippingCents} : {}),
-        balance:receiptBalance(Math.round(Number(row.order.total)*100),row.proofs),
+        balance:duplicate ? {review:true as const} : receiptBalance(Math.round(Number(row.order.total)*100),row.proofs),
         method:evidence.key==="conflict" || duplicate ? null : recognizedMethod(proof),
         evidence,details:details?{...details,bankLabel:receiptBankLabel(details),duplicate}:null};
     }));

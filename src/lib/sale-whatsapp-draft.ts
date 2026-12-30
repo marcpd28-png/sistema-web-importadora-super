@@ -17,7 +17,7 @@ export function matchingProof(proofs: AstraProof[], key: string, cents: number) 
   const matches = proofs.filter(p => {
     const details = fieldsSchema.safeParse(p.receiptDetails).data;
     return details?.operation && operationKey(details.operation) === key &&
-      !details.conflict && !details.duplicate && (details.amountCents == null || details.amountCents === cents);
+      !details.warning && !details.conflict && !details.duplicate && (details.amountCents == null || details.amountCents === cents);
   });
   return matches.length === 1 ? matches[0] : null;
 }

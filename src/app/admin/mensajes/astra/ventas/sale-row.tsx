@@ -57,7 +57,7 @@ export function SaleRow({ row, checkouts }: { row: Report["rows"][number]; check
     <td className={o.amount}>
       <strong>{currency.format(Number(row.total))}</strong>
       {(paid || review || sale.proofs.length > 0) &&
-        <span className={o.method} data-method={method}>{paid && method === "unknown" ? row.paymentMethod : methodLabels[method]}</span>}
+        <span className={o.method} data-method={method}>{paid && method === "unknown" ? row.paymentMethod : (paid ? methodLabels[method] : evidence.label)}</span>}
       {!paid && review && (evidence.key === "conflict" || evidence.key === "unknown") && <small>{evidence.detail}</small>}
       {sale.handoff?.kind === "pickup_shipping" && <small>{sale.handoff.closedAt
         ? "Flete aparte · " + currency.format((sale.handoff.shippingCents ?? 0) / 100) : "Cambio a envío · Falta cotizar"}</small>}

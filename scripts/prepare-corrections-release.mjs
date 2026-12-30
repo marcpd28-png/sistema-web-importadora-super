@@ -36,7 +36,8 @@ function backup(directory, major) {
 
   process.umask(0o077);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const prefixName = process.argv[3] === "--before-web-presence" ? "before-web-presence-" :
+  const prefixName = process.argv[3] === "--before-receipt-reuse" ? "before-receipt-reuse-" :
+    process.argv[3] === "--before-web-presence" ? "before-web-presence-" :
     process.argv[3] === "--before-payment-cards" ? "before-payment-cards-" :
     process.argv[3] === "--before-catalog-hide" ? "before-catalog-hide-" :
     process.argv[3] === "--before-shared-queue" ? "before-shared-queue-" : process.argv[3] === "--before-web-inbox" ? "before-web-inbox-" : "before-corrections-";
@@ -119,7 +120,7 @@ async function prepare() {
 }
 
 try {
-  if (["--before-web-presence", "--before-payment-cards", "--before-web-inbox", "--before-shared-queue", "--before-catalog-hide"].includes(process.argv[3])) {
+  if (["--before-receipt-reuse", "--before-web-presence", "--before-payment-cards", "--before-web-inbox", "--before-shared-queue", "--before-catalog-hide"].includes(process.argv[3])) {
     // The new server runs migrate deploy at startup, after the old writer stops.
     const [info] = await db.$queryRaw`SELECT current_setting('server_version_num')::int / 10000 AS major,
       to_regclass('"WebHistoryBinding"') IS NOT NULL AND EXISTS (

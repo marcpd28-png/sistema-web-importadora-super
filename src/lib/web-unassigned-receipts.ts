@@ -1,10 +1,12 @@
 import {prisma} from "./prisma";
-import {readReceipt,receiptBytes} from "./astra-receipt-ocr";
+import {reuseWarning,type Inspection} from "./receipt-reuse";
+import {receiptAge} from "./receipt-vision";
+import {auditReceipt,receiptBytes} from "./astra-receipt-ocr";
 import {receiptKey} from "./astra-collection";
 
 // Outside collectProof's ten-minute matching window. No attribution, payment
 // state, conversation, outbound message or bank movement is created here.
-export async function findUnassignedWebReceipts(from:Date,now=new Date(),read=readReceipt){
+export async function findUnassignedWebReceipts(from:Date,now=new Date(),read:(bytes:Buffer,pdf:boolean)=>Promise<Inspection|null>=auditReceipt){
   const range={gte:from,lt:new Date(+now-11*60000)};
   const stats={examined:0,added:0,unavailable:0};
   const ongoing={OR:[{status:null},{status:{notIn:["deleted","failed"]}}]};
@@ -29,10 +31,15 @@ export async function findUnassignedWebReceipts(from:Date,now=new Date(),read=re
       if(!bytes){stats.unavailable++;continue}
       const match=await read(bytes,false);
       if(!match)continue;
-      const record=await prisma.astraProof.createMany({skipDuplicates:true,data:[{
-        ...source,orderId:null,id:receiptKey("WEB",m.conversationId,m.id,""),receivedAt:m.createdAt,
-        inspectedAt:new Date(),detectedMethod:match.method,receiptDetails:match.details
-      }]});
+      const file = {...source,orderId:null,id:receiptKey("WEB",m.conversationId,m.id,""),receivedAt:m.createdAt};
+      const record=await prisma.$transaction(async tx=>{
+        const repeat = await reuseWarning(tx,file,match);
+        const warning = repeat ?? match.details.warning ?? (match.details.crossChecked ? receiptAge(match,m.createdAt) : undefined);
+        return tx.astraProof.createMany({skipDuplicates:true,data:[{
+          ...file,inspectedAt:new Date(),detectedMethod:warning?null:match.method,
+          receiptDetails:{...match.details,...match.keys,...(warning && {warning}),...(repeat && {duplicate:true})}
+        }]});
+      });
       stats.added+=record.count;
     }catch{stats.unavailable++}
   }

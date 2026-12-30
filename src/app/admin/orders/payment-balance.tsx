@@ -28,14 +28,16 @@ export function PaymentProofs({ proofs, entries, number }: {
           <b>{i + 1}</b>
           <div>
             <strong>{entry.amountCents === null ? "Ver " + file : amount}</strong>
-            <small>{method ? "Posible " + method : "No se identificó un comprobante"}</small>
+            <small>{entry.warning ? "Observado · No suma" : method ? "Posible " + method : "No se identificó un comprobante"}</small>
+            {entry.checked && <small>IA y OCR coinciden</small>}
             {entry.bankLabel && <small>{entry.bankLabel}</small>}
             <small>{operation}</small>
           </div>
           <ExternalLink size={14} aria-hidden />
         </a>
         {entry.duplicateOf && <small>Repite el n.º {entry.duplicateOf} · No suma</small>}
-        {entry.needsReview && entry.operation && entry.amountCents !== null && <small>Revisar operación</small>}
+        {entry.warning && <small>{entry.warning}</small>}
+        {!entry.warning && entry.needsReview && entry.operation && entry.amountCents !== null && <small>Revisar operación</small>}
       </li>;
     })}
   </ol>;

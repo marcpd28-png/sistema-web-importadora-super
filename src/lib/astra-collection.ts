@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { incompleteAction } from "./managed-orders";
 import { realOrders } from "./order-scope";
-import { recognizedMethod } from "./payment-evidence";
+import { recognizedMethod, methodKey } from "./payment-evidence";
+import { fieldsSchema } from "./receipt-fields";
+import { receiptAge } from "./receipt-vision";
 import { paymentNotice } from "./astra-wallet";
 import { chatOrderCode, chatOrderReferences } from "./chat-order-code";
 
@@ -62,7 +64,7 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
     },
     select: {
       orderId: true,
-      order: { select: { orderNumber: true, status: true, isTest: true, currencySymbol: true } },
+      order: { select: { orderNumber: true, status: true, isTest: true, currencySymbol: true, createdAt:true } },
       paymentReportedAt: true,
     },
     take: 2,
@@ -111,7 +113,17 @@ export async function collectProof(tx: Prisma.TransactionClient, input: Incoming
       });
       if (bound.count) {
         const file = await tx.astraProof.findUnique({where:{id:unlinked[0].id}});
-        if (file?.orderId && recognizedMethod(file)) await reopenWithReceipt(tx, {...file, orderId:file.orderId});
+        if (file?.orderId && recognizedMethod(file)) {
+          const details = fieldsSchema.parse(file.receiptDetails);
+          const method = file.detectedMethod!;
+          const stated = methodKey(notice.method);
+          const warning = (details.crossChecked ? receiptAge({method,details},file.receivedAt,pending.order.createdAt) : undefined) ??
+            (stated!=="unknown" && stated!==methodKey(method) ? "reported" : undefined);
+          if (warning) {
+            await tx.astraProof.update({where:{id:file.id},data:{detectedMethod:null,
+              receiptDetails:{...file.receiptDetails as Prisma.JsonObject,warning}}});
+          } else await reopenWithReceipt(tx, {...file, orderId:file.orderId});
+        }
       }
     }
   }

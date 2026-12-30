@@ -2,7 +2,9 @@
 // Never touch a payment report, amount, settlement, attribution, proof link or order status.
 import {prisma} from "../src/lib/prisma";
 import {reviewQueue} from "../src/lib/astra-payment-review";
-import {readReceipt,receiptBytes} from "../src/lib/astra-receipt-ocr";
+import {receiptAge} from "../src/lib/receipt-vision";
+import {reuseWarning} from "../src/lib/receipt-reuse";
+import {auditReceipt,receiptBytes} from "../src/lib/astra-receipt-ocr";
 import {fieldsSchema} from "../src/lib/receipt-fields";
 import {receiptKey} from "../src/lib/astra-collection";
 import {findUnassignedWebReceipts} from "../src/lib/web-unassigned-receipts";
@@ -11,7 +13,7 @@ async function run(){
   const now=Date.now();
   const proofs=await prisma.astraProof.findMany({
     where:{sale:{order:reviewQueue},receivedAt:{gte:new Date(now-30*86400000),lt:new Date(now-60000)},
-      kind:{in:["IMAGE","PDF"]}},include:{sale:{select:{conversationId:true,channel:true}}}
+      kind:{in:["IMAGE","PDF"]}},include:{sale:{select:{conversationId:true,channel:true,order:{select:{createdAt:true}}}}}
   });
   const stats={files:proofs.length,added:0,unreadable:0,conflicts:0,unavailable:0};
   for(const f of proofs){
@@ -20,12 +22,13 @@ async function run(){
     try{
       const bytes=await receiptBytes(f);
       if(!bytes){stats.unavailable++;continue}
-      const scan=await readReceipt(bytes,f.kind==="PDF");
-      if(!scan){stats.unreadable++;continue}
+      const scan=await auditReceipt(bytes,f.kind==="PDF");
+      if(!scan || scan.details.warning || receiptAge(scan,f.receivedAt,f.sale.order.createdAt)){stats.unreadable++;continue}
       if(f.detectedMethod&&f.detectedMethod!==scan.method){stats.conflicts++;continue}
       const current=fieldsSchema.safeParse(f.receiptDetails);
       if(f.receiptDetails&&!current.success)continue;
-      const details={...scan.details};
+      if(current.data?.warning || current.data?.duplicate || current.data?.conflict)continue;
+      const details={...scan.details,...scan.keys};
       if(current.success){
         const previous=current.data;
         if(previous.amountCents&&details.amountCents&&previous.amountCents!==details.amountCents||
@@ -38,10 +41,13 @@ async function run(){
         details.store=previous.store||details.store;
         if(f.detectedMethod&&JSON.stringify(previous)===JSON.stringify(details))continue;
       }
-      const changed=await prisma.astraProof.updateMany({
+      const changed=await prisma.$transaction(async tx=>{
+        if(await reuseWarning(tx,f,scan))return {count:0};
+        return tx.astraProof.updateMany({
         where:{id:f.id,orderId:f.orderId,channel:f.channel,conversationId:f.conversationId,messageId:f.messageId,
           attachmentId:f.attachmentId,inspectedAt:f.inspectedAt,detectedMethod:f.detectedMethod,sale:{order:reviewQueue}},
         data:{detectedMethod:scan.method,receiptDetails:details,inspectedAt:new Date()}
+        });
       });
       stats.added+=changed.count;
     }catch{stats.unavailable++}

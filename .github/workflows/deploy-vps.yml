@@ -66,6 +66,14 @@ jobs:
         run: |
           npx prisma db push --skip-generate
           NODE_PATH="$PWD/node_modules/next/dist/compiled" node --conditions=react-server --import tsx --test src/lib/astra-sale.integration.test.ts
+      - name: Verify receipt checks and concurrent reuse
+        env:
+          DATABASE_URL: postgresql://postgres:test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/erp_worker_test?schema=astra_receipt_guard
+          WEB_CHAT_TEST: "1"
+        run: |
+          npx prisma db push --skip-generate
+          npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261230113000_receipt_reuse/migration.sql
+          node --import tsx --test src/lib/receipt-vision.test.ts src/lib/receipt-reuse.integration.test.ts
       - name: Check shared inbox claims, supervision and transfers
         env:
           DATABASE_URL: postgresql://postgres:test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/erp_worker_test?schema=desk_control_test
@@ -248,6 +256,12 @@ jobs:
             test "$(active_release)" = "$previous"
           fi
 
+          if [[ ! -f "$previous/prisma/migrations/20261230113000_receipt_reuse/migration.sql" ]]; then
+            timeout 100 nice -n 10 node --env-file=.env --import tsx scripts/check-receipt-vision.mjs --live-product
+            node --env-file=.env scripts/prepare-corrections-release.mjs "$release_root/.backups" --before-receipt-reuse
+            test "$(active_release)" = "$previous"
+          fi
+
           start_queue() {
             pm2 start "$(command -v node)" --interpreter none --name "$queue" --cwd "$1" -- --env-file=.env --import tsx scripts/social-advisor-queue-worker.ts
           }
@@ -403,6 +417,18 @@ jobs:
             systemctl start --no-block importadora-retention.service || echo "Check retention timer"
           else
             echo "Retention not installed. Preserving all releases."
+          fi
+          if ! cmp -s "$previous/src/lib/receipt-reuse.ts" src/lib/receipt-reuse.ts; then
+            node --env-file=.env --input-type=module <<'INDEXES'
+          import {PrismaClient} from "@prisma/client";
+          const db=new PrismaClient({log:[]});
+          try {
+            const rows=await db.$queryRaw`SELECT indexname FROM pg_indexes WHERE schemaname=current_schema()
+              AND tablename='AstraProof' AND indexname IN ('AstraProof_operation_lookup','AstraProof_file_lookup','AstraProof_crop_lookup')`;
+            if (rows.length!==3) process.exitCode=1;
+            else console.log("Receipt indexes verified");
+          } catch {process.exitCode=1} finally {await db.$disconnect()}
+          INDEXES
           fi
           # Compare deployed admin queries with PostgreSQL, without logging payment data.
           if ! cmp -s "$previous/scripts/check-payment-visibility.mjs" scripts/check-payment-visibility.mjs ||

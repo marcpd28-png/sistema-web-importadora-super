@@ -94,7 +94,7 @@ export function ChatPaymentReview({channel, conversationId, lastId, orderId}: {c
         <div className="proof-preview">
           <strong data-warning={selected.evidence.key==="conflict"}>{selected.evidence.label} · Por verificar</strong>
           <span>{selected.evidence.detail}</span>
-          {selected.evidence.key==="conflict"&&<strong data-warning="true">Revisa los adjuntos y aclara el medio antes de confirmar.</strong>}
+          {selected.evidence.key==="conflict"&&<strong data-warning="true">Revisa el archivo y el movimiento en la cuenta antes de confirmar.</strong>}
           {selected.balance && !selected.balance.review ? <>
             <span data-warning={selected.balance.differenceCents !== 0}>
               Detectado S/ {(selected.balance.detectedCents / 100).toFixed(2)} · {selected.balance.differenceCents === 0
@@ -108,7 +108,8 @@ export function ChatPaymentReview({channel, conversationId, lastId, orderId}: {c
             <span>{[selected.details.bankLabel,selected.details.date,selected.details.time].filter(Boolean).join(" · ")}</span>
             <span>{selected.details.store?"Se lee Original JJ S.A.C.":"Revisa el beneficiario en el comprobante"}</span>
             {selected.details.operation&&<span data-clarity-mask="true" style={{overflowWrap:"anywhere"}}>Operación leída · {selected.details.operation}</span>}
-            {selected.details.duplicate&&<strong data-warning="true">Esta operación ya está registrada. Revisa el abono.</strong>}
+            {selected.details.crossChecked && !selected.details.warning && <span>Lecturas coincidentes · Falta verificar el ingreso</span>}
+            {selected.details.duplicate && !selected.details.warning &&<strong data-warning="true">Esta operación ya está registrada. Revisa el abono.</strong>}
           </>}
         </div>
         <label>Medio de pago<select className="input" name="method" required defaultValue="">

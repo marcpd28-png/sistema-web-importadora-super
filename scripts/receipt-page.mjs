@@ -9,6 +9,7 @@ const task=getDocument({data,verbosity:0,disableFontFace:true,isEvalSupported:fa
   useSystemFonts:false,maxImageSize:16000000,stopAtErrors:true});
 const pdf=await task.promise;
 try{
+  if (pdf.numPages !== 1) throw new Error("Only one page per receipt");
   const page=await pdf.getPage(1);
   if(process.argv[2]==="text"){
     const {items}=await page.getTextContent();

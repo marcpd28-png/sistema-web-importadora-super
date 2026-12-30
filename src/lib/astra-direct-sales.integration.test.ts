@@ -719,7 +719,8 @@ test("Pedido directo, QR, comprobantes, revisión y conteo en ambas bandejas", {
   assert.equal((await findUnassignedWebReceipts(checkFrom,later,scan)).added,0);
   const loose=await db.astraProof.findFirstOrThrow({where:{conversationId:unassignedId}});
   assert.equal(loose.orderId,null);
-  assert.equal(loose.detectedMethod,"Yape");
+  assert.equal(loose.detectedMethod,null);
+  assert.equal((loose.receiptDetails as {warning:string}).warning,"reused");
   assert.equal(await db.astraSale.count({where:{conversationId:unassignedId}}),0);
   const expired=randomUUID();
   await webTurn("Quiero 2 VM120 con recojo en tienda",expired);

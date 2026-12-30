@@ -1,4 +1,4 @@
-import { completeReceipt } from "./receipt-fields";
+import { completeReceipt,fieldsSchema,receiptWarnings } from "./receipt-fields";
 
 type Proof = { detectedMethod?: string | null; receiptDetails?: unknown };
 export function recognizedMethod(proof?: Proof) {
@@ -16,6 +16,8 @@ export function methodKey(value?:string|null):MethodKey{
   return "unknown";
 }
 export function paymentEvidence(sale:{reportedMethod:string|null;proofs:readonly Proof[]}){
+  const warning = sale.proofs.map(p=>fieldsSchema.safeParse(p.receiptDetails).data?.warning).find(Boolean);
+  if (warning) return {key:"conflict" as const,label:"Observado",detail:receiptWarnings[warning],source:receiptWarnings[warning]};
   const detected=new Set(sale.proofs.map(p=>methodKey(recognizedMethod(p))).filter(k=>k!=="unknown"));
   const declared=methodKey(sale.reportedMethod);
   const keys=new Set(detected);

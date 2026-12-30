@@ -3,6 +3,7 @@
 import { PrismaClient } from "@prisma/client";
 import { createRequire } from "node:module";
 const load = createRequire(import.meta.url);
+const { proofFiles } = load("../src/lib/astra-collection.ts");
 const { getAdminOrders } = load("../src/lib/orders-service.ts");
 const { salesHistory } = load("../src/lib/sales-history.ts");
 const { salesReport } = load("../src/lib/astra-sales-report.ts");
@@ -27,7 +28,7 @@ async function verify(tx) {
       id: true, status: true, currencySymbol: true,
       reviews: { where: { action: { in: ["MANAGED", "PAYMENT_INCOMPLETE"] } }, select: { action: true } },
       astraSale: { select: { paymentReportedAt: true, confirmedAt: true, settlementKey: true,
-        proofs: { select: { id: true } } } },
+        proofs: { where: proofFiles, select: { id: true } } } },
     },
   });
   const pending = orders.filter(o => o.status === "PENDING" && o.currencySymbol === "PEN" &&
@@ -64,7 +65,7 @@ async function verify(tx) {
   }
   results.confirmed = sameIds(paid.map(o => o.id), history);
   results.confirmedProofs = sameIds(paid.flatMap(o => o.astraSale?.proofs.map(p => p.id) ?? []), historyProofs);
-  const files = await tx.astraProof.findMany({ where: { orderId: null, receivedAt: { lte: now } }, select: { id: true } });
+  const files = await tx.astraProof.findMany({ where: { ...proofFiles, orderId: null, receivedAt: { lte: now } }, select: { id: true } });
   const visible = [];
   for (let page = 1; ; page++) {
     const report = await salesReport(snapshot, "todas", 1, "", now, "", page);

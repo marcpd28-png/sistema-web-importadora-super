@@ -1,5 +1,15 @@
 # Ventas de Astra
 
+## Comprobantes y alertas de reutilización
+
+Una foto de chat se guarda como candidata privada mientras se analiza. Si es ajena al pago queda en el chat. El aviso explícito del cliente sigue visible para revisión incluso si no hay comprobante legible. Los adjuntos observados no entran al saldo automático ni reabren por sí solos un aviso archivado.
+
+El proceso de Astra lee con Tesseract en español y, para archivos con indicios de pago, envía la imagen reencodificada al modelo visual de OpenAI configurado para Astra con `store: false`. La imagen puede incluir datos personales. No se adjunta el resto del chat ni el pedido. No se guardan por separado los tres dígitos de seguridad, el texto del OCR ni la respuesta completa del modelo. `ASTRA_RECEIPT_VISION=0` desactiva esta llamada. Si el proveedor no está disponible, una lectura OCR completa queda para revisión.
+
+Para proponer el medio se exigen dos lecturas coincidentes, contraste visual del estado, destinatario ORIGINAL J.J. S.A.C., monto en soles, medio, operación, fecha y hora de Lima, bancos rotulados y código de seguridad para Yape. Se admiten cinco minutos de diferencia de reloj y la precisión al minuto de la captura. Un PDF de varias páginas requiere revisión manual. Una fecha ausente, una cuenta enmascarada que impida verificar al beneficiario o una diferencia requieren cotejar el movimiento en la app receptora.
+
+La operación normalizada se compara con cobros registrados y lecturas previas. Las huellas de archivo e imagen sin márgenes se generan para nuevos candidatos. Un recorte profundo o una edición pueden cambiar la huella. Reenviar la misma operación al mismo pedido no aumenta el total. Ante una alerta, revisar la cuenta receptora sin asumir fraude ni pedir un segundo pago. La confirmación sigue siendo bancaria o del personal autorizado.
+
 ## Pedidos desde Messenger y WhatsApp
 
 La bandeja **Ventas y Marketing → Canal de ventas** permite filtrar por canal y periodo. Cada fila enlaza al chat y al pedido. En **Abonos por verificar** se pueden abrir las imágenes y los PDF recibidos a través del acceso privado de la bandeja. La disponibilidad del archivo depende del mensaje de origen. Si se elimina o vence, se debe solicitar otra copia. Los archivos recibidos sin un pedido único se muestran por separado. El equipo debe comprobar que el adjunto es realmente un comprobante y cotejar el movimiento en la aplicación receptora.

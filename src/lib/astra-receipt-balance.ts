@@ -4,6 +4,7 @@ import { proofFiles, receiptKey } from "./astra-collection";
 import { incompleteAction, managedAction } from "./managed-orders";
 import { realOrders } from "./order-scope";
 import { receiptBalance } from "./payment-balance";
+import { paymentEvidence } from "./payment-evidence";
 import { fieldsSchema } from "./receipt-fields";
 import { webMoney } from "./web-order";
 
@@ -17,13 +18,14 @@ export async function receiptNotice(orderId: string, channel: string, conversati
         reviews: { none: { action: { in: [managedAction, incompleteAction] } } } },
     },
     select: {
-      order: { select: { orderNumber: true, total: true } },
+      reportedMethod:true, order: { select: { orderNumber: true, total: true } },
       handoff: { select: { kind: true, shippingCents: true } },
       proofs: { where: proofFiles, orderBy: [{ receivedAt: "desc" }, { id: "desc" }],
-        select: { id: true, messageId: true, channel: true, conversationId: true, receivedAt: true, receiptDetails: true } },
+        select: { id: true, detectedMethod: true, messageId: true, channel: true, conversationId: true, receivedAt: true, receiptDetails: true } },
     },
   });
   if (!sale?.order.orderNumber || (sale.handoff?.kind === "shipping" && sale.handoff.shippingCents == null)) return;
+  if (paymentEvidence(sale).key === "conflict") return;
   const { proofs, order } = sale;
   const latest = proofs[0];
   if (!latest || proofs.some(p => p.channel !== channel || p.conversationId !== conversationId)) return;

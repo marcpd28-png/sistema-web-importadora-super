@@ -4,6 +4,24 @@ const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").t
 const words = (s: string) => fold(s).replace(/[^a-z0-9]+/g, " ").trim();
 const bankSchema = z.enum(["BCP", "BBVA", "Interbank", "Scotiabank", "Banco de la Nación"]);
 type Bank = z.infer<typeof bankSchema>;
+export const receiptWarnings = {
+  unavailable: "Lectura visual no disponible. Revisar el archivo.",
+  illegible: "Datos incompletos o ilegibles",
+  rejected: "Operación no completada o comprobante no válido",
+  mismatch: "Las lecturas no coinciden",
+  beneficiary: "El destinatario no coincide con la tienda",
+  recipientUnknown: "No se pudo verificar el destinatario",
+  bank: "Revisar banco de origen o destino",
+  security: "Revisar el código de seguridad",
+  date: "Revisar fecha y hora del pago",
+  old: "Pago anterior al pedido",
+  future: "La fecha del pago es posterior al envío",
+  reused: "Operación usada en otro pedido",
+  copied: "Archivo repetido en otro pedido o chat",
+  similar: "Posible captura recortada o reenviada",
+  reported: "El medio indicado difiere del comprobante",
+} as const;
+export type ReceiptWarning = keyof typeof receiptWarnings;
 export const fieldsSchema = z.object({
   amountCents: z.number().int().positive().nullable(),
   operation: z.string().regex(/^[A-Z0-9-]{6,32}$/).nullable(),
@@ -13,7 +31,9 @@ export const fieldsSchema = z.object({
   sourceBank: bankSchema.optional(),
   destinationBank: bankSchema.optional(),
   date: z.string().max(25).nullable(), time: z.string().max(16).nullable(),
-  store: z.boolean(), duplicate: z.boolean().optional()
+  store: z.boolean(), duplicate: z.boolean().optional(),
+  warning: z.enum(Object.keys(receiptWarnings) as [ReceiptWarning, ...ReceiptWarning[]]).optional(),
+  crossChecked: z.literal(true).optional()
 });
 
 export function blockedReceipt(raw: string) {
@@ -91,8 +111,9 @@ function readFields(scans: string[]) {
     for (const m of s.matchAll(/\b(?:operacion|transaccion|secuencia|n(?:ro|um|umero)?[°.º ]+(?:de )?op(?:er)?)\b[\s:.#-]*(?:n(?:ro)?[°.º ]+)?([a-z0-9][a-z0-9-]{5,31})(?![\w-]| +\d+\b(?![:/]))/g)) {
       if (/\d{4}/.test(m[1])) ops.add(m[1].toUpperCase());
     }
-    const date = s.match(/\b(?:\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}|\d{1,2} (?:ene|feb|mar|abr|may|jun|jul|ago|set|sep|oct|nov|dic)[a-z]{0,7}\.? \d{4})\b/)?.[0];
-    const time = s.match(/\b(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?: *[ap]\.? *m\.?)?/)?.[0];
+    const date = s.match(/\b(?:\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}|\d{1,2} (?:de )?(?:ene|feb|mar|abr|may|jun|jul|ago|set|sep|oct|nov|dic)[a-z]{0,7}\.? (?:de )?\d{4})\b/)?.[0];
+    // Prefer the transaction time after the date over a phone's status bar.
+    const time = (date ? s.slice(s.indexOf(date) + date.length) : s).match(/\b(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?: *[ap]\.? *m\.?)?/)?.[0];
     if (date) dates.add(date);
     if (time) times.add(time);
     store ||= /\boriginal[\s.]*j[\s.]*j[\s.]*s[\s.]*a[\s.]*c\b/.test(s);
@@ -106,7 +127,7 @@ function readFields(scans: string[]) {
 export function completeReceipt(value: unknown) {
   const details = fieldsSchema.safeParse(value).data;
   const operation = details?.operation?.replaceAll("-", "");
-  if (!details?.amountCents || !Number.isSafeInteger(details.amountCents) || details.conflict || details.duplicate ||
+  if (!details?.amountCents || !Number.isSafeInteger(details.amountCents) || details.warning || details.conflict || details.duplicate ||
       !operation || operation.length < 6 || !/\d{4}/.test(operation) || /^0+$/.test(operation)) return null;
   return details;
 }

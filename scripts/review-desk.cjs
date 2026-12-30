@@ -41,7 +41,7 @@ async function audit(){
     const signals=await deskSignals(channel);
     const sales=await db.astraSale.findMany({where:{channel,order:realOrders,OR:[{createdAt:range},{paymentReportedAt:range},{proofs:{some:{receivedAt:range}}}]},
       select:{conversationId:true,orderId:true,paymentReportedAt:true,reportedMethod:true,confirmedAt:true,order:{select:{status:true,total:true,paymentMethod:true}}}});
-    const review=await db.astraSale.findMany({where:{channel,order:reviewQueue},select:{conversationId:true,reportedMethod:true,proofs:{select:{detectedMethod:true}}}});
+    const review=await db.astraSale.findMany({where:{channel,order:reviewQueue},select:{conversationId:true,reportedMethod:true,proofs:{where:{kind:{in:["IMAGE","PDF"]}},select:{detectedMethod:true,receiptDetails:true}}}});
     const key=new Set(sales.map(s=>s.conversationId));
     for(const s of review){
       count(priority,"queue");
