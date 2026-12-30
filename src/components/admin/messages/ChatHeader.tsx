@@ -12,6 +12,7 @@ import { TagButton } from "./InboxBotActions";
 import { isReplyOverdue, localReplyWait } from "@/lib/inbox-wait";
 import { ReplyBadge, WaitTime } from "./ReplyWait";
 import wait from "./ReplyWait.module.css";
+import { CustomerPresence } from "./CustomerPresence";
 
 type AssignmentViewer = {
   id: string;
@@ -155,6 +156,7 @@ export function ChatHeader({
         </div>
         <div className={wait.chatIdentity} data-overdue={overdue || undefined}>
           <h3 className="chat-header-name" title={displayName}>{displayName}</h3>
+          {conversation.channel === "WEB" && conversation.webInboxPhone && <CustomerPresence id={conversation.id} />}
           <div className="chat-header-meta">
             <span>{conversation.channel === "WEB"
               ? contact.phone || contact.phoneNormalized || "Datos pendientes"

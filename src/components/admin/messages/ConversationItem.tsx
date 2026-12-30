@@ -6,6 +6,7 @@ import {parseCase} from "@/lib/after-sales-card";
 import { isReplyOverdue, localReplyWait } from "@/lib/inbox-wait";
 import { ReplyBadge, WaitTime } from "./ReplyWait";
 import wait from "./ReplyWait.module.css";
+import { CustomerPresence } from "./CustomerPresence";
 import { Bot, Globe, MessageSquare, UserRound } from "lucide-react";
 
 interface Props {
@@ -155,6 +156,7 @@ export function ConversationItem({ conversation, isActive, now, isSelected = fal
 
         <div className="conversation-phone">{channel === "WHATSAPP" ? "WhatsApp · " : ""}{contact.phone || contact.phoneNormalized || (channel === "WEB" ? "Datos pendientes" : "Sin teléfono")}</div>
 
+        {channel === "WEB" && conversation.webInboxPhone && <CustomerPresence id={conversation.id} compact />}
         <div className="conversation-preview">
           <span className="conversation-last-msg">{getPreview(conversation)}</span>
           {unreadCount > 0 ? <span className="conversation-unread">{unreadCount}</span> : null}

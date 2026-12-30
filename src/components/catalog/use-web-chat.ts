@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { savedWebSession } from "@/lib/web-assistant-session";
+import { presenceInterval } from "@/lib/web-presence";
 
 import type { ShopAssistantReply } from "@/lib/shop-assistant-types";
 
@@ -18,6 +19,39 @@ export function useWebChat<T extends { id: string; createdAt?: string }>(
   const syncNow = useRef<(() => Promise<void>) | null>(null);
   const refresh = useCallback(() => { void syncNow.current?.(); }, []);
   const enabled = open && (messages.length > 0 || !!onContactMissing);
+  useEffect(() => {
+    if (!enabled || !sessionId || !globalThis.crypto?.randomUUID) return;
+    const id = crypto.randomUUID();
+    let seq = 0;
+    let visible = false;
+    const notify = (active: boolean) => {
+      if (!active && !visible) return;
+      visible = active;
+      void fetch("/api/shop-assistant/presence", {
+        method: "POST", redirect: "error", keepalive: !active,
+        headers: {
+          "x-web-session": sessionId, "x-chat-tab": id, "x-chat-seq": String(++seq),
+          "x-chat-state": active ? "visible" : "hidden",
+        },
+      }).catch(() => { /* A lost connection expires on its own. */ });
+    };
+    const sync = () => notify(document.visibilityState === "visible");
+    const leave = () => notify(false);
+    sync();
+    const timer = window.setInterval(sync, presenceInterval);
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("online", sync);
+    window.addEventListener("pageshow", sync);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("online", sync);
+      window.removeEventListener("pageshow", sync);
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, [enabled, sessionId]);
   useEffect(() => {
     if (!sessionId || !enabled) return;
     const headers = { "x-web-session": sessionId };

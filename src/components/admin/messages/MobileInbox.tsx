@@ -11,6 +11,7 @@ import {
 import { AdvisorTools } from "./AdvisorTools";
 import { AdvisorBadge } from "./AdvisorBadge";
 import { useReplyClock } from "./ReplyWait";
+import { CustomerPresence } from "./CustomerPresence";
 
 const channelKeys = Object.keys(mobileChannels) as MobileChannel[];
 const views = [
@@ -243,6 +244,7 @@ export function MobileInbox({ active, base, onOpen }: {
             <span className="mobile-inbox-avatar" data-channel={row.channel} aria-hidden="true">{initials || "?"}</span>
             <span className="mobile-inbox-chat-copy">
               <strong>{row.name || mobileChannels[row.channel]}</strong>
+              {row.channel === "web" && <CustomerPresence id={row.id} compact />}
               <span>{row.preview || "Conversación"}</span>
               <small>
                 {row.phone || mobileChannels[row.channel]}

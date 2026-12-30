@@ -1,0 +1,22 @@
+.presence.presence {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  margin: 2px 0;
+  color: var(--text-muted);
+  white-space: normal;
+  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
+}
+.presence::before {
+  content: "";
+  flex: 0 0 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.presence[data-online="true"] { color: #08734c; }
+:global(body[data-admin-theme="dark"]) .presence[data-online="true"] { color: #69e7b4; }
