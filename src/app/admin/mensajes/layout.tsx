@@ -9,7 +9,7 @@ import "./mobile-inbox.css";
 import { MobileInboxSurface } from "@/components/admin/messages/MobileInboxSurface";
 import { inboxDraftScope } from "@/lib/inbox-draft-scope";
 import { DeskPanelPreferences } from "@/components/admin/messages/DeskControls";
-import { isDeskPanelCollapsed } from "@/lib/desk-panel-preference";
+import { getDeskPanelPreferences } from "@/lib/desk-panel-preference";
 
 export const metadata: Metadata = {
   title: "Plataforma Conversacional | Importadora Super",
@@ -22,7 +22,7 @@ export default async function MensajesSaaSLayout({
   children: React.ReactNode;
 }) {
   const session = await requireMessagingOwner();
-  const [draftScope, collapsed] = await Promise.all([inboxDraftScope(), isDeskPanelCollapsed(session.userId)]);
+  const [draftScope, panel] = await Promise.all([inboxDraftScope(), getDeskPanelPreferences(session.userId)]);
 
   return (
     <MobileInboxSurface base="/admin/mensajes" draftScope={draftScope} key={draftScope}>
@@ -30,7 +30,7 @@ export default async function MensajesSaaSLayout({
         <MessagesSidebar />
         <div className="messages-app-content">
           <AdvisorTools admin />
-          <DeskPanelPreferences viewerId={session.userId} initiallyCollapsed={collapsed}>
+          <DeskPanelPreferences viewerId={session.userId} initial={panel}>
             {children}
           </DeskPanelPreferences>
         </div>

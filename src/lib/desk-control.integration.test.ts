@@ -9,24 +9,29 @@ import {listAdvisorQueue,requireSocialQueueAccess} from "./social-advisor-queue"
 import {sendInternalMessage,releaseWebChat,claimConversation,updateConversation,resumeChat,isAdvisorConversationAccessible,getConversations,getConversationsSchema} from "./messages-service";
 import {createShopAssistantLog} from "./shop-assistant-log";
 import {webIdentity} from "./web-inbox";
-import { isDeskPanelCollapsed, saveDeskPanelCollapsed } from "./desk-panel-preference";
+import { getDeskPanelPreferences, saveDeskPanelCollapsed, saveDeskTabOrder } from "./desk-panel-preference";
+import { defaultDeskTabs } from "./desk-tab-order";
 
 const url=new URL(process.env.DATABASE_URL||"https://invalid");
 const local=url.hostname==="127.0.0.1"&&url.searchParams.get("schema")==="desk_control_test";
 test("La vista del panel se recupera por asesora y se puede volver a abrir", { skip: !local }, async t => {
   const a = randomUUID(), b = randomUUID();
   t.after(async () => {
-    await db.advisorTool.deleteMany({ where: { ownerId: { in: [a, b] }, kind: "customer-panel" } });
+    await db.advisorTool.deleteMany({ where: { ownerId: { in: [a, b] } } });
   });
-  assert.equal(await isDeskPanelCollapsed(a), false);
+  assert.deepEqual(await getDeskPanelPreferences(a), { collapsed: false, order: defaultDeskTabs });
+  const order = ["sale", "customer", "products"] as const;
+  await saveDeskTabOrder(a, [...order]);
   await saveDeskPanelCollapsed(a, true);
   await saveDeskPanelCollapsed(a, true);
-  assert.equal(await isDeskPanelCollapsed(a), true);
-  assert.equal(await isDeskPanelCollapsed(b), false);
+  assert.deepEqual(await getDeskPanelPreferences(a), { collapsed: true, order });
+  assert.deepEqual(await getDeskPanelPreferences(b), { collapsed: false, order: defaultDeskTabs });
   await saveDeskPanelCollapsed(b, true);
   await saveDeskPanelCollapsed(a, false);
-  assert.equal(await isDeskPanelCollapsed(a), false);
-  assert.equal(await isDeskPanelCollapsed(b), true);
+  assert.deepEqual(await getDeskPanelPreferences(a), { collapsed: false, order });
+  assert.deepEqual(await getDeskPanelPreferences(b), { collapsed: true, order: defaultDeskTabs });
+  await db.advisorTool.updateMany({ where: { ownerId: a, kind: "customer-tabs" }, data: { body: "sale,sale,sale" } });
+  assert.deepEqual((await getDeskPanelPreferences(a)).order, defaultDeskTabs);
 });
 
 test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales",{skip:!local},async t=>{

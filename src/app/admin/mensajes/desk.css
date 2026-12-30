@@ -133,7 +133,20 @@ body[data-admin-theme="dark"] .message-quoted-reply span { color: #e2eee9; }
 .desk-tabs{position:sticky;top:0;z-index:5;padding:5px 8px 0;background:var(--surface-strong);border-bottom:1px solid var(--line);gap:3px}
 .desk-tabs button{color:var(--muted);cursor:pointer;min-height:46px;border:0;border-bottom:3px solid transparent;background:none;flex:auto;padding:8px 3px;justify-content:center;gap:4px;font-size:13px;font-weight:650}
 .desk-tabs button[aria-pressed=true]{color:var(--desk-blue);border-color:currentColor}
+.desk-tabs button[aria-pressed] {
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.desk-tabs button[data-dragging] {
+  cursor: grabbing;
+  background: var(--desk-soft);
+  color: var(--desk-blue);
+  border-radius: 8px 8px 0 0;
+}
 .desk-tabs .desk-panel-toggle {
+  order: 3;
   flex: none;
   width: 34px;
   min-height: 34px;
