@@ -15,7 +15,7 @@ La extensión agrega **Adjuntar en WhatsApp Web** al detalle de una cotización 
 2. Pulsa **Adjuntar en WhatsApp Web** una vez. Deja la nueva pestaña activa y espera sin escribir ni cambiar de chat.
 3. Comprueba el destinatario, la cuenta y el PDF en la vista previa. Pulsa **Enviar** tú mismo o cancela desde WhatsApp.
 
-Si WhatsApp pide iniciar sesión, termina el inicio y vuelve a la cotización. Si el teléfono no se puede comprobar, hay otro borrador, se interrumpe la conexión o WhatsApp cambia su interfaz, revisa el chat antes de repetir. El botón **WhatsApp personal** conserva la descarga manual.
+Si WhatsApp pide iniciar sesión, termina el inicio y vuelve a la cotización. La extensión acepta el chat vacío o el saludo exacto que genera **WhatsApp personal** para esa misma cotización. Si el teléfono no se puede comprobar, hay otro borrador, se interrumpe la conexión o WhatsApp cambia su interfaz, revisa el chat antes de repetir. El botón **WhatsApp personal** conserva la descarga manual.
 
 ## Alcance
 

@@ -26,18 +26,29 @@ function chat() {
     (scenario === "saved" ? '<div data-id="false_51900000001@c.us_msg"></div>' : "") +
     (scenario === "group" ? '<div data-id="true_12345@g.us_msg"></div>' : "") +
     '<footer><button data-icon="plus-rounded">+</button><div role="textbox" contenteditable="true">' +
-    (scenario === "draft" ? "Borrador" : "") + '</div></footer></div>' +
+    (scenario === "draft" ? "Borrador" : scenario === "greeting" ? "Hola, te comparto la cotización COTW-DEMO en PDF." :
+      scenario === "another" ? "Hola, te comparto la cotización COTW-OTRA en PDF." : "") + '</div></footer></div>' +
     '<script>const scenario=' + JSON.stringify(scenario) + ';' + `
     window.files=[]; window.sends=0;
     const header=document.querySelector("header span");
     header.onclick=()=>{if(scenario==="drawer")document.body.insertAdjacentHTML("beforeend",'<div data-testid="drawer-right">Cliente <span dir="auto">+51 900 000 001</span></div>')};
     const plus=document.querySelector("footer button");
+    if(scenario==="remount") setTimeout(()=>{
+      const editor=document.querySelector('footer [role="textbox"]');
+      const fresh=editor.cloneNode(true);
+      fresh.setAttribute("data-lexical-editor","true");
+      editor.replaceWith(fresh);
+    },300);
     plus.onclick=()=>{
       if (scenario==="change") header.title="+51 900 000 002";
       if (scenario!=="paste") document.body.insertAdjacentHTML("beforeend",'<input type="file" accept="image/*" hidden><input type="file" accept="*" hidden>');
     };
     async function preview(list){
       for (const file of list) window.files.push([file.name,file.type,await file.text()]);
+      if(scenario==="remount"){
+        document.body.insertAdjacentHTML("beforeend",'<div role="tab" aria-selected="true" aria-label="Abrir documento, '+list[0].name+', elemento 1 de 1">PDF</div><div role="button" aria-label="Enviar 1 seleccionado" onclick="window.sends++">1</div>');
+        return;
+      }
       document.body.insertAdjacentHTML("beforeend",'<div role="dialog"><span dir="auto">'+list[0].name+'</span><button aria-label="Enviar" onclick="window.sends++">Enviar</button></div>');
     }
     document.addEventListener("change",event=>{if(event.target.accept==="*")preview(event.target.files)});
@@ -77,7 +88,7 @@ try {
   });
   const button = page.getByRole("button",{name:"Adjuntar en WhatsApp Web"});
   const status = page.locator(".admin-quote-detail-top > small");
-  for (scenario of ["ok", "saved", "drawer", "paste", "wrong", "draft", "change", "group", "denied", "bad"]) {
+  for (scenario of ["ok", "saved", "drawer", "paste", "remount", "wrong", "draft", "greeting", "another", "change", "group", "denied", "bad"]) {
     await page.setViewportSize({width:1600,height:900});
     await page.goto(site + (scenario === "saved" ? "/asesor/cotizaciones/demo" : "/admin/quotes/demo"));
     await page.addStyleTag({content:":root{--font-body:Arial;--font-display:Arial}#app.admin-shell{display:block;padding:16px;width:100%}"});
@@ -100,7 +111,8 @@ try {
     assert.equal(total,before+1);
     const target=context.pages().find(t=>t!==page);
     assert.equal(target.url(),"https://web.whatsapp.com/send?phone=51900000001");
-    const ok = ["ok","saved","drawer","paste"].includes(scenario);
+    const ok = ["ok","saved","drawer","paste","remount","greeting"].includes(scenario);
+    if (scenario === "greeting") assert.equal(await target.locator("footer [role=textbox]").innerText(), "Hola, te comparto la cotización COTW-DEMO en PDF.");
     assert.equal(await target.evaluate(()=>window.sends),0);
     assert.deepEqual(await target.evaluate(()=>window.files),ok?[[filename,"application/pdf",pdf]]:[]);
     if(ok) assert.match(text,/PDF preparado/);

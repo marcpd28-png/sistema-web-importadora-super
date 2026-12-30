@@ -3,7 +3,16 @@
   if (!/^\/send\/?$/.test(location.pathname) || !/^[1-9]\d{7,14}$/.test(phone)) return;
   const key = crypto.randomUUID();
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-  const changed = "El chat cambió o ya hay un borrador. No se adjuntó el PDF.";
+  const changed = "El chat cambió. No se adjuntó el PDF.";
+  const blocked = {
+    changed,
+    interrupted: "Se detectó actividad durante la preparación. No se adjuntó el PDF.",
+    hidden: "Mantén WhatsApp en primer plano. No se adjuntó el PDF.",
+    wrong: "El número del chat no coincide. No se adjuntó el PDF.",
+    draft: "El chat tiene otro borrador. No se adjuntó el PDF.",
+    dialog: "Hay una ventana abierta en WhatsApp. No se adjuntó el PDF.",
+    focus: "El editor no está activo. No se adjuntó el PDF.",
+  };
   const unknown = "No pude verificar el número del cliente. Usa la opción manual en la cotización.";
   const review = "Revisa la vista previa en WhatsApp antes de intentar adjuntar de nuevo.";
   let used = false;
@@ -79,23 +88,37 @@
     const events = ["pointerdown", "keydown", "paste", "drop"];
     for (const event of events) window.addEventListener(event, interrupt, true);
     try {
-      const deadline = Date.now() + 24000;
+      const deadline = Date.now() + 45000;
+      const number = request.filename.slice("Cotizacion-".length, -".pdf".length);
+      const greeting = "Hola, te comparto la cotización " + number + " en PDF.";
+      // WhatsApp can remount the composer while restoring a draft during startup.
       let info;
+      let stableSince;
+      const sameChat = (a, b) => a && b && a.header === b.header && a.editor === b.editor &&
+        a.name === b.name && a.label === b.label;
+      const hasDialog = () => [...document.querySelectorAll('[data-testid="media-editor"],[data-testid="media-preview"],[role="dialog"]')]
+        .some(el => el.getClientRects().length && el.getAttribute("aria-hidden") !== "true");
       while (!interrupted && Date.now() < deadline) {
-        info = chat();
-        if (info) break;
+        const next = chat();
+        if (!sameChat(info, next) || hasDialog()) stableSince = Date.now();
+        info = next;
+        if (info && Date.now() - stableSince >= 1000) break;
         await wait(200);
       }
+      if (interrupted) return blocked.interrupted;
+      if (Date.now() >= deadline && hasDialog()) return blocked.dialog;
+      if (Date.now() >= deadline) info = null;
       if (!info) return "No se pudo abrir el chat. Verifica tu sesión y el número en WhatsApp Web.";
       const check = () => {
         const live = chat();
-        if (interrupted || document.hidden || live?.header !== info.header || live?.editor !== info.editor ||
-            live.name !== info.name || live.label !== info.label || identity(live) === "wrong" ||
-            live.editor.textContent.replace(/[\s\u200b\ufeff]/g, "") ||
-            live.editor.querySelector("img,video,audio") ||
-            document.querySelector('[data-testid="media-editor"],[data-testid="media-preview"],[role="dialog"]')) throw Error(changed);
+        const draft = live?.editor.innerText.replace(/[\u200b\ufeff]/g, "").trim();
+        if (interrupted) throw Error(blocked.interrupted);
+        if (document.hidden) throw Error(blocked.hidden);
+        if (!sameChat(live, info)) throw Error(changed);
+        if (identity(live) === "wrong") throw Error(blocked.wrong);
+        if ((draft && draft !== greeting) || live.editor.querySelector("img,video,audio")) throw Error(blocked.draft);
+        if (hasDialog()) throw Error(blocked.dialog);
       };
-      await wait(400);
       check();
       if (!await verifyContact(info, check)) return unknown;
       check();
@@ -107,7 +130,7 @@
 
       // Prefer WhatsApp's document input. Never click a file picker or the send control.
       let input = documentInput(info.main);
-      if (!input) {
+      if (!input && !info.editor.hasAttribute("data-lexical-editor")) {
         const plus = info.main.querySelector('footer [data-icon="plus-rounded"],footer [data-icon="plus"],footer [data-icon="clip"],footer [aria-label="Adjuntar"],footer [aria-label="Attach"]');
         if (plus) {
           plus.click();
@@ -121,14 +144,15 @@
       }
       check();
       notification.textContent = "Super · Preparando vista previa…";
-      delivered = true;
       if (input) {
         input.files = files.files;
+        delivered = true;
         input.dispatchEvent(new Event("change", { bubbles: true }));
       } else {
         info.editor.focus();
         check();
-        if (document.activeElement !== info.editor) return changed;
+        if (document.activeElement !== info.editor) return blocked.focus;
+        delivered = true;
         info.editor.dispatchEvent(new ClipboardEvent("paste", {
           bubbles: true, cancelable: true, clipboardData: files,
         }));
@@ -137,17 +161,18 @@
       for (let i = 0; i < 50; i++) {
         await wait(160);
         const preview = document.querySelector('[data-testid="media-editor"],[data-testid="media-preview"],[role="dialog"]');
-        const visibleFile = [...document.querySelectorAll('[title],span[dir],div[dir]')].some(el =>
-          el.getClientRects().length && (el.title === file.name || el.textContent.trim() === file.name) &&
+        const visibleFile = [...document.querySelectorAll('[title],span[dir],div[dir],img[alt],[role="tab"][aria-selected="true"]')].some(el =>
+          el.getClientRects().length && (el.title === file.name || el.alt === file.name ||
+            el.getAttribute("aria-label")?.split(", ")[1] === file.name || el.textContent.trim() === file.name) &&
           !el.closest('[data-id],#pane-side'));
-        const sendIcon = [...document.querySelectorAll('[data-icon="send"],[data-icon="wds-ic-send-filled"],[aria-label="Enviar"],[aria-label="Send"]')]
+        const sendIcon = [...document.querySelectorAll('[data-icon="send"],[data-icon="wds-ic-send-filled"],[aria-label="Enviar"],[aria-label="Send"],[aria-label="Enviar 1 seleccionado"],[aria-label="Send 1 selected"]')]
           .some(el => el.getClientRects().length && !el.closest("#main footer"));
         if (sendIcon && (visibleFile || preview?.innerText.includes(file.name)))
           return "PDF preparado. Revisa el destinatario y pulsa Enviar.";
       }
       return review;
     } catch (error) {
-      return delivered ? review : error.message === changed ? changed : unknown;
+      return delivered ? review : Object.values(blocked).includes(error.message) ? error.message : unknown;
     } finally {
       notification.remove();
       for (const event of events) window.removeEventListener(event, interrupt, true);
