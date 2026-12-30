@@ -36,7 +36,10 @@ test("ERP document is issued once, retrievable only in the recipient chat, and s
     items: [{ code, name: "Original", quantity: 2, unitPrice: 155, total: 310 }],
     astraSale: { conversationId, shippingCents: 0, receiptId: "receipt", requestErpQuote: true, proofs: [] },
   };
-  const sheet = { id: "astra-payment-order", messageType: "IMAGE", createdAt: new Date(), content: "QR" };
+  const sheet = {
+    id: "astra-payment-order", messageType: "IMAGE", createdAt: new Date(), content: "QR",
+    metadata: { paymentSheet: "a".repeat(64) },
+  };
   type Message = { id: string; conversationId: string; mediaUrl: string; createdAt: Date };
   const messages = new Map<string, Message>();
   const quotes = new Map<string, Record<string, unknown>>();

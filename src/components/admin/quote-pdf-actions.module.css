@@ -1,0 +1,58 @@
+.actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.whatsapp {
+  color: white;
+  background: #077354;
+  font-weight: 600;
+}
+
+.whatsapp:hover { background: #055b43; }
+
+.dialog {
+  width: min(430px, calc(100vw - 28px));
+  max-height: 90dvh;
+  margin: auto;
+  padding: 16px 22px 22px;
+  border: 0;
+  border-radius: 22px;
+  color: #131827;
+  background: white;
+  box-shadow: 0 18px 72px #08152a36;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.dialog::backdrop { background: #0c1b3499; }
+.dialog header, .details span { display: flex; align-items: center; gap: 8px; }
+.dialog header { justify-content: space-between; margin-bottom: 12px; }
+.dialog h2 { font-size: 20px; margin: 0; }
+.dialog header button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: #f2f6fa;
+  color: inherit;
+}
+
+.details { padding: 12px 14px; border-radius: 12px; background: #effaf6; }
+.details span { color: #07644a; margin-top: 4px; }
+.details svg { flex-shrink: 0; }
+.dialog p { margin: 16px 0 10px; color: #43516a; }
+.dialog > a, .dialog > button { width: 100%; }
+
+@media (max-width: 550px) {
+  .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .actions > :global(.button) { gap: 5px; padding-inline: 5px; font-size: 13px; }
+  .actions > small { grid-column: 1 / -1; }
+  .dialog { padding: 12px 16px 18px; }
+}

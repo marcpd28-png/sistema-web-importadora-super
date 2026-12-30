@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { QuotePdfActions } from "@/components/admin/quote-pdf-actions";
+import { quoteWhatsAppContact } from "@/lib/quote-whatsapp";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { ArrowLeft, ExternalLink, FileText, MessageCircle, UserRound } from "lucide-react";
@@ -134,7 +135,12 @@ export async function QuoteDetailPage({
           Volver
         </Link>
         {quote.erpExternalId && quote.quoteNumber ? (
-          <QuotePdfActions key={quote.id} id={quote.id} number={quote.quoteNumber}/>
+          <QuotePdfActions
+            key={quote.id}
+            id={quote.id}
+            number={quote.quoteNumber}
+            contact={quoteWhatsAppContact(quote.customerName, quote.customerPhone, quote.quoteNumber)}
+          />
         ) : quote.pdfUrl ? (
           <a
             className="button button-secondary"
