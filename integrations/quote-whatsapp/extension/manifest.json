@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Super · Cotizaciones para WhatsApp Web",
+  "version": "1.0.0",
+  "description": "Abre el chat del cliente, comprueba el número y prepara el PDF del ERP. Tú confirmas el envío.",
+  "background": { "service_worker": "worker.js" },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://tiendavirtualsuper.com/admin/*",
+        "https://tiendavirtualsuper.com/asesor/*"
+      ],
+      "js": ["quote.js"]
+    },
+    {
+      "matches": ["https://web.whatsapp.com/send*"],
+      "run_at": "document_start",
+      "js": ["whatsapp.js"]
+    }
+  ]
+}
