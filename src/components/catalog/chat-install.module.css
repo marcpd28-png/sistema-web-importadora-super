@@ -57,7 +57,7 @@
   min-height: 40px;
 }
 .tabs { border: 2px solid; border-radius: 6px; padding: 0 5px; }
-.url, .allow { background: white; display: flex; align-items: center; gap: 5px; padding: 7px 10px; border-radius: 18px; color: #324458; }
+.allow { background: white; display: flex; align-items: center; gap: 5px; padding: 7px 10px; border-radius: 18px; color: #324458; }
 .menu, .home { justify-content: center; }
 .menu .target { padding: 4px 12px; color: #21313f; gap: 9px; }
 .home { background: #e0f2ed; color: var(--action); }
@@ -66,14 +66,12 @@
   background: #fff; border-radius: 10px; color: #d48a15;
 }
 .home .allow { background: #1563b7; color: white; }
-.guide .primary, .guide .skip { font-weight: 650; border-radius: 28px; width: 100%; }
-.guide .primary { background: var(--action); color: white; margin-top: 2px; }
+.guide .primary { font-weight: 650; border-radius: 28px; width: 100%; background: var(--action); color: white; margin-top: 2px; }
 .guide .primary:focus-visible { outline: 2px solid white; outline-offset: -4px; }
-.guide .skip { color: var(--action); }
 @media (max-width: 365px) {
   .bar, .menu, .home { padding: 6px; gap: 7px; font-size: .8rem; }
   .home > span:first-child { display: none; }
-  .url, .allow, .menu .target { padding-inline: 6px; }
+  .allow, .menu .target { padding-inline: 6px; }
 }
 @media (max-height: 730px) {
   .guide, .steps { gap: 8px; font-size: .875rem; }
