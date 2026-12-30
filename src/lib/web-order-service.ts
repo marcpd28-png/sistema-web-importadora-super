@@ -11,7 +11,7 @@ import { getPublicProductName } from "./product-name";
 import { lockWebChat, notifyWebChat } from "./web-chat";
 import { syncWebTurn, webIdentity } from "./web-inbox";
 import { registerChatOrder } from "./astra-sale-order";
-import { confirmation, issuePaymentSheet, sheetOrder, sheetPrefix, sheetVersion } from "./astra-payment-sheet";
+import { confirmation, issuePaymentSheet, sheetOrder, sheetPrefix, paymentVersion } from "./astra-payment-sheet";
 import { recentOrders } from "./astra-payment-review";
 import {
   orderUnitPrice, storedWebOrder, webDeliveryCents, webOrderText,
@@ -203,17 +203,22 @@ export async function confirmFromChat(tx: Prisma.TransactionClient, conversation
 }
 
 export async function canReadPaymentSheet(sessionId: string, number: string) {
+  return !!(await issuedPaymentVersion(sessionId, number));
+}
+
+export async function issuedPaymentVersion(sessionId: string, number: string) {
   const { conversationId } = webIdentity(sessionId, "");
   return prisma.$transaction(async tx => {
     const match = await sheetOrder(tx, conversationId, number);
     if (!match) return false;
     const message = await tx.chatMessage.findFirst({ where: { id: match.id, conversationId,
-      senderType: "BOT", direction: "OUTBOUND", status: { in: ["sent", "read"] }, messageType: "IMAGE",
-      metadata: { path: ["paymentSheet"], equals: sheetVersion } }, select: { id: true } });
-    if (!message) return false;
+      senderType: "BOT", direction: "OUTBOUND", status: { in: ["sent", "read"] }, messageType: "IMAGE" },
+      select: { metadata: true } });
+    const version = paymentVersion(message?.metadata);
+    if (!version) return false;
     try {
       await verifyOrder(tx, match.original, number, match.original.shippingCents);
-      return true;
+      return version;
     } catch (error) {
       if (error instanceof WebOrderConflict) return false;
       throw error;

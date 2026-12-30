@@ -107,7 +107,7 @@
   margin: 14px 0;
 }
 .personalSales dd { margin: 0; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
-.dialog input:not([type="checkbox"]),
+.dialog input:not([type="checkbox"]):not([hidden]),
 .dialog textarea {
   display: block;
   width: 100%;
@@ -179,3 +179,122 @@
 }
 
 .dialogHost { display: contents; }
+
+.dialog .pay {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 12px;
+  gap: 9px;
+  text-align: left;
+  white-space: normal;
+}
+.payHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dialog .pay button, .dialog .pay select {
+  display: inline-flex;
+  gap: 6px;
+  justify-content: center;
+  align-items: center;
+  background: white;
+  color: #263580;
+  font: 600 13px/1.35 system-ui;
+  padding: 8px 10px;
+  min-height: 38px;
+  border-radius: 10px;
+  border: 1px solid #cdd7f3;
+  cursor: pointer;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dialog .pay select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+}
+.dialog .pay button.primary {
+  background: #302bd9;
+  color: white;
+  min-height: 44px;
+  border: 0;
+  font-size: 14px;
+}
+.dialog .pay button:disabled { opacity: .52; cursor: default; }
+.dialog .pay button:enabled:hover { border-color: #554be5; }
+.dialog .pay small { font-size: 13px; color: #46567b; }
+.dialog .pay button.preview {
+  display: block;
+  padding: 6px;
+  background: #f4f7ff;
+  position: relative;
+  cursor: zoom-in;
+}
+.dialog .preview img {
+  display: block;
+  width: 100%;
+  height: clamp(136px, 30dvh, 260px);
+  object-fit: contain;
+}
+.dialog .pay .preview[aria-expanded="true"] { cursor: zoom-out; }
+.dialog .preview[aria-expanded="true"] img { height: auto; }
+.dialog .preview span {
+  background: #15214ede;
+  border-radius: 20px;
+  color: white;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  font-size: 12px;
+}
+.dialog .preview[aria-expanded="true"] span { position: static; margin-top: 6px; }
+.dialog .pay label { margin: 0; }
+.dialog .pay .confirm {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+.dialog .confirm input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+  width: 19px;
+  height: 19px;
+  accent-color: #302bd9;
+}
+.dialog .pay [role="alert"] { color: #942629; background: #fff0ef; padding: 10px; border-radius: 10px; }
+.draft {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.draft img { object-fit: contain; }
+.dialog .draft input:not([type="checkbox"]) { margin: 4px 0 0; font-size: 16px; }
+@media (max-width: 550px) {
+  .dialog:has(.pay) { padding: 14px; max-height: 92dvh; }
+  .dialog .pay button { min-height: 42px; }
+  .draft img { width: 54px; }
+}
+
+.dialog:has(.pay) > .row button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid #cdd7f3;
+  background: white;
+  color: #263580;
+  cursor: pointer;
+}

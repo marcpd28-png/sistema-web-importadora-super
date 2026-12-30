@@ -1127,6 +1127,17 @@ model AstraProof {
   @@index([channel, conversationId, receivedAt])
 }
 
+// Immutable image bytes keep previously issued order attachments intact.
+model PaymentCard {
+  version    String    @id @db.VarChar(64)
+  name       String    @db.VarChar(60)
+  filename   String    @db.VarChar(180)
+  jpeg       Bytes
+  createdBy  String
+  createdAt  DateTime  @default(now())
+  archivedAt DateTime?
+}
+
 model AdvisorTool {
   id String @id @default(cuid())
   ownerId String

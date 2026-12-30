@@ -2,6 +2,8 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import Link from "next/link";
 import { Bell, House, MessagesSquare, QrCode, X } from "lucide-react";
+import { PaymentCards } from "./PaymentCards";
+import type { PaymentCard } from "@/lib/payment-card";
 import { SalesReport } from "./SalesReport";
 import { CrmDesk, type CrmDeskActions } from "./CrmDesk";
 import { buyingIntent } from "@/lib/advisor-quote";
@@ -89,7 +91,7 @@ export function AdvisorTools({
   const [due, setDue] = useState(0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
+  const [paymentOpen, setPaymentOpen] = useState(false);
   const [label, setLabel] = useState("");
   const [body, setBody] = useState("");
   const [id, setId] = useState("");
@@ -148,7 +150,7 @@ export function AdvisorTools({
     if (next === "template" && !templatesEnabled) return;
     setMode(next);
     setItems([]);
-    setConfirmed(false);
+    setPaymentOpen(next === "payment");
     setBody("");
     setId("");
     setLabel("");
@@ -174,10 +176,11 @@ export function AdvisorTools({
     setMsg("Cambios guardados.");
     window.dispatchEvent(new Event("advisor-reminder"));
   }
-  async function pay() {
-    if (!chat || chat.disabled || !confirmed) return;
+  async function pay(card: PaymentCard) {
+    if (!chat || chat.disabled) return;
     const res = await api({
       kind: "payment",
+      version: card.version,
       confirmed: true,
       channel: chat.channel,
       conversationId: chat.conversationId,
@@ -185,7 +188,7 @@ export function AdvisorTools({
     if (chat.channel !== "WEB") {
       if (!res.headers.get("content-type")?.startsWith("image/jpeg"))
         throw Error("Ficha no disponible.");
-      const file = new File([await res.blob()], "QR-cuentas.jpg", {
+      const file = new File([await res.blob()], card.filename.replace(/\.[^.]*$/, "") + ".jpg", {
         type: "image/jpeg",
       });
       if (!alive.current) return;
@@ -204,12 +207,11 @@ export function AdvisorTools({
       if (!alive.current) return;
       if (!media) throw Error("No se pudo adjuntar la ficha.");
       await chat.send(
-        "Pago por Yape, Plin o transferencia a ORIGINAL J.J. S.A.C. Verifica el titular y envía tu comprobante por aquí. Si ya pagaste, no repitas el pago.",
+        "QR · " + card.name + "\nVerifica que el titular sea ORIGINAL J.J. S.A.C. y envía tu comprobante por aquí. Si ya pagaste, no repitas el pago.",
         media,
         "IMAGE",
       );
     }
-    setConfirmed(false);
     dialog.current?.close();
   }
   const intent = chat && buyingIntent(chat.incoming);
@@ -265,6 +267,8 @@ export function AdvisorTools({
       )}
       <dialog
         className={s.dialog}
+        aria-label={titles[mode]}
+        onClose={() => setPaymentOpen(false)}
         ref={dialog}
         onCancel={(e) => {
           if (busy) e.preventDefault();
@@ -286,30 +290,9 @@ export function AdvisorTools({
             Chat de <strong>{chat.customer}</strong>
           </p>
         )}
-        {mode === "payment" && chat && (
-          <>
-            <p>
-              Ficha oficial de ORIGINAL J.J. S.A.C. · Yape, Plin y cuentas
-              bancarias.
-            </p>
-            <label>
-              <input
-                type="checkbox"
-                checked={confirmed}
-                onChange={(e) => setConfirmed(e.target.checked)}
-              />{" "}
-              El cliente confirmó el pedido, el total y la entrega. Aún no
-              reportó el pago.
-            </label>
-            <button
-              type="button"
-              className={s.primary}
-              disabled={busy || !confirmed || chat.disabled}
-              onClick={() => void run(pay)}
-            >
-              Enviar QR y cuentas
-            </button>
-          </>
+        {mode === "payment" && paymentOpen && chat && (
+          <PaymentCards busy={busy} disabled={chat.disabled} error={msg}
+            clearError={() => setMsg("")} send={card => void run(() => pay(card))} />
         )}
         {mode === "template" && templatesEnabled && (
           <>
@@ -494,7 +477,7 @@ export function AdvisorTools({
               ))}
           </>
         )}
-        <p role="status">{busy ? "Procesando…" : msg}</p>
+        {mode !== "payment" && <p role="status">{busy ? "Procesando…" : msg}</p>}
       </dialog>
     </div>
   );

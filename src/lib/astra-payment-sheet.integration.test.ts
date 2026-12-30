@@ -10,7 +10,9 @@ import { reviewQueue } from "./astra-payment-review";
 import { webIdentity } from "./web-inbox";
 import { createShopAssistantLog } from "./shop-assistant-log";
 import { webOrderInput } from "./web-order";
-import { sheetVersion, paymentJPEG } from "./astra-payment-sheet";
+import sharp from "sharp";
+import { preparePaymentCards } from "./payment-card-upload";
+import { issuePaymentSheet, readPaymentCard, sheetOrder, sheetVersion, paymentJPEG } from "./astra-payment-sheet";
 import { reviewOrder } from "./order-review";
 import { POST as send } from "../app/api/shop-assistant/order/route";
 import { POST as open } from "../app/api/shop-assistant/payment-sheet/route";
@@ -139,6 +141,7 @@ test("Solo la confirmación del cliente entrega una ficha privada y el aviso de 
   assert.equal(freight.totalCents,5500);
   const destination={channel:"WEB" as const,conversationId:webIdentity(shipping.sessionId,"").conversationId};
   const admin={userId:actorId,role:"ADMIN"};
+  await prisma.conversation.update({ where: { id: destination.conversationId }, data: { assignedUserId: actorId } });
   const task=await pendingQuote(destination,admin);
   assert.equal(task?.subtotal,5500);
   const orderId=(await prisma.order.findUniqueOrThrow({where:{orderNumber:freight.number}})).id;
@@ -162,6 +165,7 @@ test("Solo la confirmación del cliente entrega una ficha privada y el aviso de 
   await createShopAssistantLog({sessionId:box.sessionId,userMessage:"q trae la caja"});
   assert.equal(await pendingQuote(boxChat,admin),null);
   await createShopAssistantLog({sessionId:box.sessionId,userMessage:"quiero presio x kajon"});
+  await prisma.conversation.update({ where: { id: boxChat.conversationId }, data: { assignedUserId: actorId } });
   assert.equal((await pendingQuote(boxChat,admin))?.kind,"carton");
   assert.match((await readWebAgents(box.sessionId)).at(-1)?.text ?? "", /asesora.*cajón/);
   assert.equal((await active(box.sessionId)).length,0);
@@ -193,6 +197,37 @@ test("Solo la confirmación del cliente entrega una ficha privada y el aviso de 
   await registerTestContact(reported.sessionId);
   await submit({ ...reported, note: "Ya pagué por Yape" });
   assert.equal((await active(reported.sessionId)).length, 0);
+  // Manual selection must stay bound to the order, including after archival.
+  const manual = draft(false);
+  await registerTestContact(manual.sessionId);
+  const manualNumber = (await (await submit(manual)).json()).message.webOrder.number;
+  const conversationId = webIdentity(manual.sessionId, "").conversationId;
+  const form = new FormData();
+  for (const name of ["blue", "green"]) {
+    const png = await sharp({ create: { width: 80, height: 80, channels: 3, background: name } }).png().toBuffer();
+    form.append("file", new Blob([new Uint8Array(png)]), name + ".png");
+    form.append("name", name);
+  }
+  const cards = await preparePaymentCards(form, actorId);
+  t.after(() => prisma.paymentCard.deleteMany({ where: { createdBy: actorId } }));
+  await prisma.paymentCard.createMany({ data: cards });
+  await prisma.$transaction(async tx => {
+    const match = await sheetOrder(tx, conversationId, manualNumber);
+    assert.ok(match);
+    for (const card of [cards[1], cards[0]]) {
+      await issuePaymentSheet(tx, conversationId, match.id, match.original, new Date(), card.version);
+    }
+  });
+  assert.equal((await active(manual.sessionId)).length, 1);
+  const version = cards[1].version;
+  await prisma.paymentCard.update({ where: { version }, data: { archivedAt: new Date() } });
+  assert.equal(await readPaymentCard(prisma, version), null);
+  const chosen = await read(manual.sessionId, manualNumber);
+  assert.equal(chosen.status, 200);
+  assert.equal(createHash("sha256").update(new Uint8Array(await chosen.arrayBuffer())).digest("hex"), version);
+  assert.equal((await read(cart.sessionId, manualNumber)).status, 404);
+  await prisma.paymentCard.update({ where: { version }, data: { jpeg: cards[0].jpeg } });
+  assert.equal((await read(manual.sessionId, manualNumber)).status, 503);
   const paused = draft();
   await registerTestContact(paused.sessionId);
   await prisma.storeSettings.update({ where: { id: 1 }, data: { botMasterSwitch: false } });

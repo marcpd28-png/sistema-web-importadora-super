@@ -84,6 +84,8 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
   const isSending = message.status === "sending" || message.status === "pending";
   const isFailed = message.status === "failed";
   const failureReason = isFailed && message.metadata && typeof message.metadata === "object" && !Array.isArray(message.metadata) ? String((message.metadata as Record<string, unknown>).error || "No se pudo enviar el mensaje.") : null;
+  const payment = isBot && message.id.startsWith("astra-payment-") && message.status !== "deleted"
+    ? message.metadata as { paymentSheet?: string; paymentCardName?: string; paymentFilename?: string } | null : null;
   const mediaSource = getMediaSource(message);
   const thumbnail = message.direction === "OUTBOUND" && mediaSource?.startsWith("/uploads/documents/") &&
     !message.id.startsWith("m-new-") && message.metadata && typeof message.metadata === "object" &&
@@ -119,6 +121,7 @@ export const MessageBubble = memo(function MessageBubble({ message, onRetry, onR
         <WebOrderReceipt order={order} />
       </> : isTextLike ? <span>{message.content}</span> : null}
       {isBot && message.externalMessageId?.startsWith("shop:") && <WebProducts metadata={message.metadata} />}
+      {payment?.paymentSheet && <strong>QR · {payment.paymentCardName || "Yape, Plin y cuentas"} · {payment.paymentFilename || "QR-cuentas.jpg"}</strong>}
       {message.messageType === "IMAGE" && thumbnail ? <div className="message-media-attachment"><button data-reply-image aria-label="Ampliar imagen" className="message-image-preview" onClick={() => setIsMediaOpen(true)} type="button"><ChatThumbnail key={thumbnail} url={thumbnail} alt={message.content || "Imagen enviada"} recent /><span aria-hidden="true"><Expand size={16} /></span></button>{message.content ? <span>{message.content}</span> : null}</div> : null}
       {message.messageType === "IMAGE" && !mediaSource ? isBot && (message.id.startsWith("astra-payment-") ||
         (message.id.startsWith("waout:") && !!message.metadata && (message.metadata as {paymentSheet?:boolean}).paymentSheet))

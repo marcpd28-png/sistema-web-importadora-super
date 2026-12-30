@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Prisma } from "@prisma/client";
+import { officialCardName, type PaymentCard } from "./payment-card";
 import { policySchema, defaults } from "./astra-policy";
 import { courierPickupLabel, quotedOrder, shalomTransferMessage, storedWebOrder, webMoney, type WebOrder } from "./web-order";
 import { storePickup } from "./delivery-quote";
@@ -20,6 +21,26 @@ export async function paymentJPEG() {
     const file = await readFile(path.join(folder, sheetVersion + ".jpeg"));
     if (file.length === 329857 && createHash("sha256").update(file).digest("hex") === sheetVersion) return file;
   } catch { /* A missing sheet must not prevent a customer from placing an order. */ }
+}
+
+export const officialCard: PaymentCard = { version: sheetVersion, name: officialCardName, filename: "QR-cuentas.jpg" };
+
+export function paymentVersion(metadata: unknown) {
+  const version = (metadata as { paymentSheet?: unknown } | null)?.paymentSheet;
+  return typeof version === "string" && /^[a-f0-9]{64}$/.test(version) ? version : null;
+}
+
+// Archived cards remain available only for messages that already reference them.
+export async function readPaymentCard(db: Tx, version: string, issued = false) {
+  if (version === sheetVersion) {
+    const jpeg = await paymentJPEG();
+    return jpeg ? { ...officialCard, jpeg } : null;
+  }
+  const card = await db.paymentCard.findUnique({
+    where: { version, ...(!issued && { archivedAt: null }) },
+    select: { version: true, name: true, filename: true, jpeg: true },
+  });
+  return card && createHash("sha256").update(card.jpeg).digest("hex") === version ? card : null;
 }
 
 export function sheetCaption(order: WebOrder) {
@@ -66,7 +87,7 @@ export async function sheetOrder(tx: Tx, conversationId: string, number: string)
 
 // Called with the WEB conversation locked. Payment images are transactional
 // attachments and never enter a product gallery, prompt or public media URL.
-export async function issuePaymentSheet(tx: Tx, conversationId: string, id: string, order: WebOrder, time: Date) {
+export async function issuePaymentSheet(tx: Tx, conversationId: string, id: string, order: WebOrder, time: Date, version = sheetVersion) {
   if ((order.delivery==="delivery" && order.shippingPending!==false) || order.items.some(i=>i.mode==="box")) return;
   if (process.env.SUPER_BOT_LIVE_AI_ENABLED !== "true") return;
   const settings = await tx.storeSettings.findUnique({ where: { id: 1 }, select: { botMasterSwitch: true } });
@@ -74,13 +95,15 @@ export async function issuePaymentSheet(tx: Tx, conversationId: string, id: stri
   if (!settings?.botMasterSwitch || !channel?.enabledFrom || channel.enabledFrom > time) return;
   const revision = await tx.astraPolicy.findFirst({ where: { channel: "WEB" }, orderBy: { revision: "desc" } });
   const policy = revision ? policySchema.safeParse(revision.config).data : defaults;
-  if (!policy?.enabled || !policy.images || !(await paymentJPEG())) return;
+  if (!policy?.enabled || !policy.images) return;
+  const card = await readPaymentCard(tx, version);
+  if (!card) return;
   // The original ERP document is inserted immediately before the payment image.
   const createdAt = new Date(Math.max(Date.now(), time.getTime() + 2));
   const result = await tx.chatMessage.createMany({ skipDuplicates: true, data: [{
     id, externalMessageId: id, conversationId, senderType: "BOT", direction: "OUTBOUND",
     messageType: "IMAGE", status: "sent", content: webSheetCaption(order),
-    metadata: { astra: true, paymentSheet: sheetVersion, orderNumber: order.number },
+    metadata: { astra: true, paymentSheet: card.version, paymentCardName: card.name, paymentFilename: card.filename, orderNumber: order.number },
     createdAt,
   }] });
   if (result.count) {

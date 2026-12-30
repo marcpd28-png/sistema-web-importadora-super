@@ -6,7 +6,9 @@ import { isDeskTabOrder, type DeskTab } from "@/lib/desk-tab-order";
 import { isAdvisorConversationAccessible } from "@/lib/messages-service";
 import { requireSocialQueueAccess } from "@/lib/social-advisor-queue";
 import {
-  paymentJPEG,
+  officialCard,
+  readPaymentCard,
+  sheetVersion,
   issuePaymentSheet,
   sheetOrder,
 } from "@/lib/astra-payment-sheet";
@@ -115,7 +117,7 @@ const action = z.discriminatedUnion("kind", [
     body: z.string().trim().max(240),
     dueAt: z.string().datetime(),
   }),
-  chat.extend({ kind: z.literal("payment"), confirmed: z.literal(true) }),
+  chat.extend({ kind: z.literal("payment"), confirmed: z.literal(true), version: z.string().regex(/^[a-f0-9]{64}$/).default(sheetVersion) }),
 ]);
 export async function POST(request: Request) {
   const session = await getMessageCenterSession();
@@ -181,24 +183,22 @@ export async function POST(request: Request) {
     },
     take: 2,
   });
-  if (
-    pending.length > 1 ||
-    pending.some(
-      (s) => s.paymentReportedAt || (s.handoff && !s.handoff.closedAt),
-    )
-  )
-    return fail(
-      "Revisa los pedidos, el abono o el envío pendiente antes de enviar el QR.",
-    );
-  const file = await paymentJPEG();
-  if (!file) return fail("Ficha oficial no disponible", 503);
-  if (channel !== "WEB")
-    return new Response(new Uint8Array(file), {
+  if (pending.length > 1)
+    return fail("Hay varios pedidos pendientes en este chat. Revisa cuál sigue vigente antes de enviar el QR.");
+  if (pending[0]?.paymentReportedAt)
+    return fail("Ya se reportó un abono. Verifica el pago antes de enviar otro QR.");
+  if (pending[0]?.handoff && !pending[0].handoff.closedAt)
+    return fail("Falta confirmar el envío. Revisa el costo y el total antes de enviar el QR.");
+  if (channel !== "WEB") {
+    const card = await readPaymentCard(prisma, a.version);
+    if (!card) return fail("Tarjeta no disponible. Vuelve a elegir una.", 409);
+    return new Response(new Uint8Array(card.jpeg), {
       headers: {
         "Content-Type": "image/jpeg",
         "Cache-Control": "private, no-store",
       },
     });
+  }
   const number = pending[0]?.order.orderNumber;
   if (!number)
     return fail("La web requiere un pedido pendiente con total confirmado.");
@@ -208,18 +208,23 @@ export async function POST(request: Request) {
       return "Toma el chat antes de enviar.";
     const sale = await sheetOrder(tx, conversationId, number);
     if (!sale) return "Verifica el pedido y el costo de envío.";
-    if (await tx.chatMessage.findUnique({ where: { id: sale.id } }))
-      return "La ficha de este pedido ya está en el chat.";
+    const previous = await tx.chatMessage.findUnique({ where: { id: sale.id }, select: { metadata: true } });
+    if (previous) {
+      const meta = previous.metadata as { paymentCardName?: string; paymentFilename?: string } | null;
+      return "El pedido " + number + " ya tiene la tarjeta " +
+        (meta?.paymentCardName || officialCard.name) + " (" + (meta?.paymentFilename || officialCard.filename) + ").";
+    }
     await issuePaymentSheet(
       tx,
       conversationId,
       sale.id,
       sale.original,
       new Date(),
+      a.version,
     );
     return (await tx.chatMessage.findUnique({ where: { id: sale.id } }))
       ? null
-      : "El canal no permite enviar la ficha.";
+      : "No se pudo enviar. Revisa la tarjeta y la configuración del canal.";
   });
   if (status) return fail(status);
   notifyWebChat(conversationId);

@@ -9,7 +9,7 @@ import { ycloudMediaKind } from "@/lib/ycloud-media";
 import { savedProductPhotos,salesPhotoFile } from "@/lib/astra-sales-photos";
 import { voiceResponse, webPhoto } from "@/lib/web-voice";
 import { playVoice } from "@/lib/advisor-voice";
-import { paymentJPEG, sheetPrefix, sheetVersion } from "@/lib/astra-payment-sheet";
+import { paymentVersion, readPaymentCard, sheetPrefix, sheetVersion } from "@/lib/astra-payment-sheet";
 
 export const runtime = "nodejs";
 
@@ -41,10 +41,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     }
     const canStillRead = async () => session.role !== "ASESOR" || isAdvisorConversationAccessible(message.conversation.id, session.userId);
     const meta = message.metadata as Record<string, unknown> | null;
-    const paymentSheet = message.conversation.channel === "WEB" ? id.startsWith(sheetPrefix) && meta?.paymentSheet === sheetVersion :
-      message.conversation.channel === "WHATSAPP" && id.startsWith("waout:") && meta?.astra === true && meta.paymentSheet === true;
+    const paymentSheet = message.conversation.channel === "WEB" && id.startsWith(sheetPrefix) ? paymentVersion(meta) :
+      message.conversation.channel === "WHATSAPP" && id.startsWith("waout:") && meta?.astra === true && meta.paymentSheet === true ? sheetVersion : null;
     if (paymentSheet && message.senderType === "BOT" && message.direction === "OUTBOUND" && message.messageType === "IMAGE") {
-      const bytes = await paymentJPEG();
+      const bytes = (await readPaymentCard(prisma, paymentSheet, true))?.jpeg;
       if (!bytes || !await canStillRead()) return new Response(null, { status: 404 });
       return new Response(new Uint8Array(bytes), { headers: {
         "Content-Type": "image/jpeg", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
