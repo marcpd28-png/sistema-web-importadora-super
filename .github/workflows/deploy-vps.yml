@@ -71,6 +71,7 @@ jobs:
           DATABASE_URL: postgresql://postgres:test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/erp_worker_test?schema=desk_control_test
         run: |
           npx prisma db push --skip-generate
+          WEB_CHAT_TEST=1 node --import tsx --test src/lib/web-presence.test.ts src/lib/web-presence.integration.test.ts
           NODE_PATH="$PWD/node_modules/next/dist/compiled" node --conditions=react-server --import tsx --test src/lib/desk-control.integration.test.ts
           node --import tsx --test src/lib/without-human.integration.test.ts
           node --import tsx scripts/test-social-advisor-queue.ts
@@ -242,6 +243,10 @@ jobs:
             node --env-file=.env scripts/prepare-corrections-release.mjs "$release_root/.backups" --before-payment-cards
             test "$(active_release)" = "$previous"
           fi
+          if [[ ! -f "$previous/prisma/migrations/20261230080000_web_chat_presence/migration.sql" ]]; then
+            node --env-file=.env scripts/prepare-corrections-release.mjs "$release_root/.backups" --before-web-presence
+            test "$(active_release)" = "$previous"
+          fi
 
           start_queue() {
             pm2 start "$(command -v node)" --interpreter none --name "$queue" --cwd "$1" -- --env-file=.env --import tsx scripts/social-advisor-queue-worker.ts
@@ -289,6 +294,9 @@ jobs:
           [[ "$queue_pid" =~ ^[1-9][0-9]*$ ]]
           test "$(readlink -e "/proc/$queue_pid/cwd")" = "$release"
           pm2 ls --no-color | grep -E 'importadora( |-|$)'
+          if [[ ! -f "$previous/prisma/migrations/20261230080000_web_chat_presence/migration.sql" ]]; then
+            node --env-file=.env --import tsx scripts/check-web-presence.ts
+          fi
           if [[ ! -f "$previous/prisma/migrations/20261229235000_catalog_hide_details/migration.sql" ]]; then
             node --env-file=.env --import tsx scripts/check-catalog-hide.mjs
           fi
