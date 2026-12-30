@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { extractReceipt } from "./receipt-fields";
+import { extractReceipt, mentionsStore } from "./receipt-fields";
 import { crossCheck, observeReceipt, receiptAge, type Observation } from "./receipt-vision";
 import { imageKeys } from "./receipt-reuse";
 import { receiptBalance } from "./payment-balance";
@@ -22,6 +22,11 @@ test("Exige el destinatario real y todos los datos de una misma operación, sin 
   ] as Partial<Observation>[]) assert.ok(crossCheck(read,{...visual,...change},[raw]),JSON.stringify(change));
   assert.equal(crossCheck(read,visual,[raw,raw.replace("0 2 4","025")]),"security");
   assert.equal(crossCheck({...read,details:{...read.details,store:false}},visual,[raw]),"recipientUnknown");
+});
+
+test("No sustituye corchetes ni caracteres perdidos por la J del beneficiario",()=>{
+  for (const value of ["ORIGINAL J.J. S.A.C.","Original JJ SAC","Original J J SAC"]) assert.ok(mentionsStore(value));
+  for (const value of ["Original J] SAC","Original Jj] SAC","Original J SAC","Original JJ1 SAC"]) assert.ok(!mentionsStore(value));
 });
 
 test("Otros medios no requieren el código de Yape y distinguen bancos",()=>{

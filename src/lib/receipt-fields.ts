@@ -93,6 +93,10 @@ export function receiptBankLabel(details: Pick<z.infer<typeof fieldsSchema>, "ba
     .filter(Boolean).join(" · ") || bank || "";
 }
 
+export function mentionsStore(raw: string) {
+  return /\boriginal[\s.]*j[\s.]*j[\s.]*s[\s.]*a[\s.]*c\b/i.test(raw);
+}
+
 // Parse values inside each scan. Joining OCR runs could pair a label at the end
 // of one run with an unrelated number at the beginning of the next.
 function readFields(scans: string[]) {
@@ -116,7 +120,7 @@ function readFields(scans: string[]) {
     const time = (date ? s.slice(s.indexOf(date) + date.length) : s).match(/\b(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?(?: *[ap]\.? *m\.?)?/)?.[0];
     if (date) dates.add(date);
     if (time) times.add(time);
-    store ||= /\boriginal[\s.]*j[\s.]*j[\s.]*s[\s.]*a[\s.]*c\b/.test(s);
+    store ||= mentionsStore(s);
   }
   return fieldsSchema.parse({ amountCents: only(amounts), operation: only(ops), ...banks(scans),
     ...((amounts.size > 1 || ops.size > 1) && { conflict: true }),

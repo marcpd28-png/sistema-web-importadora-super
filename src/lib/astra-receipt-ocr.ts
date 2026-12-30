@@ -9,7 +9,7 @@ import { reopenWithReceipt } from "./astra-collection";
 import { crossCheck, observeReceipt, receiptAge } from "./receipt-vision";
 import { imageKeys, reuseWarning, type Inspection } from "./receipt-reuse";
 import { methodKey } from "./payment-evidence";
-import {completeReceipt,compareScans,blockedReceipt, type ReceiptWarning} from "./receipt-fields";
+import {completeReceipt,compareScans,blockedReceipt,mentionsStore, type ReceiptWarning} from "./receipt-fields";
 import type {AstraProof} from "@prisma/client";
 export {receiptMethod} from "./receipt-fields";
 
@@ -70,6 +70,24 @@ export async function auditReceipt(bytes: Buffer, pdf=false, observe=observeRece
   const visual = await observe(jpeg).catch(()=>null);
   if (visual && !["receipt","unreadable"].includes(visual.kind)) return null;
   if (!match && visual?.kind!=="receipt") return null;
+  // Some fonts make Tesseract read the second J as a bracket. Retry the
+  // name alone with a general alphanumeric alphabet, never substitute a letter
+  // or use the retry to change any payment field. Vision must still agree.
+  if (match && !match.details.store && visual?.kind==="receipt" && scans.some(s=>/\boriginal\b/i.test(s))) {
+    const plain = await sharp(result.bytes,{limitInputPixels:24000000}).rotate()
+      .resize({width:1350,height:2400,fit:"inside",withoutEnlargement:true})
+      .flatten({background:"white"}).greyscale().png().toBuffer();
+    const alphabet = "tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789. ";
+    for (const width of [0,1200]) {
+      const args = ["stdin","stdout","-l","spa","--psm",width ? "11" : "6","-c",alphabet];
+      const image = width ? await sharp(plain).resize({width,height:2800,fit:"inside"}).png().toBuffer() : plain;
+      const retry = await convert("tesseract",args,image).catch(()=>null);
+      if (retry && mentionsStore(retry.toString())) {
+        match.details.store = true;
+        break;
+      }
+    }
+  }
   const warning: ReceiptWarning|undefined = !visual ? "unavailable" :
     !match || visual.kind==="unreadable" ? "illegible" : crossCheck(match,visual,scans);
   const details = match?.details ?? {amountCents:null,operation:null,bank:null,date:null,time:null,store:false};

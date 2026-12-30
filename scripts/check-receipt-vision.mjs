@@ -13,10 +13,10 @@ async function fixture(lines) {
 const product=await fixture(["CATALOGO DE PRODUCTOS","Ventilador de techo","Precio S/ 45.00","Aceptamos Yape y Plin"]);
 const local=await auditReceipt(product,false,async()=>{throw Error("Unexpected image");});
 assert.equal(local,null);
-const testFile=await fixture(["Yapeaste","S/ 45.00","Original JJ SAC","30/12/2026 14:26","Codigo de seguridad 321","Destino Interbank","Nro. de operacion 00012345"]);
+const testFile=await fixture(["Yapeaste","S/ 45.00","ORIGINAL J.J. S.A.C.","30/12/2026 14:26","Codigo de seguridad 321","Destino Interbank","Nro. de operacion 00012345"]);
 const data={kind:"receipt",state:"completed",cents:4500,method:"Yape",operation:"00012345",recipient:"Original JJ SAC",date:"2026-12-30",time:"14:26",security:"321",sourceBank:"",destinationBank:"Interbank"};
 const test=await auditReceipt(testFile,false,async()=>data);
-assert.equal(test?.details.crossChecked,true);
+assert.equal(test?.details.crossChecked,true,test?.details.warning ?? "Missing synthetic reading");
 assert.equal(JSON.stringify(test).includes('"security"'),false);
 const wrong=await auditReceipt(testFile,false,async()=>({...data,recipient:"Otra persona"}));
 assert.equal(wrong?.details.warning,"beneficiary");
