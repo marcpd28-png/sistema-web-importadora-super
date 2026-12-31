@@ -5,6 +5,7 @@ import { technicalReply } from "./astra-negotiation";
 import { replyInContext } from "./astra-quote-context";
 import { planCart } from "./astra-chat-cart";
 import { whatsappCards, whatsappDelivery } from "./astra-whatsapp-delivery";
+import { galleryIntro } from "./web-catalog";
 import type { Thread } from "./astra-sales-provider";
 
 test("WhatsApp adjunta únicamente imágenes al buscar y conserva el texto de la cotización", () => {
@@ -13,6 +14,13 @@ test("WhatsApp adjunta únicamente imágenes al buscar y conserva el texto de la
   assert.deepEqual(whatsappCards(body, photos, true), [{text:"", photo:photos[0]}]);
   assert.deepEqual(whatsappCards(body, photos, false), [{text:body, photo:photos[0]}]);
   assert.deepEqual(whatsappCards(body, [], true), [{text:body, photo:undefined}]);
+});
+
+test("WhatsApp omite todas las leyendas al compartir modelos del catálogo", () => {
+  const photos = [{code:"A01",url:"a"},{code:"B02",url:"b"}];
+  const text = "Azul (A01) a S/ 20.00 por unidad.\nRojo (B02) a S/ 30.00 por unidad.\n¿Qué modelo te interesa?";
+  const onlyPhotos = galleryIntro("¿Me compartes fotos de mochilas?", text, photos.map(p=>p.code));
+  assert.deepEqual(whatsappCards(text, photos, onlyPhotos), photos.map(photo => ({text:"", photo})));
 });
 
 test("WhatsApp asocia la pregunta de cantidad al producto aun si se envía sin foto", async () => {

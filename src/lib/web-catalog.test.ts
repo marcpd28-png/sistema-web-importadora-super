@@ -127,6 +127,49 @@ test("En una búsqueda solo se muestran las fotos verificadas, nunca se oculta e
   assert.equal(galleryIntro("Quiero dos ventiladores", choices, ["VM120","VM121"], 2), false);
   assert.equal(galleryIntro("Ventiladores", choices, ["VM120","VM121"], 1), true);
 });
+test("Parlantes JBL muestra solo las tres imágenes al cliente y en la bandeja, incluso si repite la consulta", () => {
+  const id = "astra-" + "b".repeat(64);
+  const codes = ["O1008", "O1083-BLANCO", "O1083-NEGRO"];
+  const lines = [
+    "Parlante JBL partybox 330 black 003757 (O1008) a S/ 2199.00 por unidad.",
+    "Parlante JBL party BOX 130 original 200W (O1083-BLANCO) a S/ 1349.00 por unidad.",
+    "Parlante JBL party BOX 130 original 200W (O1083-NEGRO) a S/ 1349.00 por unidad.",
+    "¿Qué modelo te interesa?",
+  ];
+  const photos = codes.map((code, i) => ({
+    id: id + "-photo-" + i, agent: true, text: code, catalogPhoto: "/api/telegram/product-image/" + code,
+  }));
+  for (const raw of ["Parlantes jbl", "Hola\nParlantes jbl\nParlantes jbl"]) {
+    for (const text of [lines.join("\n"), lines.join(" ")]) {
+      const photoOnly = galleryIntro(raw, text, codes);
+      assert.equal(photoOnly, true);
+      const messages = webCatalogMessages([{id, agent:true, text, photoOnly}, ...photos]);
+      assert.ok(messages.every(m => m.text === ""));
+      const bot = { direction: "OUTBOUND", senderType: "BOT" };
+      const inbox = webCatalogInboxMessages([
+        {...bot, id, content:text, metadata:{photoOnly}, messageType:"TEXT", mediaUrl:null},
+        ...photos.map(p => ({...bot, id:p.id, content:p.text, metadata:null, messageType:"IMAGE", mediaUrl:p.catalogPhoto})),
+      ]);
+      assert.deepEqual(inbox.map(m => [m.mediaUrl, m.content]), photos.map(p => [p.catalogPhoto, ""]));
+    }
+  }
+});
+
+test("La galería depende de las fotos, sin exigir códigos, precios ni un cierre específico", () => {
+  for (const [raw, text, codes] of [
+    ["Lámparas", "¿Qué modelo le interesa?", ["L01", "L02"]],
+    ["Ventilador", "Ventilador de mesa (V1) a S/ 65.00.\n¿Es el modelo que buscas?", ["V1"]],
+    ["Mochilas", "Mira estos diseños. ¿Qué variante prefieres?", ["M1", "M2"]],
+    ["Relojes", "Te comparto los diseños disponibles.", ["R1"]],
+    ["Audífonos", "¿Cuál prefieres?", ["BT454.", "BT454"]],
+  ] as const) {
+    assert.equal(galleryIntro(raw, text, [...codes]), true, raw);
+    assert.equal(galleryIntro(raw, text, []), false, raw);
+    assert.equal(galleryIntro(raw, "No hay stock.\n" + text, [...codes]), false, raw);
+    assert.equal(galleryIntro(raw, text + "\n¿Confirmas tu pedido?", [...codes]), false, raw);
+  }
+});
+
 test("La consulta de drones muestra las dos fichas sin listado ni pregunta de cierre", () => {
   const codes = ["N157", "N907"];
   const list = "Drone E88 E88 PRO (N157) a S/ 45.00.\nDrone E99 PRO (N907) a S/ 45.00.";

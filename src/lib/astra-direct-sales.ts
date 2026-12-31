@@ -527,7 +527,7 @@ export async function directSales(job: Job, io = salesIO, stockOnly = false): Pr
   const planned = answer;
   const { kind, cart, text } = planned;
   const parts = separate ? options : [{text,file:uploaded}];
-  const photoOnly = (kind === "ask" || kind === "select") && !cart.compare && !planned.optionNote &&
+  const photoOnly = (kind === "ask" || kind === "select") && !cart.compare &&
     galleryIntro(raw, text, photos.map(p => p.code), cart.quantity);
   if (photoOnly && parts.some(part => !part.file?.products?.length)) return skip("invalid-answer");
   const shownThrough = (count:number) => [...new Set([...(prior.shown ?? []),

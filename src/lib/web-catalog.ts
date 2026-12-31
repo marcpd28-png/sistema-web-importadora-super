@@ -161,11 +161,12 @@ export function gallerySelection(text: string, allowPlainReferences = false) {
 // The standard model selector mentions "pedido" even when no order exists.
 // Ignore only that final line when checking for transaction or stock notices.
 export function withoutGalleryClosing(text: string) {
-  return text.replace(/\r?\n¿Cuál (?:te interesa para tu|le interesa para su) pedido\?\s*$/i, "");
+  return text.replace(/(?:^|\s+)¿Cuál (?:te interesa para tu|le interesa para su) pedido\?\s*$/i, "");
 }
 
-// Only suppress the introduction when the rendered reply contains actual product
-// images. Keep the original message in history for follow-up questions.
+// A verified product gallery is photo-only by default. The bot's choice of
+// titles, prices and closing question must not determine whether it is a gallery.
+// The original text stays in history for model selection and follow-ups.
 export function galleryIntro(raw: string, text: string, codes: string[], quantity?: number) {
   // A multi-unit order still needs its numbered model choices. Use the cart's
   // parsed count so digits in a product name never become an order quantity.
@@ -173,13 +174,12 @@ export function galleryIntro(raw: string, text: string, codes: string[], quantit
   if (text === "Fotos del catálogo" && galleryRequest(codes) === raw) return true;
   const normalize = (s:string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
   const request = normalize(raw);
-  if (/\b(?:prec[iy]o\w*|presio\w*|costos?|a como|valor|cuant\w*|cuesta\w*|compar\w*|diferenc\w*|especific\w*|incluye|caracteristic\w*|stock|disponibilidad|garantia|cotiz\w*|pedido|pago|envio\w*|descuento|reserva|asesor\w*|sin fotos|por mayor|mayorista|unidad(?:es)?|unds?)\b/.test(request)) return false;
+  if (/\b(?:prec[iy]o\w*|presio\w*|costos?|a como|valor|cuant\w*|cuesta\w*|compar(?!t)\w*|diferenc\w*|especific\w*|incluye|caracteristic\w*|stock|disponibilidad|garantia|cotiz\w*|pedido|pago|envio\w*|descuento|reserva|asesor\w*|sin fotos|por mayor|mayorista|unidad(?:es)?|unds?)\b/.test(request)) return false;
   const body = normalize(withoutGalleryClosing(text)).replace(/https:\/\/tiendavirtualsuper\.com\/catalogo(?:\?buscar=[a-z0-9%+._-]+)?(?=\s|$)/g,"");
-  if (/\b(?:no esta[n]? disponible\w*|sin disponibilidad|no pude|no puedo|te refieres|se refiere|es este el modelo|es el modelo|que version|que modelo|que variante|puedes aclarar)\b/.test(body)) return false;
+  if (/\b(?:no estan? disponible\w*|sin disponibilidad|no pude|no puedo|te refieres|se refiere|puedes aclarar|cambio la disponibilidad)\b/.test(body)) return false;
+  // Keep a clarification introducing other information. A question closing
+  // the gallery (including a one-product gallery) is just a caption.
+  if (/^\s*¿?(?:es (?:este )?el modelo|que version|que modelo|que variante)\b[^?]*\?\s*\S/.test(body)) return false;
   if (/https?:|×|\b(?:confirm\w*|pedido\w*|pago\w*|pagar|abono|total|subtotal|deposito|reserva|reclamo|direccion|asesor\w*|comprobante|transfiere|monto|transferencia|envio\w*|agotad\w*|sin stock|no hay|no tengo|no queda\w*|no disponible\w*|no encontr\w*|devolucion|garantia|advertencia)\b/.test(body)) return false;
-  const listed = codes.filter(code=>text.includes("("+code+")") || text.includes(code+" ·")).length;
-  return (listed > 0 && /s\/|por unidad|cual (?:prefieres|te interesa)|opcion|catalogo/.test(body)) ||
-    (codes.length >= 2 && /(?:^|\n)\s*(?:\d+[.)]|[-•])\s+[^\n]+s\//.test(body)) ||
-    (/^(?:aqui (?:tienes|te muestro)|te (?:envio|muestro)|estos son|estas son|encontre)\b/.test(body) &&
-     /\b(?:opciones|productos|modelos|fotos|imagenes|catalogo)\b/.test(body));
+  return true;
 }

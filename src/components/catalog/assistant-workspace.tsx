@@ -889,9 +889,10 @@ function PrivateThread({ ask, ready, readPage }: { ask: PreviewAction; ready:boo
       lock.current = false;
       setBusy(false);
     }
-    if(!quote&&!payment&&!specificQuestion(text)&&(sheet?.src||catalog?.items.length&&catalog.items.every(p=>p.src))&&
-      !/agotad|acabó el stock|stock confirmado|memoria|subtotal|selección|presupuesto|confirmar|cantidad|alternativas.*precio/i.test(reply)&&
-      /por unidad|¿Cuál prefieres|¿Cuál te interesa|Responde con el número|S\/|^¿Cuántas unidades deseas/.test(reply))reply="";
+    const photoCodes = sheet?.src ? [sheet.code] : catalog?.items.every(p=>p.src) ? catalog.items.map(p=>p.code) : [];
+    if (!quote && !payment && !specificQuestion(text) &&
+        !/acabó el stock|memoria|selección|alternativas.*precio/i.test(reply) &&
+        galleryIntro(text, reply, photoCodes)) reply = "";
     const answer: PreviewTurn = { id: newId(), role: "assistant", sheet, trace, catalog, quote, payment, text: reply, createdAt: new Date().toISOString() };
     setTurns(old => [...old.slice(0,-1), { ...turn, status: failed ? "failed" : undefined }, answer]);
   }
