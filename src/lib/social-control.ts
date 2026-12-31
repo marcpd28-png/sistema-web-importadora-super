@@ -51,7 +51,7 @@ export async function controlSocial(actor:Actor,channel:SocialChannel,id:string,
     const resume = action === "resume";
     if (!take && (queue.advisorId !== actor.userId || previous?.ownerId !== actor.userId))
       throw new SocialInboxError("Solo puedes finalizar tus chats.", 409);
-    if (!take && channel === "messenger" && await hasPendingWork(tx, "MESSENGER", id))
+    if (action === "finish" && channel === "messenger" && await hasPendingWork(tx, "MESSENGER", id))
       throw new SocialInboxError(pendingWorkMessage, 409);
 
     const advisorId = take ? actor.userId : null;

@@ -582,7 +582,7 @@ async function finishLocalChat(id: string, agentId: string, resume: boolean, out
       SELECT channel FROM "Conversation" WHERE id=${id} AND "assignedUserId"=${agentId}
         AND channel IN ('WEB','WHATSAPP') AND NOT "botEnabled" FOR UPDATE`;
     if (!chat) throw new ConversationAssignmentError("Ya no tienes asignado este chat.", 409);
-    if (await hasPendingWork(tx, chat.channel, id))
+    if (!resume && await hasPendingWork(tx, chat.channel, id))
       throw new ConversationAssignmentError(pendingWorkMessage, 409);
     const result = await tx.conversation.updateMany({
       where: { id, assignedUserId: agentId, botEnabled: false, lastMessageAt,

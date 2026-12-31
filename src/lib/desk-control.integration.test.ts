@@ -5,6 +5,7 @@ import {randomUUID} from "node:crypto";
 import {prisma as db} from "./prisma";
 import {controlSocial,assertSocialOwner,assertSocialResponder} from "./social-control";
 import {queueAdvisor} from "./astra-handoff";
+import {deskPrefix} from "./erp-quote-document";
 import {listAdvisorQueue,requireSocialQueueAccess} from "./social-advisor-queue";
 import {sendInternalMessage,releaseWebChat,claimConversation,updateConversation,resumeChat,isAdvisorConversationAccessible,getConversations,getConversationsSchema} from "./messages-service";
 import {createShopAssistantLog} from "./shop-assistant-log";
@@ -41,8 +42,10 @@ test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales"
   const admin={role:"ADMIN" as const,userId:randomUUID()};
   const ids=[a.userId,b.userId];
   const wa=randomUUID();
+  const quoteId=deskPrefix({channel:"WEB",conversationId:web})+"test";
   t.after(async()=>{
     global.fetch=real;
+    await db.quote.deleteMany({where:{id:quoteId}});
     await db.astraHandoff.deleteMany({where:{conversationId:{in:[web,wa,uid]}}});
     await db.advisorTool.deleteMany({where:{ownerId:{in:ids}}});
     await db.socialAdvisorQueue.deleteMany({where:{conversationId:uid}});
@@ -76,7 +79,6 @@ test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales"
     assert.equal((await getConversations(filtered,{advisorId:ids.find(x=>x!==owner)!})).openConversation,undefined);
     assert.equal((await db.astraHandoff.findUniqueOrThrow({where:{id}})).advisorId,owner);
     await assert.rejects(releaseWebChat(id,owner),/pendiente/);
-    await assert.rejects(resumeChat(id,owner),/pendiente/);
     const assigned = await get();
     assert.equal((await claimConversation(id,admin.userId,{admin:true})).assignedUserId,owner);
     assert.deepEqual(await get(),assigned);
@@ -94,16 +96,28 @@ test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales"
       assert.equal((await get()).assignedUserId,owner);
       assert.equal((await get()).botEnabled,false);
     }
-    await db.astraHandoff.update({where:{id},data:{closedAt:new Date()}});
     await assert.rejects(resumeChat(id,ids.find(x=>x!==owner)!));
     await resumeChat(id,owner);
     assert.equal((await get()).botEnabled,true);
     assert.equal((await get()).assignedUserId,null);
+    const pending=await db.astraHandoff.findUniqueOrThrow({where:{id}});
+    assert.equal(pending.closedAt,null);
+    assert.equal(pending.advisorId,null);
     // An advisor may return a chat before Superbot's very first reply.
     assert.equal(await isAdvisorConversationAccessible(id,owner),true);
     await claimConversation(id,owner);
     assert.equal(await isAdvisorConversationAccessible(id,ids.find(x=>x!==owner)!),false);
+    assert.equal((await db.astraHandoff.findUniqueOrThrow({where:{id}})).advisorId,owner);
+    await db.astraHandoff.update({where:{id},data:{closedAt:new Date()}});
+    if(id===web){
+      await db.quote.create({data:{id:quoteId,customerName:"Demo",customerPhone:"000000000",total:10}});
+      await assert.rejects(releaseWebChat(id,owner),/pendiente/);
+    }
     await resumeChat(id,owner);
+    if(id===web){
+      assert.equal((await get()).botEnabled,true);
+      assert.equal((await db.quote.findUniqueOrThrow({where:{id:quoteId}})).status,"PENDING");
+    }
   }
   process.env.SOCIAL_INBOX_API_TOKEN="mock";
   for(const channel of ["messenger","tiktok"] as const){
@@ -153,6 +167,10 @@ test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales"
     enabled=false;
     await assert.rejects(controlSocial(other,channel,uid,"take"));
     await assert.rejects(controlSocial(other,channel,uid,"resume"));
+    if(channel==="messenger"){
+      await db.astraHandoff.create({data:{id:uid,channel:"MESSENGER",conversationId:uid,advisorId:owner.userId,kind:"carton"}});
+      await assert.rejects(controlSocial(owner,channel,uid,"finish"),/pendiente/);
+    }
     const beforeResume=calls;
     await controlSocial(owner,channel,uid,"resume");
     assert.equal(calls-beforeResume,3,"Validar canal, reactivar y confirmar");
@@ -161,6 +179,12 @@ test("Leer, tomar, excluir una segunda asesora y devolver en los cuatro canales"
     await assert.rejects(assertSocialResponder(admin,channel,uid));
     assert.equal((await queue()).advisorId,null);
     await controlSocial(other,channel,uid,"take");
+    if(channel==="messenger"){
+      const pending=await db.astraHandoff.findUniqueOrThrow({where:{id:uid}});
+      assert.equal(pending.closedAt,null);
+      assert.equal(pending.advisorId,other.userId);
+      await db.astraHandoff.update({where:{id:uid},data:{closedAt:new Date()}});
+    }
     await controlSocial(other,channel,uid,"finish");
     assert.equal((await queue()).advisorId,null);
     assert.equal(enabled,false);
