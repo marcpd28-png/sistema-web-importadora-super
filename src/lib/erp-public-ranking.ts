@@ -33,5 +33,6 @@ export function rankingNotice(summary: CatalogSalesSummary, matchedProducts: num
   if (!matchedProducts) return "El ranking ERP no contiene productos publicados en este momento. Puedes explorar el catálogo completo.";
   if (!visibleResults) return "No hay productos del ranking con estos filtros. Puedes explorar el catálogo completo.";
   if (summary.isStale) return "Último ranking de ventas disponible del ERP; estamos actualizando los datos.";
+  if (summary.isPartial) return "Selección del panel del ERP, ordenada por unidades reportadas en los últimos 15 días.";
   return summary.hasDatedSales ? "Ordenados por unidades vendidas en los últimos 15 días." : "Ordenados por unidades vendidas acumuladas en el ERP.";
 }

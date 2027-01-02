@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildBestSellerSnapshot, extractProductSaleRecords, cumulativeSalesRecords, createBestSellerCache, getProductSalesRecords } from "./erp-sales";
+import { buildBestSellerSnapshot, extractProductSaleRecords, cumulativeSalesRecords, createBestSellerCache, getProductSalesRecords, dashboardSalesRecords, hasMoreReportPages } from "./erp-sales";
 import { FacturadorApiError, type FacturadorClient } from "./facturador/client";
 import { rankPublicProducts, rankingNotice } from "./erp-public-ranking";
 const now = new Date("2026-09-20T12:00:00Z");
@@ -93,7 +93,7 @@ test("reporte GET solo ante 405; rango Lima; evita consultas innecesarias de acu
   assert.equal(requests.length, 2);
   assert.deepEqual(requests.map(r => r.options.method), ["POST", "GET"]);
   assert.deepEqual(requests[0].options.body, requests[1].options.query);
-  assert.deepEqual(requests[0].options.body, { date_end: "2026-12-31", date_start: "2026-12-17", month_end: "2026-12", month_start: "2026-12", period: "date" });
+  assert.deepEqual(requests[0].options.body, { date_end: "2026-12-31", date_start: "2026-12-17", month_end: "2026-12", month_start: "2026-12", period: "between_dates", type: "sale" });
   assert.equal(result.periodBound, true);
   assert.deepEqual(buildBestSellerSnapshot(result.records, 20, date, true).codes, ["A"]);
 });
@@ -175,4 +175,39 @@ test("la coincidencia canónica vence al alias; un alias ambiguo no inventa vent
   ];
   assert.deepEqual(rankPublicProducts(products, ["COLISION"]), []);
   assert.deepEqual(rankPublicProducts(products, ["A", "COLISION"]).map(p => p.code), ["A"]);
+});
+
+test("un reporte de rango parcial y paginado jamás se presenta como ranking completo", () => {
+  assert.equal(hasMoreReportPages({data:[{code:"A",quantity:12}],meta:{current_page:1,per_page:20,total:22900}}),true);
+  assert.equal(hasMoreReportPages({meta:{current_page:2,last_page:2}}),true);
+  assert.equal(hasMoreReportPages({data:[{code:"A",quantity:12}],meta:{current_page:1,per_page:20,total:1}}),false);
+});
+
+test("el panel ERP admite solo código y unidades de su sección top productos; no clientes o importes", () => {
+  const records = dashboardSalesRecords({data:{top_customers:[{code:"CLIENTE",quantity:9999}],top_products:[{internal_id:"A",quantity:10,total:500},{item:{id:23},units_sold:4,stock:300} ]}});
+  assert.deepEqual(records,[{code:"A",quantity:10},{code:"23",quantity:4}]);
+  assert.deepEqual(dashboardSalesRecords({data:{top_products:[{internal_id:"A",total:500,stock:100}]}}),[]);
+  assert.deepEqual(dashboardSalesRecords({data:{top_products:[{internal_id:"A",quantity:10},{internal_id:"B",total:500}]}}),[]);
+});
+
+test("consulta secundaria documentada usa fechas Lima y solo cantidades verificadas", async () => {
+  const paths:string[]=[];
+  const client = {async request(path:string, options:{body:unknown}){ paths.push(path); if(path==='/reports/general-sale')return {data:[{code:"A",quantity:99}],meta:{per_page:20,total:400}}; assert.deepEqual(options.body,{date_start:"2026-12-19",date_end:"2027-01-02"});return {top_products:[{item_code:"B",units_sold:21}]}; },async getSalesProducts(){throw new Error('No se debe invocar');}} as unknown as FacturadorClient;
+  const date=new Date('2027-01-02T09:37:00Z');
+  const result=await getProductSalesRecords(client,15,date);
+  assert.deepEqual(paths,['/reports/general-sale','/dashboard/data_aditional']);
+  assert.equal(result.source,'dashboard');
+  assert.deepEqual(buildBestSellerSnapshot(result.records,20,date,true).codes,['B']);
+});
+
+test("las notas de crédito negativas reducen unidades y no inflan ranking", () => {
+  const rows=extractProductSaleRecords({data:[
+    {document_type_description:"Boleta de Venta Electrónica",items:[{code:"A",quantity:10},{code:"B",quantity:8}]},
+    {document_type_description:"Nota de Crédito",items:[{code:"A",quantity:-5},{code:"B",quantity:1}]},
+    {code:"B",quantity:-999}, {code:"A",quantity:-999,document_type_id:"07",status:"ANULADO"},
+  ]});
+  const ranked=buildBestSellerSnapshot(rows,20,now,true);
+  assert.deepEqual(ranked.codes,['B','A']);
+  assert.deepEqual(ranked.metrics.map(m=>m.units15),[8,5]);
+  assert.match(rankingNotice({...ranked.summary,isPartial:true},2,2),/Selección del panel/);
 });

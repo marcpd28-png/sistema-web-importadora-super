@@ -13,7 +13,7 @@ async function check() {
   if (!snapshot.hasRealSales) { console.log("ERP ranking: no verified sales rows; catalog fallback active"); return; }
   const publicProducts = await prisma.product.findMany({ where: buildSellableProductWhere(), select: { code: true, externalCode: true, externalId: true } });
   const ranked = rankPublicProducts(publicProducts, snapshot.codes);
-  console.log(ranked.length ? "ERP ranking: verified sales and published matches" : "ERP ranking: verified sales but no published matches");
+  console.log(ranked.length ? `ERP ranking: verified sales and published matches (${result.source})` : "ERP ranking: verified sales but no published matches");
 }
 check().catch(error => {
   console.log(`ERP ranking: ${error instanceof FacturadorApiError ? `HTTP ${error.status}` : "source unavailable"}; catalog fallback active`);

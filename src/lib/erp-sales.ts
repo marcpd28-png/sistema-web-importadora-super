@@ -150,7 +150,9 @@ async function loadBestSellerSnapshot(limit: number) {
   const client = new FacturadorClient();
   const now = new Date();
   const result = await getProductSalesRecords(client, SALES_LOOKBACK_DAYS, now);
-  return buildBestSellerSnapshot(result.records, limit, now, result.periodBound);
+  const snapshot = buildBestSellerSnapshot(result.records, limit, now, result.periodBound);
+  if (result.source === "dashboard") snapshot.summary.isPartial = true;
+  return snapshot;
 }
 
 function sliceSnapshot(snapshot: ErpBestSellerSnapshot, limit: number): ErpBestSellerSnapshot {
@@ -178,29 +180,57 @@ export async function getProductSalesRecords(
   ].filter((value): value is string => Boolean(value)))];
   const fields = {
     date_end: formatDate(endDate), date_start: formatDate(startDate),
-    month_end: formatMonth(endDate), month_start: formatMonth(startDate), period: "date",
+    month_end: formatMonth(endDate), month_start: formatMonth(startDate),
   };
   let reportFailed = false;
   for (const [index, path] of reportPaths.entries()) {
     const source = `report-${index + 1}`;
+    // The live ERP report uses `between_dates` for a range. The documented
+    // `date` example is for a single day. Keep explicitly configured custom
+    // reports compatible with their previous contract.
+    const reportFields = path === "/reports/general-sale"
+      ? { ...fields, period: days > 1 ? "between_dates" : "date", type: "sale" }
+      : { ...fields, period: "date" };
     try {
       let payload: unknown;
       try {
-        payload = await client.request(path, { body: fields, method: "POST", retry: false });
+        payload = await client.request(path, { body: reportFields, method: "POST", retry: false });
       } catch (error) {
         // Some installations expose the same read-only report as GET. Only
         // retry the method on an explicit 405, not on authorization errors.
         if (!(error instanceof FacturadorApiError) || error.status !== 405) throw error;
-        payload = await client.request(path, { query: fields, method: "GET", retry: false });
+        payload = await client.request(path, { query: reportFields, method: "GET", retry: false });
+      }
+      if (hasMoreReportPages(payload)) {
+        diagnostic?.(`${source}: incomplete-paginated-report`);
+        continue;
       }
       const reportRecords = extractProductSaleRecords(payload);
       const snapshot = buildBestSellerSnapshot(reportRecords, 1, now, true);
-      diagnostic?.(`${source}: ${snapshot.hasRealSales ? "usable" : "no-usable-sales"}`);
-      if (snapshot.hasRealSales) return { records: reportRecords, periodBound: true };
+      diagnostic?.(`${source}: ${snapshot.hasRealSales ? "usable" : reportRecords.length ? "no-positive-eligible-sales" : "no-product-lines"}`);
+      if (snapshot.hasRealSales) return { records: reportRecords, periodBound: true, source: "report" as const };
     } catch (error) {
       reportFailed = true;
       diagnostic?.(`${source}: ${error instanceof FacturadorApiError ? `http-${error.status}` : "unavailable"}`);
     }
+  }
+
+  // Facturador Smart documents this read-only dashboard endpoint as returning
+  // top products for the date range. It also returns unrelated data, which
+  // is never traversed, logged, or persisted. Use only explicit unit counts
+  // with exact product identifiers from the named top-product section.
+  // The dashboard can limit its top list, so the UI labels it as a selection.
+  try {
+    const payload = await client.request("/dashboard/data_aditional", {
+      body: { date_start: fields.date_start, date_end: fields.date_end }, method: "POST", retry: false,
+    });
+    const records = dashboardSalesRecords(payload);
+    const usable = buildBestSellerSnapshot(records, 1, now, true).hasRealSales;
+    diagnostic?.(`dashboard-top: ${usable ? "usable" : dashboardProductLists(payload).length ? "product-list-without-complete-code-and-quantity" : "no-named-product-list"}`);
+    if (usable) return { records, periodBound: true, source: "dashboard" as const };
+  } catch (error) {
+    reportFailed = true;
+    diagnostic?.(`dashboard-top: ${error instanceof FacturadorApiError ? `http-${error.status}` : "unavailable"}`);
   }
 
   // This endpoint also exposes inventory. Only explicit sales counters may be
@@ -212,7 +242,64 @@ export async function getProductSalesRecords(
   const usable = buildBestSellerSnapshot(records, 1, now, false).hasRealSales;
   diagnostic?.(`accumulated: ${usable ? "usable" : "no-usable-sales"}`);
   if (!usable && reportFailed) throw new Error("ERP sales report unavailable and no verified accumulated sales");
-  return { records, periodBound: false };
+  return { records, periodBound: false, source: "accumulated" as const };
+}
+
+function recordObject(value: unknown): FacturadorRecord | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as FacturadorRecord : null;
+}
+
+export function hasMoreReportPages(payload: unknown) {
+  const root = recordObject(payload);
+  if (!root) return false;
+  for (const envelope of [root, recordObject(root.data)]) {
+    if (!envelope) continue;
+    const meta = recordObject(envelope.meta) ?? envelope;
+    const current = getFirstNumber(meta, ["current_page", "page"]) ?? 1;
+    const last = getFirstNumber(meta, ["last_page", "total_pages"]);
+    const total = getFirstNumber(meta, ["total"]);
+    const perPage = getFirstNumber(meta, ["per_page", "page_size"]);
+    if ((last !== null && (last > 1 || current > 1)) || (total !== null && perPage !== null && perPage > 0 && (total > perPage || current > 1))) return true;
+    const links = recordObject(envelope.links);
+    if (typeof links?.next === "string" && links.next) return true;
+  }
+  return false;
+}
+
+function dashboardProductLists(payload: unknown): unknown[][] {
+  const root = recordObject(payload);
+  if (!root) return [];
+  const lists: unknown[][] = [];
+  const envelopes = [root, recordObject(root.data), recordObject(root.result), recordObject(recordObject(root.data)?.data)];
+  const keys = ["top_products_by_quantity", "top_products", "topProducts", "top_items", "best_selling_products"];
+  for (const container of envelopes) {
+    if (!container) continue;
+    for (const key of keys) {
+      const value = container[key];
+      const section = recordObject(value);
+      const rows = Array.isArray(value) ? value : Array.isArray(section?.data) ? section.data : [];
+      if (rows.length) lists.push(rows);
+    }
+  }
+  return lists;
+}
+
+export function dashboardSalesRecords(payload: unknown): FacturadorRecord[] {
+  for (const rows of dashboardProductLists(payload)) {
+      const records = rows.flatMap(value => {
+        const row = recordObject(value);
+        if (!row || isCancelledSale(row)) return [];
+        const item = recordObject(row.item ?? row.product);
+        const code = getFirstString(row, CODE_KEYS) ?? (item && (getFirstString(item, CODE_KEYS) ?? getFirstString(item, ["id"])));
+        // Do not use `total`, turnover, sales amount, stock, or chart values.
+        const units = getFirstNumber(row, ["units_sold", "quantity_sold", "sold_quantity", "total_sold", "total_sales_quantity", "cantidad_vendida", "total_quantity", "quantity"]);
+        return code && units !== null && units > 0 ? [{ code, quantity: units }] : [];
+      });
+      // Never combine lists from different dashboard sections or silently
+      // publish a partial parse of a particular list.
+      if (records.length === rows.length) return records;
+  }
+  return [];
 }
 
 export function cumulativeSalesRecords(products: FacturadorRecord[]) {
@@ -241,7 +328,11 @@ export function buildBestSellerSnapshot(records: FacturadorRecord[], limit: numb
 
     const units = getFirstNumber(record, UNIT_KEYS);
     const saleDate = getFirstDate(record, DATE_KEYS);
-    const safeUnits = units === null ? 0 : Math.max(0, units);
+    // The live ERP emits signed negatives for credit notes. Subtract only
+    // explicitly identified negative credit-note lines, not arbitrary negative
+    // inventory/adjustment rows; a positive credit note is not a sale.
+    const credit = isCreditNote(record);
+    const safeUnits = units === null ? 0 : credit ? Math.min(0, units) : Math.max(0, units);
     if (isCancelledSale(record)) return;
 
     if (units !== null) {
@@ -320,18 +411,18 @@ export function buildBestSellerSnapshot(records: FacturadorRecord[], limit: numb
 
 export function extractProductSaleRecords(payload: unknown) {
   const records: FacturadorRecord[] = [];
-  collectProductSaleRecords(payload, records, null);
+  collectProductSaleRecords(payload, records, null, false);
   return records;
 }
 
-function collectProductSaleRecords(value: unknown, records: FacturadorRecord[], inheritedDate: Date | null) {
+function collectProductSaleRecords(value: unknown, records: FacturadorRecord[], inheritedDate: Date | null, inheritedCredit: boolean) {
   if (!value || typeof value !== "object") {
     return;
   }
 
   if (Array.isArray(value)) {
     for (const item of value) {
-      collectProductSaleRecords(item, records, inheritedDate);
+      collectProductSaleRecords(item, records, inheritedDate, inheritedCredit);
     }
 
     return;
@@ -340,10 +431,11 @@ function collectProductSaleRecords(value: unknown, records: FacturadorRecord[], 
   const record = value as FacturadorRecord;
   if (isCancelledSale(record)) return;
   const recordDate = getFirstDate(record, DATE_KEYS) ?? inheritedDate;
+  const credit = inheritedCredit || isCreditNote(record);
   // A document code/total must not mask its individual product lines.
   const lines = record.items ?? record.details;
   if (Array.isArray(lines)) {
-    collectProductSaleRecords(lines, records, recordDate);
+    collectProductSaleRecords(lines, records, recordDate, credit);
     return;
   }
   const item = record.item ?? record.product;
@@ -351,17 +443,22 @@ function collectProductSaleRecords(value: unknown, records: FacturadorRecord[], 
   const saleRecord = nestedItem ? { ...nestedItem, ...record, internal_id: nestedItem.internal_id ?? nestedItem.code, item_id: record.item_id ?? nestedItem.id } : record;
 
   if (hasProductSaleShape(saleRecord)) {
-    records.push(recordDate ? { ...saleRecord, date_of_issue: recordDate.toISOString() } : saleRecord);
+    records.push({ ...saleRecord, ...(recordDate ? { date_of_issue: recordDate.toISOString() } : {}),
+      ...(credit ? { document_type_id: "07" } : {}) });
     return;
   }
 
   for (const nestedValue of Object.values(record)) {
-    collectProductSaleRecords(nestedValue, records, recordDate);
+    collectProductSaleRecords(nestedValue, records, recordDate, credit);
   }
 }
 
 function hasProductSaleShape(record: FacturadorRecord) {
   return Boolean(getFirstString(record, CODE_KEYS) && getFirstNumber(record, UNIT_KEYS));
+}
+
+function isCreditNote(record: FacturadorRecord) {
+  return String(record.document_type_id ?? "").padStart(2, "0") === "07" || /nota de cr[eé]dito/i.test(String(record.document_type_description ?? ""));
 }
 
 function isCancelledSale(record: FacturadorRecord) {
