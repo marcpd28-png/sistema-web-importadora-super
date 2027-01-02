@@ -13,12 +13,13 @@ const shalomDestinations = [...districts, ...regions
     names.split("|").map((name) => destination(name, province === region ? region : province + " · " + region,null,cityNames[name])),
   )]
   .sort((a, b) => a.name.localeCompare(b.name, "es"));
-export function DestinationPicker({ local, onPick }: { local: boolean; onPick: (item: Destination) => void }) {
+const provinceDestinations = shalomDestinations.filter(place => !districts.includes(place));
+export function DestinationPicker({ local, provinceOnly, onPick }: { local: boolean; provinceOnly?: boolean; onPick: (item: Destination) => void }) {
   const [search, setSearch] = useState("");
   const [count, setCount] = useState(12);
   const input = useRef<HTMLInputElement>(null);
   const listId = useId();
-  const found = searchDestinations(local ? districts : shalomDestinations, search);
+  const found = searchDestinations(local ? districts : provinceOnly ? provinceDestinations : shalomDestinations, search);
   function change(text: string) {
     setSearch(text);
     setCount(12);

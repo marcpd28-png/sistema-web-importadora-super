@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { chatOrderCode } from "./chat-order-code";
+import { isMetroDistrict, shalomOffices } from "./shalom-directory";
 import { districts, shalomFee, shalomFreeFromCents, shalomTransferCents, storePickup } from "./delivery-quote";
 
 // Amounts crossing the chat boundary use integer minor units.
@@ -30,14 +31,50 @@ export function limaAddress(place: LimaDelivery) {
   return [place.address, place.district, place.reference && "Ref. " + place.reference].filter(Boolean).join(" · ");
 }
 
-export const shalomDelivery = z.object({
+// Historical receipts have neither a street address nor a document.
+const shalomReceipt = z.object({
   district: field(100), area: field(160), agency: field(250),
   ...contact,
+  address: field(500).optional(),
+  dniLast4: z.string().regex(/^\d{4}$/).optional(),
 }).strict();
-export type ShalomDelivery = z.infer<typeof shalomDelivery>;
+export type ShalomDelivery = z.infer<typeof shalomReceipt>;
+
+export const provinceError = "Completa nombres, apellidos, DNI de 8 dígitos, celular de 9 dígitos y agencia de Shalom.";
+const personName = field(90).regex(/^[\p{L}\p{M}]+(?:[ '’.-]+[\p{L}\p{M}]+)*$/u)
+  .refine(value => (value.match(/\p{L}/gu) ?? []).length >= 2);
+
+// New provincial requests must include both parts of the recipient's name.
+export const shalomDelivery = shalomReceipt.omit({address:true, dniLast4:true}).extend({
+  surnames: personName.optional(),
+  dni: z.string().regex(/^\d{8}$/).optional(),
+}).refine(place => isMetroDistrict(place.district, place.area)
+  ? !place.surnames && !place.dni
+  : !!place.surnames && !!place.dni && personName.safeParse(place.recipient).success &&
+    place.recipient.length + place.surnames.length < 180, provinceError);
+
+export function shalomSnapshot(input: z.infer<typeof shalomDelivery>): ShalomDelivery | undefined {
+  const parsed = shalomDelivery.safeParse(input);
+  if (!parsed.success) return;
+  const {district, area, agency, phone, recipient, surnames, dni} = parsed.data;
+  const office = shalomOffices(district, area).find(row => row.name === agency);
+  if (!office?.address.trim()) return;
+  // Full DNI belongs only to the private order, never to the chat payload.
+  return {district, area, agency, phone, recipient: surnames ? recipient + " " + surnames : recipient,
+    address:office.address, ...(dni && {dniLast4:dni.slice(-4)})};
+}
+
+export function provinceCustomer(value: unknown) {
+  const place = shalomDelivery.safeParse(value).data;
+  if (!place?.dni) return;
+  const receipt = shalomSnapshot(place);
+  if (!receipt) return;
+  return {name:receipt.recipient, phone:receipt.phone, documentType:"DNI", documentNumber:place.dni,
+    address:shalomAddress(receipt)};
+}
 
 export function shalomAddress(place: ShalomDelivery) {
-  return "Shalom · " + [place.agency, place.district, place.area !== place.district ? place.area : ""].filter(Boolean).join(" · ");
+  return "Shalom · " + [place.agency, place.address, place.district, place.area !== place.district ? place.area : ""].filter(Boolean).join(" · ");
 }
 
 export const webOrderInput = z.object({
@@ -67,7 +104,7 @@ const receipt = z.object({
   number: z.string().regex(chatOrderCode), currency: z.string().min(1).max(16),
   delivery: z.enum(["pickup", "delivery"]), note: z.string().max(300),
   pickupByCourier: z.literal(true).optional(),
-  shalom: shalomDelivery.optional(),
+  shalom: shalomReceipt.optional(),
   lima: limaDelivery.optional(),
   // Absent on receipts issued before the warehouse transfer was introduced.
   shalomTransfer: z.literal(true).optional(),

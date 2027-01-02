@@ -1,6 +1,5 @@
 import {salesGuard} from "./astra-eligibility";
 import { dispatchDay, districts, quoteDelivery, shalomFee } from "./delivery-quote";
-import { shalomOffices } from "./shalom-directory";
 import { reserveChatOrderCode } from "./chat-order-series";
 import {webHandoff} from "./astra-handoff";
 import { createHash } from "node:crypto";
@@ -14,7 +13,7 @@ import { registerChatOrder } from "./astra-sale-order";
 import { confirmation, issuePaymentSheet, sheetOrder, sheetPrefix, paymentVersion } from "./astra-payment-sheet";
 import { recentOrders } from "./astra-payment-review";
 import {
-  orderUnitPrice, storedWebOrder, webDeliveryCents, webOrderText,
+  orderUnitPrice, shalomSnapshot, storedWebOrder, webDeliveryCents, webOrderText,
   type WebOrder, type WebOrderInput,
 } from "./web-order";
 
@@ -28,6 +27,9 @@ export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebO
   if (input.shalom && (input.delivery !== "delivery" || input.items.some(i => i.mode !== "unit"))) {
     throw new WebOrderConflict("El envío se paga directamente a Shalom al recoger.");
   }
+  const shalom = "number" in input ? input.shalom : input.shalom && shalomSnapshot(input.shalom);
+  if (input.shalom && !shalom)
+    throw new WebOrderConflict("Revisa la agencia de Shalom y los datos de quien recoge el pedido.");
   const codes = [...new Set(input.items.map(item => item.code))];
   const rows = await tx.product.findMany({
     where: { AND: [buildSellableProductWhere(), salesGuard, { code: { in: codes } }] },
@@ -90,7 +92,7 @@ export async function verifyOrder(tx: Prisma.TransactionClient, input: Pick<WebO
     number, currency: store?.currencySymbol || "S/", items, delivery: input.delivery, note: input.note,
     ...(input.pickupByCourier ? {pickupByCourier: true} : {}),
     ...(input.lima ? {lima:input.lima, shippingPending:districtFee === null && approvedFreight === undefined}
-      : input.shalom ? { shalom: input.shalom, shippingPending: false, ...(!legacyShalom && { shalomTransfer: true as const }) }
+      : shalom ? { shalom, shippingPending: false, ...(!legacyShalom && { shalomTransfer: true as const }) }
       : input.delivery === "delivery" ? {shippingPending: approvedFreight===undefined} : {}),
     subtotalCents, shippingCents, totalCents,
   };
@@ -120,11 +122,6 @@ export async function submitWebOrder(input: WebOrderInput) {
         throw new WebOrderConflict("Este envío ya fue procesado. Revisa el historial del chat.");
       }
       return { chatCode: code, message: orderMessage(prior, stored) };
-    }
-    if (input.shalom) {
-      const {district,area,agency} = input.shalom;
-      if (!shalomOffices(district,area).some(office => office.name === agency))
-        throw new WebOrderConflict("No pudimos validar la agencia. Vuelve a seleccionarla o pide una cotización.");
     }
     if(input.items.some(i=>i.mode==="box")) throw new WebOrderConflict("Para cotizar por cajón, escribe a la asesora en este chat.");
     let number: string;
@@ -159,7 +156,7 @@ export async function submitWebOrder(input: WebOrderInput) {
       replyPayload: { webOrder, fingerprint }, createdAt,
     } });
     await syncWebTurn(tx, row, { customerText: input.note });
-    const order = await registerChatOrder(tx, conversationId, "shop:" + id + ":0", webOrder, row.createdAt, input.referral);
+    const order = await registerChatOrder(tx, conversationId, "shop:" + id + ":0", webOrder, row.createdAt, input.referral, input.shalom?.dni);
     // Preserve manual pauses and advisor assignments while allowing Astra to
     // acknowledge the receipt through the normal web delivery controls.
     const auto = !state?.assignedUserId && (!state || state.botEnabled) &&

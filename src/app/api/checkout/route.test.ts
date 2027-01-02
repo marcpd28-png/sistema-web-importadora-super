@@ -19,6 +19,7 @@ async function checkout(t: TestContext, options: {
   key?: string;
   mock?: string;
   method?: string;
+  province?: unknown;
   rejected?: boolean;
 }) {
   const envNames = ["NODE_ENV", "CULQI_SECRET_KEY", "ENABLE_PAYMENT_MOCK"];
@@ -65,11 +66,34 @@ async function checkout(t: TestContext, options: {
       paymentMethod: options.method ?? "CULQI",
       customer: { name: "Cliente de prueba", phone: "51900000000", email: "test@example.invalid" },
       items: [{ code: "P-1", name: "Producto", unitPrice: 12.5, quantity: 2 }],
-      deliveryType: "PICKUP",
+      deliveryType: options.province ? "PROVINCE" : "PICKUP",
+      shalom: options.province,
+      address: options.province ? "Solo una ciudad" : undefined,
     }),
   }));
   return { response, body: await response.json(), savedOrders, requests, logs, countCalls };
 }
+
+const destination = {district:"Huánuco",area:"Huánuco",agency:"JR MAYRO",recipient:"Ana",
+  surnames:"Pérez Ruiz",phone:"900000001",dni:"00123456"};
+
+test("Provincia rechaza datos incompletos antes de cobrar o crear la orden", async t => {
+  const result = await checkout(t, {environment:"production",key:"sk_test_fixture",province:{...destination,dni:""}});
+  assert.equal(result.response.status,400);
+  assert.equal(result.requests.length,0);
+  assert.equal(result.savedOrders.length,0);
+});
+
+test("Provincia conserva el DNI, el contacto y la dirección de la agencia elegida", async t => {
+  const result = await checkout(t, {environment:"production",method:"MANUAL",province:destination});
+  assert.equal(result.response.status,200);
+  const order = result.savedOrders[0];
+  assert.equal(order.customerDocumentNumber,destination.dni);
+  assert.equal(order.customerName,"Ana Pérez Ruiz");
+  assert.equal(order.customerPhone,destination.phone);
+  assert.match(String(order.customerAddress),/^Shalom · JR MAYRO · .+ · Huánuco$/);
+  assert.ok(!JSON.stringify(result.body).includes(destination.dni));
+});
 
 for (const options of [
   { environment: "production" },

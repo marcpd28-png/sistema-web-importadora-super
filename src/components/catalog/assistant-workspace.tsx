@@ -18,6 +18,7 @@ import type { ShopAssistantProductCard, ShopAssistantReply } from "@/lib/shop-as
 import { orderUnitPrice as linePrice, limaDelivery, shalomDelivery, type WebOrder } from "@/lib/web-order";
 import { ShalomTransfer } from "./entrega/ShalomTransfer";
 import { shalomFee, storePickup, type Destination } from "@/lib/delivery-quote";
+import { isMetroDistrict, shalomOffices } from "@/lib/shalom-directory";
 import dynamic from "next/dynamic";
 const ShalomCheckout = dynamic(() => import("./entrega/ShalomCheckout"));
 const DistrictCheckout = dynamic(() => import("./entrega/LocalCheckout").then(m => m.DistrictCheckout));
@@ -1384,6 +1385,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const [reference, setReference] = useState("");
   const [district, setDistrict] = useState<Destination>();
   const [agency, setAgency] = useState("");
+  const [givenNames, setGivenNames] = useState("");
+  const [surnames, setSurnames] = useState("");
+  const [dni, setDni] = useState("");
   const [recipient, setRecipient] = useState("");
   const [phone, setPhone] = useState("");
   const [sendingVoice, setSendingVoice] = useState(false);
@@ -1729,13 +1733,16 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const lima = usingLima ? limaDelivery.safeParse({
     district:localDistrict?.name, address, reference, recipient, phone,
   }).data : undefined;
+  const province = district && !isMetroDistrict(district.name, district.area);
   const shipping = usingShalom ? shalomDelivery.safeParse({
-    district: district?.name, area: district?.area, agency, recipient, phone,
+    district: district?.name, area: district?.area, agency, phone,
+    ...(province ? {recipient:givenNames, surnames, dni} : {recipient}),
   }).data : undefined;
+  const office = shipping && shalomOffices(shipping.district,shipping.area).find(row=>row.name===shipping.agency);
   const grandTotal = money(totalCents / 100, currencySymbol);
   const savingOrRestoring = loading || sendingVoice || sendingOrder || transferringMessenger || !sessionId;
   const busy = savingOrRestoring || !hasContact;
-  const incomplete = (usingShalom && !shipping) || (usingLima && !lima);
+  const incomplete = (usingShalom && !office) || (usingLima && !lima);
   const reviewFreight = mode === "delivery" || (usingLima && localDistrict?.price === null);
   const totalLabel = reviewFreight || (usingLima && !localDistrict) ? "Subtotal" :
     usingLima ? "Total con envío" : usingShalom ? "Pago a Super" : "Total";
@@ -1949,6 +1956,9 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
       setAddress("");
       setReference("");
       setAgency("");
+      setGivenNames("");
+      setSurnames("");
+      setDni("");
       setRecipient("");
       setPhone("");
       setOverlay(null);
@@ -2081,7 +2091,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
   const deliveryFields = usingShalom ? <>
     <div className={styles.shalomSummary}>
       <div><strong>{agency || "Agencia de recojo"}</strong>
-        <small>{shipping ? [district?.name, recipient, phone].join(" · ") : "Completa los datos de recojo para continuar."}</small>
+        {office && <small>{office.address} · {district?.name}</small>}
+        <small>{shipping ? [shipping.recipient, shipping.surnames].filter(Boolean).join(" ") + " · " + phone :
+          "Completa los datos de recojo para continuar."}</small>
+        {shipping?.dni && <small>DNI ••••{shipping.dni.slice(-4)}</small>}
         <small>El flete se paga a Shalom al recoger.</small>
       </div>
       <button type="button" onClick={() => setOverlay(direct ? "proposalShalom" : "cartShalom")}>
@@ -2373,8 +2386,10 @@ function StoreThread({ businessName, currencySymbol, initialCatalog }: Assistant
           {usingShalom && (directMode ? direct : items.length > 0) ? <>
             <ShalomCheckout district={district} agency={agency} setAgency={setAgency}
               setDistrict={value => { setDistrict(value); setAgency(""); setOrderError(""); }}
-              recipient={recipient} setRecipient={setRecipient} phone={phone} setPhone={setPhone} amount={subtotal} />
-            {agency && <button type="button" className={styles.reviewDelivery} disabled={!shipping} onClick={returnToOrder}>
+              recipient={province ? givenNames : recipient} setRecipient={province ? setGivenNames : setRecipient}
+              surnames={surnames} setSurnames={setSurnames} dni={dni} setDni={setDni}
+              phone={phone} setPhone={setPhone} amount={subtotal} />
+            {agency && <button type="button" className={styles.reviewDelivery} disabled={!office} onClick={returnToOrder}>
               Revisar pedido <ChevronRight size={18} />
             </button>}
           </> : <p role="status">El pedido cambió. Vuelve al pedido para revisarlo.</p>}

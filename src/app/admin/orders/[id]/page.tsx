@@ -109,7 +109,8 @@ export default async function OrderDetailPage(props: { params: Promise<{ id: str
                   ["Documento", order.customerDocumentType
                     ? `${order.customerDocumentType}: ${order.customerDocumentNumber}`
                     : "—"],
-                  ["Tipo de entrega", DELIVERY_LABELS[order.deliveryType || ""] || order.deliveryType || "—"],
+                  ["Tipo de entrega", order.customerAddress?.startsWith("Shalom · ")
+                    ? "📦 Recojo en agencia Shalom" : DELIVERY_LABELS[order.deliveryType || ""] || order.deliveryType || "—"],
                   ["Dirección", order.customerAddress || "—"],
                   ["Método de pago", PAYMENT_LABELS[order.paymentMethod || ""] || order.paymentMethod || "—"],
                 ].map(([label, value]) => (

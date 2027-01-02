@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { provinceCustomer, provinceError } from "@/lib/web-order";
 import { buildMessengerReferralUrl, getConfiguredMessengerUrl } from "@/lib/messenger-url";
 import { buildPublicWhatsappHref } from "@/lib/utils";
 import { prisma } from "@/lib/prisma";
@@ -60,12 +61,16 @@ export async function POST(request: Request) {
     const {
       token,
       paymentMethod,
-      customer,
       items,
       promoCode,
       deliveryType,   // DELIVERY | PICKUP | PROVINCE
-      address,        // dirección del cliente
     } = body;
+    const province = deliveryType === "PROVINCE" ? provinceCustomer(body.shalom) : undefined;
+    if (deliveryType === "PROVINCE" ? !province : body.shalom != null) {
+      return NextResponse.json({message:provinceError}, {status:400});
+    }
+    const customer = province ? {...province, email:body.customer?.email} : body.customer;
+    const address = province?.address ?? body.address;
 
     // ── 1. Validate required fields ──────────────────────────────────
     if (!customer?.name || !customer?.phone) {
@@ -232,9 +237,11 @@ export async function POST(request: Request) {
     });
 
   } catch (error) {
-    console.error("Error en checkout:", error);
+    // Prisma errors may contain the order data, including the recipient's DNI.
+    const internal = error instanceof Error && error.name.startsWith("Prisma");
+    console.error("Error en checkout:", error instanceof Error ? error.name : "unknown");
     return NextResponse.json(
-      { message: error instanceof Error && error.message || "Error interno procesando el pedido." },
+      { message: !internal && error instanceof Error && error.message || "Error interno procesando el pedido." },
       { status: 500 }
     );
   }

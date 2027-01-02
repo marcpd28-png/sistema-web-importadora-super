@@ -1,5 +1,5 @@
 import { WebContactRequired } from "@/lib/web-inbox";
-import { webOrderInput } from "@/lib/web-order";
+import { provinceError, webOrderInput } from "@/lib/web-order";
 import { submitWebOrder, WebOrderConflict } from "@/lib/web-order-service";
 import { after } from "next/server";
 import { registerWebOrderQuote } from "@/lib/web-order-erp-quote";
@@ -12,7 +12,8 @@ export async function POST(request: Request) {
     return Response.json({ error: "Origen no autorizado." }, { status: 403, headers });
   }
   const input = webOrderInput.safeParse(await request.json().catch(() => null));
-  if (!input.success) return Response.json({ error: "Revisa los productos y las cantidades del pedido." }, { status: 400, headers });
+  if (!input.success) return Response.json({ error: input.error.issues.some(issue=>issue.path[0]==="shalom")
+    ? provinceError : "Revisa los productos y las cantidades del pedido." }, { status: 400, headers });
   try {
     const result = await submitWebOrder(input.data);
     if (input.data.confirmOrder && !result.message.webOrder.shippingPending) after(async () => {

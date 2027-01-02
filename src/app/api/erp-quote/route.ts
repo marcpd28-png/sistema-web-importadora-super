@@ -16,6 +16,7 @@ import { buildMessengerReferral } from "@/lib/messenger-url";
 import { buildQuoteMessengerHandoff, type QuoteHandoffRecord } from "@/lib/quote-messenger-handoff";
 import { createQuoteMessengerReference } from "@/lib/quote-messenger-reference";
 import { validateQuoteFulfillment } from "@/lib/quote-checkout-intent";
+import { provinceCustomer, provinceError } from "@/lib/web-order";
 
 type QuoteRequestItem = {
   code: string;
@@ -50,6 +51,7 @@ export async function POST(request: Request) {
       items?: unknown;
       note?: string;
       deliveryType?: string;
+      shalom?: unknown;
       customer?: QuoteCustomerPayload;
     };
 
@@ -61,6 +63,12 @@ export async function POST(request: Request) {
       const existing = await prisma.quote.findUnique({ where: { id: payload.requestId } });
       if (existing) return await existingQuoteResponse(existing);
     }
+    const deliveryType = payload.deliveryType?.trim() || "DELIVERY";
+    const province = deliveryType === "PROVINCE" ? provinceCustomer(payload.shalom) : undefined;
+    if (deliveryType === "PROVINCE" ? !province : payload.shalom != null) {
+      return NextResponse.json({message:provinceError}, {status:400});
+    }
+    if (province) payload.customer = {...province, email:payload.customer?.email};
     const customerAddress = payload.customer?.address?.trim() || payload.address?.trim() || null;
     let requestedItems: QuoteRequestItem[];
 
@@ -78,7 +86,6 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: "No hay items para cotizar." }, { status: 400 });
     }
 
-    const deliveryType = payload.deliveryType?.trim() || "DELIVERY";
     const fulfillmentError = validateQuoteFulfillment(deliveryType, customerAddress);
     if (fulfillmentError) return NextResponse.json({ message: fulfillmentError }, { status: 400 });
 

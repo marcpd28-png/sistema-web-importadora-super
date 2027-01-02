@@ -17,6 +17,9 @@ import {
   MessageCircle,
 } from "lucide-react";
 import { CulqiCheckout } from "@/components/catalog/culqi-checkout";
+import ShalomCheckout from "./entrega/ShalomCheckout";
+import type { Destination } from "@/lib/delivery-quote";
+import { provinceCustomer } from "@/lib/web-order";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { STORE_CART_OPEN_EVENT, storeChatHref } from "@/components/catalog/cart-events";
@@ -54,6 +57,11 @@ type QuoteDraftDefaults = {
 type DeliveryType = "DELIVERY" | "PICKUP" | "PROVINCE";
 
 type QuoteDraft = {
+  destination?: Destination;
+  agency: string;
+  givenNames: string;
+  surnames: string;
+  dni: string;
   name: string;
   phone: string;
   documentType: string;
@@ -90,6 +98,10 @@ function buildInitialQuoteDraft(
   defaults?: QuoteDraftDefaults | null,
 ): QuoteDraft {
   return {
+    agency: "",
+    givenNames: "",
+    surnames: "",
+    dni: "",
     address: "",
     deliveryType: "DELIVERY",
     district: "",
@@ -414,7 +426,7 @@ function QuoteForm({
             <span>Usaremos estos datos para confirmar tu pedido.</span>
           </div>
         </div>
-        <div className="checkout-contact-grid">
+        {draft.deliveryType !== "PROVINCE" && <div className="checkout-contact-grid">
           <label className="checkout-field">
             <span>Nombres y apellidos completos</span>
             <input
@@ -437,7 +449,7 @@ function QuoteForm({
               type="tel"
             />
           </label>
-        </div>
+        </div>}
 
         {/* ── Delivery Type Selector ── */}
         <div className="checkout-delivery-section">
@@ -453,7 +465,7 @@ function QuoteForm({
               const labels: Record<DeliveryType, { icon: string; title: string; subtitle: string }> = {
                 DELIVERY: { icon: "🛵", title: "Delivery Lima", subtitle: "Envío a domicilio en Lima" },
                 PICKUP:   { icon: "🏪", title: "Recojo en Tienda", subtitle: "Retira en nuestro local" },
-                PROVINCE: { icon: "📦", title: "Envío Provincia", subtitle: "Via courier a tu ciudad" },
+                PROVINCE: { icon: "📦", title: "Envío Provincia", subtitle: "Recojo en Shalom" },
               };
               const l = labels[type];
               const selected = draft.deliveryType === type;
@@ -475,18 +487,27 @@ function QuoteForm({
             })}
           </div>
 
-          {/* Address field — show for DELIVERY and PROVINCE */}
-          {(draft.deliveryType === "DELIVERY" || draft.deliveryType === "PROVINCE") && (
+          {draft.deliveryType === "PROVINCE" && (
+            <fieldset style={{padding:0, border:0, minWidth:0, margin:0}} disabled={quoteState === "loading" || quoteState === "success"}>
+              <ShalomCheckout provinceOnly district={draft.destination} agency={draft.agency}
+                setDistrict={destination=>onChange({destination,agency:""})} setAgency={agency=>onChange({agency})}
+                recipient={draft.givenNames} setRecipient={givenNames=>onChange({givenNames})}
+                surnames={draft.surnames} setSurnames={surnames=>onChange({surnames})}
+                dni={draft.dni} setDni={dni=>onChange({dni})}
+                phone={draft.phone.replace(/\D/g,"").replace(/^519(\d{8})$/, "9$1")} setPhone={phone=>onChange({phone})} />
+            </fieldset>
+          )}
+          {draft.deliveryType === "DELIVERY" && (
             <div className="checkout-delivery-fields">
               <label className="checkout-field">
                 <span style={{ fontSize: "13px", fontWeight: 600, color: "#374151", display: "block", marginBottom: "4px" }}>
-                  {draft.deliveryType === "PROVINCE" ? "Ciudad / Provincia de destino" : "Dirección de entrega"}
+                  Dirección de entrega
                 </span>
                 <input
                   autoComplete="street-address"
                   disabled={quoteState === "loading" || quoteState === "success"}
                   onChange={(e) => onChange({ address: e.target.value })}
-                  placeholder={draft.deliveryType === "PROVINCE" ? "Ej: Arequipa, Trujillo, Cusco..." : "Ej: Av. Los Álamos 123, San Borja"}
+                  placeholder="Ej: Av. Los Álamos 123, San Borja"
                   type="text"
                   value={draft.address}
                 />
@@ -516,11 +537,11 @@ function QuoteForm({
 
         <details className="cart-quote-details">
           <summary>
-            Datos adicionales (RUC, DNI...)
+            {draft.deliveryType === "PROVINCE" ? "Notas de envío" : "Datos adicionales (RUC, DNI...)"}
             <Plus size={16} />
           </summary>
           <div className="cart-quote-details-content">
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: "10px" }}>
+            {draft.deliveryType !== "PROVINCE" && <div style={{ display: "grid", gridTemplateColumns: "1fr 2fr", gap: "10px" }}>
               <label>
                 <span>Documento</span>
                 <select
@@ -545,7 +566,7 @@ function QuoteForm({
                   type="text"
                 />
               </label>
-            </div>
+            </div>}
             <label>
               <span>Notas de envío / Referencia (Opcional)</span>
               <textarea
@@ -695,12 +716,17 @@ export function CartDrawer({
 
   const totalSavings = orderLines.reduce((sum, line) => sum + line.pricing.savings, 0);
 
-  const isQuoteReady =
+  const shalom = quoteDraft.deliveryType === "PROVINCE" ? {
+    district:quoteDraft.destination?.name, area:quoteDraft.destination?.area, agency:quoteDraft.agency,
+    recipient:quoteDraft.givenNames, surnames:quoteDraft.surnames, dni:quoteDraft.dni,
+    phone:quoteDraft.phone.replace(/\D/g,"").replace(/^519(\d{8})$/, "9$1"),
+  } : undefined;
+  const province = shalom && provinceCustomer(shalom);
+  const isQuoteReady = shalom ? !!province :
     quoteDraft.name.trim().length >= 3 &&
     quoteDraft.phone.trim().length >= 6 &&
     (quoteDraft.deliveryType === "PICKUP" ||
-      (quoteDraft.address.trim().length >= 5 &&
-        (quoteDraft.deliveryType === "PROVINCE" || quoteDraft.district.trim().length >= 3)));
+      (quoteDraft.address.trim().length >= 5 && quoteDraft.district.trim().length >= 3));
 
   const updateQuoteDraft = (fields: Partial<QuoteDraft>) => {
     setQuoteDraft((current) => ({
@@ -747,7 +773,8 @@ export function CartDrawer({
         },
         body: JSON.stringify({
           requestId: quoteRequestRef.current.id,
-          customer: {
+          shalom,
+          customer: province ?? {
             documentNumber: quoteDraft.documentNumber,
             documentType: quoteDraft.documentType,
             name: quoteDraft.name,
@@ -760,7 +787,7 @@ export function CartDrawer({
           })),
           note: quoteDraft.note,
           deliveryType: quoteDraft.deliveryType,
-          address: [quoteDraft.address, quoteDraft.district].filter(Boolean).join(", ") || undefined,
+          address: province?.address ?? ([quoteDraft.address, quoteDraft.district].filter(Boolean).join(", ") || undefined),
         }),
       });
       const responseText = await response.text();
@@ -831,7 +858,8 @@ export function CartDrawer({
         },
         body: JSON.stringify({
           token,
-          customer: {
+          shalom,
+          customer: province ?? {
             documentNumber: quoteDraft.documentNumber,
             documentType: quoteDraft.documentType,
             name: quoteDraft.name,
@@ -845,7 +873,7 @@ export function CartDrawer({
           })),
           amount: Math.round(totalAmount * 100),
           deliveryType: quoteDraft.deliveryType,
-          address: [quoteDraft.address, quoteDraft.district].filter(Boolean).join(", ") || undefined,
+          address: province?.address ?? ([quoteDraft.address, quoteDraft.district].filter(Boolean).join(", ") || undefined),
           currency: "PEN",
         }),
       });
@@ -877,7 +905,8 @@ export function CartDrawer({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           paymentMethod: method,
-          customer: {
+          shalom,
+          customer: province ?? {
             name: quoteDraft.name,
             phone: quoteDraft.phone,
             documentType: quoteDraft.documentType || undefined,
@@ -891,7 +920,7 @@ export function CartDrawer({
             unitPrice: Number(item.unitPrice),
           })),
           deliveryType: quoteDraft.deliveryType,
-          address: [quoteDraft.address, quoteDraft.district].filter(Boolean).join(', ') || undefined,
+          address: province?.address ?? ([quoteDraft.address, quoteDraft.district].filter(Boolean).join(", ") || undefined),
         }),
       });
       const payload = await response.json();

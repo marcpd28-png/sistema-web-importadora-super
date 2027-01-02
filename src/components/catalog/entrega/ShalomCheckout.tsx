@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Building2, ChevronRight, MapPin, Search, Truck } from "lucide-react";
 import { shalomFee, shalomTransferOffer, type Destination } from "@/lib/delivery-quote";
 import { agencySearchKey, isMetroDistrict, shalomOffices } from "@/lib/shalom-directory";
-import { webMoney } from "@/lib/web-order";
+import { shalomDelivery, webMoney } from "@/lib/web-order";
 import { ShalomTransfer } from "./ShalomTransfer";
 import { DestinationPicker } from "./DestinationPicker";
 import s from "./delivery.module.css";
@@ -18,13 +18,19 @@ type Props = {
   setRecipient: (value: string) => void;
   phone: string;
   setPhone: (value: string) => void;
-  amount: number;
+  amount?: number;
+  surnames: string;
+  setSurnames: (value:string) => void;
+  dni: string;
+  setDni: (value:string) => void;
+  provinceOnly?: boolean;
 };
 
 export default function ShalomCheckout({
   district, setDistrict, agency, setAgency, recipient, setRecipient, phone, setPhone, amount,
+  surnames, setSurnames, dni, setDni, provinceOnly,
 }: Props) {
-  const fee = shalomFee(amount);
+  const fee = shalomFee(amount ?? 0);
   const [query,setQuery] = useState("");
   const place = district ? [...new Set([district.name, ...district.area.split(" · ")])].join(" · ") : "";
   const offices = district ? shalomOffices(district.name,district.area) : [];
@@ -32,6 +38,9 @@ export default function ShalomCheckout({
   const filter = agencySearchKey(query);
   const results = offices.filter(row => row.key.includes(filter));
   const metro = district && isMetroDistrict(district.name, district.area);
+  const valid = district && selected && shalomDelivery.safeParse({
+    district:district.name, area:district.area, agency, recipient, phone, ...(!metro && {surnames, dni}),
+  }).success;
   const region = district?.area.split(" · ").at(-1);
   return (
     <section className={s.inlineCheckout} aria-label="Entrega por Shalom">
@@ -44,8 +53,8 @@ export default function ShalomCheckout({
         }}>{selected ? "Cambiar agencia" : "Cambiar destino"}</button>}
       </div>
       {!district ? <>
-        <small>📦 {shalomTransferOffer} El flete se paga al recoger.</small>
-        <DestinationPicker local={false} onPick={setDistrict} />
+        <small>📦 {amount !== undefined && shalomTransferOffer} El flete se paga al recoger.</small>
+        <DestinationPicker local={false} provinceOnly={provinceOnly} onPick={setDistrict} />
       </> : <div className={s.ship}>
         <div className={s.carrierRoute}><Truck size={18}/> Desde Lima a <b>{place}</b></div>
         {selected ? <div className={s.chosen}>
@@ -66,17 +75,31 @@ export default function ShalomCheckout({
         </>}
       </div>}
       {selected && <>
-        <label className={s.field}>Nombre y apellidos de quien recoge
-          <input value={recipient} autoComplete="name" enterKeyHint="next" maxLength={180}
+        {!metro && <small>Todos los datos son obligatorios. Escríbelos como figuran en el DNI de quien recoge.</small>}
+        <label className={s.field}>{metro ? "Nombre y apellidos de quien recoge" : "Nombres"}
+          <input required value={recipient} autoComplete={metro ? "name" : "given-name"} enterKeyHint="next" maxLength={metro ? 180 : 90}
             onChange={event => setRecipient(event.target.value)} />
         </label>
+        {!metro && <>
+          <label className={s.field}>Apellidos
+            <input required value={surnames} autoComplete="family-name" enterKeyHint="next" maxLength={89}
+              onChange={event => setSurnames(event.target.value)} />
+          </label>
+          <label className={s.field}>DNI de quien recoge
+            <input required type="text" inputMode="numeric" autoComplete="off" enterKeyHint="next"
+              pattern="[0-9]{8}" value={dni} placeholder="8 dígitos" aria-invalid={!!dni && !/^\d{8}$/.test(dni)}
+              onChange={event => setDni(event.target.value.replace(/\s/g, ""))} />
+          </label>
+        </>}
         <label className={s.field}>Celular de quien recoge
-          <input type="tel" inputMode="numeric" autoComplete="tel-national" enterKeyHint="done" value={phone} placeholder="9 dígitos"
+          <input required type="tel" inputMode="numeric" autoComplete="tel-national" enterKeyHint="done" value={phone} placeholder="9 dígitos" pattern="9[0-9]{8}"
             onChange={event => setPhone(event.target.value.replace(/\D/g, "").replace(/^519(\d{8})$/, "9$1"))} />
         </label>
-        {(!/\p{L}/u.test(recipient) || recipient.trim().length < 2 || !/^9\d{8}$/.test(phone)) &&
-          <small>Completa el nombre y un celular peruano de 9 dígitos que empiece por 9.</small>}
-        <ShalomTransfer subtotal={amount} fee={fee} />
+        {!valid && <small role="status">{!recipient.trim() || (!metro && !surnames.trim()) ? "Completa los nombres y apellidos." :
+          !metro && !/^\d{8}$/.test(dni) ? "El DNI debe tener 8 dígitos." :
+          !/^9\d{8}$/.test(phone) ? "Ingresa un celular de 9 dígitos que empiece por 9." :
+          "Completa los nombres y apellidos con letras."}</small>}
+        {amount !== undefined && <><ShalomTransfer subtotal={amount} fee={fee} />
         <div className={s.paySplit} aria-label="Forma de pago">
           <div><span><Building2 size={18}/></span>
             <div><strong>Pago a Super</strong><small>Productos · {webMoney(amount,"S/")}</small></div>
@@ -85,7 +108,7 @@ export default function ShalomCheckout({
           <div><span><Truck size={18}/></span>
             <div><strong>Al recoger en Shalom</strong><small>Pagas el flete según el tamaño y peso del paquete.</small></div>
           </div>
-        </div>
+        </div></>}
       </>}
     </section>
   );

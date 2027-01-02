@@ -23,6 +23,7 @@ export function WebOrderReceipt({ order }: { order: WebOrder }) {
         {order.shalom ? <>
           <b>{shalomAddress(order.shalom)}</b>
           <span>{order.shalom.recipient} · {order.shalom.phone}</span>
+          {order.shalom.dniLast4 && <span>DNI ••••{order.shalom.dniLast4}</span>}
           <div className={styles.row}><span>Productos</span><span>{money(order.subtotalCents)}</span></div>
           {order.shalomTransfer && <ShalomTransfer subtotal={order.subtotalCents} fee={order.shippingCents} confirmed />}
           <small>🚚 Pagas el flete a Shalom al recoger.</small>

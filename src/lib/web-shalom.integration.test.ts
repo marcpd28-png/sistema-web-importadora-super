@@ -13,7 +13,7 @@ import { submitWebOrder, verifyOrder } from "./web-order-service";
 import { sheetCaption, webSheetCaption } from "./astra-payment-sheet";
 import { reserveChatOrderCode } from "./chat-order-series";
 
-const shalom = { district:"Huánuco", area:"Huánuco", agency:"JR MAYRO", recipient:"Prueba Local", phone:"900000001" };
+const shalom = { district:"Huánuco", area:"Huánuco", agency:"JR MAYRO", recipient:"Prueba", surnames:"De la Cruz", dni:"01234567", phone:"900000001" };
 const line = { code:"QA5820", mode:"unit", priceCents:3900, quantity:3, unitsPerBox:null };
 const draft = {
   delivery:"delivery", confirmOrder:true, shalom, sessionId: randomUUID(), requestId: randomUUID(),
@@ -22,7 +22,11 @@ const draft = {
 
 test("Shalom requiere agencia, destinatario, celular, unidades y confirmación, sin un flete del navegador", () => {
   assert.ok(webOrderInput.safeParse(draft).success);
+  assert.ok(webOrderInput.safeParse({...draft,shalom:{district:"Villa María del Triunfo", area:"Lima", agency:"PESQUERO", recipient:"Ana", phone:"900000001"}}).success);
   for (const changes of [
+    ...[{dni:undefined},{dni:"1234567"},{dni:"123456789"},{dni:"abcd1234"},{surnames:undefined},
+      {surnames:"  "},{surnames:"123"},{recipient:"--"},{phone:"812345678"},{address:"inventada"}]
+      .map(fields=>({shalom:{...shalom,...fields}})),
     {delivery:"pickup"}, {confirmOrder:undefined}, {items:[{...line,mode:"box"}]},
     {shalom:{...shalom,phone:"1234"}}, {shalom:{...shalom,recipient:" "}}, {shalom:{...shalom,agency:""}},
     {shalom:{...shalom,amount:2500}}, {shippingCents:500}, {shalomTransfer:false}, {number:"P123"},
@@ -87,7 +91,7 @@ test("Shalom valida el catálogo y la agencia, conserva el resumen del chat y ev
   });
   await createShopAssistantLog({sessionId:sessions[0],userMessage:"Compartí mis datos de contacto."},
     testWebContact(sessions[0]));
-  const lima = { ...shalom, district:"Villa María del Triunfo", area:"Lima", agency:"PESQUERO" };
+  const lima = { recipient:"Prueba Local", phone:shalom.phone, district:"Villa María del Triunfo", area:"Lima", agency:"PESQUERO" };
   const high = webOrderInput.parse({...draft,shalom:lima,items:[{...line,quantity:5},{...line,code:codes[1],quantity:3}],totalCents:31200});
   const free = await verifyOrder(prisma, high, "P123");
   assert.equal(free.shippingCents,0);
@@ -124,7 +128,21 @@ test("Shalom valida el catálogo y la agencia, conserva el resumen del chat y ev
     include:{astraSale:{include:{handoff:true}}}});
   assert.equal(Number(saved.total),172);
   assert.equal(saved.astraSale?.shippingCents,1000);
-  assert.equal(saved.customerName,shalom.recipient);
+  assert.equal(saved.customerName,"Prueba De la Cruz");
+  assert.equal(saved.customerDocumentType,"DNI");
+  assert.equal(saved.customerDocumentNumber,shalom.dni);
+  const {readCrm} = await import("./chat-crm");
+  const actor = {userId:"test-admin",role:"ADMIN"};
+  const chatView = await readCrm(prisma,actor,{channel:"WEB",conversationId:conversations[0]});
+  assert.equal(chatView.orders.find(item=>item.id===saved.id)?.dni,shalom.dni);
+  assert.equal((await readCrm(prisma,actor)).orders.find(item=>item.id===saved.id)?.dni,null);
+  assert.equal(order.shalom?.address,"Jr. Mayro N° 344");
+  assert.ok(saved.customerAddress?.includes(order.shalom.address));
+  assert.equal(order.shalom.dniLast4,"4567");
+  assert.ok(!JSON.stringify(order).includes(shalom.dni));
+  assert.ok(!webOrderText(order).includes(shalom.dni));
+  const old = {district:shalom.district,area:shalom.area,agency:shalom.agency,recipient:"Prueba",phone:shalom.phone};
+  assert.ok(storedWebOrder({webOrder:{...order,shalom:old}}));
   assert.equal(saved.customerPhone,shalom.phone);
   assert.match(saved.customerAddress!,/Shalom.*Huánuco/);
   assert.equal(saved.status,"PENDING");

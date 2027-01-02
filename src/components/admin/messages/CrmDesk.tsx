@@ -119,6 +119,7 @@ export function CrmDesk({chat,admin=false,hideTrigger=false,ref}:{
                   {row.note&&<p>Nota interna · {row.note}</p>}</>:<>
                   {row.items.map((i,n)=><p key={n}>{i.quantity} × {i.name} ({i.code})</p>)}
                   <p>{row.mine?row.phone||"Falta celular":"Toma el chat para ver los datos de entrega."}{row.address?" · "+row.address:""}</p>
+                  {row.dni && <p>DNI de quien recoge · {row.dni}</p>}
                   {row.quote?<p>Falta cotizar el envío.</p>:row.freight>0&&<p>Envío incluido · S/ {(row.freight/100).toFixed(2)}</p>}
                   {row.paid&&<p>Pago confirmado</p>}
                 </>}

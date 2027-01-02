@@ -533,6 +533,8 @@
 .fields { min-width: 0; border: 0; padding: 0; margin: 0; }
 .sheet:has(.order) { max-height: min(96dvh, var(--visible-height, 96dvh)); }
 .shalomSummary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; }
+.shalomSummary > div { min-width: 0; overflow-wrap: anywhere; }
+.shalomSummary small { display: block; margin-top: 4px; }
 .shalomSummary button { flex: none; padding-inline: 12px; border: 1px solid var(--divider); border-radius: 12px; color: var(--action); }
 .deliveryEditor { padding: 0; overflow: hidden; background: var(--paper); }
 .deliveryEditor > div { display: flex; flex-direction: column; max-height: inherit; height: 100%; }

@@ -31,7 +31,7 @@ async function claimReferral(tx: Prisma.TransactionClient, token?: string) {
 }
 
 export async function registerChatOrder(tx: Prisma.TransactionClient, conversationId: string, receiptId: string,
-  order: WebOrder, createdAt: Date, referral?: string) {
+  order: WebOrder, createdAt: Date, referral?: string, dni?: string) {
   const chat = await tx.conversation.findUniqueOrThrow({ where: { id: conversationId },
     select: { assignedUserId: true, contact: { select: { name: true, phone: true } } } });
   const previous = await tx.astraSale.findFirst({ where: { conversationId }, orderBy: { createdAt: "desc" } });
@@ -45,13 +45,13 @@ export async function registerChatOrder(tx: Prisma.TransactionClient, conversati
     (!content.includes("de tu pedido P") && !content.includes("solicitud P") &&
      order.items.some(item => content.includes("(" + item.code + ")") && content.includes("S/"))));
   const referralId = await claimReferral(tx, referral);
-  return createChatOrder(tx,order,{channel:"WEB",conversationId,receiptId,createdAt,referralId,webOffer,
+  return createChatOrder(tx,order,{channel:"WEB",conversationId,receiptId,createdAt,referralId,webOffer,dni,
     hadAgent:!!agent || !!chat.assignedUserId,name:chat.contact.name || "Cliente web",phone:chat.contact.phone || ""});
 }
 
 export async function createChatOrder(tx:Prisma.TransactionClient,order:WebOrder,input:{
   channel:"WEB"|"WHATSAPP"|"MESSENGER"; conversationId:string; receiptId:string; createdAt:Date; referralId?:string;
-  webOffer:boolean; hadAgent:boolean; name:string; phone:string;
+  webOffer:boolean; hadAgent:boolean; name:string; phone:string; dni?:string;
 }) {
   const {channel,conversationId,receiptId,createdAt,referralId,webOffer,hadAgent}=input;
   const advisorAtOrder = channel==="MESSENGER"
@@ -61,6 +61,7 @@ export async function createChatOrder(tx:Prisma.TransactionClient,order:WebOrder
     orderNumber: order.number, status: "PENDING", currencySymbol: "PEN",
     customerName: order.lima?.recipient ?? order.shalom?.recipient ?? Array.from(input.name).slice(0,180).join(""),
     customerPhone: order.lima?.phone ?? order.shalom?.phone ?? input.phone,
+    ...(order.shalom && input.dni && {customerDocumentType:"DNI",customerDocumentNumber:input.dni}),
     ...(order.lima ? {customerAddress:"Delivery · " + limaAddress(order.lima)}
       : order.pickupByCourier ? {customerAddress: courierPickupLabel + " · " + storePickup.address}
       : order.shalom ? {customerAddress: shalomAddress(order.shalom) + " · Flete al recoger"} : {}),

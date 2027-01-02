@@ -32,6 +32,7 @@ export async function readCrm(db:PrismaClient,a:Actor,chat?:Chat){
         handoff:{select:{destination:true,kind:true,closedAt:true,shippingCents:true}},
         proofs:{where:proofFiles,take:1,select:{id:true}},
         order:{select:{id:true,orderNumber:true,customerName:true,customerPhone:true,customerAddress:true,
+          customerDocumentType:true,customerDocumentNumber:true,
           deliveryType:true,total:true,status:true,updatedAt:true,
           items:{select:{name:true,code:true,quantity:true}}}}}
     });
@@ -68,6 +69,7 @@ export async function readCrm(db:PrismaClient,a:Actor,chat?:Chat){
         total:Number(o.total).toFixed(2),quote,paid:["PAID","SHIPPED","DELIVERED"].includes(o.status),
         delivery:change?"Cambio a envío":shipping?"Envío":"Recojo",destination:h?.destination,
         freight:s.shippingCents,notice:!!s.paymentReportedAt,items:o.items,
+        dni:chat&&p.mine&&o.customerDocumentType==="DNI"&&o.customerAddress?.startsWith("Shalom · ") ? o.customerDocumentNumber : null,
         name:p.mine?o.customerName:p.client,phone:p.mine?o.customerPhone:"",address:p.mine?o.customerAddress||"":"",version:o.updatedAt.toISOString(),
         editable:!!chat&&p.mine&&["PENDING","PAID"].includes(o.status)}];
     });
