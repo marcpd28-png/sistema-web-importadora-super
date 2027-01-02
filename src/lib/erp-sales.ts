@@ -1,4 +1,4 @@
-import { FacturadorClient } from "@/lib/facturador/client";
+import { FacturadorApiError, FacturadorClient } from "@/lib/facturador/client";
 import type { FacturadorRecord } from "@/lib/facturador/types";
 import type { CatalogSalesSummary } from "@/lib/store-types";
 
@@ -23,6 +23,9 @@ const SALES_LOOKBACK_DAYS = 15;
 const SNAPSHOT_TTL_MS = 10 * 60 * 1000;
 const SNAPSHOT_ERROR_TTL_MS = 30 * 1000;
 const SNAPSHOT_WAIT_BUDGET_MS = 4000;
+const SNAPSHOT_MAX_STALE_MS = 30 * 60 * 1000;
+const LIMA_OFFSET_MS = 5 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const CODE_KEYS = [
   "internal_id",
@@ -84,73 +87,70 @@ const emptySnapshot: ErpBestSellerSnapshot = {
   summary: emptySummary,
 };
 
-let cachedSnapshot:
-  | {
-      expiresAt: number;
-      limit: number;
-      value: ErpBestSellerSnapshot;
-    }
-  | null = null;
-let snapshotRefreshPromise: Promise<ErpBestSellerSnapshot> | null = null;
+// Keep a single in-flight ERP read; an empty or failed refresh must not be
+// cached as a successful ten-minute snapshot. Stale valid data is only served
+// briefly within the same Lima day, clearly identified as such.
+export function createBestSellerCache(
+  load: (limit: number) => Promise<ErpBestSellerSnapshot>,
+  clock: () => number = Date.now,
+) {
+  let cached: { expiresAt: number; limit: number; value: ErpBestSellerSnapshot } | null = null;
+  let pending: Promise<ErpBestSellerSnapshot> | null = null;
 
-export async function getErpBestSellerSnapshot(limit: number): Promise<ErpBestSellerSnapshot> {
-  const now = Date.now();
-
-  if (cachedSnapshot && cachedSnapshot.expiresAt > now && cachedSnapshot.limit >= limit) {
-    return sliceSnapshot(cachedSnapshot.value, limit);
+  function usablePrevious() {
+    if (!cached?.value.hasRealSales || !cached.value.generatedAt) return null;
+    const saved = new Date(cached.value.generatedAt);
+    const now = new Date(clock());
+    if (+now - +saved > SNAPSHOT_MAX_STALE_MS || formatDate(saved) !== formatDate(now)) return null;
+    return { ...cached.value, summary: { ...cached.value.summary, isStale: true } };
   }
 
-  if (cachedSnapshot) {
-    void refreshBestSellerSnapshot(Math.max(limit, cachedSnapshot.limit));
-    return sliceSnapshot(cachedSnapshot.value, limit);
-  }
-
-  const refresh = refreshBestSellerSnapshot(limit);
-  const snapshot = await Promise.race([
-    refresh,
-    sleep(SNAPSHOT_WAIT_BUDGET_MS).then(() => null),
-  ]);
-
-  return snapshot ? sliceSnapshot(snapshot, limit) : emptySnapshot;
-}
-
-function refreshBestSellerSnapshot(limit: number) {
-  if (!snapshotRefreshPromise) {
-    snapshotRefreshPromise = loadBestSellerSnapshot(limit)
-      .then((snapshot) => {
-        cachedSnapshot = {
-          expiresAt: Date.now() + SNAPSHOT_TTL_MS,
-          limit,
-          value: snapshot,
-        };
-
+  function refresh(limit: number) {
+    if (!pending) {
+      pending = Promise.resolve().then(() => load(limit)).then(snapshot => {
+        cached = { expiresAt: clock() + (snapshot.hasRealSales ? SNAPSHOT_TTL_MS : SNAPSHOT_ERROR_TTL_MS), limit, value: snapshot };
         return snapshot;
-      })
-      .catch(() => {
-        cachedSnapshot = {
-          expiresAt: Date.now() + SNAPSHOT_ERROR_TTL_MS,
-          limit,
-          value: emptySnapshot,
-        };
-
-        return emptySnapshot;
-      })
-      .finally(() => {
-        snapshotRefreshPromise = null;
-      });
+      }).catch(() => {
+        const previous = usablePrevious();
+        const value = previous ?? emptySnapshot;
+        cached = { expiresAt: clock() + SNAPSHOT_ERROR_TTL_MS, limit: previous && cached ? cached.limit : limit, value };
+        return value;
+      }).finally(() => { pending = null; });
+    }
+    return pending;
   }
 
-  return snapshotRefreshPromise;
+  return async function getSnapshot(limit: number, waitBudgetMs = SNAPSHOT_WAIT_BUDGET_MS) {
+    const now = clock();
+    if (cached && cached.expiresAt > now && cached.limit >= limit) {
+      const value = cached.value;
+      if (!value.generatedAt || formatDate(new Date(value.generatedAt)) === formatDate(new Date(now))) {
+        if (!value.summary.isStale || usablePrevious()) return sliceSnapshot(value, limit);
+      }
+    }
+    const previous = usablePrevious();
+    const request = refresh(Math.max(limit, cached?.limit ?? 0));
+    if (previous) return sliceSnapshot(previous, limit);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const snapshot = await Promise.race([
+        request,
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), waitBudgetMs); }),
+      ]);
+      return snapshot ? sliceSnapshot(snapshot, limit) : emptySnapshot;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
 }
+
+export const getErpBestSellerSnapshot = createBestSellerCache(loadBestSellerSnapshot);
 
 async function loadBestSellerSnapshot(limit: number) {
-  try {
-    const client = new FacturadorClient();
-    const result = await getProductSalesRecords(client, SALES_LOOKBACK_DAYS);
-    return buildBestSellerSnapshot(result.records, limit, new Date(), result.periodBound);
-  } catch {
-    return emptySnapshot;
-  }
+  const client = new FacturadorClient();
+  const now = new Date();
+  const result = await getProductSalesRecords(client, SALES_LOOKBACK_DAYS, now);
+  return buildBestSellerSnapshot(result.records, limit, now, result.periodBound);
 }
 
 function sliceSnapshot(snapshot: ErpBestSellerSnapshot, limit: number): ErpBestSellerSnapshot {
@@ -161,61 +161,79 @@ function sliceSnapshot(snapshot: ErpBestSellerSnapshot, limit: number): ErpBestS
   };
 }
 
-async function getProductSalesRecords(client: FacturadorClient, days: number) {
-  const endDate = new Date();
-  const startDate = new Date(endDate);
-  startDate.setDate(startDate.getDate() - days);
-
+export async function getProductSalesRecords(
+  client: Pick<FacturadorClient, "request" | "getSalesProducts">,
+  days: number,
+  now = new Date(),
+  diagnostic?: (message: string) => void,
+) {
+  // The ERP report operates on dates, not UTC instants. Include today and the
+  // preceding days in Lima; the local cutoff must agree with the ranking below.
+  const endDate = now;
+  const startDate = new Date(+endDate - (days - 1) * DAY_MS);
   const productReportPath = process.env.FACTURADOR_PRODUCT_SALES_REPORT_PATH?.trim();
-  const reportPaths = [
+  const reportPaths = [...new Set([
     productReportPath,
     "/reports/general-sale",
-  ].filter((value): value is string => Boolean(value));
-
-  for (const path of reportPaths) {
+  ].filter((value): value is string => Boolean(value)))];
+  const fields = {
+    date_end: formatDate(endDate), date_start: formatDate(startDate),
+    month_end: formatMonth(endDate), month_start: formatMonth(startDate), period: "date",
+  };
+  let reportFailed = false;
+  for (const [index, path] of reportPaths.entries()) {
+    const source = `report-${index + 1}`;
     try {
-      const payload = await client.request(path, {
-        body: {
-          date_end: formatDate(endDate),
-          date_start: formatDate(startDate),
-          month_end: formatMonth(endDate),
-          month_start: formatMonth(startDate),
-          period: "date",
-        },
-        method: "POST",
-        retry: false,
-      });
-      const reportRecords = extractProductSaleRecords(payload);
-
-      if (reportRecords.length) {
-        const snapshot = buildBestSellerSnapshot(reportRecords, 1, new Date(), true);
-        if (snapshot.hasRealSales) return { records: reportRecords, periodBound: true };
+      let payload: unknown;
+      try {
+        payload = await client.request(path, { body: fields, method: "POST", retry: false });
+      } catch (error) {
+        // Some installations expose the same read-only report as GET. Only
+        // retry the method on an explicit 405, not on authorization errors.
+        if (!(error instanceof FacturadorApiError) || error.status !== 405) throw error;
+        payload = await client.request(path, { query: fields, method: "GET", retry: false });
       }
-    } catch {
-      // Continue with the next configured ERP report source.
+      const reportRecords = extractProductSaleRecords(payload);
+      const snapshot = buildBestSellerSnapshot(reportRecords, 1, now, true);
+      diagnostic?.(`${source}: ${snapshot.hasRealSales ? "usable" : "no-usable-sales"}`);
+      if (snapshot.hasRealSales) return { records: reportRecords, periodBound: true };
+    } catch (error) {
+      reportFailed = true;
+      diagnostic?.(`${source}: ${error instanceof FacturadorApiError ? `http-${error.status}` : "unavailable"}`);
     }
   }
 
-  // This endpoint also exposes inventory. Only explicit sales counters may be used,
-  // never stock, a default cart quantity, price, or the endpoint's row order.
-  const products = await client.getSalesProducts();
-  const records = products.flatMap(record => {
-    const sold = getFirstNumber(record, ["total_sold", "total_sales_quantity", "sale_quantity", "quantity_sold", "sold_quantity", "units_sold", "cantidad_vendida"]);
-    return sold !== null ? [{ ...record, quantity: sold, date: undefined, date_of_issue: undefined, sale_date: undefined }] : [];
-  });
+  // This endpoint also exposes inventory. Only explicit sales counters may be
+  // used, never stock, a default cart quantity, price, or the endpoint's row order.
+  // Remove ALL date aliases and extra counters by constructing a new record;
+  // cumulative totals do not become dated sales because a product has a fecha.
+  const products = await client.getSalesProducts(false);
+  const records = cumulativeSalesRecords(products);
+  const usable = buildBestSellerSnapshot(records, 1, now, false).hasRealSales;
+  diagnostic?.(`accumulated: ${usable ? "usable" : "no-usable-sales"}`);
+  if (!usable && reportFailed) throw new Error("ERP sales report unavailable and no verified accumulated sales");
   return { records, periodBound: false };
 }
 
+export function cumulativeSalesRecords(products: FacturadorRecord[]) {
+  return products.flatMap(record => {
+    if (isCancelledSale(record)) return [];
+    const code = getFirstString(record, CODE_KEYS);
+    const sold = getFirstNumber(record, ["total_sold", "total_sales_quantity", "sale_quantity", "quantity_sold", "sold_quantity", "units_sold", "cantidad_vendida"]);
+    return code && sold !== null ? [{ code, quantity: sold }] : [];
+  });
+}
+
 export function buildBestSellerSnapshot(records: FacturadorRecord[], limit: number, now = new Date(), periodBound = false): ErpBestSellerSnapshot {
-  const lookbackStart = new Date(now);
-  lookbackStart.setDate(lookbackStart.getDate() - SALES_LOOKBACK_DAYS);
+  const lookbackStart = formatDate(new Date(+now - (SALES_LOOKBACK_DAYS - 1) * DAY_MS));
+  const lookbackEnd = formatDate(now);
 
   const metricsByCode = new Map<string, ErpBestSellerMetric>();
   let hasDatedSales = periodBound;
   let hasUnitSales = false;
 
   records.forEach((record, index) => {
-    const code = getFirstString(record, CODE_KEYS);
+    const code = getFirstString(record, CODE_KEYS)?.toUpperCase();
 
     if (!code) {
       return;
@@ -244,7 +262,7 @@ export function buildBestSellerSnapshot(records: FacturadorRecord[], limit: numb
     metric.firstRank = Math.min(metric.firstRank, index);
     metric.rotationUnits += safeUnits;
 
-    if ((saleDate && saleDate >= lookbackStart && saleDate <= now) || (!saleDate && periodBound)) {
+    if ((saleDate && formatDate(saleDate) >= lookbackStart && formatDate(saleDate) <= lookbackEnd && saleDate <= now) || (!saleDate && periodBound)) {
       metric.units15 += safeUnits;
     }
 
@@ -328,7 +346,8 @@ function collectProductSaleRecords(value: unknown, records: FacturadorRecord[], 
     collectProductSaleRecords(lines, records, recordDate);
     return;
   }
-  const nestedItem = record.item && typeof record.item === "object" && !Array.isArray(record.item) ? record.item as FacturadorRecord : null;
+  const item = record.item ?? record.product;
+  const nestedItem = item && typeof item === "object" && !Array.isArray(item) ? item as FacturadorRecord : null;
   const saleRecord = nestedItem ? { ...nestedItem, ...record, internal_id: nestedItem.internal_id ?? nestedItem.code, item_id: record.item_id ?? nestedItem.id } : record;
 
   if (hasProductSaleShape(saleRecord)) {
@@ -397,7 +416,9 @@ function getFirstDate(record: FacturadorRecord, keys: string[]) {
     }
 
     if (typeof value === "string" || typeof value === "number") {
-      const parsed = new Date(value);
+      const local = typeof value === "string" && /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?$/.test(value)
+        ? (value.length === 10 ? `${value}T00:00:00-05:00` : `${value.replace(" ", "T")}-05:00`) : value;
+      const parsed = new Date(local);
 
       if (!Number.isNaN(parsed.getTime())) {
         return parsed;
@@ -416,13 +437,9 @@ function formatCompactUnits(value: number) {
 }
 
 function formatDate(date: Date) {
-  return date.toISOString().slice(0, 10);
+  return new Date(+date - LIMA_OFFSET_MS).toISOString().slice(0, 10);
 }
 
 function formatMonth(date: Date) {
-  return date.toISOString().slice(0, 7);
-}
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  return formatDate(date).slice(0, 7);
 }

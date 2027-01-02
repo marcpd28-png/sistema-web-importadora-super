@@ -185,6 +185,7 @@ export type CatalogSalesInsight = {
 
 export type CatalogSalesSummary = {
   generatedAt: string | null;
+  isStale?: boolean;
   hasDatedSales: boolean;
   hasRealSales: boolean;
   hasUnitSales: boolean;

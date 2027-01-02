@@ -456,8 +456,8 @@ export class FacturadorClient {
     return extractRecord(payload) as FacturadorCustomer | null;
   }
 
-  async getSalesProducts() {
-    const payload = await this.request("/items/records-sale");
+  async getSalesProducts(retry = true) {
+    const payload = await this.request("/items/records-sale", { retry });
     return extractRecords(payload) as FacturadorSalesProduct[];
   }
 

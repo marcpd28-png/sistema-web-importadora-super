@@ -44,6 +44,7 @@ jobs:
       - run: node --import tsx --test src/lib/inbox-performance.test.ts src/lib/inbox-poller.test.ts src/lib/social-image-preview.test.ts
       - run: node --import tsx --test src/lib/bot-corrections/*.test.ts
       - run: npm run test:catalog-sync
+      - run: node --import tsx --test src/lib/erp-sales.test.ts
       - run: bash -n scripts/deploy-erp-worker.sh
       - name: Test ERP handoff during a running sync
         env:
@@ -393,6 +394,10 @@ jobs:
           if [[ ! -f "$previous/scripts/astra-enable-product-views.ts" ]]; then
             test "$(active_release)" = "$release"
             node --env-file=.env --import tsx scripts/astra-enable-product-views.ts activate-once
+          fi
+
+          if ! cmp -s "$previous/src/lib/erp-sales.ts" src/lib/erp-sales.ts; then
+            timeout 55 nice -n 10 node --env-file=.env --import tsx scripts/check-erp-ranking.ts || echo "ERP ranking check unavailable; catalog fallback active"
           fi
 
           # Read-only integration checks. A provider outage is not a reason to

@@ -4,6 +4,7 @@ import { loadCatalogIdentities, matchesProductQuery, productQueryTerms, resolveC
 import { categoryMatches, canonicalCategorySlug, getCuratedRelatedProductCodes, groupColorVariants, getStorefrontCategorySlug, variantGroupKey } from "@/lib/storefront-taxonomy";
 import { getStorefrontCampaigns } from "@/lib/storefront-campaigns";
 import { getErpBestSellerSnapshot } from "@/lib/erp-sales";
+import { rankPublicProducts } from "./erp-public-ranking";
 import { Prisma } from "@prisma/client";
 import { buildRealProductPhotoSql } from "@/lib/product-photo-policy";
 import { prisma } from "@/lib/prisma";
@@ -112,12 +113,12 @@ export async function getCatalogPageData(input: {
   const [index, categories, campaigns, settings, heroBanners, snapshot, searchRows] = await Promise.all([
     getStorefrontIndex(), getStorefrontCategories(), getStorefrontCampaigns(), getStoreSettings(),
     getHeroBannerViews({ slot: "HERO" }),
-    isHomeView || collection === "mas-vendidos" ? getErpBestSellerSnapshot(1000) : Promise.resolve({ codes: [] as string[], summary: EMPTY_SALES_SUMMARY }),
+    isHomeView || collection === "mas-vendidos" ? getErpBestSellerSnapshot(1000, collection === "mas-vendidos" ? 8000 : 4000) : Promise.resolve({ codes: [] as string[], summary: EMPTY_SALES_SUMMARY }),
     input.query?.trim() ? findStorefrontSearchRows(input.query) : null,
   ]);
   const families = getStorefrontFamilies(categories);
   const searchIds = searchRows ? new Set(searchRows.map(row => row.id)) : null;
-  const ranked = rankProductsByCode(index.filter(p => [p.code, p.externalCode, p.externalId].some(code => code && snapshot.codes.includes(code))), snapshot.codes);
+  const ranked = rankPublicProducts(index, snapshot.codes);
   const campaign = campaigns.find(item => item.slug === collection);
   const collectionCategory = ["proyectores", "pantallas-proyeccion", "drones", "alexas", "consolas", "mandos", "hogar-inteligente"].includes(collection) ? collection : null;
   let candidates = index.filter(p =>
@@ -130,7 +131,10 @@ export async function getCatalogPageData(input: {
     (collection !== "mas-vendidos" || ranked.some(row => row.id === p.id)) &&
     (!campaign || (campaign.visible && campaign.productIds.includes(p.id))) &&
     (collection !== "destacados" || p.isFeatured));
-  if (collection === "mas-vendidos") candidates = rankProductsByCode(candidates, snapshot.codes);
+  if (collection === "mas-vendidos") {
+    const candidateIds = new Set(candidates.map(product => product.id));
+    candidates = ranked.filter(product => candidateIds.has(product.id));
+  }
   else if (input.sort === "price-asc") candidates.sort((a, b) => a.unitPrice - b.unitPrice || a.id.localeCompare(b.id));
   else if (input.sort === "price-desc") candidates.sort((a, b) => b.unitPrice - a.unitPrice || a.id.localeCompare(b.id));
   else if (input.sort === "newest") candidates.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
@@ -156,6 +160,7 @@ export async function getCatalogPageData(input: {
   });
   return {
     products: hydrate(pageGroups), bestSellerProducts: hydrate(bestGroups), salesSummary: snapshot.summary,
+    rankedPublicProductCount: ranked.length,
     totalResults: groups.length, totalSkuResults: candidates.length, totalPages, page, isHomeView,
     featuredOnly: Boolean(input.featuredOnly), selectedBrand: input.brand?.trim() || "all", selectedSort: input.sort || "featured",
     categories, families, selectedCategory: [...families, ...categories].find(c => c.slug === (collectionCategory ?? category)),
@@ -414,38 +419,6 @@ async function getBrandSearchDestination(
     href: `/?brand=${encodeURIComponent(normalizedMatches[0])}`,
     kind: "brand",
   };
-}
-
-function rankProductsByCode<T extends { code: string; externalCode: string | null; externalId: string | null }>(
-  products: T[],
-  rankedCodes: string[],
-) {
-  const rank = new Map(rankedCodes.map((code, index) => [code, index]));
-
-  return products.slice().sort((left, right) => {
-    const leftRank = getProductRank(left, rank);
-    const rightRank = getProductRank(right, rank);
-    return leftRank - rightRank;
-  });
-}
-
-function getProductRank(
-  product: { code: string; externalCode: string | null; externalId: string | null },
-  rank: Map<string, number>,
-) {
-  for (const candidate of [product.code, product.externalCode, product.externalId]) {
-    if (!candidate) {
-      continue;
-    }
-
-    const value = rank.get(candidate);
-
-    if (value !== undefined) {
-      return value;
-    }
-  }
-
-  return Number.MAX_SAFE_INTEGER;
 }
 
 export async function getCatalogSuggestions(query: string) {

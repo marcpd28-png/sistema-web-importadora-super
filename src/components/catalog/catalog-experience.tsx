@@ -380,7 +380,7 @@ export function CatalogExperience({
             featured
             compact
             title={hasRealBestSellers ? "Productos más vendidos" : featuredProducts.length ? "Productos destacados" : "Explora nuestros productos"}
-            subtitle={hasRealBestSellers ? (salesSummary?.hasDatedSales ? "Los más vendidos de los últimos 15 días." : "Los más vendidos según las unidades acumuladas en el ERP.") : undefined}
+            subtitle={hasRealBestSellers ? (salesSummary?.isStale ? "Último ranking de ventas disponible del ERP." : salesSummary?.hasDatedSales ? "Los más vendidos de los últimos 15 días." : "Los más vendidos según las unidades acumuladas en el ERP.") : undefined}
             href={hasRealBestSellers ? "/?collection=mas-vendidos" : featuredProducts.length ? "/?collection=destacados" : "/?view=all"}
             products={topProducts}
           />
