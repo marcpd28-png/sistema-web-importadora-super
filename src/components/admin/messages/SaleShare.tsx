@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, Copy, ExternalLink, FileText, MessageCircle, MessageSquareText, ReceiptText, Share2, Users, X } from "lucide-react";
-import { saleFile, saleText, salesGroup, salesWhatsAppLink, type SalePacket } from "@/lib/sale-share";
+import { saleCaptionLimit, saleFile, saleText, salesGroup, salesWhatsAppLink, type SalePacket } from "@/lib/sale-share";
 import s from "./sale-share.module.css";
 
 const eventName = "super:confirmed-sale";
@@ -92,9 +92,15 @@ function SaleDialog({id, close}: {id: string; close: ()=>void}) {
     return ()=>controller.abort();
   }, [id,reload]);
 
-  async function copy() {
-    try { await navigator.clipboard.writeText(text); setNotice(packet?.files.length ? "Texto y enlaces privados copiados." : "Mensaje copiado."); }
-    catch { setNotice("Selecciona el texto de la vista previa y adjunta los archivos manualmente."); }
+  async function copy(withLinks: boolean) {
+    if (!packet) return;
+    try {
+      await navigator.clipboard.writeText(withLinks ? text : packet.text);
+      setNotice(withLinks && packet.files.length ? "Texto y enlaces privados copiados." : "Ficha del pedido copiada.");
+    } catch {
+      setPreview(true);
+      setNotice("Selecciona el texto de la vista previa y adjunta los archivos manualmente.");
+    }
   }
   async function share() {
     if (!packet || !files.length) return;
@@ -106,6 +112,7 @@ function SaleDialog({id, close}: {id: string; close: ()=>void}) {
   const summary = packet?.summary;
   const count = packet?.files.length ?? 0;
   const hasExtension = extension !== "absent";
+  const longMessage = !!packet && packet.text.length > saleCaptionLimit;
   const nativeShare = files.length > 0;
   const fileButton = <button type="button" className={hasExtension ? undefined : s.send} onClick={share}>
     <Share2 size={18} aria-hidden/> {hasExtension ? "Compartir archivos con otra aplicación" : "Compartir con archivos"}
@@ -131,11 +138,13 @@ function SaleDialog({id, close}: {id: string; close: ()=>void}) {
           <div><small>En WhatsApp, elige el grupo</small><strong>{salesGroup}</strong></div>
         </div>
         {summary && <div className={s.total}>
-          <div><strong>{summary.name || "Cliente"}</strong><small>{summary.delivery}</small></div>
+          <div><strong>{summary.name || "Cliente"}</strong><small>{summary.phone}</small></div>
           <div><strong>S/ {summary.total}</strong>
-            <small>{summary.method}{summary.operationSuffix && " · Op. ••••" + summary.operationSuffix}</small>
+            <small>{summary.method}{summary.operation && " · Op. " + summary.operation}</small>
           </div>
         </div>}
+        {summary && <p className={s.delivery}><b>Entrega</b> · {summary.delivery}</p>}
+        {packet.addressWarning && <p className={s.warning} role="status">{packet.addressWarning}.</p>}
         {packet.missing.length > 0 && <p className={s.warning} role="status">Por revisar · {packet.missing.join(", ")}.</p>}
         <div className={s.row}>
           <strong>{count === 0 ? "Sin archivos" : count === 1 ? "1 archivo" : count + " archivos"}</strong>
@@ -158,6 +167,10 @@ function SaleDialog({id, close}: {id: string; close: ()=>void}) {
         </div>}
         <div ref={bridge} className={s.bridge} data-available={packet.missing.length === 0} data-state={extension}>
           <pre id="sale-preview" hidden={!preview} tabIndex={0} aria-label="Vista previa del mensaje">{packet.text}</pre>
+          {(preview || longMessage) && <button className={s.copy} type="button" onClick={()=>copy(false)}>
+            <Copy size={16} aria-hidden/>Copiar ficha completa
+          </button>}
+          {longMessage && <p className={s.warning}>La ficha es larga. Cópiala y pégala como mensaje aparte en el grupo si no aparece completa con los archivos.</p>}
         </div>
         {extension === "prepared" ? <div className={s.next} role="status">
           <strong>Continúa en WhatsApp Web</strong>
@@ -172,7 +185,7 @@ function SaleDialog({id, close}: {id: string; close: ()=>void}) {
           <summary>Otras formas de compartir <ChevronDown size={18} aria-hidden/></summary>
           {hasExtension && nativeShare && fileButton}
           {(hasExtension || nativeShare || preparing) && linkButton}
-          <button type="button" onClick={copy}><Copy size={17} aria-hidden/>{count ? "Copiar texto y enlaces" : "Copiar texto"}</button>
+          <button type="button" onClick={()=>copy(true)}><Copy size={17} aria-hidden/>{count ? "Copiar texto y enlaces" : "Copiar texto"}</button>
           {count > 0 && (hasExtension || nativeShare || preparing) && <small>Para abrir los enlaces hay que iniciar sesión en Super.</small>}
         </details>
         {notice && <p className={s.hint} role="status">{notice}</p>}

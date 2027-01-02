@@ -1,6 +1,8 @@
 import type { draftPacket } from "./sale-whatsapp-draft";
 
 export type SalePacket = ReturnType<typeof draftPacket>;
+// The installed WhatsApp Web extension pastes captions up to 1,000 characters.
+export const saleCaptionLimit = 1000;
 export const salesGroup = "💲*Ventas* tienda virtual 🦁";
 
 // The recipient must be chosen in WhatsApp. A customer's number is never a destination.

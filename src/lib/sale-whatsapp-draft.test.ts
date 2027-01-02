@@ -36,7 +36,7 @@ test("Incluye PDF y foto privados, sin enlaces en el texto ni datos internos", (
   assert.deepEqual(packet.missing, []);
   assert.deepEqual(packet.summary, {
     name: "Cliente Prueba", delivery: "Recojo en tienda", total: "35.00",
-    method: "Yape", operationSuffix: "3456", quoteNumber: "COTW-01",
+    phone: "000000000", method: "Yape", operation: "AB123456", quoteNumber: "COTW-01",
   });
   assert.match(packet.text, /Cliente Prueba/);
   assert.match(packet.text, /Operación · AB123456/);
@@ -46,8 +46,26 @@ test("Señala los datos que necesitan revisión", () => {
   const packet = draftPacket({ ...sale, proof: null, quote: null, operation: null });
   assert.equal(packet.files.length, 0);
   assert.equal(packet.missing.length, 3);
-  assert.equal(packet.summary.operationSuffix, null);
+  assert.equal(packet.summary.operation, null);
   assert.equal(packet.summary.quoteNumber, null);
+});
+
+test("La ficha conserva códigos, ceros iniciales, documento y notas sin mezclar datos internos", () => {
+  const input = { ...sale, operation: "00001234", quote: { id: "a", quoteNumber: "COTW_20" }, proof: proof("00001234"),
+    documentType: "DNI", documentNumber: "00112233", email: "luz_p@example.test",
+    delivery: "Delivery · Av. Demo 123 · San Miguel · Ref. puerta 2", note: "Tocar timbre\nsegundo piso",
+    items: [{ code: "A_09.", quantity: 2, name: "Cable", tierLabel: "CAJA x 6" }] };
+  const result = draftPacket(input);
+  for (const field of ["Pedido P125", "COTW_20", "DNI · 00112233", "luz_p@example.test", "Operación · 00001234",
+    "puerta 2", "Tocar timbre segundo piso", "2 CAJA x 6 × A_09. · Cable"]) assert.ok(result.text.includes(field), field);
+  const large = draftPacket({ ...input, items: Array(150).fill(input.items[0]) });
+  assert.ok(large.text.length <= 1000);
+  assert.match(large.text, /cantidades en la cotización PDF/);
+  assert.ok(large.text.includes(input.delivery));
+  assert.ok(large.text.includes(input.operation));
+  const long = draftPacket({ ...input, delivery: "Av. " + "x".repeat(1100) + " puerta 3" });
+  assert.match(long.text, /puerta 3/);
+  assert.match(long.text, /Operación · 00001234/);
 });
 
 test("Distingue un comprobante PDF de una cotización ausente", () => {
