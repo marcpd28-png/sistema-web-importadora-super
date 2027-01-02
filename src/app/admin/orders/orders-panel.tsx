@@ -65,7 +65,7 @@ export function OrdersPanel({ filter, data, advisor = false }: { advisor?: boole
           <Link href={listHref({status, incomplete:true})} aria-current={archived ? "page" : undefined}>
             No completados <b>{data.incomplete}</b>
           </Link>
-          {!advisor && data.unassigned > 0 && <Link href="/admin/mensajes/astra/ventas?periodo=todas#archivos">
+          {!advisor && data.unassigned > 0 && <Link href="/admin/mensajes/astra/ventas?periodo=todas&vista=archivos">
             Archivos sin pedido <b>{data.unassigned}</b> <ArrowRight size={14}/>
           </Link>}
         </nav>

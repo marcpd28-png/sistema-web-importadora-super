@@ -1,7 +1,8 @@
 .board { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .board .tabs a:nth-child(3) { margin-left: 0; font-size: inherit; }
 .board .tabs { font-size: 15px; }
-.board .tabs a[href="#archivos"] { margin-left: auto; font-size: 14px; }
+.board .tabs b { flex-shrink: 0; white-space: nowrap; }
+.board .tabs .fileTab { margin-left: auto; font-size: 14px; }
 .board .bar { flex-wrap: wrap; }
 .total, .status {
   display: inline-flex; align-items: center; gap: 8px; background: var(--subtle); color: var(--hint);
@@ -24,15 +25,16 @@
 .board summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .proofs { display: grid; gap: 4px; }
 .proofs details a { margin-bottom: 6px; }
+.back { margin-top: 16px; }
 .extras { display: grid; gap: 12px; margin-top: 24px; }
 .fold, .files { min-width: 0; border: 1px solid var(--line-soft); border-radius: 14px; padding: 4px 16px; }
-.files { padding-block: 16px; scroll-margin-top: 18px; }
+.files { margin-top: 16px; padding-block: 16px; scroll-margin-top: 18px; }
 .files:target { border-color: var(--accent); }
 .board .fold > summary { color: var(--foreground); font-size: 16px; line-height: 1.65; }
 .fold > summary::marker { color: var(--accent); }
 .fold > summary span { display: inline-block; background: var(--subtle); color: var(--hint); border-radius: 7px; font-size: 13px; padding: 2px 7px; margin-left: 6px; }
 .fold[open] { padding-bottom: 16px; }
-.extras p,.extras small { color: var(--hint); font-size: 14px; margin: 6px 0; }
+.files p,.extras p,.extras small { color: var(--hint); font-size: 14px; margin: 6px 0; }
 .fileList,.stats,.attention nav { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,265px),1fr)); gap: 10px; margin-top: 12px; }
 .fileList > div { min-width: 0; border: 1px solid var(--line-soft); border-radius: 12px; padding: 6px 6px 0; }
 .fileList > div > a:last-child,.stats a,.attention nav a {
@@ -49,7 +51,7 @@
 .toggle { display: none; }
 @container (max-width: 870px) {
   .buttons button { flex: 1.5; }
-  .board .tabs a[href="#archivos"] { margin-left: 0; }
+  .board .tabs .fileTab { margin-left: 0; }
   .board .tabs { gap: 0 14px; }
   .board .tabs a:nth-child(3) { font-size: 14px; }
   .board .proofs { text-align: left; }
@@ -61,7 +63,7 @@
   .board .head h1 { margin: 0; }
   .board .tabs { margin: 0 0 8px; display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: 0 4px; }
   .board .tabs a { font-size: 13px; }
-  .board .tabs a[href="#archivos"] { grid-column: 1/-1; }
+  .board .tabs .fileTab { font-size: 13px; }
   .board .bar { gap: 6px; margin: 14px 0 10px; }
   .board .bar span { font-size: 12px; }
   .board .bar h2 { font-size: 17px; }
