@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Copy, ExternalLink, MessageCircle, Paperclip, Share2, X } from "lucide-react";
+import { CheckCircle2, ChevronDown, Copy, ExternalLink, FileText, MessageCircle, MessageSquareText, ReceiptText, Share2, Users, X } from "lucide-react";
 import { saleFile, saleText, salesGroup, salesWhatsAppLink, type SalePacket } from "@/lib/sale-share";
 import s from "./sale-share.module.css";
 
@@ -39,6 +39,29 @@ function SaleDialog({id, close}: {id: string; close: ()=>void}) {
   const [reload, setReload] = useState(0);
   const [files, setFiles] = useState<File[]>([]);
   const [preparing, setPreparing] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [extension, setExtension] = useState<"absent" | "ready" | "busy" | "prepared" | "error">("absent");
+  const bridge = useRef<HTMLDivElement>(null);
+
+  // Chrome inserts its own trusted button after the original message. Keep both
+  // nodes mounted when toggling the preview and let the extension verify the files.
+  useEffect(() => {
+    const host = bridge.current;
+    if (!host || !packet || packet.missing.length) return;
+    function sync() {
+      const panel = host?.querySelector("[data-super-venta]");
+      const button = panel?.querySelector("button");
+      const status = panel?.querySelector("[role=status]")?.textContent;
+      if (!button) setExtension("absent");
+      else if (button.disabled) setExtension(status?.startsWith("Revisa WhatsApp Web.") ? "prepared" : "busy");
+      else setExtension(status?.startsWith("No se pudo") ? "error" : "ready");
+    }
+    const observer = new MutationObserver(sync);
+    observer.observe(host, { subtree: true, childList: true, characterData: true, attributeFilter: ["disabled"] });
+    sync();
+    return () => observer.disconnect();
+  }, [packet]);
+
   const [notice, setNotice] = useState("");
   useEffect(()=>{
     dialog.current?.showModal();
@@ -80,39 +103,79 @@ function SaleDialog({id, close}: {id: string; close: ()=>void}) {
       if (!(e instanceof Error && e.name==="AbortError")) setNotice("Abre los adjuntos y compártelos manualmente.");
     }
   }
+  const summary = packet?.summary;
+  const count = packet?.files.length ?? 0;
+  const hasExtension = extension !== "absent";
+  const nativeShare = files.length > 0;
+  const fileButton = <button type="button" className={hasExtension ? undefined : s.send} onClick={share}>
+    <Share2 size={18} aria-hidden/> {hasExtension ? "Compartir archivos con otra aplicación" : "Compartir con archivos"}
+  </button>;
+  const linkButton = <a className={hasExtension || nativeShare ? undefined : s.send}
+    href={salesWhatsAppLink(text)} target="_blank" rel="noreferrer noopener">
+    <MessageCircle size={18} aria-hidden/>{count ? "Abrir WhatsApp con enlaces" : "Abrir WhatsApp"}
+  </a>;
+
   return <dialog ref={dialog} className={s.dialog} aria-labelledby="sale-share-title" onClose={close} data-clarity-mask="true">
     <header>
-      <div><small><CheckCircle2 size={16} aria-hidden/> Pago confirmado</small>
-        <h2 id="sale-share-title">Compartir venta {packet?.number}</h2></div>
-      <button type="button" aria-label="Cerrar" onClick={()=>dialog.current?.close()}><X size={20}/></button>
+      <div>
+        {packet && <div className={s.badge}><CheckCircle2 size={16} aria-hidden/> Pago confirmado</div>}
+        <h2 id="sale-share-title">Compartir venta {packet?.number}</h2>
+      </div>
+      <button className={s.close} type="button" aria-label="Cerrar" onClick={()=>dialog.current?.close()}><X size={21}/></button>
     </header>
     {failed ? <div role="alert">No se pudo abrir la ficha. Comprueba que el pedido siga pagado y tengas acceso al chat.
-      <button type="button" onClick={()=>{setFailed(false);setReload(r=>r+1);}}>Volver a consultar</button></div> :
+      <button className={s.send} type="button" onClick={()=>{setFailed(false);setReload(r=>r+1);}}>Volver a consultar</button></div> :
       !packet ? <p role="status">Preparando la venta…</p> : <>
-        <p className={s.group}>En WhatsApp elige el grupo <b>{salesGroup}</b></p>
-        <pre tabIndex={0} aria-label="Vista previa del mensaje">{packet.text}</pre>
-        {packet.missing.length>0 && <p className={s.warning} role="status">Por revisar · {packet.missing.join(", ")}.</p>}
-        {packet.files.length>0 && <div className={s.files}>
-          {packet.files.map(f=><a key={f.path} href={f.path} target="_blank" rel="noreferrer">
-            <Paperclip size={15} aria-hidden/>{f.name}<ExternalLink size={14} aria-hidden/>
-          </a>)}
-        </div>}
-        {preparing && <p role="status">Preparando archivos…</p>}
-        {files.length > 0 && <button type="button" className={s.send} onClick={share}>
-          <Share2 size={18} aria-hidden/>Compartir con archivos ({files.length})
-        </button>}
-        <p className={s.hint}>
-          {files.length > 0 ? "Elige WhatsApp, revisa los adjuntos y pulsa Enviar." :
-            packet.files.length ? "Los enlaces privados solo se abren con acceso a Super." : "Revisa el mensaje antes de enviarlo."}
-        </p>
-        <div className={s.actions}>
-          <a className={files.length ? s.alternate : s.send} href={salesWhatsAppLink(text)} target="_blank" rel="noreferrer noopener">
-            <MessageCircle size={18} aria-hidden/>{packet.files.length ? "WhatsApp con enlaces" : "Abrir WhatsApp"}
-          </a>
-          <button type="button" onClick={copy}><Copy size={16} aria-hidden/>Copiar texto</button>
+        <div className={s.group}>
+          <span className={s.icon}><Users size={21} aria-hidden/></span>
+          <div><small>En WhatsApp, elige el grupo</small><strong>{salesGroup}</strong></div>
         </div>
-        {files.length > 0 && <p className={s.hint}>Los enlaces requieren iniciar sesión en Super.</p>}
-        {notice && <p role="status">{notice}</p>}
+        {summary && <div className={s.total}>
+          <div><strong>{summary.name || "Cliente"}</strong><small>{summary.delivery}</small></div>
+          <div><strong>S/ {summary.total}</strong>
+            <small>{summary.method}{summary.operationSuffix && " · Op. ••••" + summary.operationSuffix}</small>
+          </div>
+        </div>}
+        {packet.missing.length > 0 && <p className={s.warning} role="status">Por revisar · {packet.missing.join(", ")}.</p>}
+        <div className={s.row}>
+          <strong>{count === 0 ? "Sin archivos" : count === 1 ? "1 archivo" : count + " archivos"}</strong>
+          <button type="button" aria-controls="sale-preview" aria-expanded={preview} onClick={()=>setPreview(!preview)}>
+            <MessageSquareText size={16} aria-hidden/>{preview ? "Ocultar mensaje" : "Ver mensaje"}
+          </button>
+        </div>
+        {count > 0 && <div className={s.files}>
+          {packet.files.map(file => {
+            const quote = file.path.startsWith("/api/admin/quotes/");
+            return <a key={file.path} href={file.path} target="_blank" rel="noreferrer" title={file.name}>
+              <span className={quote ? s.pdf : s.proof}>{quote ? <FileText size={21} aria-hidden/> : <ReceiptText size={21} aria-hidden/>}</span>
+              <span>{quote ? "Cotización" : "Comprobante"}
+                <small>{quote ? (summary?.quoteNumber || file.name) + " · PDF" :
+                  [summary?.method, packet.number].filter(Boolean).join(" · ")}</small>
+              </span>
+              <ExternalLink size={15} aria-hidden/>
+            </a>;
+          })}
+        </div>}
+        <div ref={bridge} className={s.bridge} data-available={packet.missing.length === 0} data-state={extension}>
+          <pre id="sale-preview" hidden={!preview} tabIndex={0} aria-label="Vista previa del mensaje">{packet.text}</pre>
+        </div>
+        {extension === "prepared" ? <div className={s.next} role="status">
+          <strong>Continúa en WhatsApp Web</strong>
+          <p>Busca {packet.number} en el grupo para evitar duplicados. Si aún no se compartió, pulsa <b>Adjuntar {packet.number}</b>. Revisa el mensaje y los dos archivos antes de pulsar <b>Enviar</b>.</p>
+        </div> : hasExtension ? extension === "ready" && <p className={s.hint}>Revisa los archivos y pulsa <b>Enviar</b> en WhatsApp.</p> :
+          preparing ? <p className={s.hint} role="status">Preparando archivos…</p> : nativeShare ? <>
+            {fileButton}<p className={s.hint}>Elige WhatsApp, revisa los adjuntos y pulsa <b>Enviar</b>.</p>
+          </> : <>
+            {linkButton}<p className={s.hint}>{count ? "Los enlaces requieren iniciar sesión en Super." : "Revisa el mensaje antes de enviarlo."}</p>
+          </>}
+        <details className={s.options}>
+          <summary>Otras formas de compartir <ChevronDown size={18} aria-hidden/></summary>
+          {hasExtension && nativeShare && fileButton}
+          {(hasExtension || nativeShare || preparing) && linkButton}
+          <button type="button" onClick={copy}><Copy size={17} aria-hidden/>{count ? "Copiar texto y enlaces" : "Copiar texto"}</button>
+          {count > 0 && (hasExtension || nativeShare || preparing) && <small>Para abrir los enlaces hay que iniciar sesión en Super.</small>}
+        </details>
+        {notice && <p className={s.hint} role="status">{notice}</p>}
       </>}
   </dialog>;
 }

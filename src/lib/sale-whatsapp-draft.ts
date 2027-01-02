@@ -2,6 +2,7 @@ import { operationKey } from "./astra-settlement";
 import { fieldsSchema } from "./receipt-fields";
 import { proofLink } from "./astra-sales-links";
 import { quoteDocumentPath, quoteFilename } from "./quote-document";
+import { methodKey, methodLabels } from "./payment-evidence";
 import type { AstraProof } from "@prisma/client";
 
 const plain = (s: string) => s.replace(/[\p{Cc}\p{Cf}*_~]/gu, " ").replace(/\s+/g, " ").trim();
@@ -47,5 +48,12 @@ export function draftPacket(input: {
     "Pago · S/ " + input.total + " · " + plain(input.method),
     input.operation ? "Operación · " + input.operation : "",
   ].filter(Boolean).join("\n");
-  return { id: input.id, number, text, files, missing };
+  const method = methodKey(input.method);
+  const summary = {
+    name: plain(input.name), delivery: plain(input.delivery), total: input.total,
+    method: method === "unknown" ? plain(input.method) : methodLabels[method],
+    operationSuffix: input.operation?.slice(-4) ?? null,
+    quoteNumber: quote ? plain(quote.quoteNumber) : null,
+  };
+  return { id: input.id, number, text, files, missing, summary };
 }

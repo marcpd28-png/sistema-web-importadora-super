@@ -34,6 +34,10 @@ test("Incluye PDF y foto privados, sin enlaces en el texto ni datos internos", (
   assert.equal(packet.files[0].path, "/api/admin/quotes/web-order-b/document");
   assert.equal(packet.files[1].path, "/api/admin/messages/shop%3Aphoto-mock%3A0/media");
   assert.deepEqual(packet.missing, []);
+  assert.deepEqual(packet.summary, {
+    name: "Cliente Prueba", delivery: "Recojo en tienda", total: "35.00",
+    method: "Yape", operationSuffix: "3456", quoteNumber: "COTW-01",
+  });
   assert.match(packet.text, /Cliente Prueba/);
   assert.match(packet.text, /Operación · AB123456/);
   assert.doesNotMatch(packet.text, /api|metadata|contactId/);
@@ -42,6 +46,16 @@ test("Señala los datos que necesitan revisión", () => {
   const packet = draftPacket({ ...sale, proof: null, quote: null, operation: null });
   assert.equal(packet.files.length, 0);
   assert.equal(packet.missing.length, 3);
+  assert.equal(packet.summary.operationSuffix, null);
+  assert.equal(packet.summary.quoteNumber, null);
+});
+
+test("Distingue un comprobante PDF de una cotización ausente", () => {
+  const packet = draftPacket({ ...sale, proof: { ...proof(), kind: "PDF" }, quote: null });
+  assert.equal(packet.summary.quoteNumber, null);
+  assert.deepEqual(packet.missing, ["cotización vigente"]);
+  assert.equal(packet.files[0].name, "Comprobante-P125");
+  assert.equal(packet.files[0].kind, "PDF");
 });
 test("Sin sesión administrativa no devuelve la lista ni el detalle", async t => {
   t.mock.method(nextHeaders, "cookies", async () => ({ get: () => undefined }));
