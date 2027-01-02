@@ -26,6 +26,11 @@ export function confirmedSales(now: Date): Prisma.AstraSaleWhereInput {
 
 // Server-only. Never expose the underlying receipt or ERP identifiers to the browser.
 export async function readConfirmedSale(id: string, now: Date, advisorId: string | null, db = prisma) {
+  return (await confirmedDispatch(id, now, advisorId, db))?.packet ?? null;
+}
+
+// The worker needs the matched source. Never serialize this internal result into a route.
+export async function confirmedDispatch(id: string, now: Date, advisorId: string | null, db = prisma) {
   const where = confirmedSales(now);
   return db.$transaction(async tx => {
     const sale = await tx.astraSale.findFirst({
@@ -99,13 +104,14 @@ export async function readConfirmedSale(id: string, now: Date, advisorId: string
     const contact = receipt?.conversation?.contact;
     const webContact = (details?.lima || details?.shalom) && contact?.phone && contact.phone === receipt?.conversation.webInboxPhone
       ? { name: webDisplayName(contact.name), phone: contact.phone } : undefined;
-    return draftPacket({ id, number, name: channel === "WEB" ? webDisplayName(order.customerName) : order.customerName,
+    const packet = draftPacket({ id, number, name: channel === "WEB" ? webDisplayName(order.customerName) : order.customerName,
       phone, delivery, webContact, email: order.customerEmail, documentNumber: order.customerDocumentNumber,
       documentType: order.customerDocumentType, items: order.items, note: details?.note, recipient: !!(details?.lima || details?.shalom),
       dispatchDay: !change ? details?.dispatchDay : undefined,
       addressPending: !pickup && !shippingAddress, freight,
       total: order.total.toFixed(2), method: order.paymentMethod, operation: ref, channel: salesChat(chat).name,
       confirmedAt: sale.confirmedAt, quote: registered(quote) ? quote : null, proof });
+    return { packet, proof, confirmedAt: sale.confirmedAt };
 
   }, { isolationLevel: "RepeatableRead" });
 }

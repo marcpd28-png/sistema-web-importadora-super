@@ -46,6 +46,7 @@ export default async function Sales({ searchParams }: { searchParams: Promise<Pa
           <p>Comparte el pedido cobrado, la cotización y el comprobante por WhatsApp.</p>
         </div>
         <nav className={o.headerLinks} aria-label="Ventas y pedidos">
+          <a href="/admin/mensajes/astra/ventas/automatico">WhatsApp automático</a>
           <Link href="/admin/mensajes/astra">Astra</Link>
           <Link href="/admin/orders">Pedidos y pagos</Link>
           <Link href="/admin/orders?status=REVIEW">Abonos por verificar <ArrowRight size={15} /></Link>

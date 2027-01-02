@@ -34,6 +34,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Validate automatic sales worker
+        run: |
+          bash -n scripts/deploy-sales-vps.sh
+          node --check integrations/ventas-vps/bridge.mjs
+          node --test integrations/ventas-vps/delivery.test.mjs
+          node --import tsx --test src/lib/sales-vps.test.ts
       - run: python3 -m unittest discover -s integrations/chatbotx-tiktok
       - run: node --import tsx --test src/lib/catalog-family-regression.test.ts
       - run: npm run test:assistant
@@ -153,6 +159,9 @@ jobs:
             fi
           fi
           printf 'VPS_ACTIVE_REVISION=%s\n' "$active" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Upload release source
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -175,6 +184,10 @@ jobs:
             --exclude=.git --exclude=.github --exclude=node_modules --exclude=.next \
             --exclude=.env --exclude=.env.local --exclude=public/uploads \
             ./ "$VPS_USER@$VPS_HOST:$release/"
+          if ! ssh "$VPS_USER@$VPS_HOST" 'node -e "require(\"node:sqlite\")" >/dev/null 2>&1'; then
+            test "$(ssh "$VPS_USER@$VPS_HOST" uname -m)" = x86_64
+            rsync -az "$(command -v node)" "$VPS_USER@$VPS_HOST:$release/.sales-node"
+          fi
       - name: Build and switch PM2 to the new release
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -380,6 +393,9 @@ jobs:
           if ! cmp -s "$previous/src/lib/astra-semantic.ts" src/lib/astra-semantic.ts; then
             timeout 65 node --env-file=.env --import tsx scripts/check-semantic.ts || echo "Semantic check unavailable"
           fi
+
+          test "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/admin/mensajes/astra/ventas/automatico)" = 403
+          bash scripts/deploy-sales-vps.sh
 
           # Enable only future turns on first rollout. Respect subsequent operator pauses.
           if [[ ! -f "$previous/src/components/admin/messages/DeskControls.tsx" && ! -f "$release_root/.desk-superbot-v1" ]]; then
